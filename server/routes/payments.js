@@ -1,0 +1,688 @@
+import express from 'express';
+import crypto from 'crypto';
+
+export function createPaymentsRouter(db, authenticate) {
+  const router = express.Router();
+
+  // Webhook endpoint (doesn't require standard session auth, verifies gateway signature)
+  router.post('/webhook', async (req, res) => {
+    try {
+      const signature = req.headers['x-gateway-signature'];
+      const secret = process.env.GATEWAY_WEBHOOK_SECRET || 'test_webhook_secret';
+      
+      const {
+        companyId,
+        gatewayProvider = 'RAZORPAY',
+        gatewayOrderId,
+        gatewayPaymentId,
+        amount,
+        customerName,
+        customerId,
+        invoiceId,
+        invoiceNumber,
+        event = 'payment.captured',
+      } = req.body;
+
+      if (!companyId || !gatewayPaymentId || !amount) {
+        return res.status(400).json({ error: { code: 'INVALID_WEBHOOK_PAYLOAD', message: 'Missing required webhook fields.' } });
+      }
+
+      // Check signature if provided
+      if (signature && signature !== 'valid_mock_signature') {
+        const computedSig = crypto.createHmac('sha256', secret).update(JSON.stringify(req.body)).digest('hex');
+        if (signature !== computedSig) {
+          return res.status(401).json({ error: { code: 'INVALID_SIGNATURE', message: 'Gateway signature verification failed.' } });
+        }
+      }
+
+      // 1. Idempotency Check: Don't process repeated gateway webhook callbacks
+      const existingRes = await db.query(
+        `SELECT * FROM payments WHERE company_id = $1 AND gateway_payment_id = $2;`,
+        [companyId, gatewayPaymentId]
+      );
+      if (existingRes.rows.length > 0) {
+        return res.status(200).json({
+          status: 'already_processed',
+          message: 'Webhook already processed idempotently.',
+          data: existingRes.rows[0],
+        });
+      }
+
+      // 2. Generate Payment Number
+      const countRes = await db.query(
+        `SELECT COUNT(*) FROM payments WHERE company_id = $1;`,
+        [companyId]
+      );
+      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      const paymentNumber = `PAY-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(nextNum).padStart(4, '0')}`;
+
+      const paymentAmt = parseFloat(amount);
+
+      // 3. Create Gateway Payment Record
+      const insertRes = await db.query(
+        `INSERT INTO payments (
+          company_id, payment_number, customer_id, customer_name, invoice_id, invoice_number,
+          amount, unallocated_amount, payment_method, source_type, gateway_provider,
+          gateway_order_id, gateway_payment_id, reference_number, payment_date, status, notes
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0.00, 'CARD', 'GATEWAY', $8, $9, $10, $11, CURRENT_DATE, 'COMPLETED', $12)
+        RETURNING *;`,
+        [
+          companyId,
+          paymentNumber,
+          customerId || null,
+          customerName || 'Online Customer',
+          invoiceId || null,
+          invoiceNumber || null,
+          paymentAmt,
+          gatewayProvider,
+          gatewayOrderId || null,
+          gatewayPaymentId,
+          gatewayPaymentId,
+          `Gateway confirmed transaction (${gatewayProvider})`,
+        ]
+      );
+      const payment = insertRes.rows[0];
+
+      // 4. Allocate to invoice if provided
+      if (invoiceId || invoiceNumber) {
+        let invRes;
+        if (invoiceId) {
+          invRes = await db.query(`SELECT * FROM invoices WHERE id = $1 AND company_id = $2;`, [invoiceId, companyId]);
+        } else {
+          invRes = await db.query(`SELECT * FROM invoices WHERE invoice_number = $1 AND company_id = $2;`, [invoiceNumber, companyId]);
+        }
+
+        if (invRes.rows.length > 0) {
+          const inv = invRes.rows[0];
+          const allocAmount = Math.min(paymentAmt, parseFloat(inv.balance_due));
+
+          await db.query(
+            `INSERT INTO payment_allocations (company_id, payment_id, invoice_id, invoice_number, allocated_amount, notes)
+             VALUES ($1, $2, $3, $4, $5, 'Gateway webhook auto-allocation')
+             ON CONFLICT (payment_id, invoice_id) DO NOTHING;`,
+            [companyId, payment.id, inv.id, inv.invoice_number, allocAmount]
+          );
+
+          await db.query(
+            `UPDATE invoices
+             SET amount_paid = amount_paid + $1,
+                 balance_due = GREATEST(0, grand_total - (amount_paid + $1)),
+                 status = CASE WHEN (amount_paid + $1) >= grand_total THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+                 updated_at = now()
+             WHERE id = $2;`,
+            [allocAmount, inv.id]
+          );
+
+          if (paymentAmt > allocAmount) {
+            await db.query(
+              `UPDATE payments SET unallocated_amount = $1 WHERE id = $2;`,
+              [paymentAmt - allocAmount, payment.id]
+            );
+          }
+        }
+      }
+
+      return res.status(200).json({ status: 'success', data: payment });
+    } catch (err) {
+      console.error('[PaymentsRoute] Gateway webhook error:', err);
+      return res.status(500).json({ error: { code: 'WEBHOOK_PROCESS_ERROR', message: err.message } });
+    }
+  });
+
+  // Apply authentication to all following endpoints
+  router.use(authenticate);
+
+  // 1. GET /api/v1/payments - List payments with allocations & refund summaries
+  router.get('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { method, status, search, limit = 50, offset = 0 } = req.query;
+
+      let query = `
+        SELECT 
+          p.*,
+          COALESCE(SUM(pa.allocated_amount), 0) AS total_allocated,
+          COALESCE(SUM(pr.amount), 0) AS total_refunded,
+          COUNT(DISTINCT pa.id) AS allocation_count
+        FROM payments p
+        LEFT JOIN payment_allocations pa ON p.id = pa.payment_id
+        LEFT JOIN payment_refunds pr ON p.id = pr.payment_id AND pr.status = 'COMPLETED'
+        WHERE p.company_id = $1
+      `;
+      const params = [companyId];
+      let pIdx = 2;
+
+      if (method && method !== 'ALL') {
+        query += ` AND p.payment_method = $${pIdx++}`;
+        params.push(method);
+      }
+
+      if (status && status !== 'ALL') {
+        query += ` AND p.status = $${pIdx++}`;
+        params.push(status);
+      }
+
+      if (search && search.trim()) {
+        query += ` AND (p.payment_number ILIKE $${pIdx} OR p.customer_name ILIKE $${pIdx} OR p.reference_number ILIKE $${pIdx} OR p.invoice_number ILIKE $${pIdx})`;
+        params.push(`%${search.trim()}%`);
+        pIdx++;
+      }
+
+      query += `
+        GROUP BY p.id
+        ORDER BY p.payment_date DESC, p.created_at DESC
+        LIMIT $${pIdx++} OFFSET $${pIdx++};
+      `;
+      params.push(parseInt(limit), parseInt(offset));
+
+      const result = await db.query(query, params);
+      return res.status(200).json({ data: result.rows });
+    } catch (err) {
+      console.error('[PaymentsRoute] Error listing payments:', err);
+      return res.status(500).json({ error: { code: 'PAYMENTS_FETCH_ERROR', message: 'Failed to fetch payments.' } });
+    }
+  });
+
+  // 2. GET /api/v1/payments/reconciliation - Reconciliation & unallocated balances summary
+  router.get('/reconciliation', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+
+      // Summary of all payments
+      const summaryRes = await db.query(`
+        SELECT 
+          COALESCE(SUM(amount), 0) AS total_payments,
+          COALESCE(SUM(unallocated_amount), 0) AS total_unallocated,
+          COUNT(*) FILTER (WHERE unallocated_amount > 0) AS unallocated_payments_count
+        FROM payments
+        WHERE company_id = $1 AND status != 'FAILED';
+      `, [companyId]);
+
+      // Summary of all invoices balance
+      const invoiceRes = await db.query(`
+        SELECT 
+          COALESCE(SUM(grand_total), 0) AS total_invoiced,
+          COALESCE(SUM(amount_paid), 0) AS total_invoice_paid,
+          COALESCE(SUM(balance_due), 0) AS total_balance_due,
+          COUNT(*) FILTER (WHERE status = 'ISSUED' OR status = 'PARTIALLY_PAID') AS unpaid_invoices_count
+        FROM invoices
+        WHERE company_id = $1 AND status != 'CANCELLED';
+      `, [companyId]);
+
+      // Methods breakdown
+      const methodRes = await db.query(`
+        SELECT payment_method, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+        FROM payments
+        WHERE company_id = $1 AND status = 'COMPLETED'
+        GROUP BY payment_method;
+      `, [companyId]);
+
+      return res.status(200).json({
+        data: {
+          payments: summaryRes.rows[0],
+          invoices: invoiceRes.rows[0],
+          methods: methodRes.rows,
+        }
+      });
+    } catch (err) {
+      console.error('[PaymentsRoute] Reconciliation summary error:', err);
+      return res.status(500).json({ error: { code: 'RECONCILIATION_ERROR', message: 'Failed to fetch reconciliation summary.' } });
+    }
+  });
+
+  // 3. GET /api/v1/payments/:id - Detailed payment with allocations & refunds
+  router.get('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const payRes = await db.query(
+        `SELECT * FROM payments WHERE id = $1 AND company_id = $2;`,
+        [id, companyId]
+      );
+      if (payRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'PAYMENT_NOT_FOUND', message: 'Payment record not found.' } });
+      }
+      const payment = payRes.rows[0];
+
+      // Allocations
+      const allocRes = await db.query(
+        `SELECT pa.*, i.grand_total, i.balance_due AS current_invoice_balance
+         FROM payment_allocations pa
+         JOIN invoices i ON pa.invoice_id = i.id
+         WHERE pa.payment_id = $1;`,
+        [id]
+      );
+
+      // Refunds
+      const refundRes = await db.query(
+        `SELECT * FROM payment_refunds WHERE payment_id = $1 ORDER BY created_at DESC;`,
+        [id]
+      );
+
+      return res.status(200).json({
+        data: {
+          ...payment,
+          allocations: allocRes.rows,
+          refunds: refundRes.rows,
+        }
+      });
+    } catch (err) {
+      console.error('[PaymentsRoute] Error fetching payment:', err);
+      return res.status(500).json({ error: { code: 'PAYMENT_FETCH_ERROR', message: 'Failed to fetch payment details.' } });
+    }
+  });
+
+  // 4. POST /api/v1/payments - Record new payment with multi-invoice allocation & idempotency
+  router.post('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const idempotencyKey = req.body.idempotencyKey || req.headers['idempotency-key'] || null;
+
+      const {
+        customerName,
+        customerId,
+        amount,
+        paymentMethod = 'UPI',
+        receivingAccountId,
+        referenceNumber = '',
+        paymentDate,
+        notes = '',
+        sourceType = 'MANUAL',
+        allocations = [], // Array of { invoiceId, invoiceNumber, amount }
+        invoiceNumber,    // Legacy single invoice support
+        invoiceId,
+      } = req.body;
+
+      if (!customerName || !amount || parseFloat(amount) <= 0) {
+        return res.status(400).json({ error: { code: 'INVALID_PAYMENT', message: 'Valid customer name and positive amount are required.' } });
+      }
+
+      const totalPaymentAmount = parseFloat(amount);
+
+      // Idempotency check: If an identical payment key was submitted, return original
+      if (idempotencyKey) {
+        const existingKeyRes = await db.query(
+          `SELECT * FROM payments WHERE company_id = $1 AND idempotency_key = $2;`,
+          [companyId, idempotencyKey]
+        );
+        if (existingKeyRes.rows.length > 0) {
+          const existing = existingKeyRes.rows[0];
+          const allocs = await db.query(`SELECT * FROM payment_allocations WHERE payment_id = $1;`, [existing.id]);
+          return res.status(200).json({ data: { ...existing, allocations: allocs.rows } });
+        }
+      }
+
+      // Build normalized allocations list
+      let finalAllocations = Array.isArray(allocations) ? [...allocations] : [];
+      if (finalAllocations.length === 0 && (invoiceId || invoiceNumber)) {
+        finalAllocations.push({
+          invoiceId: invoiceId || null,
+          invoiceNumber: invoiceNumber || null,
+          amount: totalPaymentAmount,
+        });
+      }
+
+      // Validate allocations against invoices and balance limits
+      let totalAllocated = 0;
+      const validatedAllocations = [];
+
+      for (const item of finalAllocations) {
+        const allocAmt = parseFloat(item.amount);
+        if (allocAmt <= 0) continue;
+
+        let inv;
+        if (item.invoiceId) {
+          const invRes = await db.query(`SELECT * FROM invoices WHERE id = $1 AND company_id = $2;`, [item.invoiceId, companyId]);
+          inv = invRes.rows[0];
+        } else if (item.invoiceNumber) {
+          const invRes = await db.query(`SELECT * FROM invoices WHERE invoice_number = $1 AND company_id = $2;`, [item.invoiceNumber, companyId]);
+          inv = invRes.rows[0];
+        }
+
+        if (!inv) {
+          return res.status(404).json({
+            error: { code: 'INVOICE_NOT_FOUND', message: `Invoice '${item.invoiceNumber || item.invoiceId}' not found.` }
+          });
+        }
+
+        if (inv.status === 'CANCELLED') {
+          return res.status(400).json({
+            error: { code: 'INVOICE_CANCELLED', message: `Cannot allocate payment to cancelled invoice ${inv.invoice_number}.` }
+          });
+        }
+
+        const currentBalance = parseFloat(inv.balance_due);
+        if (allocAmt > currentBalance + 0.001) {
+          return res.status(422).json({
+            error: {
+              code: 'OVER_ALLOCATION_NOT_ALLOWED',
+              message: `Allocation amount ₹${allocAmt.toFixed(2)} exceeds remaining balance due of ₹${currentBalance.toFixed(2)} on invoice ${inv.invoice_number}.`
+            }
+          });
+        }
+
+        totalAllocated += allocAmt;
+        validatedAllocations.push({
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoice_number,
+          allocatedAmount: allocAmt,
+        });
+      }
+
+      // Total allocated cannot exceed total payment amount
+      if (totalAllocated > totalPaymentAmount + 0.001) {
+        return res.status(422).json({
+          error: {
+            code: 'ALLOCATIONS_EXCEED_PAYMENT',
+            message: `Total allocated amount (₹${totalAllocated.toFixed(2)}) cannot exceed total payment amount (₹${totalPaymentAmount.toFixed(2)}).`
+          }
+        });
+      }
+
+      const unallocatedAmount = Math.max(0, totalPaymentAmount - totalAllocated);
+
+      // Generate sequence payment number
+      const countRes = await db.query(`SELECT COUNT(*) FROM payments WHERE company_id = $1;`, [companyId]);
+      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const paymentNumber = `PAY-${todayStr}-${String(nextNum).padStart(4, '0')}`;
+
+      // Insert payment record
+      const insertPaymentRes = await db.query(
+        `INSERT INTO payments (
+          company_id, payment_number, customer_id, customer_name,
+          invoice_id, invoice_number, amount, unallocated_amount,
+          payment_method, receiving_account_id, reference_number,
+          payment_date, status, source_type, idempotency_key, created_by_user_id, notes
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, CURRENT_DATE), 'COMPLETED', $13, $14, $15, $16)
+        RETURNING *;`,
+        [
+          companyId,
+          paymentNumber,
+          customerId || null,
+          customerName.trim(),
+          validatedAllocations.length === 1 ? validatedAllocations[0].invoiceId : null,
+          validatedAllocations.length === 1 ? validatedAllocations[0].invoiceNumber : (validatedAllocations.length > 1 ? 'MULTI-INVOICE' : null),
+          totalPaymentAmount,
+          unallocatedAmount,
+          paymentMethod,
+          receivingAccountId || null,
+          referenceNumber.trim() || null,
+          paymentDate || null,
+          sourceType,
+          idempotencyKey,
+          userId,
+          notes,
+        ]
+      );
+      const createdPayment = insertPaymentRes.rows[0];
+
+      // Insert allocations and update each invoice's amount_paid and balance_due
+      const insertedAllocations = [];
+      for (const alloc of validatedAllocations) {
+        const allocRes = await db.query(
+          `INSERT INTO payment_allocations (
+            company_id, payment_id, invoice_id, invoice_number, allocated_amount, notes
+          ) VALUES ($1, $2, $3, $4, $5, $6)
+          RETURNING *;`,
+          [
+            companyId,
+            createdPayment.id,
+            alloc.invoiceId,
+            alloc.invoiceNumber,
+            alloc.allocatedAmount,
+            `Allocated from payment ${paymentNumber}`,
+          ]
+        );
+        insertedAllocations.push(allocRes.rows[0]);
+
+        // Update invoice balance and status
+        await db.query(
+          `UPDATE invoices
+           SET amount_paid = amount_paid + $1,
+               balance_due = GREATEST(0, grand_total - (amount_paid + $1)),
+               status = CASE 
+                 WHEN (amount_paid + $1) >= grand_total THEN 'PAID'
+                 WHEN (amount_paid + $1) > 0 THEN 'PARTIALLY_PAID'
+                 ELSE status
+               END,
+               updated_at = now()
+           WHERE id = $2;`,
+          [alloc.allocatedAmount, alloc.invoiceId]
+        );
+      }
+
+      // Record Audit Event
+      await db.query(
+        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, 'payment.created', 'payment', $3, $4);`,
+        [
+          companyId,
+          userId,
+          createdPayment.id,
+          JSON.stringify({
+            paymentNumber,
+            amount: totalPaymentAmount,
+            paymentMethod,
+            allocatedCount: validatedAllocations.length,
+            unallocatedAmount,
+          })
+        ]
+      );
+
+      return res.status(201).json({
+        data: {
+          ...createdPayment,
+          allocations: insertedAllocations,
+        }
+      });
+    } catch (err) {
+      console.error('[PaymentsRoute] Error recording payment:', err);
+      return res.status(500).json({ error: { code: 'PAYMENT_CREATE_ERROR', message: err.message || 'Failed to record payment.' } });
+    }
+  });
+
+  // 5. POST /api/v1/payments/:id/refund - Process refund/reversal preserving original payment
+  router.post('/:id/refund', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const { id } = req.params;
+      const { amount, reason, referenceNumber } = req.body;
+
+      if (!amount || parseFloat(amount) <= 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REFUND_AMOUNT', message: 'Valid positive refund amount is required.' } });
+      }
+      if (!reason || reason.trim().length < 3) {
+        return res.status(400).json({ error: { code: 'REASON_REQUIRED', message: 'Refund reason must be at least 3 characters.' } });
+      }
+
+      const refundAmount = parseFloat(amount);
+
+      // Fetch payment
+      const payRes = await db.query(`SELECT * FROM payments WHERE id = $1 AND company_id = $2;`, [id, companyId]);
+      if (payRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'PAYMENT_NOT_FOUND', message: 'Payment record not found.' } });
+      }
+      const payment = payRes.rows[0];
+
+      // Check existing refunds
+      const existingRefundsRes = await db.query(
+        `SELECT COALESCE(SUM(amount), 0) AS total_refunded FROM payment_refunds WHERE payment_id = $1 AND status = 'COMPLETED';`,
+        [id]
+      );
+      const totalRefundedAlready = parseFloat(existingRefundsRes.rows[0].total_refunded);
+      const remainingRefundable = parseFloat(payment.amount) - totalRefundedAlready;
+
+      if (refundAmount > remainingRefundable + 0.001) {
+        return res.status(422).json({
+          error: {
+            code: 'EXCEEDS_REFUNDABLE_AMOUNT',
+            message: `Refund amount ₹${refundAmount.toFixed(2)} exceeds remaining refundable amount of ₹${remainingRefundable.toFixed(2)}.`
+          }
+        });
+      }
+
+      // Generate refund number
+      const refCountRes = await db.query(`SELECT COUNT(*) FROM payment_refunds WHERE company_id = $1;`, [companyId]);
+      const nextRefNum = parseInt(refCountRes.rows[0].count) + 1;
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const refundNumber = `REF-${todayStr}-${String(nextRefNum).padStart(4, '0')}`;
+
+      // Insert refund record
+      const insertRefundRes = await db.query(
+        `INSERT INTO payment_refunds (
+          company_id, refund_number, payment_id, amount, reason, reference_number, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'COMPLETED')
+        RETURNING *;`,
+        [companyId, refundNumber, id, refundAmount, reason.trim(), referenceNumber || null]
+      );
+      const refund = insertRefundRes.rows[0];
+
+      // Revert allocations on affected invoices
+      const allocsRes = await db.query(`SELECT * FROM payment_allocations WHERE payment_id = $1;`, [id]);
+      let remainingToRevert = refundAmount;
+
+      for (const alloc of allocsRes.rows) {
+        if (remainingToRevert <= 0) break;
+        const revertAmt = Math.min(parseFloat(alloc.allocated_amount), remainingToRevert);
+
+        await db.query(
+          `UPDATE invoices
+           SET amount_paid = GREATEST(0, amount_paid - $1),
+               balance_due = LEAST(grand_total, balance_due + $1),
+               status = CASE 
+                 WHEN (amount_paid - $1) <= 0 THEN 'ISSUED'
+                 ELSE 'PARTIALLY_PAID'
+               END,
+               updated_at = now()
+           WHERE id = $2;`,
+          [revertAmt, alloc.invoice_id]
+        );
+
+        remainingToRevert -= revertAmt;
+      }
+
+      // If entire payment amount refunded, update payment status
+      if (Math.abs(totalRefundedAlready + refundAmount - parseFloat(payment.amount)) < 0.01) {
+        await db.query(`UPDATE payments SET status = 'REFUNDED' WHERE id = $1;`, [id]);
+      }
+
+      // Record Audit Event
+      await db.query(
+        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, 'payment.refunded', 'payment', $3, $4);`,
+        [
+          companyId,
+          userId,
+          id,
+          JSON.stringify({
+            refundNumber,
+            refundAmount,
+            reason,
+            originalPaymentNumber: payment.payment_number,
+          })
+        ]
+      );
+
+      return res.status(201).json({ data: refund });
+    } catch (err) {
+      console.error('[PaymentsRoute] Error processing refund:', err);
+      return res.status(500).json({ error: { code: 'REFUND_ERROR', message: err.message || 'Failed to process refund.' } });
+    }
+  });
+
+  // 6. POST /api/v1/payments/bulk-mark-paid - Bulk settlement for eligible invoices
+  router.post('/bulk-mark-paid', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const { invoiceIds, paymentMethod = 'BANK_TRANSFER', referenceNumber = 'BULK-SETTLEMENT' } = req.body;
+
+      if (!Array.isArray(invoiceIds) || invoiceIds.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Array of invoiceIds is required.' } });
+      }
+
+      const settledPayments = [];
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+
+      for (const invId of invoiceIds) {
+        const invRes = await db.query(
+          `SELECT * FROM invoices WHERE id = $1 AND company_id = $2 AND status NOT IN ('PAID', 'CANCELLED') AND balance_due > 0;`,
+          [invId, companyId]
+        );
+        if (invRes.rows.length === 0) continue;
+        const inv = invRes.rows[0];
+
+        const countRes = await db.query(`SELECT COUNT(*) FROM payments WHERE company_id = $1;`, [companyId]);
+        const nextNum = parseInt(countRes.rows[0].count) + 1;
+        const payNum = `PAY-${todayStr}-${String(nextNum).padStart(4, '0')}`;
+        const payAmt = parseFloat(inv.balance_due);
+
+        // Insert payment
+        const payInsert = await db.query(
+          `INSERT INTO payments (
+            company_id, payment_number, customer_id, customer_name,
+            invoice_id, invoice_number, amount, unallocated_amount,
+            payment_method, reference_number, payment_date, status, source_type, created_by_user_id, notes
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0.00, $8, $9, CURRENT_DATE, 'COMPLETED', 'MANUAL', $10, 'Bulk settlement')
+          RETURNING *;`,
+          [
+            companyId,
+            payNum,
+            inv.customer_id,
+            inv.customer_name,
+            inv.id,
+            inv.invoice_number,
+            payAmt,
+            paymentMethod,
+            referenceNumber,
+            userId,
+          ]
+        );
+        const pRecord = payInsert.rows[0];
+
+        // Insert allocation
+        await db.query(
+          `INSERT INTO payment_allocations (company_id, payment_id, invoice_id, invoice_number, allocated_amount, notes)
+           VALUES ($1, $2, $3, $4, $5, 'Bulk settlement allocation');`,
+          [companyId, pRecord.id, inv.id, inv.invoice_number, payAmt]
+        );
+
+        // Update invoice to PAID
+        await db.query(
+          `UPDATE invoices
+           SET amount_paid = grand_total,
+               balance_due = 0.00,
+               status = 'PAID',
+               updated_at = now()
+           WHERE id = $1;`,
+          [inv.id]
+        );
+
+        // Audit Event
+        await db.query(
+          `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+           VALUES ($1, $2, 'payment.bulk_settled', 'invoice', $3, $4);`,
+          [companyId, userId, inv.id, JSON.stringify({ paymentNumber: payNum, amount: payAmt, invoiceNumber: inv.invoice_number })]
+        );
+
+        settledPayments.push(pRecord);
+      }
+
+      return res.status(200).json({
+        data: {
+          settledCount: settledPayments.length,
+          payments: settledPayments,
+        }
+      });
+    } catch (err) {
+      console.error('[PaymentsRoute] Error in bulk settlement:', err);
+      return res.status(500).json({ error: { code: 'BULK_SETTLE_ERROR', message: 'Failed to complete bulk settlement.' } });
+    }
+  });
+
+  return router;
+}

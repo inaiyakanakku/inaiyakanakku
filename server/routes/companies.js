@@ -1,0 +1,895 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import { requirePermission } from '../middleware/auth.js';
+import { recordAudit } from '../middleware/audit.js';
+import { validateGSTIN } from '../lib/gst.js';
+
+export function createCompaniesRouter(db, authenticate) {
+  const router = express.Router();
+
+  // Middleware to ensure caller has membership in the target company
+  async function ensureCompanyAccess(req, res, next) {
+    const { companyId } = req.params;
+    if (!companyId) return res.status(400).json({ error: { code: 'INVALID_PARAM', message: 'companyId is required' } });
+
+    // Allow if caller's active company is this company
+    if (req.company?.id === companyId) {
+      return next();
+    }
+
+    // Otherwise check membership table
+    const check = await db.query(
+      `SELECT cm.status, r.role_name
+       FROM company_memberships cm
+       LEFT JOIN user_role_assignments ura ON ura.company_id = cm.company_id AND ura.user_id = cm.user_id
+       LEFT JOIN roles r ON ura.role_id = r.id
+       WHERE cm.company_id = $1 AND cm.user_id = $2 AND cm.status = 'ACTIVE';`,
+      [companyId, req.user.id]
+    );
+
+    if (check.rows.length === 0) {
+      return res.status(403).json({
+        error: {
+          code: 'CROSS_TENANT_ACCESS_DENIED',
+          message: 'You are not authorized to view or manage records for this company.'
+        }
+      });
+    }
+
+    next();
+  }
+
+  // 1. GET /api/v1/companies/:companyId (Company Core)
+  router.get('/:companyId', authenticate, ensureCompanyAccess, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT id, legal_name, display_name, country_code, timezone, base_currency, status, created_at, updated_at
+         FROM companies WHERE id = $1;`,
+        [req.params.companyId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Company not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[CompaniesRoute] Get company error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch company.' } });
+    }
+  });
+
+  // 2. PATCH /api/v1/companies/:companyId (Update Company Core)
+  router.patch('/:companyId', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
+    const { legalName, displayName, countryCode, timezone, baseCurrency } = req.body || {};
+
+    try {
+      const result = await db.query(
+        `UPDATE companies
+         SET legal_name = COALESCE($1, legal_name),
+             display_name = COALESCE($2, display_name),
+             country_code = COALESCE($3, country_code),
+             timezone = COALESCE($4, timezone),
+             base_currency = COALESCE($5, base_currency),
+             updated_at = now()
+         WHERE id = $6
+         RETURNING *;`,
+        [legalName, displayName, countryCode, timezone, baseCurrency, req.params.companyId]
+      );
+
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: 'COMPANY_CORE_UPDATE',
+        targetType: 'company',
+        targetId: req.params.companyId,
+        details: { legalName, displayName, timezone, baseCurrency },
+        ipAddress: req.ip
+      });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[CompaniesRoute] Update company error:', err);
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update company.' } });
+    }
+  });
+
+  // 3. GET /api/v1/companies/:companyId/profile (Extended profile & address)
+  router.get('/:companyId/profile', authenticate, ensureCompanyAccess, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT cp.*, c.legal_name, c.display_name, c.base_currency, c.timezone, c.country_code
+         FROM companies c
+         LEFT JOIN company_profiles cp ON c.id = cp.company_id
+         WHERE c.id = $1;`,
+        [req.params.companyId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Company not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[CompaniesRoute] Get profile error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch company profile.' } });
+    }
+  });
+
+  // 4. PUT /api/v1/companies/:companyId/profile (Upsert profile)
+  router.put('/:companyId/profile', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
+    const {
+      addressLine1,
+      addressLine2,
+      city,
+      stateRegion,
+      postalCode,
+      contactPhone,
+      contactEmail,
+      website,
+      logoFileId,
+      financialYearStartMonth = 4
+    } = req.body || {};
+
+    try {
+      const result = await db.query(
+        `INSERT INTO company_profiles (
+          company_id, address_line1, address_line2, city, state_region, postal_code,
+          contact_phone, contact_email, website, logo_file_id, financial_year_start_month, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+        ON CONFLICT (company_id) DO UPDATE SET
+          address_line1 = EXCLUDED.address_line1,
+          address_line2 = EXCLUDED.address_line2,
+          city = EXCLUDED.city,
+          state_region = EXCLUDED.state_region,
+          postal_code = EXCLUDED.postal_code,
+          contact_phone = EXCLUDED.contact_phone,
+          contact_email = EXCLUDED.contact_email,
+          website = EXCLUDED.website,
+          logo_file_id = EXCLUDED.logo_file_id,
+          financial_year_start_month = EXCLUDED.financial_year_start_month,
+          updated_at = now()
+        RETURNING *;`,
+        [
+          req.params.companyId,
+          addressLine1,
+          addressLine2,
+          city,
+          stateRegion,
+          postalCode,
+          contactPhone,
+          contactEmail,
+          website,
+          logoFileId,
+          financialYearStartMonth
+        ]
+      );
+
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: 'COMPANY_PROFILE_UPDATE',
+        targetType: 'company_profile',
+        targetId: req.params.companyId,
+        details: { city, stateRegion, postalCode },
+        ipAddress: req.ip
+      });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[CompaniesRoute] Update profile error:', err);
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update company profile.' } });
+    }
+  });
+
+  // 4a. GET /api/v1/companies/:companyId/logo
+  router.get('/:companyId/logo', authenticate, ensureCompanyAccess, async (req, res) => {
+    try {
+      const profile = await db.query(
+        `SELECT logo_file_id FROM company_profiles WHERE company_id = $1;`,
+        [req.params.companyId]
+      );
+      const settings = await db.query(
+        `SELECT setting_value FROM company_settings WHERE company_id = $1 AND setting_key = 'company_logo_settings';`,
+        [req.params.companyId]
+      );
+      const logoUrl = profile.rows[0]?.logo_file_id || null;
+      const logoSettings = settings.rows[0]?.setting_value || null;
+      return res.status(200).json({ data: { logoUrl, logoSettings } });
+    } catch (err) {
+      console.error('[CompaniesRoute] Get logo error:', err);
+      return res.status(500).json({ error: { code: 'LOGO_FETCH_ERROR', message: 'Failed to fetch company logo.' } });
+    }
+  });
+
+  // 4b. PUT/POST /api/v1/companies/:companyId/logo (Save company logo & editing metadata)
+  const handleUpdateLogo = async (req, res) => {
+    const { logoData, logoSettings } = req.body || {};
+    try {
+      if (!logoData || typeof logoData !== 'string' || !logoData.trim()) {
+        return res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: 'Valid logo image data is required.' } });
+      }
+
+      const result = await db.query(
+        `INSERT INTO company_profiles (company_id, logo_file_id, updated_at)
+         VALUES ($1, $2, now())
+         ON CONFLICT (company_id) DO UPDATE SET
+           logo_file_id = EXCLUDED.logo_file_id,
+           updated_at = now()
+         RETURNING *;`,
+        [req.params.companyId, logoData]
+      );
+
+      if (logoSettings) {
+        await db.query(
+          `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+           VALUES ($1, 'company_logo_settings', $2, 'JSON', now())
+           ON CONFLICT (company_id, setting_key) DO UPDATE SET
+             setting_value = EXCLUDED.setting_value,
+             updated_at = now();`,
+          [req.params.companyId, JSON.stringify(logoSettings)]
+        );
+      }
+
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: 'COMPANY_LOGO_UPDATE',
+        targetType: 'company_profile',
+        targetId: req.params.companyId,
+        details: { hasLogo: true },
+        ipAddress: req.ip
+      });
+
+      return res.status(200).json({
+        data: {
+          logoUrl: logoData,
+          logoFileId: logoData,
+          updatedAt: result.rows[0]?.updated_at,
+          settings: logoSettings || null
+        }
+      });
+    } catch (err) {
+      console.error('[CompaniesRoute] Update logo error:', err);
+      return res.status(500).json({ error: { code: 'LOGO_UPDATE_ERROR', message: 'Failed to update company logo.' } });
+    }
+  };
+
+  router.put('/:companyId/logo', authenticate, ensureCompanyAccess, requirePermission('company:manage'), handleUpdateLogo);
+  router.post('/:companyId/logo', authenticate, ensureCompanyAccess, requirePermission('company:manage'), handleUpdateLogo);
+
+  // 4c. DELETE /api/v1/companies/:companyId/logo (Remove company logo)
+  router.delete('/:companyId/logo', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
+    try {
+      await db.query(
+        `UPDATE company_profiles SET logo_file_id = NULL, updated_at = now() WHERE company_id = $1;`,
+        [req.params.companyId]
+      );
+
+      await db.query(
+        `DELETE FROM company_settings WHERE company_id = $1 AND setting_key = 'company_logo_settings';`,
+        [req.params.companyId]
+      );
+
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: 'COMPANY_LOGO_DELETE',
+        targetType: 'company_profile',
+        targetId: req.params.companyId,
+        details: { hasLogo: false },
+        ipAddress: req.ip
+      });
+
+      return res.status(200).json({ data: { success: true, message: 'Company logo removed.' } });
+    } catch (err) {
+      console.error('[CompaniesRoute] Delete logo error:', err);
+      return res.status(500).json({ error: { code: 'LOGO_DELETE_ERROR', message: 'Failed to delete company logo.' } });
+    }
+  });
+
+  // 5. GET /api/v1/companies/:companyId/gst-profile
+  router.get('/:companyId/gst-profile', authenticate, ensureCompanyAccess, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT * FROM company_gst_profiles WHERE company_id = $1;`,
+        [req.params.companyId]
+      );
+
+      return res.status(200).json({ data: result.rows[0] || null });
+    } catch (err) {
+      console.error('[CompaniesRoute] Get GST profile error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch GST profile.' } });
+    }
+  });
+
+  // 6. PUT /api/v1/companies/:companyId/gst-profile (Validate & Upsert GST profile)
+  router.put('/:companyId/gst-profile', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
+    const { legalName, tradeName, gstin, registrationType = 'REGULAR', isComposition = false } = req.body || {};
+
+    const isUnregistered = registrationType === 'UNREGISTERED';
+
+    if (!legalName) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Legal business name is required.' }
+      });
+    }
+
+    let cleanGstin = null;
+    let stateCode = '33';
+    let stateName = 'Tamil Nadu';
+
+    if (!isUnregistered) {
+      if (!gstin) {
+        return res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'GSTIN is required for registered taxpayers.' }
+        });
+      }
+
+      // Validate GSTIN syntax and extract state code
+      const gstCheck = validateGSTIN(gstin);
+      if (!gstCheck.valid) {
+        return res.status(400).json({
+          error: { code: 'INVALID_GSTIN_FORMAT', message: gstCheck.error }
+        });
+      }
+      cleanGstin = gstCheck.gstin;
+      stateCode = gstCheck.stateCode;
+      stateName = gstCheck.stateName;
+    } else if (gstin && gstin.trim().length === 15) {
+      const gstCheck = validateGSTIN(gstin);
+      if (gstCheck.valid) {
+        cleanGstin = gstCheck.gstin;
+        stateCode = gstCheck.stateCode;
+        stateName = gstCheck.stateName;
+      }
+    }
+
+    try {
+      const result = await db.query(
+        `INSERT INTO company_gst_profiles (
+          company_id, legal_name, trade_name, gstin, registration_type,
+          state_code, state_name, verification_status, is_composition, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'FORMAT_VALID', $8, now())
+        ON CONFLICT (company_id) DO UPDATE SET
+          legal_name = EXCLUDED.legal_name,
+          trade_name = EXCLUDED.trade_name,
+          gstin = EXCLUDED.gstin,
+          registration_type = EXCLUDED.registration_type,
+          state_code = EXCLUDED.state_code,
+          state_name = EXCLUDED.state_name,
+          verification_status = 'FORMAT_VALID',
+          is_composition = EXCLUDED.is_composition,
+          updated_at = now()
+        RETURNING *;`,
+        [
+          req.params.companyId,
+          legalName.trim(),
+          tradeName ? tradeName.trim() : legalName.trim(),
+          cleanGstin,
+          registrationType,
+          stateCode,
+          stateName,
+          !!isComposition
+        ]
+      );
+
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: 'GST_PROFILE_UPDATE',
+        targetType: 'company_gst_profile',
+        targetId: req.params.companyId,
+        details: { gstin: cleanGstin, stateCode, registrationType },
+        ipAddress: req.ip
+      });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[CompaniesRoute] Update GST profile error:', err);
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update GST profile.' } });
+    }
+  });
+
+  // 7. GET /api/v1/companies/:companyId/sequences
+  router.get('/:companyId/sequences', authenticate, ensureCompanyAccess, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT * FROM document_sequences WHERE company_id = $1 ORDER BY document_type ASC;`,
+        [req.params.companyId]
+      );
+
+      return res.status(200).json({ data: result.rows });
+    } catch (err) {
+      console.error('[CompaniesRoute] Get sequences error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch document sequences.' } });
+    }
+  });
+
+  // 8. PUT /api/v1/companies/:companyId/sequences (Upsert sequence configuration)
+  router.put('/:companyId/sequences', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
+    const { documentType, prefix, paddingWidth = 4, nextNumber = 1 } = req.body || {};
+
+    if (!documentType || !prefix) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'documentType and prefix are required.' }
+      });
+    }
+
+    try {
+      const result = await db.query(
+        `INSERT INTO document_sequences (
+          company_id, document_type, prefix, padding_width, next_number, period_key, active, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, 'ALL_TIME', true, now())
+        ON CONFLICT (company_id, document_type, period_key) DO UPDATE SET
+          prefix = EXCLUDED.prefix,
+          padding_width = EXCLUDED.padding_width,
+          next_number = EXCLUDED.next_number,
+          updated_at = now()
+        RETURNING *;`,
+        [req.params.companyId, documentType.toUpperCase(), prefix.trim(), paddingWidth, nextNumber]
+      );
+
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: 'DOCUMENT_SEQUENCE_UPDATE',
+        targetType: 'document_sequence',
+        targetId: result.rows[0].id,
+        details: { documentType, prefix, paddingWidth, nextNumber },
+        ipAddress: req.ip
+      });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[CompaniesRoute] Update sequence error:', err);
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update document sequence.' } });
+    }
+  });
+
+  // 9. GET /api/v1/companies/:companyId/users (List company users & roles)
+  router.get('/:companyId/users', authenticate, ensureCompanyAccess, requirePermission('users:view'), async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT u.id, u.email_normalized, u.display_name, u.status AS user_status,
+                cm.status AS membership_status, cm.joined_at,
+                r.id AS role_id, r.role_name, r.is_system
+         FROM company_memberships cm
+         JOIN users u ON cm.user_id = u.id
+         LEFT JOIN user_role_assignments ura ON ura.company_id = cm.company_id AND ura.user_id = u.id
+         LEFT JOIN roles r ON ura.role_id = r.id
+         WHERE cm.company_id = $1
+         ORDER BY cm.joined_at ASC;`,
+        [req.params.companyId]
+      );
+
+      return res.status(200).json({
+        data: result.rows.map(r => ({
+          id: r.id,
+          email: r.email_normalized,
+          displayName: r.display_name,
+          userStatus: r.user_status,
+          membershipStatus: r.membership_status,
+          joinedAt: r.joined_at,
+          role: {
+            id: r.role_id,
+            name: r.role_name || 'Member',
+            isSystem: r.is_system
+          }
+        }))
+      });
+    } catch (err) {
+      console.error('[CompaniesRoute] List users error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to list company users.' } });
+    }
+  });
+
+  // 10. POST /api/v1/companies/:companyId/users (Invite/Add User to Company)
+  router.post('/:companyId/users', authenticate, ensureCompanyAccess, requirePermission('users:manage'), async (req, res) => {
+    const { email, displayName, roleId } = req.body || {};
+
+    if (!email || !displayName || !roleId) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'email, displayName, and roleId are required.' }
+      });
+    }
+
+    const emailNormalized = email.trim().toLowerCase();
+
+    try {
+      await db.exec('BEGIN;');
+
+      // 1. Find or create user
+      let user = null;
+      const existingUser = await db.query(`SELECT id, email_normalized, display_name FROM users WHERE email_normalized = $1;`, [emailNormalized]);
+
+      if (existingUser.rows.length > 0) {
+        user = existingUser.rows[0];
+      } else {
+        const tempHash = await bcrypt.hash('TempPassword123!', 10);
+        const newUser = await db.query(
+          `INSERT INTO users (email_normalized, display_name, password_hash, status)
+           VALUES ($1, $2, $3, 'ACTIVE')
+           RETURNING id, email_normalized, display_name;`,
+          [emailNormalized, displayName.trim(), tempHash]
+        );
+        user = newUser.rows[0];
+      }
+
+      // 2. Check if already a member
+      const existingMembership = await db.query(
+        `SELECT id, status FROM company_memberships WHERE company_id = $1 AND user_id = $2;`,
+        [req.params.companyId, user.id]
+      );
+
+      if (existingMembership.rows.length > 0 && existingMembership.rows[0].status === 'ACTIVE') {
+        await db.exec('ROLLBACK;');
+        return res.status(409).json({
+          error: { code: 'ALREADY_MEMBER', message: 'User is already an active member of this company.' }
+        });
+      }
+
+      // 3. Upsert membership
+      await db.query(
+        `INSERT INTO company_memberships (company_id, user_id, status, joined_at)
+         VALUES ($1, $2, 'ACTIVE', now())
+         ON CONFLICT (company_id, user_id) DO UPDATE SET status = 'ACTIVE', joined_at = now();`,
+        [req.params.companyId, user.id]
+      );
+
+      // 4. Assign role
+      await db.query(
+        `INSERT INTO user_role_assignments (company_id, user_id, role_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (company_id, user_id, role_id) DO NOTHING;`,
+        [req.params.companyId, user.id, roleId]
+      );
+
+      await db.exec('COMMIT;');
+
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: 'USER_INVITE',
+        targetType: 'user',
+        targetId: user.id,
+        details: { email: user.email_normalized, roleId },
+        ipAddress: req.ip
+      });
+
+      return res.status(201).json({
+        data: {
+          id: user.id,
+          email: user.email_normalized,
+          displayName: user.display_name,
+          membershipStatus: 'ACTIVE',
+          roleId
+        }
+      });
+    } catch (err) {
+      await db.exec('ROLLBACK;');
+      console.error('[CompaniesRoute] Invite user error:', err);
+      return res.status(500).json({ error: { code: 'INVITE_ERROR', message: 'Failed to invite user.' } });
+    }
+  });
+
+  // 11. PATCH /api/v1/companies/:companyId/users/:userId (Update Role or Status with Lockout Prevention)
+  router.patch('/:companyId/users/:userId', authenticate, ensureCompanyAccess, requirePermission('users:manage'), async (req, res) => {
+    const { companyId, userId } = req.params;
+    const { roleId, status } = req.body || {};
+
+    try {
+      // Security Check: Lockout Prevention
+      // Check if user is an Owner
+      const ownerCheck = await db.query(
+        `SELECT ura.id FROM user_role_assignments ura
+         JOIN roles r ON ura.role_id = r.id
+         WHERE ura.company_id = $1 AND ura.user_id = $2 AND r.role_name = 'Owner';`,
+        [companyId, userId]
+      );
+
+      const isTargetOwner = ownerCheck.rows.length > 0;
+
+      if (isTargetOwner && (status === 'SUSPENDED' || (roleId && roleId !== '00000000-0000-0000-0000-000000000001'))) {
+        // Count total active owners in this company
+        const totalOwners = await db.query(
+          `SELECT COUNT(DISTINCT ura.user_id) AS total
+           FROM user_role_assignments ura
+           JOIN roles r ON ura.role_id = r.id
+           JOIN company_memberships cm ON cm.company_id = ura.company_id AND cm.user_id = ura.user_id
+           WHERE ura.company_id = $1 AND r.role_name = 'Owner' AND cm.status = 'ACTIVE';`,
+          [companyId]
+        );
+
+        if (parseInt(totalOwners.rows[0].total, 10) <= 1) {
+          return res.status(400).json({
+            error: {
+              code: 'OWNER_LOCKOUT_PREVENTED',
+              message: 'Cannot demote or deactivate the last remaining Owner of the company.'
+            }
+          });
+        }
+      }
+
+      await db.exec('BEGIN;');
+
+      // Update membership status if supplied
+      if (status) {
+        await db.query(
+          `UPDATE company_memberships SET status = $1, updated_at = now() WHERE company_id = $2 AND user_id = $3;`,
+          [status, companyId, userId]
+        );
+
+        // If suspended, invalidate all active sessions for this company
+        if (status === 'SUSPENDED') {
+          await db.query(
+            `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND active_company_id = $2;`,
+            [userId, companyId]
+          );
+        }
+      }
+
+      // Update role if supplied
+      if (roleId) {
+        await db.query(`DELETE FROM user_role_assignments WHERE company_id = $1 AND user_id = $2;`, [companyId, userId]);
+        await db.query(
+          `INSERT INTO user_role_assignments (company_id, user_id, role_id) VALUES ($1, $2, $3);`,
+          [companyId, userId, roleId]
+        );
+      }
+
+      await db.exec('COMMIT;');
+
+      await recordAudit(db, {
+        companyId,
+        actorUserId: req.user.id,
+        action: 'USER_MEMBERSHIP_UPDATE',
+        targetType: 'company_membership',
+        targetId: userId,
+        details: { status, roleId },
+        ipAddress: req.ip
+      });
+
+      return res.status(200).json({ data: { success: true, userId, status, roleId } });
+    } catch (err) {
+      await db.exec('ROLLBACK;');
+      console.error('[CompaniesRoute] Update user error:', err);
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update user membership.' } });
+    }
+  });
+
+  // 12. DELETE /api/v1/companies/:companyId/users/:userId (Remove member with Lockout Prevention)
+  router.delete('/:companyId/users/:userId', authenticate, ensureCompanyAccess, requirePermission('users:manage'), async (req, res) => {
+    const { companyId, userId } = req.params;
+
+    try {
+      // Check if target is an Owner
+      const ownerCheck = await db.query(
+        `SELECT ura.id FROM user_role_assignments ura
+         JOIN roles r ON ura.role_id = r.id
+         WHERE ura.company_id = $1 AND ura.user_id = $2 AND r.role_name = 'Owner';`,
+        [companyId, userId]
+      );
+
+      if (ownerCheck.rows.length > 0) {
+        const totalOwners = await db.query(
+          `SELECT COUNT(DISTINCT ura.user_id) AS total
+           FROM user_role_assignments ura
+           JOIN roles r ON ura.role_id = r.id
+           JOIN company_memberships cm ON cm.company_id = ura.company_id AND cm.user_id = ura.user_id
+           WHERE ura.company_id = $1 AND r.role_name = 'Owner' AND cm.status = 'ACTIVE';`,
+          [companyId]
+        );
+
+        if (parseInt(totalOwners.rows[0].total, 10) <= 1) {
+          return res.status(400).json({
+            error: {
+              code: 'OWNER_LOCKOUT_PREVENTED',
+              message: 'Cannot remove the last remaining Owner of the company.'
+            }
+          });
+        }
+      }
+
+      await db.exec('BEGIN;');
+      // Soft-delete membership
+      await db.query(
+        `UPDATE company_memberships SET status = 'REMOVED', updated_at = now() WHERE company_id = $1 AND user_id = $2;`,
+        [companyId, userId]
+      );
+      // Invalidate active sessions
+      await db.query(
+        `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND active_company_id = $2;`,
+        [userId, companyId]
+      );
+      await db.exec('COMMIT;');
+
+      await recordAudit(db, {
+        companyId,
+        actorUserId: req.user.id,
+        action: 'USER_REMOVE',
+        targetType: 'user',
+        targetId: userId,
+        ipAddress: req.ip
+      });
+
+      return res.status(200).json({ data: { success: true, message: 'Member access removed successfully.' } });
+    } catch (err) {
+      await db.exec('ROLLBACK;');
+      console.error('[CompaniesRoute] Remove user error:', err);
+      return res.status(500).json({ error: { code: 'REMOVE_ERROR', message: 'Failed to remove member.' } });
+    }
+  });
+
+  // 13. GET /api/v1/companies/:companyId/roles (List roles available in company)
+  router.get('/:companyId/roles', authenticate, ensureCompanyAccess, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT id, role_name, description, is_system, company_id
+         FROM roles
+         WHERE company_id = $1 OR company_id IS NULL
+         ORDER BY is_system DESC, role_name ASC;`,
+        [req.params.companyId]
+      );
+
+      return res.status(200).json({ data: result.rows });
+    } catch (err) {
+      console.error('[CompaniesRoute] List roles error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch roles.' } });
+    }
+  });
+
+  // 14. POST /api/v1/companies/:companyId/roles (Create Custom Role)
+  router.post('/:companyId/roles', authenticate, ensureCompanyAccess, requirePermission('roles:manage'), async (req, res) => {
+    const { roleName, description, permissionKeys = [] } = req.body || {};
+
+    if (!roleName || typeof roleName !== 'string') {
+      return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'roleName is required.' } });
+    }
+
+    try {
+      await db.exec('BEGIN;');
+      const roleResult = await db.query(
+        `INSERT INTO roles (company_id, role_name, description, is_system)
+         VALUES ($1, $2, $3, false)
+         RETURNING *;`,
+        [req.params.companyId, roleName.trim(), description]
+      );
+
+      const newRole = roleResult.rows[0];
+
+      if (permissionKeys.length > 0) {
+        for (const key of permissionKeys) {
+          await db.query(
+            `INSERT INTO role_permissions (role_id, permission_key) VALUES ($1, $2) ON CONFLICT DO NOTHING;`,
+            [newRole.id, key]
+          );
+        }
+      }
+
+      await db.exec('COMMIT;');
+
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: 'ROLE_CREATE',
+        targetType: 'role',
+        targetId: newRole.id,
+        details: { roleName: newRole.role_name, permissionsCount: permissionKeys.length },
+        ipAddress: req.ip
+      });
+
+      return res.status(201).json({ data: newRole });
+    } catch (err) {
+      await db.exec('ROLLBACK;');
+      console.error('[CompaniesRoute] Create role error:', err);
+      return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create custom role.' } });
+    }
+  });
+
+  // 15. GET /api/v1/companies/:companyId/settings (Company Settings & Billing Preferences)
+  router.get('/:companyId/settings', authenticate, ensureCompanyAccess, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT setting_key, setting_value, value_type FROM company_settings WHERE company_id = $1;`,
+        [req.params.companyId]
+      );
+      const settings = {
+        default_customer_mode: 'EMPTY',
+      };
+      result.rows.forEach((r) => {
+        let val = r.setting_value;
+        if (typeof val === 'string') {
+          try { val = JSON.parse(val); } catch (_) {}
+        }
+        if (val && typeof val === 'object' && val.value !== undefined) {
+          val = val.value;
+        }
+        settings[r.setting_key] = val;
+      });
+      return res.status(200).json({ data: settings });
+    } catch (err) {
+      console.error('[CompaniesRoute] Get settings error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch company settings.' } });
+    }
+  });
+
+  // 16. PUT /api/v1/companies/:companyId/settings (Update Company Settings)
+  const handleUpdateSettings = async (req, res) => {
+    const {
+      default_customer_mode,
+      defaultCustomerMode,
+      invoice_filename_formula,
+      invoiceFilenameFormula,
+      invoice_filename_date_format,
+      invoiceFilenameDateFormat,
+    } = req.body || {};
+    const mode = (default_customer_mode || defaultCustomerMode || '').toUpperCase();
+
+    if (mode && !['EMPTY', 'COUNTER_LOGIN'].includes(mode)) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'default_customer_mode must be EMPTY or COUNTER_LOGIN.' },
+      });
+    }
+
+    try {
+      if (mode) {
+        await db.query(
+          `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+           VALUES ($1, 'default_customer_mode', $2, 'JSON', now())
+           ON CONFLICT (company_id, setting_key)
+           DO UPDATE SET setting_value = $2, updated_at = now();`,
+          [req.params.companyId, JSON.stringify({ value: mode })]
+        );
+      }
+
+      const formulaVal = invoice_filename_formula !== undefined ? invoice_filename_formula : invoiceFilenameFormula;
+      if (formulaVal !== undefined) {
+        await db.query(
+          `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+           VALUES ($1, 'invoice_filename_formula', $2, 'STRING', now())
+           ON CONFLICT (company_id, setting_key)
+           DO UPDATE SET setting_value = $2, updated_at = now();`,
+          [req.params.companyId, JSON.stringify({ value: String(formulaVal).trim() })]
+        );
+      }
+
+      const dateFormatVal = invoice_filename_date_format !== undefined ? invoice_filename_date_format : invoiceFilenameDateFormat;
+      if (dateFormatVal !== undefined) {
+        await db.query(
+          `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+           VALUES ($1, 'invoice_filename_date_format', $2, 'STRING', now())
+           ON CONFLICT (company_id, setting_key)
+           DO UPDATE SET setting_value = $2, updated_at = now();`,
+          [req.params.companyId, JSON.stringify({ value: String(dateFormatVal).trim() })]
+        );
+      }
+
+      const updatedResult = await db.query(
+        `SELECT setting_key, setting_value FROM company_settings WHERE company_id = $1;`,
+        [req.params.companyId]
+      );
+      const settings = { default_customer_mode: mode || 'EMPTY' };
+      updatedResult.rows.forEach((r) => {
+        let val = r.setting_value;
+        if (typeof val === 'string') {
+          try { val = JSON.parse(val); } catch (_) {}
+        }
+        if (val && typeof val === 'object' && val.value !== undefined) {
+          val = val.value;
+        }
+        settings[r.setting_key] = val;
+      });
+
+      return res.status(200).json({ success: true, data: settings, message: 'Settings updated successfully.' });
+    } catch (err) {
+      console.error('[CompaniesRoute] Update settings error:', err);
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update company settings.' } });
+    }
+  };
+
+  router.put('/:companyId/settings', authenticate, ensureCompanyAccess, handleUpdateSettings);
+  router.patch('/:companyId/settings', authenticate, ensureCompanyAccess, handleUpdateSettings);
+
+  return router;
+}

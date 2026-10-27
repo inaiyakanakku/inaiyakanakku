@@ -1,0 +1,550 @@
+import express from 'express';
+import { requirePermission } from '../middleware/auth.js';
+import {
+  escapeHtml,
+  compileTemplateHtml,
+  computeChecksum,
+  generatePdfBuffer,
+} from '../services/documentEngine.js';
+
+export function createDocumentsRouter(db, authenticate) {
+  const router = express.Router();
+  router.use(authenticate);
+
+  // 1. GET /api/v1/documents - List generated documents with filters
+  router.get('/', requirePermission('documents:view'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const {
+        moduleApiName,
+        purpose,
+        search,
+        status,
+        limit = 50,
+        offset = 0,
+      } = req.query;
+
+      let query = `
+        SELECT d.id, d.document_number, d.module_api_name, d.record_id,
+               d.document_purpose, d.status, d.page_size, d.output_format,
+               d.file_size_bytes, d.checksum_sha256, d.created_at,
+               t.name as template_name,
+               u.display_name as creator_name,
+               (SELECT COUNT(*) FROM document_signoffs ds WHERE ds.document_id = d.id) as signoff_count
+        FROM generated_documents d
+        LEFT JOIN document_templates t ON t.id = d.template_id
+        LEFT JOIN users u ON u.id = d.created_by
+        WHERE d.company_id = $1
+      `;
+      const params = [companyId];
+      let pIdx = 2;
+
+      if (moduleApiName) {
+        query += ` AND d.module_api_name = $${pIdx++}`;
+        params.push(moduleApiName);
+      }
+
+      if (purpose) {
+        query += ` AND d.document_purpose = $${pIdx++}`;
+        params.push(purpose);
+      }
+
+      if (status) {
+        query += ` AND d.status = $${pIdx++}`;
+        params.push(status);
+      }
+
+      if (search && search.trim()) {
+        query += ` AND (d.document_number ILIKE $${pIdx} OR d.record_id ILIKE $${pIdx})`;
+        params.push(`%${search.trim()}%`);
+        pIdx++;
+      }
+
+      query += ` ORDER BY d.created_at DESC LIMIT $${pIdx++} OFFSET $${pIdx++}`;
+      params.push(parseInt(limit, 10) || 50, parseInt(offset, 10) || 0);
+
+      const result = await db.query(query, params);
+
+      const countRes = await db.query(
+        `SELECT COUNT(*) FROM generated_documents WHERE company_id = $1`,
+        [companyId]
+      );
+
+      return res.status(200).json({
+        data: result.rows,
+        pagination: {
+          total: parseInt(countRes.rows[0].count, 10),
+          limit: parseInt(limit, 10) || 50,
+          offset: parseInt(offset, 10) || 0,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 2. POST /api/v1/documents/render-jobs or /generate - Generate immutable document snapshot
+  router.post(['/render-jobs', '/generate'], requirePermission('documents:generate'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user.id;
+      const {
+        templateId,
+        moduleApiName = 'invoices',
+        recordId = req.body.entityId || null,
+        documentNumber,
+        documentPurpose = 'INVOICE',
+        pageSize,
+        outputFormat,
+        data = {},
+      } = req.body;
+
+      if (!documentNumber || !documentNumber.trim()) {
+        return res.status(400).json({
+          error: { code: 'VALIDATION_FAILED', message: 'Document number is required.' },
+        });
+      }
+
+      // 1. Locate template (either by ID or default for this module)
+      let template = null;
+      if (templateId) {
+        const tmplRes = await db.query(
+          `SELECT * FROM document_templates WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
+          [templateId, companyId]
+        );
+        if (tmplRes.rows.length > 0) template = tmplRes.rows[0];
+      }
+
+      if (!template) {
+        const defRes = await db.query(
+          `SELECT * FROM document_templates
+           WHERE company_id = $1 AND (module_api_name = $2 OR LOWER(module_api_name) = LOWER($2)) AND deleted_at IS NULL
+           ORDER BY is_default DESC, updated_at DESC LIMIT 1`,
+          [companyId, moduleApiName]
+        );
+        if (defRes.rows.length > 0) template = defRes.rows[0];
+      }
+
+      if (!template) {
+        return res.status(404).json({
+          error: {
+            code: 'NO_TEMPLATE_AVAILABLE',
+            message: `No active document template found for module "${moduleApiName}".`,
+          },
+        });
+      }
+
+      // 2. Get latest template version snapshot ID
+      const verRes = await db.query(
+        `SELECT id, version_number FROM document_template_versions
+         WHERE template_id = $1 AND company_id = $2
+         ORDER BY version_number DESC LIMIT 1`,
+        [template.id, companyId]
+      );
+      const templateVersionId = verRes.rows[0]?.id || null;
+
+      // 3. Fetch company profile for company merge tokens
+      const compRes = await db.query(
+        `SELECT c.legal_name, c.display_name, c.base_currency,
+                cp.address_line1, cp.address_line2, cp.city, cp.state_region as state_name,
+                cp.postal_code, cp.contact_phone, cp.contact_email, cp.website,
+                gp.gstin
+         FROM companies c
+         LEFT JOIN company_profiles cp ON cp.company_id = c.id
+         LEFT JOIN company_gst_profiles gp ON gp.company_id = c.id
+         WHERE c.id = $1`,
+        [companyId]
+      );
+      const companyProfile = compRes.rows[0] || {};
+
+      // 4. Retrieve signature asset if configured
+      const sigRes = await db.query(
+        `SELECT * FROM signature_assets WHERE company_id = $1 ORDER BY is_default DESC, created_at DESC LIMIT 1`,
+        [companyId]
+      );
+      const defaultSig = sigRes.rows[0];
+
+      // 4b. Load invoice record if recordId is provided
+      let dbInvoice = null;
+      let dbItems = [];
+      if (recordId) {
+        try {
+          const invRes = await db.query(
+            `SELECT i.*, COALESCE(c.display_name, i.customer_name) as customer_display_name,
+                    c.phone as customer_phone, c.gstin as customer_gstin,
+                    c.billing_address, c.shipping_address
+             FROM invoices i
+             LEFT JOIN customers c ON c.id = i.customer_id
+             WHERE i.id = $1 AND i.company_id = $2`,
+            [recordId, companyId]
+          );
+          if (invRes.rows.length > 0) {
+            dbInvoice = invRes.rows[0];
+            if (Array.isArray(dbInvoice.items) && dbInvoice.items.length > 0) {
+              dbItems = dbInvoice.items;
+            } else {
+              const itmRes = await db.query(
+                `SELECT * FROM invoice_items WHERE invoice_id = $1 ORDER BY id`,
+                [recordId]
+              ).catch(() => ({ rows: [] }));
+              dbItems = itmRes.rows || [];
+            }
+          }
+        } catch (e) {
+          console.warn('[DocumentsRoute] Error querying invoice record:', e.message);
+        }
+      }
+
+      // 5. Build complete data context
+      const fullContext = {
+        company: {
+          legal_name: companyProfile.legal_name || 'AK ENTERPRISES',
+          display_name: companyProfile.display_name || 'AK ENTERPRISES',
+          logo_url: companyProfile.logo_file_id || '',
+          gstin: companyProfile.gstin || '33AABCA1234F1Z8',
+          address_line1: companyProfile.address_line1 || 'No:2, Mailai Ramamurthy Street , Vembuli Nagar,- Sembakkam, Chengalpattu',
+          address_line2: companyProfile.address_line2 || '',
+          city: companyProfile.city || 'Chengalpattu',
+          state_name: companyProfile.state_name || 'TAMIL NADU',
+          postal_code: companyProfile.postal_code || '600073',
+          contact_phone: companyProfile.contact_phone || '+91 9841788855',
+          contact_email: companyProfile.contact_email || 'akmilletsnacks@gmail.com',
+          website: companyProfile.website || 'https://akmillets.com',
+          bank_name: 'Indian Bank',
+          bank_account_holder: 'Karunakaran Srinivasan',
+          bank_account_no: '788368647',
+          bank_ifsc: 'IDIB000R053',
+          bank_branch: 'RAJAKILPAKKAM',
+          bank_gpay: '9841788855',
+        },
+        customers: {
+          customer_name: dbInvoice?.customer_display_name || dbInvoice?.customer_name || 'Swayam Organic',
+          address: dbInvoice?.billing_address || 'Bhavani Amman Koil St, MGR Nagar, Pallikaranai, Medavakkam\nChennai, TAMIL NADU, 600100',
+          phone: dbInvoice?.customer_phone || '8973645044',
+          gstin: dbInvoice?.customer_gstin || '33AABCA9999Z1Z5',
+        },
+        current_user: {
+          display_name: req.user.displayName || 'Authorized User',
+          email: req.user.email || 'user@akmillets.com',
+        },
+        signature: {
+          image_url: defaultSig?.image_data || '',
+          signer_name: defaultSig?.signer_name || 'Sundar Pichappa',
+          designation: defaultSig?.signer_designation || 'Authorized Representative',
+          signed_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+        },
+        document: {
+          document_number: documentNumber.trim(),
+          issue_date: dbInvoice?.issue_date ? new Date(dbInvoice.issue_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          due_date: dbInvoice?.due_date ? new Date(dbInvoice.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
+          subtotal: dbInvoice?.subtotal || '0.00',
+          tax_total: dbInvoice?.tax_total || '0.00',
+          grand_total: dbInvoice?.grand_total || '0.00',
+          amount_in_words: '',
+        },
+        ...(template.sample_data || {}),
+        ...(dbItems.length > 0 ? {
+          lines: dbItems.map((it, idx) => ({
+            item_number: idx + 1,
+            product_name: it.product_name || it.item_name || it.description || 'kozhukattai White',
+            hsn_code: it.hsn_code || it.hsn_sac || '-',
+            quantity: it.quantity || 1,
+            uom: it.uom || it.unit || 'PCS',
+            unit_price: it.unit_price || it.rate || 0,
+            discount: it.discount || '-',
+            line_total: it.line_total || it.total || it.amount || 0,
+          }))
+        } : {}),
+        ...data,
+      };
+
+      // Ensure document.document_number is synced
+      if (!fullContext.document) fullContext.document = {};
+      fullContext.document.document_number = documentNumber.trim();
+
+      const finalPageSize = pageSize || template.page_size || 'A4';
+      const finalFormat = outputFormat || template.output_format || 'PDF';
+
+      // 6. Compile immutable HTML snapshot
+      const compiledHtml = compileTemplateHtml(template.content_html, template.content_css, fullContext);
+      const checksum = computeChecksum(compiledHtml);
+
+      // 7. Generate PDF bytes for size calculation
+      const pdfBuffer = await generatePdfBuffer(compiledHtml, {
+        pageSize: finalPageSize,
+        orientation: template.orientation || 'PORTRAIT',
+        documentNumber: documentNumber.trim(),
+        companyName: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
+      });
+
+      // 8. Store immutable snapshot in PostgreSQL
+      const insRes = await db.query(
+        `INSERT INTO generated_documents (
+           company_id, template_id, template_version_id, module_api_name,
+           record_id, document_number, document_purpose, status,
+           page_size, output_format, file_size_bytes, checksum_sha256,
+           content_snapshot_html, data_snapshot, created_by
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'ISSUED', $8, $9, $10, $11, $12, $13, $14)
+         RETURNING *`,
+        [
+          companyId,
+          template.id,
+          templateVersionId,
+          moduleApiName,
+          recordId,
+          documentNumber.trim(),
+          documentPurpose,
+          finalPageSize,
+          finalFormat,
+          pdfBuffer.length,
+          checksum,
+          compiledHtml,
+          JSON.stringify(fullContext),
+          userId,
+        ]
+      );
+
+      const document = insRes.rows[0];
+
+      return res.status(201).json({
+        data: {
+          id: document.id,
+          documentNumber: document.document_number,
+          moduleApiName: document.module_api_name,
+          recordId: document.record_id,
+          status: document.status,
+          pageSize: document.page_size,
+          outputFormat: document.output_format,
+          fileSizeBytes: document.file_size_bytes,
+          checksumSha256: document.checksum_sha256,
+          templateName: template.name,
+          templateVersion: template.version,
+          createdAt: document.created_at,
+          downloadUrl: `/api/v1/documents/${document.id}/download`,
+          previewUrl: `/api/v1/documents/${document.id}/preview-html`,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 3. GET /api/v1/documents/:id - Retrieve document details & verification
+  router.get('/:id', requirePermission('documents:view'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const docRes = await db.query(
+        `SELECT d.*, t.name as template_name, u.display_name as creator_name
+         FROM generated_documents d
+         LEFT JOIN document_templates t ON t.id = d.template_id
+         LEFT JOIN users u ON u.id = d.created_by
+         WHERE d.id = $1 AND d.company_id = $2`,
+        [id, companyId]
+      );
+
+      if (docRes.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'DOCUMENT_NOT_FOUND', message: 'Generated document not found.' },
+        });
+      }
+
+      const doc = docRes.rows[0];
+
+      // Sign-off verification list
+      const signRes = await db.query(
+        `SELECT s.*, sa.title as signature_title
+         FROM document_signoffs s
+         LEFT JOIN signature_assets sa ON sa.id = s.signature_asset_id
+         WHERE s.document_id = $1 AND s.company_id = $2
+         ORDER BY s.signed_at ASC`,
+        [id, companyId]
+      );
+
+      return res.status(200).json({
+        data: {
+          ...doc,
+          signoffs: signRes.rows,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 4. GET /api/v1/documents/:id/preview-html - View HTML snapshot
+  router.get('/:id/preview-html', requirePermission('documents:view'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const docRes = await db.query(
+        `SELECT content_snapshot_html FROM generated_documents WHERE id = $1 AND company_id = $2`,
+        [id, companyId]
+      );
+
+      if (docRes.rows.length === 0) {
+        return res.status(404).send('Document not found');
+      }
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.send(docRes.rows[0].content_snapshot_html);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 5. GET /api/v1/documents/:id/download - Stream binary PDF or HTML
+  router.get('/:id/download', requirePermission('documents:view'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const docRes = await db.query(
+        `SELECT d.*, c.legal_name as company_name
+         FROM generated_documents d
+         JOIN companies c ON c.id = d.company_id
+         WHERE d.id = $1 AND d.company_id = $2`,
+        [id, companyId]
+      );
+
+      if (docRes.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.' },
+        });
+      }
+
+      const doc = docRes.rows[0];
+      const requestedFilename = req.query.filename ? String(req.query.filename).replace(/[<>:"/\\|?*\x00-\x1F]/g, '').trim() : '';
+
+      if (doc.output_format === 'HTML') {
+        const downloadName = requestedFilename
+          ? (requestedFilename.toLowerCase().endsWith('.html') ? requestedFilename : `${requestedFilename}.html`)
+          : `${doc.document_number}.html`;
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${downloadName}"`
+        );
+        return res.send(doc.content_snapshot_html);
+      }
+
+      // Generate binary vector PDF
+      const pdfBuffer = await generatePdfBuffer(doc.content_snapshot_html, {
+        pageSize: doc.page_size,
+        documentNumber: doc.document_number,
+        companyName: doc.company_name || 'AK Millet Snacks Private Limited',
+      });
+
+      const downloadName = requestedFilename
+        ? (requestedFilename.toLowerCase().endsWith('.pdf') ? requestedFilename : `${requestedFilename}.pdf`)
+        : `${doc.document_number}.pdf`;
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${downloadName}"`
+      );
+      res.setHeader('Content-Length', pdfBuffer.length);
+      res.setHeader('X-Document-Checksum', doc.checksum_sha256);
+      return res.end(pdfBuffer);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 6. POST /api/v1/documents/:id/sign-off - Record internal legal sign-off with hash verification
+  router.post('/:id/sign-off', requirePermission('documents:sign'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user.id;
+      const { id } = req.params;
+      const {
+        signatureAssetId,
+        signerName = req.user.displayName || 'Authorized User',
+        signoffType = 'INTERNAL_APPROVAL',
+        consentText = 'I confirm that this document is accurate, reviewed, and approved.',
+      } = req.body;
+
+      // Verify document exists and retrieve its immutable hash
+      const docRes = await db.query(
+        `SELECT id, checksum_sha256, document_number FROM generated_documents WHERE id = $1 AND company_id = $2`,
+        [id, companyId]
+      );
+
+      if (docRes.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'DOCUMENT_NOT_FOUND', message: 'Document not found.' },
+        });
+      }
+
+      const doc = docRes.rows[0];
+
+      // Insert sign-off
+      const insRes = await db.query(
+        `INSERT INTO document_signoffs (
+           company_id, document_id, signer_user_id, signer_name,
+           signature_asset_id, signoff_type, document_hash_at_sign,
+           consent_text, ip_address, user_agent
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING *`,
+        [
+          companyId,
+          doc.id,
+          userId,
+          signerName.trim(),
+          signatureAssetId || null,
+          signoffType,
+          doc.checksum_sha256,
+          consentText.trim(),
+          req.ip || '127.0.0.1',
+          req.headers['user-agent'] || 'Antigravity Platform Client',
+        ]
+      );
+
+      const signoff = insRes.rows[0];
+
+      return res.status(201).json({
+        data: {
+          signoffId: signoff.id,
+          documentId: doc.id,
+          documentNumber: doc.document_number,
+          signerName: signoff.signer_name,
+          signoffType: signoff.signoff_type,
+          verifiedDocumentHash: signoff.document_hash_at_sign,
+          signedAt: signoff.signed_at,
+          status: 'VERIFIED',
+          message: 'Document sign-off cryptographically bound to snapshot hash.',
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 7. GET /api/v1/documents/:id/signoffs - List sign-offs
+  router.get('/:id/signoffs', requirePermission('documents:view'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const signRes = await db.query(
+        `SELECT s.*, sa.title as signature_title, u.email_normalized as signer_email
+         FROM document_signoffs s
+         LEFT JOIN signature_assets sa ON sa.id = s.signature_asset_id
+         LEFT JOIN users u ON u.id = s.signer_user_id
+         WHERE s.document_id = $1 AND s.company_id = $2
+         ORDER BY s.signed_at ASC`,
+        [id, companyId]
+      );
+
+      return res.status(200).json({ data: signRes.rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  return router;
+}

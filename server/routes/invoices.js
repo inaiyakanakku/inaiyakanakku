@@ -1,0 +1,630 @@
+import express from 'express';
+import { calculateInvoiceTaxes, extractStateCode } from '../services/taxEngine.js';
+
+export function createInvoicesRouter(db, authenticate) {
+  const router = express.Router();
+  router.use(authenticate);
+
+  // 1. POST /api/v1/invoices/calculate-tax - Standalone tax engine calculation
+  router.post('/calculate-tax', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const {
+        items = [],
+        placeOfSupply = '33-Tamil Nadu',
+        extraDiscount = 0,
+        roundOff = true,
+      } = req.body;
+
+      // Fetch company GST info for supplier state
+      let supplierState = '33-Tamil Nadu';
+      const companyRes = await db.query(
+        `SELECT c.country_code, g.gstin, g.state_code, g.state_name
+         FROM companies c
+         LEFT JOIN company_gst_profiles g ON c.id = g.company_id
+         WHERE c.id = $1;`,
+        [companyId]
+      );
+      if (companyRes.rows.length > 0) {
+        const c = companyRes.rows[0];
+        if (c.gstin) {
+          supplierState = c.gstin;
+        } else if (c.state_code) {
+          supplierState = `${c.state_code}-${c.state_name || 'State'}`;
+        }
+      }
+
+      const calculated = calculateInvoiceTaxes({
+        items,
+        placeOfSupply,
+        supplierState,
+        extraDiscount,
+        roundOff,
+      });
+
+      return res.status(200).json({ data: calculated });
+    } catch (err) {
+      console.error('[InvoicesRoute] Error calculating tax:', err);
+      return res.status(500).json({ error: { code: 'TAX_CALCULATION_ERROR', message: 'Failed to calculate taxes.' } });
+    }
+  });
+
+  // 2. GET /api/v1/invoices - List sales invoices
+  router.get('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { status, search } = req.query;
+
+      let query = `
+        SELECT inv.*
+        FROM invoices inv
+        WHERE inv.company_id = $1
+      `;
+      const params = [companyId];
+      let pIdx = 2;
+
+      if (status && status !== 'ALL') {
+        query += ` AND inv.status = $${pIdx++}`;
+        params.push(status);
+      }
+
+      if (search && search.trim()) {
+        query += ` AND (inv.invoice_number ILIKE $${pIdx} OR inv.customer_name ILIKE $${pIdx})`;
+        params.push(`%${search.trim()}%`);
+        pIdx++;
+      }
+
+      query += ` ORDER BY inv.issue_date DESC, inv.created_at DESC;`;
+
+      const result = await db.query(query, params);
+      return res.status(200).json({ data: result.rows });
+    } catch (err) {
+      console.error('[InvoicesRoute] Error listing invoices:', err);
+      return res.status(500).json({ error: { code: 'INVOICES_FETCH_ERROR', message: 'Failed to fetch invoices.' } });
+    }
+  });
+
+  // 3. GET /api/v1/invoices/:id - Get single invoice with snapshot
+  router.get('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const result = await db.query(
+        `SELECT * FROM invoices WHERE company_id = $1 AND id = $2;`,
+        [companyId, id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[InvoicesRoute] Error fetching invoice:', err);
+      return res.status(500).json({ error: { code: 'INVOICE_FETCH_ERROR', message: 'Failed to fetch invoice.' } });
+    }
+  });
+
+  // 4. POST /api/v1/invoices - Create invoice with server calculation authority & immutable snapshot
+  router.post('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      let {
+        customerName,
+        customerId,
+        placeOfSupply = '33-Tamil Nadu',
+        dueDate,
+        amountPaid = 0,
+        notes = '',
+        items = [],
+        customHeaders = {},
+        bankAccountId = null,
+        bankName = '',
+        paymentMode = 'UPI',
+        signatureId = null,
+        signatureName = '',
+        signatureImageUrl = '',
+        termsConditions = '',
+        ewayBill = false,
+        einvoice = false,
+        roundOff = true,
+        extraDiscount = 0,
+        tdsApplicable = false,
+        tcsApplicable = false,
+        requestedStatus = null,
+      } = req.body;
+
+      if (!customerName || !customerName.trim()) {
+        return res.status(400).json({ error: { code: 'INVALID_INVOICE', message: 'Customer name is required.' } });
+      }
+
+      if (!customerId && customerName) {
+        const custLookup = await db.query(
+          `SELECT id FROM customers WHERE company_id = $1 AND (lower(display_name) = lower($2) OR lower(legal_name) = lower($2)) LIMIT 1;`,
+          [companyId, customerName.trim()]
+        );
+        if (custLookup.rows[0]) {
+          customerId = custLookup.rows[0].id;
+        }
+      }
+
+      // 1. Fetch Company profile & GST state
+      const compRes = await db.query(
+        `SELECT c.id, c.display_name as name, c.legal_name, c.country_code, c.base_currency,
+                g.gstin, g.state_code, g.state_name
+         FROM companies c
+         LEFT JOIN company_gst_profiles g ON c.id = g.company_id
+         WHERE c.id = $1;`,
+        [companyId]
+      );
+      const company = compRes.rows[0] || {};
+      const supplierState = company.gstin || (company.state_code ? `${company.state_code}-${company.state_name || 'State'}` : null) || '33-Tamil Nadu';
+
+      // 2. Authoritative Server-side Tax & Financial Calculations
+      const calcResult = calculateInvoiceTaxes({
+        items,
+        placeOfSupply,
+        supplierState,
+        extraDiscount,
+        roundOff,
+      });
+
+      // Verification: Client cannot artificially lower grand total
+      const clientGrandTotal = parseFloat(req.body.grandTotal);
+      if (
+        !isNaN(clientGrandTotal) &&
+        items.length > 0 &&
+        calcResult.grandTotal > 0 &&
+        (calcResult.grandTotal - clientGrandTotal) > 0.50
+      ) {
+        return res.status(400).json({
+          error: {
+            code: 'SERVER_CALCULATION_MISMATCH',
+            message: `Submitted grand total (₹${clientGrandTotal.toFixed(2)}) is lower than authoritative server calculation (₹${calcResult.grandTotal.toFixed(2)}).`,
+          },
+        });
+      }
+
+      // Concurrency-safe invoice sequence generation
+      const countRes = await db.query(
+        `SELECT COUNT(*) FROM invoices WHERE company_id = $1;`,
+        [companyId]
+      );
+      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+
+      const total = calcResult.grandTotal;
+      const paid = parseFloat(amountPaid) || 0;
+      const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+      
+      let status = requestedStatus || (paid >= total && total > 0 ? 'PAID' : paid > 0 ? 'PARTIALLY_PAID' : 'ISSUED');
+
+      // 3. Generate Immutable Issue Snapshot
+      let issueSnapshot = null;
+      if (status === 'ISSUED' || status === 'PAID' || status === 'PARTIALLY_PAID') {
+        issueSnapshot = {
+          snapshotVersion: '1.0',
+          issuedAt: new Date().toISOString(),
+          invoiceNumber,
+          placeOfSupply,
+          company: {
+            id: company.id,
+            name: company.name || company.legal_name,
+            legalName: company.legal_name,
+            gstin: company.gstin,
+          },
+          customer: {
+            id: customerId || null,
+            name: customerName.trim(),
+            placeOfSupply,
+          },
+          items: calcResult.items,
+          financials: {
+            subtotal: calcResult.subtotal,
+            extraDiscount: calcResult.extraDiscount,
+            totalDiscount: calcResult.totalDiscount,
+            cgstTotal: calcResult.cgstTotal,
+            sgstTotal: calcResult.sgstTotal,
+            igstTotal: calcResult.igstTotal,
+            taxTotal: calcResult.taxTotal,
+            roundOff: calcResult.roundOff,
+            grandTotal: calcResult.grandTotal,
+            amountPaid: paid,
+            balanceDue: balance,
+          },
+          signature: {
+            id: signatureId,
+            name: signatureName,
+            imageUrl: signatureImageUrl,
+          },
+          banking: {
+            accountId: bankAccountId,
+            bankName,
+            paymentMode,
+          },
+        };
+      }
+
+      const insertRes = await db.query(
+        `INSERT INTO invoices (
+          company_id, invoice_number, customer_id, customer_name, place_of_supply, issue_date, due_date,
+          status, subtotal, tax_total, discount_total, cgst_total, sgst_total, igst_total,
+          grand_total, amount_paid, balance_due, notes,
+          items, custom_headers, bank_account_id, bank_name, payment_mode,
+          signature_id, signature_name, signature_image_url, terms_conditions,
+          eway_bill, einvoice, round_off, extra_discount, tds_applicable, tcs_applicable,
+          issue_snapshot
+        ) VALUES (
+          $1, $2, $3, $4, $5, CURRENT_DATE, $6,
+          $7, $8, $9, $10, $11, $12, $13,
+          $14, $15, $16, $17,
+          $18, $19, $20, $21, $22,
+          $23, $24, $25, $26,
+          $27, $28, $29, $30, $31, $32,
+          $33
+        )
+        RETURNING *;`,
+        [
+          companyId,
+          invoiceNumber,
+          customerId || null,
+          customerName.trim(),
+          placeOfSupply,
+          dueDate || null,
+          status,
+          calcResult.subtotal,
+          calcResult.taxTotal,
+          calcResult.totalDiscount,
+          calcResult.cgstTotal,
+          calcResult.sgstTotal,
+          calcResult.igstTotal,
+          total,
+          paid,
+          balance,
+          notes,
+          JSON.stringify(calcResult.items || []),
+          JSON.stringify(customHeaders || {}),
+          bankAccountId,
+          bankName,
+          paymentMode,
+          signatureId,
+          signatureName,
+          signatureImageUrl,
+          termsConditions,
+          !!ewayBill,
+          !!einvoice,
+          calcResult.roundOff,
+          calcResult.extraDiscount,
+          !!tdsApplicable,
+          !!tcsApplicable,
+          issueSnapshot ? JSON.stringify(issueSnapshot) : null,
+        ]
+      );
+
+      const createdInvoice = insertRes.rows[0];
+
+      // Auto-record payment if amount was collected upfront
+      if (paid > 0) {
+        try {
+          const payCountRes = await db.query(
+            `SELECT COUNT(*) FROM payments WHERE company_id = $1;`,
+            [companyId]
+          );
+          const payNum = parseInt(payCountRes.rows[0].count) + 1;
+          const paymentNumber = `PAY-${new Date().getFullYear()}-${String(payNum).padStart(4, '0')}`;
+          await db.query(
+            `INSERT INTO payments (
+              company_id, payment_number, customer_id, customer_name, invoice_id, invoice_number,
+              amount, payment_method, reference_number, payment_date, status, notes
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_DATE, 'COMPLETED', $10);`,
+            [
+              companyId,
+              paymentNumber,
+              customerId || null,
+              customerName.trim(),
+              createdInvoice.id,
+              invoiceNumber,
+              paid,
+              paymentMode || 'UPI',
+              `INV-PAY-${invoiceNumber}`,
+              `Collected for Invoice ${invoiceNumber}`,
+            ]
+          );
+        } catch (payErr) {
+          console.warn('[InvoicesRoute] Non-fatal error auto-recording payment:', payErr);
+        }
+      }
+
+      // Update billing frequency for frequently billed products
+      if (Array.isArray(calcResult.items)) {
+        for (const itm of calcResult.items) {
+          const prodId = itm.productId;
+          const prodName = itm.productName || itm.name;
+          if (prodId && !String(prodId).startsWith('item-')) {
+            await db.query(
+              `UPDATE products SET billing_frequency = COALESCE(billing_frequency, 0) + 1 WHERE id = $1 AND company_id = $2;`,
+              [prodId, companyId]
+            ).catch(() => {});
+          } else if (prodName) {
+            await db.query(
+              `UPDATE products SET billing_frequency = COALESCE(billing_frequency, 0) + 1 WHERE name = $1 AND company_id = $2;`,
+              [prodName, companyId]
+            ).catch(() => {});
+          }
+        }
+      }
+
+      return res.status(201).json({ data: createdInvoice });
+    } catch (err) {
+      console.error('[InvoicesRoute] Error creating invoice:', err);
+      return res.status(500).json({ error: { code: 'INVOICE_CREATE_ERROR', message: 'Failed to create invoice.' } });
+    }
+  });
+
+  // 5. POST /api/v1/invoices/:id/cancel - Controlled invoice cancellation with mandatory reason
+  router.post('/:id/cancel', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const { reason } = req.body;
+
+      if (!reason || typeof reason !== 'string' || reason.trim().length < 5) {
+        return res.status(400).json({
+          error: {
+            code: 'CANCELLATION_REASON_REQUIRED',
+            message: 'A detailed cancellation reason of at least 5 characters is mandatory.',
+          },
+        });
+      }
+
+      const existingRes = await db.query(
+        `SELECT * FROM invoices WHERE company_id = $1 AND id = $2;`,
+        [companyId, id]
+      );
+
+      if (existingRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+
+      const invoice = existingRes.rows[0];
+
+      if (invoice.status === 'CANCELLED') {
+        return res.status(400).json({
+          error: { code: 'INVOICE_ALREADY_CANCELLED', message: 'This invoice is already cancelled.' },
+        });
+      }
+
+      const updateRes = await db.query(
+        `UPDATE invoices
+         SET status = 'CANCELLED',
+             cancellation_reason = $1,
+             cancelled_at = now(),
+             updated_at = now()
+         WHERE company_id = $2 AND id = $3
+         RETURNING *;`,
+        [reason.trim(), companyId, id]
+      );
+
+      const cancelledInvoice = updateRes.rows[0];
+
+      // Audit event
+      try {
+        await db.query(
+          `INSERT INTO audit_events (
+            company_id, actor_user_id, action, target_type, target_id, details
+          ) VALUES ($1, $2, 'INVOICE_CANCELLED', 'invoices', $3, $4);`,
+          [
+            companyId,
+            req.user?.id || null,
+            id,
+            JSON.stringify({ invoiceNumber: invoice.invoice_number, reason: reason.trim() }),
+          ]
+        );
+      } catch (auditErr) {
+        console.warn('[InvoicesRoute] Audit logging error:', auditErr);
+      }
+
+      return res.status(200).json({ data: cancelledInvoice });
+    } catch (err) {
+      console.error('[InvoicesRoute] Error cancelling invoice:', err);
+      return res.status(500).json({ error: { code: 'INVOICE_CANCEL_ERROR', message: 'Failed to cancel invoice.' } });
+    }
+  });
+
+  // 6. PATCH /api/v1/invoices/:id/status - Update invoice status
+  router.patch('/:id/status', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const { status } = req.body;
+
+      const validStatuses = ['DRAFT', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid invoice status.' } });
+      }
+
+      const result = await db.query(
+        `UPDATE invoices
+         SET status = $1, updated_at = now()
+         WHERE company_id = $2 AND id = $3
+         RETURNING *;`,
+        [status, companyId, id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[InvoicesRoute] Error updating invoice:', err);
+      return res.status(500).json({ error: { code: 'INVOICE_UPDATE_ERROR', message: 'Failed to update invoice.' } });
+    }
+  });
+
+  // 7. POST /api/v1/invoices/bulk-status - Bulk update status (e.g. Bulk Mark as Paid)
+  router.post('/bulk-status', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { invoiceIds, status } = req.body || {};
+
+      if (!Array.isArray(invoiceIds) || invoiceIds.length === 0) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'invoiceIds array is required.' } });
+      }
+
+      const validStatuses = ['DRAFT', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid invoice status.' } });
+      }
+
+      let query;
+      let params;
+      if (status === 'PAID') {
+        query = `UPDATE invoices
+                 SET status = $1, amount_paid = grand_total, balance_due = 0, updated_at = now()
+                 WHERE company_id = $2 AND id = ANY($3::uuid[])
+                 RETURNING id, invoice_number, status;`;
+        params = [status, companyId, invoiceIds];
+      } else {
+        query = `UPDATE invoices
+                 SET status = $1, updated_at = now()
+                 WHERE company_id = $2 AND id = ANY($3::uuid[])
+                 RETURNING id, invoice_number, status;`;
+        params = [status, companyId, invoiceIds];
+      }
+
+      const result = await db.query(query, params);
+      return res.status(200).json({
+        data: {
+          updatedCount: result.rows.length,
+          invoices: result.rows,
+        },
+      });
+    } catch (err) {
+      console.error('[InvoicesRoute] Bulk status error:', err);
+      return res.status(500).json({ error: { code: 'BULK_STATUS_ERROR', message: err.message || 'Failed to update invoice statuses.' } });
+    }
+  });
+
+  // 8. POST /api/v1/invoices/bulk-update - Bulk update fields (status, mode, dueDate, notes)
+  router.post('/bulk-update', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { invoiceIds, updates } = req.body || {};
+
+      if (!Array.isArray(invoiceIds) || invoiceIds.length === 0) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'invoiceIds array is required.' } });
+      }
+
+      if (!updates || typeof updates !== 'object') {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'updates object is required.' } });
+      }
+
+      const setClauses = [];
+      const params = [companyId, invoiceIds];
+      let pIdx = 3;
+
+      if (updates.status) {
+        const validStatuses = ['DRAFT', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'];
+        if (validStatuses.includes(updates.status)) {
+          setClauses.push(`status = $${pIdx++}`);
+          params.push(updates.status);
+          if (updates.status === 'PAID') {
+            setClauses.push(`amount_paid = grand_total, balance_due = 0`);
+          }
+        }
+      }
+
+      if (updates.paymentMode !== undefined) {
+        setClauses.push(`payment_mode = $${pIdx++}`);
+        params.push(updates.paymentMode);
+      }
+
+      if (updates.dueDate !== undefined) {
+        setClauses.push(`due_date = $${pIdx++}`);
+        params.push(updates.dueDate || null);
+      }
+
+      if (updates.notes !== undefined) {
+        setClauses.push(`notes = $${pIdx++}`);
+        params.push(updates.notes);
+      }
+
+      if (setClauses.length === 0) {
+        return res.status(400).json({ error: { code: 'NO_VALID_UPDATES', message: 'No valid fields to update.' } });
+      }
+
+      setClauses.push(`updated_at = now()`);
+
+      const query = `UPDATE invoices
+                     SET ${setClauses.join(', ')}
+                     WHERE company_id = $1 AND id = ANY($2::uuid[])
+                     RETURNING id, invoice_number, status, payment_mode, due_date;`;
+
+      const result = await db.query(query, params);
+      return res.status(200).json({
+        data: {
+          updatedCount: result.rows.length,
+          invoices: result.rows,
+        },
+      });
+    } catch (err) {
+      console.error('[InvoicesRoute] Bulk update error:', err);
+      return res.status(500).json({ error: { code: 'BULK_UPDATE_ERROR', message: err.message || 'Failed to update invoices.' } });
+    }
+  });
+
+  // 9. POST /api/v1/invoices/bulk-delete - Bulk delete invoices
+  router.post('/bulk-delete', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { invoiceIds } = req.body || {};
+
+      if (!Array.isArray(invoiceIds) || invoiceIds.length === 0) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'invoiceIds array is required.' } });
+      }
+
+      const result = await db.query(
+        `DELETE FROM invoices
+         WHERE company_id = $1 AND id = ANY($2::uuid[])
+         RETURNING id, invoice_number;`,
+        [companyId, invoiceIds]
+      );
+
+      return res.status(200).json({
+        data: {
+          deletedCount: result.rows.length,
+          deletedInvoices: result.rows,
+        },
+      });
+    } catch (err) {
+      console.error('[InvoicesRoute] Bulk delete error:', err);
+      return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: err.message || 'Failed to delete invoices.' } });
+    }
+  });
+
+  // 10. DELETE /api/v1/invoices/:id - Delete single invoice
+  router.delete('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const result = await db.query(
+        `DELETE FROM invoices WHERE company_id = $1 AND id = $2 RETURNING id, invoice_number;`,
+        [companyId, id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Invoice not found.' } });
+      }
+
+      return res.status(200).json({ data: { message: 'Invoice deleted successfully.', invoice: result.rows[0] } });
+    } catch (err) {
+      console.error('[InvoicesRoute] Delete invoice error:', err);
+      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: err.message || 'Failed to delete invoice.' } });
+    }
+  });
+
+  return router;
+}

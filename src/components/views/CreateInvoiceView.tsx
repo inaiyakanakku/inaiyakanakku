@@ -1,0 +1,2716 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  ArrowLeft,
+  Search,
+  Plus,
+  Trash2,
+  Calendar,
+  Check,
+  ChevronDown,
+  X,
+  Building,
+  User,
+  CreditCard,
+  FileText,
+  DollarSign,
+  Printer,
+  Sparkles,
+  Tag,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  Layers,
+  ShoppingBag,
+  Sliders,
+  Settings,
+  HelpCircle,
+  ShieldCheck,
+  PenTool,
+  ExternalLink,
+  Edit2,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Textarea } from '@/components/ui/textarea';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/components/common/AddressFieldsGroup';
+import { InlineError } from '@/components/ui/inline-error';
+import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
+import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
+
+export interface InvoiceItem {
+  id: string;
+  productId?: string;
+  productName: string;
+  description?: string;
+  hsnSac?: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  taxPercent: number;
+  discountPercent: number;
+  stock?: number;
+  total: number;
+}
+
+interface CreateInvoiceViewProps {
+  token: string;
+  companyId: string;
+  companyName: string;
+  baseCurrency?: string;
+  isGstRegistered?: boolean;
+  onBack: () => void;
+  onCreated: (invoice: any) => void;
+}
+
+export function CreateInvoiceView({
+  token,
+  companyId,
+  companyName,
+  baseCurrency = '₹',
+  isGstRegistered,
+  onBack,
+  onCreated,
+}: CreateInvoiceViewProps) {
+  const [isRegisteredGst, setIsRegisteredGst] = useState<boolean>(isGstRegistered ?? true);
+
+  useEffect(() => {
+    if (isGstRegistered !== undefined) {
+      setIsRegisteredGst(isGstRegistered);
+      return;
+    }
+    const checkGstProfile = async () => {
+      try {
+        const res = await fetch(`/api/v1/companies/${companyId}/gst-profile`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const json = await res.json();
+          setIsRegisteredGst(json.data?.registration_type !== 'UNREGISTERED');
+        }
+      } catch (err) {
+        console.warn('[CreateInvoiceView] GST profile check failed:', err);
+      }
+    };
+    checkGstProfile();
+  }, [companyId, token, isGstRegistered]);
+
+  // Master lists
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [accounts, setAccounts] = useState<any[]>([]);
+  const [signatures, setSignatures] = useState<any[]>([]);
+  const [loadingInitial, setLoadingInitial] = useState(true);
+
+  // Invoice header states
+  const [invoiceType, setInvoiceType] = useState<'Regular' | 'Bill of Supply' | 'Export'>('Regular');
+  const [invoiceNumberSequence, setInvoiceNumberSequence] = useState('1');
+  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [dueDate, setDueDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    return d.toISOString().split('T')[0];
+  });
+  const [salesPerson, setSalesPerson] = useState('Anand Kumar');
+  const [salesPersonsList, setSalesPersonsList] = useState<any[]>([]);
+  const [quickAddSalesPersonOpen, setQuickAddSalesPersonOpen] = useState(false);
+  const [quickRepName, setQuickRepName] = useState('');
+  const [quickRepCode, setQuickRepCode] = useState('');
+  const [reference, setReference] = useState('');
+  const [placeOfSupply, setPlaceOfSupply] = useState('33-Tamil Nadu');
+
+  // Selected customer
+  const [selectedCustomer, setSelectedCustomer] = useState<any>(null);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState('');
+  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+
+  // Custom headers
+  const [customHeaders, setCustomHeaders] = useState<Record<string, string>>({});
+  const [activeHeaderKeys, setActiveHeaderKeys] = useState<string[]>([]);
+  const availableHeaderOptions = [
+    'Vehicle No',
+    'PO Number',
+    'Challan No.',
+    'Delivery Date',
+    'Sales Person',
+    'Dispatch Number',
+  ];
+
+  // Line items
+  const [items, setItems] = useState<InvoiceItem[]>([]);
+  const [productSearchQuery, setProductSearchQuery] = useState('');
+  const [productDropdownOpen, setProductDropdownOpen] = useState(false);
+  const [quickQty, setQuickQty] = useState(1);
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [bulkDiscount, setBulkDiscount] = useState<number | ''>('');
+
+  // Notes & terms
+  const [notes, setNotes] = useState('Thank you for your business. Please make payments via UPI or direct bank transfer.');
+  const [notesOpen, setNotesOpen] = useState(true);
+  const [terms, setTerms] = useState('1. Goods once sold will not be taken back.\n2. Interest @ 18% p.a. will be charged for overdue payments.');
+  const [termsOpen, setTermsOpen] = useState(false);
+  const [ewayBill, setEwayBill] = useState(false);
+  const [einvoice, setEinvoice] = useState(false);
+
+  // Summary, taxes, charges
+  const [extraDiscount, setExtraDiscount] = useState<number>(0);
+  const [roundOff, setRoundOff] = useState(true);
+  const [tdsApplicable, setTdsApplicable] = useState(false);
+  const [tcsApplicable, setTcsApplicable] = useState(false);
+
+  // Banking & Settlement
+  const [selectedBankId, setSelectedBankId] = useState<string>('');
+  const [markFullyPaid, setMarkFullyPaid] = useState(false);
+  const [paymentAmount, setPaymentAmount] = useState<number>(0);
+  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [paymentMode, setPaymentMode] = useState('UPI');
+  const [paymentNotes, setPaymentNotes] = useState('');
+
+  // Signatures
+  const [selectedSignatureId, setSelectedSignatureId] = useState<string>('');
+
+  // Slide-over drawers
+  const [customerDrawerOpen, setCustomerDrawerOpen] = useState(false);
+  const [newCustomerForm, setNewCustomerForm] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    customerType: 'RETAIL',
+    gstin: '',
+    companyName: '',
+    billingAddress: '',
+  });
+
+  const initialDrawerAddress: AddressData = {
+    line1: '',
+    line2: '',
+    line3: '',
+    line4: '',
+    line5: '',
+    pincode: '',
+    city: '',
+    state: '',
+  };
+
+  const [newCustomerBillingAddr, setNewCustomerBillingAddr] = useState<AddressData>(initialDrawerAddress);
+  const [newCustomerShippingAddr, setNewCustomerShippingAddr] = useState<AddressData>(initialDrawerAddress);
+  const [newCustomerSameAsBilling, setNewCustomerSameAsBilling] = useState(true);
+
+  const [productDrawerOpen, setProductDrawerOpen] = useState(false);
+  const [newItemForm, setNewItemForm] = useState({
+    itemType: 'Product',
+    name: '',
+    sellingPrice: '',
+    taxPercent: '0',
+    unit: 'BOX',
+    hsnSac: '1904',
+    purchasePrice: '',
+    category: 'Sweets & Snacks',
+  });
+
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [newCustomerErrors, setNewCustomerErrors] = useState<Record<string, string>>({});
+  const [newItemErrors, setNewItemErrors] = useState<Record<string, string>>({});
+  const [editProductErrors, setEditProductErrors] = useState<Record<string, string>>({});
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    setErrorMessage(null);
+  };
+
+  const clearNewCustomerError = (field: string) => {
+    setNewCustomerErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const clearNewItemError = (field: string) => {
+    setNewItemErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const clearEditProductError = (field: string) => {
+    setEditProductErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  // Inline quickview & Right panel product update drawer
+  const [quickViewItemIndex, setQuickViewItemIndex] = useState<number | null>(null);
+  const [quickViewCoords, setQuickViewCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const [productQuickViewLayout, setProductQuickViewLayout] = useState<{ fields?: any[]; name?: string } | null>(null);
+  const [productEditDrawerOpen, setProductEditDrawerOpen] = useState(false);
+  const [editingTargetItemIndex, setEditingTargetItemIndex] = useState<number | null>(null);
+  const [editProductForm, setEditProductForm] = useState({
+    id: '',
+    name: '',
+    sellingPrice: '',
+    taxPercent: '5',
+    unit: 'BOX',
+    hsnSac: '1904',
+    sku: '',
+    imageUrl: '',
+    category: 'Sweets & Snacks',
+    description: '',
+  });
+  const [initialProductForm, setInitialProductForm] = useState<any>(null);
+  const [updatingProduct, setUpdatingProduct] = useState(false);
+  const [successToastMessage, setSuccessToastMessage] = useState<string | null>(null);
+
+  const isProductEditDirty = initialProductForm && (
+    editProductForm.name !== initialProductForm.name ||
+    editProductForm.sellingPrice !== initialProductForm.sellingPrice ||
+    editProductForm.taxPercent !== initialProductForm.taxPercent ||
+    editProductForm.unit !== initialProductForm.unit ||
+    editProductForm.hsnSac !== initialProductForm.hsnSac ||
+    editProductForm.sku !== initialProductForm.sku ||
+    editProductForm.imageUrl !== initialProductForm.imageUrl ||
+    editProductForm.category !== initialProductForm.category ||
+    editProductForm.description !== initialProductForm.description
+  );
+
+  // 1. Fetch initial data (customers, products, bank accounts, signatures)
+  useEffect(() => {
+    async function fetchMasterData() {
+      setLoadingInitial(true);
+      try {
+        const headers = { Authorization: `Bearer ${token}` };
+
+        // 1. Fetch company settings for default customer mode (EMPTY vs COUNTER_LOGIN)
+        let defaultCustMode = 'EMPTY';
+        try {
+          const settingsRes = await fetch(`/api/v1/companies/${companyId}/settings`, { headers });
+          if (settingsRes.ok) {
+            const settingsData = await settingsRes.json();
+            defaultCustMode = settingsData.data?.default_customer_mode || 'EMPTY';
+          }
+        } catch (sErr) {
+          console.warn('Failed to fetch company settings, defaulting to EMPTY:', sErr);
+        }
+
+        // 2. Fetch customers
+        const custRes = await fetch('/api/v1/customers', { headers });
+        if (custRes.ok) {
+          const custData = await custRes.json();
+          const customerList = custData.data || [];
+          setCustomers(customerList);
+
+          if (defaultCustMode === 'COUNTER_LOGIN') {
+            try {
+              const meRes = await fetch('/api/v1/me', { headers });
+              if (meRes.ok) {
+                const meData = await meRes.json();
+                const userName = meData.data?.user?.full_name || meData.data?.user?.email || 'Counter Cashier';
+                const userEmail = meData.data?.user?.email || '';
+                let match = customerList.find(
+                  (c: any) =>
+                    c.display_name?.toLowerCase() === userName.toLowerCase() ||
+                    (userEmail && c.email?.toLowerCase() === userEmail.toLowerCase())
+                );
+                if (!match) {
+                  match = {
+                    id: `counter-${meData.data?.user?.id || Date.now()}`,
+                    display_name: `${userName} (Counter)`,
+                    customer_type: 'RETAIL',
+                    phone: '',
+                    email: userEmail,
+                    billing_address: 'In-Store Counter Billing',
+                  };
+                }
+                setSelectedCustomer(match);
+              }
+            } catch (_) {
+              setSelectedCustomer(null);
+            }
+          } else {
+            // Default customer is strictly EMPTY
+            setSelectedCustomer(null);
+          }
+        }
+
+        // 3. Fetch products ordered by frequent billing
+        const prodRes = await fetch('/api/v1/products?frequent=true', { headers });
+
+        // Fetch dynamic QUICK_VIEW layout for PRODUCTS from layout engine
+        try {
+          const layoutRes = await fetch('/api/v1/layouts?entityType=PRODUCTS&layoutType=QUICK_VIEW', { headers });
+          if (layoutRes.ok) {
+            const layoutJson = await layoutRes.json();
+            if (layoutJson.data) {
+              setProductQuickViewLayout(layoutJson.data);
+            }
+          }
+        } catch (_) {
+          // Fallback to standard defaults handled in getProductQuickViewFields
+        }
+        if (prodRes.ok) {
+          const prodData = await prodRes.json();
+          const rawProds = prodData.data || [];
+          const normalized = rawProds.map((p: any) => ({
+            ...p,
+            product_name: p.name || p.product_name || 'Ragi Laddu',
+            hsn_code: p.hsn_sac || p.hsn_code || '1904',
+            unit_of_measure: p.unit_label || p.unit_of_measure || 'BOX',
+            selling_price: Number(p.unit_rate || p.per_kg_rate || p.selling_price || 165),
+            billing_frequency: Number(p.billing_frequency || 0),
+          }));
+          setProducts(normalized);
+          // Default initial items
+          if (normalized.length > 0) {
+            const first = normalized[0];
+            setItems([
+              {
+                id: 'item-1',
+                productId: first.id,
+                productName: first.product_name,
+                description: '',
+                hsnSac: first.hsn_code,
+                quantity: 2,
+                unit: first.unit_of_measure,
+                unitPrice: first.selling_price,
+                taxPercent: Number(first.tax_rate || 0),
+                discountPercent: 0,
+                stock: 82,
+                total: 2 * first.selling_price,
+              },
+            ]);
+          }
+        }
+
+        // Fetch accounts for banking
+        const accRes = await fetch('/api/v1/accounts', { headers });
+        if (accRes.ok) {
+          const accData = await accRes.json();
+          const bankAccounts = (accData.data || []).filter(
+            (a: any) => a.account_type === 'ASSET' && (a.classification === 'BANK' || a.classification === 'CASH')
+          );
+          setAccounts(bankAccounts.length > 0 ? bankAccounts : accData.data || []);
+          if (bankAccounts.length > 0) {
+            setSelectedBankId(bankAccounts[0].id);
+          }
+        }
+
+        // Fetch signatures
+        const sigRes = await fetch('/api/v1/signatures', { headers });
+        if (sigRes.ok) {
+          const sigData = await sigRes.json();
+          setSignatures(sigData.data || []);
+          if (sigData.data && sigData.data.length > 0) {
+            setSelectedSignatureId(sigData.data[0].id);
+          }
+        }
+
+        // Fetch sales persons from settings
+        const spRes = await fetch('/api/v1/sales-persons?activeOnly=true', { headers });
+        if (spRes.ok) {
+          const spData = await spRes.json();
+          const sps = spData.data || [];
+          setSalesPersonsList(sps);
+          const defaultSp = sps.find((s: any) => s.is_default);
+          if (defaultSp) {
+            setSalesPerson(defaultSp.name);
+          } else if (sps.length > 0) {
+            setSalesPerson(sps[0].name);
+          }
+        }
+      } catch (err) {
+        console.error('Error fetching invoice master data:', err);
+      } finally {
+        setLoadingInitial(false);
+      }
+    }
+    fetchMasterData();
+  }, [token, companyId]);
+
+  const handleQuickAddSalesPerson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickRepName.trim()) return;
+    try {
+      const res = await fetch('/api/v1/sales-persons', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: quickRepName.trim(),
+          code: quickRepCode.trim() || null,
+          isActive: true,
+          isDefault: salesPersonsList.length === 0,
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const newSp = json.data;
+        setSalesPersonsList((prev) => [...prev, newSp]);
+        setSalesPerson(newSp.name);
+        setQuickAddSalesPersonOpen(false);
+        setQuickRepName('');
+        setQuickRepCode('');
+      }
+    } catch (err) {
+      console.error('Failed to quick add sales person:', err);
+    }
+  };
+
+  // Recalculate item total when item fields change
+  const updateItem = (index: number, updates: Partial<InvoiceItem>) => {
+    setItems((prev) => {
+      const copy = [...prev];
+      const item = { ...copy[index], ...updates };
+      const sub = item.quantity * item.unitPrice;
+      const discount = sub * (item.discountPercent / 100);
+      item.total = Math.max(0, sub - discount);
+      copy[index] = item;
+      return copy;
+    });
+  };
+
+  const handleBulkDiscountChange = (valStr: string) => {
+    if (valStr === '') {
+      setBulkDiscount('');
+      return;
+    }
+    const val = Math.min(100, Math.max(0, parseFloat(valStr) || 0));
+    setBulkDiscount(val);
+    setItems((prev) =>
+      prev.map((it) => {
+        const sub = it.quantity * it.unitPrice;
+        const discount = sub * (val / 100);
+        return {
+          ...it,
+          discountPercent: val,
+          total: Math.max(0, sub - discount),
+        };
+      })
+    );
+  };
+
+  const applyBulkDiscountToAll = (valToApply: number | '') => {
+    const val = valToApply === '' ? 0 : Math.min(100, Math.max(0, Number(valToApply) || 0));
+    setItems((prev) =>
+      prev.map((it) => {
+        const sub = it.quantity * it.unitPrice;
+        const discount = sub * (val / 100);
+        return {
+          ...it,
+          discountPercent: val,
+          total: Math.max(0, sub - discount),
+        };
+      })
+    );
+  };
+
+  const removeItem = (index: number) => {
+    setItems((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const addItemFromProduct = (prod: any) => {
+    const productName = prod.product_name || prod.name || 'Product Item';
+    const unitPrice = Number(prod.selling_price || prod.unit_rate || prod.per_kg_rate || 0);
+    const qty = quickQty > 0 ? quickQty : 1;
+    const initialDiscount = bulkDiscount !== '' && Number(bulkDiscount) > 0 ? Number(bulkDiscount) : 0;
+    const sub = qty * unitPrice;
+    const discount = sub * (initialDiscount / 100);
+    const newItem: InvoiceItem = {
+      id: `item-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      productId: prod.id,
+      productName,
+      description: prod.description || '',
+      hsnSac: prod.hsn_code || prod.hsn_sac || '1904',
+      quantity: qty,
+      unit: prod.unit_of_measure || prod.unit_label || 'BOX',
+      unitPrice,
+      taxPercent: Number(prod.tax_rate || 0),
+      discountPercent: initialDiscount,
+      stock: prod.stock || 82,
+      total: Math.max(0, sub - discount),
+    };
+    setItems((prev) => [...prev, newItem]);
+    clearFieldError('items');
+    setProductSearchQuery('');
+    setProductDropdownOpen(false);
+  };
+
+  // Calculations
+  const isInterState = !placeOfSupply.startsWith('33');
+  const taxableAmount = items.reduce((sum, item) => sum + item.total, 0);
+  const taxTotal = items.reduce((sum, item) => sum + (item.total * (item.taxPercent / 100)), 0);
+  const rawTotal = Math.max(0, taxableAmount + taxTotal - Number(extraDiscount || 0));
+  const roundedTotal = roundOff ? Math.round(rawTotal) : rawTotal;
+  const roundOffAmount = roundOff ? Number((roundedTotal - rawTotal).toFixed(2)) : 0;
+
+  // Sync payment amount when markFullyPaid toggles
+  useEffect(() => {
+    if (markFullyPaid) {
+      setPaymentAmount(roundedTotal);
+    }
+  }, [markFullyPaid, roundedTotal]);
+
+  // Toggle custom header chip
+  const toggleHeaderKey = (key: string) => {
+    if (activeHeaderKeys.includes(key)) {
+      setActiveHeaderKeys(activeHeaderKeys.filter((k) => k !== key));
+      const copy = { ...customHeaders };
+      delete copy[key];
+      setCustomHeaders(copy);
+    } else {
+      setActiveHeaderKeys([...activeHeaderKeys, key]);
+    }
+  };
+
+  // Set current counter login person as customer
+  const handleSetCounterLoginCustomer = async () => {
+    try {
+      const meRes = await fetch('/api/v1/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        const userName = meData.data?.user?.full_name || meData.data?.user?.email || 'Counter Cashier';
+        const userEmail = meData.data?.user?.email || '';
+        let match = customers.find(
+          (c: any) =>
+            c.display_name?.toLowerCase() === userName.toLowerCase() ||
+            (userEmail && c.email?.toLowerCase() === userEmail.toLowerCase())
+        );
+        if (!match) {
+          match = {
+            id: `counter-${meData.data?.user?.id || Date.now()}`,
+            display_name: `${userName} (Counter)`,
+            customer_type: 'RETAIL',
+            phone: '',
+            email: userEmail,
+            billing_address: 'In-Store Counter Billing',
+          };
+        }
+        setSelectedCustomer(match);
+      }
+    } catch (err) {
+      console.warn('Failed to set counter login customer:', err);
+    }
+  };
+
+  // Handle Save Customer from Drawer
+  const handleCreateCustomerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!newCustomerForm.name.trim()) {
+      errs.name = 'Customer name is required.';
+    }
+    if (newCustomerForm.email && !newCustomerForm.email.includes('@')) {
+      errs.email = 'Please enter a valid email address.';
+    }
+    if (newCustomerForm.gstin && newCustomerForm.gstin.trim().length !== 15) {
+      errs.gstin = 'GSTIN must be exactly 15 characters.';
+    }
+    if (Object.keys(errs).length > 0) {
+      setNewCustomerErrors(errs);
+      return;
+    }
+    try {
+      const effectiveShippingAddr = newCustomerSameAsBilling ? newCustomerBillingAddr : newCustomerShippingAddr;
+      const formattedBilling = formatAddressToString(newCustomerBillingAddr);
+      const formattedShipping = formatAddressToString(effectiveShippingAddr);
+
+      const res = await fetch('/api/v1/customers', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          displayName: newCustomerForm.name,
+          phone: newCustomerForm.phone,
+          email: newCustomerForm.email,
+          customerType: newCustomerForm.customerType,
+          gstin: newCustomerForm.gstin,
+          legalName: newCustomerForm.companyName || newCustomerForm.name,
+          billingAddress: formattedBilling,
+          shippingAddress: formattedShipping,
+          billingAddressLine1: newCustomerBillingAddr.line1,
+          billingAddressLine2: newCustomerBillingAddr.line2,
+          billingAddressLine3: newCustomerBillingAddr.line3 || '',
+          billingAddressLine4: newCustomerBillingAddr.line4 || '',
+          billingAddressLine5: newCustomerBillingAddr.line5 || '',
+          billingPincode: newCustomerBillingAddr.pincode,
+          billingCity: newCustomerBillingAddr.city,
+          billingState: newCustomerBillingAddr.state,
+          shippingAddressLine1: effectiveShippingAddr.line1,
+          shippingAddressLine2: effectiveShippingAddr.line2,
+          shippingAddressLine3: effectiveShippingAddr.line3 || '',
+          shippingAddressLine4: effectiveShippingAddr.line4 || '',
+          shippingAddressLine5: effectiveShippingAddr.line5 || '',
+          shippingPincode: effectiveShippingAddr.pincode,
+          shippingCity: effectiveShippingAddr.city,
+          shippingState: effectiveShippingAddr.state,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.data) {
+        setCustomers((prev) => [data.data, ...prev]);
+        setSelectedCustomer(data.data);
+        setCustomerDrawerOpen(false);
+        setNewCustomerForm({
+          name: '',
+          phone: '',
+          email: '',
+          customerType: 'RETAIL',
+          gstin: '',
+          companyName: '',
+          billingAddress: '',
+        });
+        setNewCustomerBillingAddr(initialDrawerAddress);
+        setNewCustomerShippingAddr(initialDrawerAddress);
+        setNewCustomerSameAsBilling(true);
+      }
+    } catch (err) {
+      console.error('Error creating customer:', err);
+    }
+  };
+
+  // Handle Save Item from Drawer
+  const handleCreateProductSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!newItemForm.name.trim()) {
+      errs.name = 'Item name is required.';
+    }
+    if (!newItemForm.sellingPrice || (parseFloat(newItemForm.sellingPrice) || 0) <= 0) {
+      errs.sellingPrice = 'Selling price is required and must be greater than 0.';
+    }
+    if (Object.keys(errs).length > 0) {
+      setNewItemErrors(errs);
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/products', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          productName: newItemForm.name,
+          sellingPrice: parseFloat(newItemForm.sellingPrice) || 0,
+          taxRate: parseFloat(newItemForm.taxPercent) || 0,
+          unitOfMeasure: newItemForm.unit,
+          hsnCode: newItemForm.hsnSac,
+          purchasePrice: parseFloat(newItemForm.purchasePrice) || 0,
+          category: newItemForm.category,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.data) {
+        setProducts((prev) => [data.data, ...prev]);
+        addItemFromProduct(data.data);
+        setProductDrawerOpen(false);
+        setNewItemForm({
+          itemType: 'Product',
+          name: '',
+          sellingPrice: '',
+          taxPercent: '0',
+          unit: 'BOX',
+          hsnSac: '1904',
+          purchasePrice: '',
+          category: 'Sweets & Snacks',
+        });
+      }
+    } catch (err) {
+      console.error('Error creating product:', err);
+    }
+  };
+
+  // Toggle floating quickview for line item (positioned on top without expanding UI)
+  const handleToggleInlineQuickView = (idx: number, e?: React.MouseEvent) => {
+    if (quickViewItemIndex === idx) {
+      setQuickViewItemIndex(null);
+      return;
+    }
+    if (e && typeof window !== 'undefined') {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverWidth = 360;
+      const popoverHeight = 280;
+      let left = rect.left;
+      if (left + popoverWidth > window.innerWidth - 16) {
+        left = window.innerWidth - popoverWidth - 16;
+      }
+      left = Math.max(16, left);
+
+      let top = rect.bottom + 6;
+      if (top + popoverHeight > window.innerHeight - 16) {
+        top = Math.max(16, rect.top - popoverHeight - 6);
+      }
+      setQuickViewCoords({ top, left });
+    }
+    setQuickViewItemIndex(idx);
+  };
+
+  // Resolve product fields according to dynamic QUICK_VIEW layout option (field label and value one after another)
+  const getProductQuickViewFields = (item: InvoiceItem) => {
+    const matchedProd = products.find(
+      (p) => p.id === item.productId || (p.product_name || p.name) === item.productName
+    );
+
+    // If dynamic layout is loaded from settings, render according to configured visible fields & order
+    if (productQuickViewLayout?.fields && Array.isArray(productQuickViewLayout.fields)) {
+      const visibleFields = productQuickViewLayout.fields
+        .filter((f: any) => f.visible !== false)
+        .sort((a: any, b: any) => (a.order || 0) - (b.order || 0));
+
+      if (visibleFields.length > 0) {
+        return visibleFields.map((f: any) => {
+          let val = '—';
+          switch (f.key) {
+            case 'name':
+            case 'product_name':
+              val = item.productName || matchedProd?.product_name || matchedProd?.name || '—';
+              break;
+            case 'sku':
+              val = matchedProd?.sku || '—';
+              break;
+            case 'hsn_sac':
+            case 'hsn_code':
+              val = item.hsnSac || matchedProd?.hsn_sac || matchedProd?.hsn_code || '1904';
+              break;
+            case 'selling_price':
+            case 'unit_price':
+              val = `${baseCurrency}${Number(item.unitPrice ?? matchedProd?.selling_price ?? 0).toFixed(2)}`;
+              break;
+            case 'purchase_price':
+              val = matchedProd?.purchase_price ? `${baseCurrency}${Number(matchedProd.purchase_price).toFixed(2)}` : '—';
+              break;
+            case 'tax_rate_percent':
+            case 'tax_rate':
+              val = `${item.taxPercent ?? matchedProd?.tax_rate ?? 0}%`;
+              break;
+            case 'unit_of_measure':
+            case 'unit':
+              val = item.unit || matchedProd?.unit_of_measure || matchedProd?.unit_label || 'BOX';
+              break;
+            case 'current_stock':
+            case 'stock':
+              val = `${item.stock ?? matchedProd?.current_stock ?? 82} ${item.unit || matchedProd?.unit_of_measure || 'BOX'}`;
+              break;
+            case 'description':
+              val = item.description || matchedProd?.description || '—';
+              break;
+            case 'category':
+            case 'category_name':
+              val = matchedProd?.category_name || matchedProd?.category || '—';
+              break;
+            default:
+              val = String(matchedProd?.[f.key] ?? (item as any)[f.key] ?? '—');
+          }
+          return {
+            key: f.key,
+            label: f.label || f.key,
+            value: val,
+          };
+        }).filter((f) => isRegisteredGst || (f.key !== 'tax_rate_percent' && f.key !== 'tax_rate' && f.key !== 'hsn_sac' && f.key !== 'hsn_code'));
+      }
+    }
+
+    // Standard fallback fields in one-after-another list format
+    const fallbackFields: Array<{ key: string; label: string; value: React.ReactNode }> = [
+      {
+        key: 'name',
+        label: 'Product Name',
+        value: item.productName || matchedProd?.product_name || matchedProd?.name || '—',
+      },
+      {
+        key: 'selling_price',
+        label: 'Unit Price',
+        value: `${baseCurrency}${Number(item.unitPrice ?? matchedProd?.selling_price ?? 0).toFixed(2)}`,
+      },
+      ...(isRegisteredGst ? [{
+        key: 'tax_rate_percent',
+        label: 'GST Rate',
+        value: `${item.taxPercent ?? matchedProd?.tax_rate ?? 0}%`,
+      }] : []),
+      {
+        key: 'current_stock',
+        label: 'Stock & Unit',
+        value: `${item.stock ?? matchedProd?.current_stock ?? 82} ${item.unit || matchedProd?.unit_of_measure || 'BOX'}`,
+      },
+      ...(isRegisteredGst ? [{
+        key: 'hsn_sac',
+        label: 'HSN / SAC',
+        value: item.hsnSac || matchedProd?.hsn_sac || matchedProd?.hsn_code || '1904',
+      }] : []),
+      ...(matchedProd?.sku ? [{ key: 'sku', label: 'SKU / Barcode', value: matchedProd.sku }] : []),
+      ...(item.description || matchedProd?.description
+        ? [{ key: 'description', label: 'Description', value: item.description || matchedProd?.description }]
+        : []),
+    ];
+
+    return fallbackFields;
+  };
+
+  // Open right panel product update drawer
+  const handleOpenProductEditDrawer = (item: InvoiceItem, index: number) => {
+    const matchedProd = products.find(
+      (p) => p.id === item.productId || (p.product_name || p.name) === item.productName
+    );
+
+    const initialProdData = {
+      id: matchedProd?.id || item.productId || '',
+      name: item.productName || matchedProd?.product_name || matchedProd?.name || '',
+      sellingPrice: String(matchedProd?.selling_price ?? matchedProd?.unit_rate ?? item.unitPrice ?? 0),
+      taxPercent: String(matchedProd?.tax_rate ?? item.taxPercent ?? 0),
+      unit: item.unit || matchedProd?.unit_of_measure || matchedProd?.unit_label || 'BOX',
+      hsnSac: item.hsnSac || matchedProd?.hsn_sac || matchedProd?.hsn_code || '1904',
+      sku: matchedProd?.sku || '',
+      imageUrl: matchedProd?.image_url || '',
+      category: matchedProd?.category_name || matchedProd?.category || 'Sweets & Snacks',
+      description: item.description || matchedProd?.description || '',
+    };
+    setEditProductForm(initialProdData);
+    setInitialProductForm(initialProdData);
+    setEditingTargetItemIndex(index);
+    setQuickViewItemIndex(null); // close inline quickview
+    setProductEditDrawerOpen(true); // open right drawer
+  };
+
+  // Save product master update and sync with invoice line item & show confirmation
+  const handleSaveProductMasterUpdate = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!editProductForm.name.trim()) {
+      errs.name = 'Product name is required.';
+    }
+    if (!editProductForm.sellingPrice || (parseFloat(String(editProductForm.sellingPrice)) || 0) <= 0) {
+      errs.sellingPrice = 'Selling price is required and must be greater than 0.';
+    }
+    if (Object.keys(errs).length > 0) {
+      setEditProductErrors(errs);
+      return;
+    }
+
+    setUpdatingProduct(true);
+    const prodId = editProductForm.id;
+    const newName = editProductForm.name.trim();
+    const newPrice = parseFloat(String(editProductForm.sellingPrice)) || 0;
+    const newTax = parseFloat(String(editProductForm.taxPercent)) || 0;
+    const newUnit = editProductForm.unit || 'BOX';
+    const newHsn = editProductForm.hsnSac || '1904';
+    const newSku = editProductForm.sku || '';
+    const newCategory = editProductForm.category || 'Sweets & Snacks';
+    const newDesc = editProductForm.description || '';
+
+    try {
+      if (prodId && !prodId.startsWith('item-') && !prodId.startsWith('temp-')) {
+        const res = await fetch(`/api/v1/products/${prodId}`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            name: newName,
+            productName: newName,
+            sellingPrice: newPrice,
+            unitPrice: newPrice,
+            taxRate: newTax,
+            taxPercent: newTax,
+            unitOfMeasure: newUnit,
+            unit: newUnit,
+            hsnSac: newHsn,
+            hsnCode: newHsn,
+            sku: newSku,
+            imageUrl: editProductForm.imageUrl || null,
+            category: newCategory,
+            description: newDesc,
+          }),
+        });
+        if (!res.ok) {
+          console.warn('API product update failed, updating local state.');
+        }
+      }
+
+      // 1. Update master products list in state
+      setProducts((prev) =>
+        prev.map((p) => {
+          if (p.id === prodId || (p.product_name || p.name) === editProductForm.name) {
+            return {
+              ...p,
+              name: newName,
+              product_name: newName,
+              selling_price: newPrice,
+              unit_rate: newPrice,
+              per_kg_rate: newPrice,
+              tax_rate: newTax,
+              unit_of_measure: newUnit,
+              unit_label: newUnit,
+              hsn_sac: newHsn,
+              hsn_code: newHsn,
+              sku: newSku,
+              category_name: newCategory,
+              description: newDesc,
+            };
+          }
+          return p;
+        })
+      );
+
+      // 2. Update the target line item in the items table
+      if (editingTargetItemIndex !== null && editingTargetItemIndex >= 0) {
+        setItems((prev) =>
+          prev.map((item, idx) => {
+            if (idx !== editingTargetItemIndex) return item;
+            const qty = item.quantity || 1;
+            const sub = qty * newPrice;
+            const disc = sub * ((item.discountPercent || 0) / 100);
+            return {
+              ...item,
+              productId: prodId || item.productId,
+              productName: newName,
+              unitPrice: newPrice,
+              taxPercent: newTax,
+              unit: newUnit,
+              hsnSac: newHsn,
+              description: newDesc,
+              total: Math.max(0, sub - disc),
+            };
+          })
+        );
+      }
+
+      setProductEditDrawerOpen(false);
+      const confMsg = `Product "${newName}" updated successfully. Changes reflected in line item.`;
+      setSuccessToastMessage(confMsg);
+      notifySuccess(confMsg);
+      setTimeout(() => {
+        setSuccessToastMessage((curr) => (curr === confMsg ? null : curr));
+      }, 6000);
+    } catch (err) {
+      console.error('Error updating product:', err);
+      setErrorMessage('Failed to update product master.');
+      notifyError('Failed to update product master.');
+    } finally {
+      setUpdatingProduct(false);
+    }
+  };
+
+  // Save the entire Invoice
+  const handleSaveInvoice = async () => {
+    const errs: Record<string, string> = {};
+    if (!selectedCustomer) {
+      errs.customer = 'Please select or create a customer before saving.';
+    }
+    if (items.length === 0) {
+      errs.items = 'Please add at least one product item to the invoice.';
+    }
+    if (!invoiceDate) {
+      errs.invoiceDate = 'Invoice date is required.';
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setErrorMessage(null);
+      return;
+    }
+
+    setSaving(true);
+    setErrorMessage(null);
+    setFieldErrors({});
+
+    const activeBank = accounts.find((a) => a.id === selectedBankId);
+    const activeSig = signatures.find((s) => s.id === selectedSignatureId);
+
+    const payload = {
+      customerName: selectedCustomer.display_name,
+      customerId: selectedCustomer.id,
+      placeOfSupply,
+      dueDate,
+      salesPerson,
+      subtotal: taxableAmount,
+      taxTotal,
+      grandTotal: roundedTotal,
+      amountPaid: markFullyPaid ? roundedTotal : paymentAmount,
+      notes,
+      items,
+      customHeaders: { ...customHeaders, ...(salesPerson ? { 'Sales Person': salesPerson } : {}) },
+      bankAccountId: selectedBankId || null,
+      bankName: activeBank ? activeBank.account_name : '',
+      paymentMode,
+      signatureId: selectedSignatureId || null,
+      signatureName: activeSig ? activeSig.signer_name : '',
+      signatureImageUrl: activeSig ? activeSig.signature_image_url : '',
+      termsConditions: terms,
+      ewayBill,
+      einvoice,
+      roundOff: roundOffAmount,
+      extraDiscount: Number(extraDiscount || 0),
+      tdsApplicable,
+      tcsApplicable,
+    };
+
+    try {
+      const res = await fetch('/api/v1/invoices', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || 'Failed to save invoice');
+      }
+
+      const num = data.data?.invoice_number || '';
+      notifySuccess(num ? `Invoice ${num} saved successfully!` : 'Invoice saved successfully!');
+      onCreated(data.data);
+    } catch (err: any) {
+      const msg = err.message || 'Error saving invoice';
+      setErrorMessage(msg);
+      notifyError(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Filter and sort products for the search popover with frequent billing prioritized
+  const filteredProducts = products
+    .filter((p) => {
+      const matchesSearch =
+        !productSearchQuery.trim() ||
+        p.product_name.toLowerCase().includes(productSearchQuery.toLowerCase()) ||
+        (p.sku && p.sku.toLowerCase().includes(productSearchQuery.toLowerCase()));
+      const matchesCategory =
+        categoryFilter === 'ALL' ||
+        (p.category_name && p.category_name.toLowerCase() === categoryFilter.toLowerCase()) ||
+        (p.category && p.category.toLowerCase() === categoryFilter.toLowerCase());
+      return matchesSearch && matchesCategory;
+    })
+    .sort((a, b) => Number(b.billing_frequency || 0) - Number(a.billing_frequency || 0));
+
+  return (
+    <div className="min-h-screen bg-background text-foreground pb-6 animate-in fade-in duration-200">
+      {/* 1. Full-page Top Action Header */}
+      <header className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-2 flex items-center justify-between shadow-2xs">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-border hover:bg-slate-100 dark:hover:bg-muted transition-colors text-slate-600 dark:text-foreground cursor-pointer"
+            title="Back to Invoices"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-base font-bold text-slate-900 dark:text-foreground">Create Invoice</h1>
+              <div className="hidden sm:flex items-center gap-1 bg-slate-100 dark:bg-muted px-2 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 dark:text-foreground">
+                <span>Invoice-</span>
+                <input
+                  type="text"
+                  value={invoiceNumberSequence}
+                  onChange={(e) => setInvoiceNumberSequence(e.target.value)}
+                  className="w-8 bg-transparent text-center focus:outline-none focus:ring-1 focus:ring-blue-500 rounded"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 font-medium uppercase tracking-wider">{companyName}</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-slate-100 dark:bg-muted border border-slate-200/80 dark:border-border">
+            <span className="text-xs text-slate-500 dark:text-muted-foreground font-medium">Total payable:</span>
+            <span className="text-sm font-bold font-mono text-blue-600 dark:text-primary">
+              {baseCurrency}{roundedTotal.toFixed(2)}
+            </span>
+          </div>
+
+          <Button variant="cancel" size="sm" onClick={onBack} className="text-xs">
+            Cancel
+          </Button>
+
+          <Button
+            variant="save"
+            size="sm"
+            onClick={handleSaveInvoice}
+            loading={saving}
+            disabled={saving || items.length === 0}
+            className="text-xs px-4 shadow-xs"
+          >
+            Save Invoice &rarr;
+          </Button>
+        </div>
+      </header>
+
+      {/* Error alert */}
+      {errorMessage && (
+        <div className="max-w-6xl mx-auto mt-4 px-4">
+          <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+            <button onClick={() => setErrorMessage(null)} className="text-xs hover:underline">
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation alert */}
+      {successToastMessage && (
+        <div className="max-w-6xl mx-auto mt-3 px-4 animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs flex items-center justify-between shadow-xs">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="font-semibold">{successToastMessage}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSuccessToastMessage(null)}
+              className="text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 font-bold ml-3"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Form Body */}
+      <div className="max-w-6xl mx-auto mt-2 px-3 sm:px-4 space-y-2.5">
+        {/* Sub-bar: Type selector */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg px-3 py-1.5 shadow-2xs">
+          <div className="flex items-center gap-2">
+            <span className="text-slate-500 dark:text-muted-foreground font-medium">Type:</span>
+            <select
+              value={invoiceType}
+              onChange={(e: any) => setInvoiceType(e.target.value)}
+              className="h-7 px-2 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted font-semibold text-slate-800 dark:text-foreground text-xs focus:outline-none"
+            >
+              <option value="Regular">Regular Tax Invoice</option>
+              <option value="Bill of Supply">Bill of Supply</option>
+              <option value="Export">Export Invoice</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Section 1: Customer Selection & Dates */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+          {/* Left: Customer Selection */}
+          <div className="lg:col-span-5 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-slate-900 dark:text-foreground">Select Customer</span>
+                {!selectedCustomer && (
+                  <span className="text-[10px] text-slate-400 bg-slate-100 dark:bg-muted px-1.5 py-0.2 rounded font-medium">
+                    Default: Empty
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {!selectedCustomer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSetCounterLoginCustomer();
+                      clearFieldError('customer');
+                    }}
+                    className="text-[11px] font-medium text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 inline-flex items-center gap-1 cursor-pointer"
+                    title="Quickly fill active counter login cashier as customer"
+                  >
+                    <User className="h-3 w-3" /> Counter Cashier
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCustomerDrawerOpen(true)}
+                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" /> Create Customer
+                </button>
+              </div>
+            </div>
+
+            {selectedCustomer ? (
+              <div className="p-2 rounded-md border border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 dark:border-blue-900/40 flex items-start justify-between">
+                <div>
+                  <div className="font-bold text-xs text-blue-950 dark:text-blue-200">
+                    {selectedCustomer.display_name}
+                  </div>
+                  <div className="text-[11px] text-blue-800 dark:text-blue-300">
+                    {selectedCustomer.phone} {selectedCustomer.email ? `• ${selectedCustomer.email}` : ''}
+                  </div>
+                  {selectedCustomer.gstin && (
+                    <div className="text-[10px] font-mono text-slate-500 mt-0.5">GSTIN: {selectedCustomer.gstin}</div>
+                  )}
+                  {selectedCustomer.billing_address && (
+                    <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{selectedCustomer.billing_address}</div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCustomer(null)}
+                  className="text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+                >
+                  Change
+                </button>
+              </div>
+            ) : (
+              <div className="relative">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search customers by name, company, GSTIN, phone..."
+                  value={customerSearchQuery}
+                  onChange={(e) => {
+                    setCustomerSearchQuery(e.target.value);
+                    setCustomerDropdownOpen(true);
+                    clearFieldError('customer');
+                  }}
+                  onFocus={() => setCustomerDropdownOpen(true)}
+                  className={`w-full h-8 pl-8 pr-3 rounded-md border ${
+                    fieldErrors.customer
+                      ? 'border-destructive ring-1 ring-destructive/40 bg-destructive/5'
+                      : 'border-slate-200 dark:border-border bg-slate-50 dark:bg-muted'
+                  } text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500`}
+                />
+
+                {customerDropdownOpen && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setCustomerDropdownOpen(false)} />
+                    <div className="absolute left-0 top-full mt-1 w-full bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-40 max-h-56 overflow-y-auto p-1 text-xs">
+                      {customers
+                        .filter(
+                          (c) =>
+                            !customerSearchQuery.trim() ||
+                            c.display_name.toLowerCase().includes(customerSearchQuery.toLowerCase()) ||
+                            (c.phone && c.phone.includes(customerSearchQuery))
+                        )
+                        .map((c) => (
+                          <div
+                            key={c.id}
+                            onClick={() => {
+                              setSelectedCustomer(c);
+                              setCustomerDropdownOpen(false);
+                              clearFieldError('customer');
+                            }}
+                            className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between"
+                          >
+                            <div>
+                              <div className="font-semibold text-slate-900 dark:text-foreground">{c.display_name}</div>
+                              <div className="text-[11px] text-slate-400">{c.phone || c.email}</div>
+                            </div>
+                            <span className="text-[10px] font-mono text-slate-400 uppercase">{c.customer_type}</span>
+                          </div>
+                        ))}
+                      <div
+                        onClick={() => {
+                          setCustomerDropdownOpen(false);
+                          setCustomerDrawerOpen(true);
+                        }}
+                        className="p-2 text-center text-blue-600 font-semibold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-t border-slate-100 dark:border-border rounded-b-lg"
+                      >
+                        + Add New Customer
+                      </div>
+                    </div>
+                  </>
+                )}
+                <InlineError message={fieldErrors.customer} />
+              </div>
+            )}
+          </div>
+
+          {/* Right: Dates & Sales Person */}
+          <div className="lg:col-span-7 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-muted-foreground block mb-1">
+                  Invoice Date
+                </label>
+                <input
+                  type="date"
+                  value={invoiceDate}
+                  onChange={(e) => {
+                    setInvoiceDate(e.target.value);
+                    clearFieldError('invoiceDate');
+                  }}
+                  className={`w-full h-8 px-2.5 rounded-md border ${
+                    fieldErrors.invoiceDate
+                      ? 'border-destructive ring-1 ring-destructive/40 bg-destructive/5'
+                      : 'border-slate-200 dark:border-border bg-slate-50 dark:bg-muted'
+                  } text-xs font-mono focus:bg-white focus:outline-none`}
+                />
+                <InlineError message={fieldErrors.invoiceDate} />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-muted-foreground block mb-1">
+                  Due Date
+                </label>
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => {
+                    setDueDate(e.target.value);
+                    clearFieldError('dueDate');
+                  }}
+                  className={`w-full h-8 px-2.5 rounded-md border ${
+                    fieldErrors.dueDate
+                      ? 'border-destructive ring-1 ring-destructive/40 bg-destructive/5'
+                      : 'border-slate-200 dark:border-border bg-slate-50 dark:bg-muted'
+                  } text-xs font-mono focus:bg-white focus:outline-none`}
+                />
+                <InlineError message={fieldErrors.dueDate} />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-semibold text-slate-600 dark:text-muted-foreground block">
+                    Sales Person
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setQuickAddSalesPersonOpen(true)}
+                    className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-semibold cursor-pointer"
+                  >
+                    + Add Rep
+                  </button>
+                </div>
+                <select
+                  value={salesPerson}
+                  onChange={(e) => setSalesPerson(e.target.value)}
+                  className="w-full h-8 px-2.5 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs focus:bg-white focus:outline-none cursor-pointer"
+                >
+                  <option value="">Select Sales Person...</option>
+                  {salesPersonsList.map((sp) => (
+                    <option key={sp.id || sp.name} value={sp.name}>
+                      {sp.name} {sp.code ? `(${sp.code})` : ''} {sp.is_default ? '★' : ''}
+                    </option>
+                  ))}
+                  {salesPerson && !salesPersonsList.some((s) => s.name === salesPerson) && (
+                    <option value={salesPerson}>{salesPerson}</option>
+                  )}
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 2: Products & Services Line Items Table */}
+        <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-3.5 shadow-2xs space-y-3">
+          {/* Header on top of search: Title & prominent Create Product button */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-border/50">
+            <div className="flex items-center gap-2">
+              <ShoppingBag className="h-4 w-4 text-blue-600" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-foreground">Products &amp; Services</h2>
+              <span className="text-[11px] text-slate-400 hidden sm:inline">• Frequently billed items prioritized</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setProductDrawerOpen(true)}
+              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Create Product</span>
+            </button>
+          </div>
+
+          {/* Product Fast Search & Autocomplete Bar - Compact & Smaller */}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-32 h-8 px-2 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs text-slate-700 dark:text-foreground focus:outline-none cursor-pointer"
+            >
+              <option value="ALL">All Categories</option>
+              <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
+              <option value="Raw Millets & Grains">Millets &amp; Grains</option>
+              <option value="Beverages">Beverages</option>
+            </select>
+
+            {/* Smaller, constrained search box */}
+            <div className="relative w-64 sm:w-80">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search or scan barcode..."
+                value={productSearchQuery}
+                onChange={(e) => {
+                  setProductSearchQuery(e.target.value);
+                  setProductDropdownOpen(true);
+                }}
+                onFocus={() => setProductDropdownOpen(true)}
+                className="w-full h-8 pl-8 pr-3 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+
+              {/* Inline Autocomplete popover (Frequent Billing Priority) */}
+              {productDropdownOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setProductDropdownOpen(false)} />
+                  <div className="absolute left-0 top-full mt-1 w-80 sm:w-96 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-40 max-h-72 overflow-y-auto p-1.5 text-xs">
+                    <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between border-b border-slate-100 dark:border-border/40 mb-1">
+                      <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400">
+                        <Sparkles className="h-3 w-3" />
+                        {productSearchQuery ? 'Matching Products' : 'Frequently Billed Products'}
+                      </span>
+                      <span className="font-normal text-slate-400">Click to add</span>
+                    </div>
+
+                    {filteredProducts.map((p) => (
+                      <div
+                        key={p.id}
+                        onClick={() => addItemFromProduct(p)}
+                        className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between border-b border-slate-50 dark:border-border/30 last:border-0"
+                      >
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                            <span>{p.product_name || p.name}</span>
+                            {Number(p.billing_frequency || 0) > 0 && (
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-medium">
+                                Frequent
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                            <span className="text-emerald-600 font-medium">
+                              Avail qty: {p.stock || 82} {p.unit_of_measure || p.unit_label || 'BOX'}
+                            </span>
+                            {isRegisteredGst && (p.hsn_code || p.hsn_sac) && <span>HSN: {p.hsn_code || p.hsn_sac}</span>}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="font-bold text-slate-900 dark:text-foreground font-mono">
+                            {baseCurrency}
+                            {Number(p.selling_price || p.unit_rate || 0).toFixed(2)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {filteredProducts.length === 0 && (
+                      <div className="p-3 text-center text-slate-400 text-xs">
+                        No product matching "{productSearchQuery}"
+                      </div>
+                    )}
+                    <div
+                      onClick={() => {
+                        setProductDropdownOpen(false);
+                        setProductDrawerOpen(true);
+                      }}
+                      className="p-2 text-center text-blue-600 font-bold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-t border-slate-100 dark:border-border rounded-b-lg flex items-center justify-center gap-1 mt-1"
+                    >
+                      <Plus className="h-3 w-3" /> Create New Product &rarr;
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <input
+              type="number"
+              min="1"
+              value={quickQty}
+              onChange={(e) => setQuickQty(Math.max(1, parseInt(e.target.value) || 1))}
+              className="w-14 h-8 px-1.5 text-center rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs font-semibold"
+              title="Default Quantity"
+            />
+
+            <Button
+              size="sm"
+              onClick={() => {
+                if (filteredProducts.length > 0) addItemFromProduct(filteredProducts[0]);
+                else if (products.length > 0) addItemFromProduct(products[0]);
+              }}
+              className="btn-save h-8 px-3 text-xs font-semibold whitespace-nowrap shadow-xs cursor-pointer"
+            >
+              + Add to Bill
+            </Button>
+          </div>
+
+          {fieldErrors.items && (
+            <div className="pt-1">
+              <InlineError message={fieldErrors.items} />
+            </div>
+          )}
+
+          {/* Line Items Table */}
+          <div className={`rounded-lg border ${
+            fieldErrors.items ? 'border-destructive ring-1 ring-destructive/40' : 'border-slate-200 dark:border-border'
+          } overflow-x-auto`}>
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50 dark:bg-muted/40 border-b border-slate-200 dark:border-border text-slate-500 font-medium">
+                  <th className="py-2 px-2.5">Product Name</th>
+                  <th className="py-2 px-2.5 w-24">Quantity</th>
+                  <th className="py-2 px-2.5 w-24">Unit Price</th>
+                  <th className="py-2 px-2.5 w-24">Discount (%)</th>
+                  <th className="py-2 px-2.5 w-28 text-right">Total</th>
+                  <th className="py-2 px-1.5 w-8 text-center"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-border/40">
+                {items.map((item, idx) => (
+                  <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-muted/20">
+                    <td className="py-2 px-2.5">
+                      {/* Product Name - Link + Quickview Button */}
+                      <div className="flex items-center gap-2">
+                        {(() => {
+                          const matched = products.find(
+                            (p) => p.id === item.productId || (p.product_name || p.name) === item.productName
+                          );
+                          return matched?.image_url ? (
+                            <img
+                              src={matched.image_url}
+                              alt=""
+                              className="w-7 h-7 rounded-md object-contain border border-slate-200 dark:border-border shrink-0 bg-white dark:bg-card p-0.5"
+                            />
+                          ) : null;
+                        })()}
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleInlineQuickView(idx, e)}
+                          className="font-semibold text-xs text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 hover:underline inline-flex items-center gap-1.5 cursor-pointer text-left focus:outline-none group"
+                          title="Click to view product quick view"
+                        >
+                          <span>{item.productName || 'Select Product'}</span>
+                          <ExternalLink className="h-3 w-3 opacity-60 group-hover:opacity-100 transition-opacity shrink-0" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleInlineQuickView(idx, e)}
+                          className={`text-[10px] px-2 py-0.5 rounded font-medium border transition-colors cursor-pointer ${
+                            quickViewItemIndex === idx
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                              : 'bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-200/60 dark:border-blue-800/60'
+                          }`}
+                          title="Open Quick View on top"
+                        >
+                          Quickview
+                        </button>
+                      </div>
+
+                      {/* Optional Description */}
+                      <div className="mt-0.5">
+                        <input
+                          type="text"
+                          value={item.description || ''}
+                          onChange={(e) => updateItem(idx, { description: e.target.value })}
+                          placeholder="Add description (optional)..."
+                          className="w-full text-[11px] text-slate-500 dark:text-muted-foreground bg-transparent border-b border-transparent hover:border-slate-200 dark:hover:border-border/60 focus:border-blue-400 focus:bg-white/60 dark:focus:bg-muted/40 rounded px-1 py-0.5 focus:outline-none transition-colors placeholder:text-slate-400/60"
+                        />
+                      </div>
+
+                      {/* Stock & HSN badge */}
+                      <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5 px-1">
+                        <span className="text-emerald-600 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded">
+                          Stock: {item.stock || 82} {item.unit || 'BOX'}
+                        </span>
+                        {isRegisteredGst && item.hsnSac && <span>HSN: {item.hsnSac}</span>}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.quantity}
+                          onChange={(e) => updateItem(idx, { quantity: Math.max(1, parseFloat(e.target.value) || 1) })}
+                          className="w-14 h-7 px-1.5 text-center rounded border border-slate-200 dark:border-border bg-white dark:bg-muted font-semibold text-xs"
+                        />
+                        <span className="text-[11px] text-slate-400">{item.unit}</span>
+                      </div>
+                    </td>
+                    <td className="py-2 px-2.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.unitPrice}
+                        onChange={(e) => updateItem(idx, { unitPrice: Math.max(0, parseFloat(e.target.value) || 0) })}
+                        className="w-20 h-7 px-1.5 text-right rounded border border-slate-200 dark:border-border bg-white dark:bg-muted font-mono text-xs"
+                      />
+                    </td>
+                    <td className="py-2 px-2.5">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={item.discountPercent}
+                        onChange={(e) =>
+                          updateItem(idx, { discountPercent: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)) })
+                        }
+                        className="w-14 h-7 px-1.5 text-center rounded border border-slate-200 dark:border-border bg-white dark:bg-muted text-xs"
+                      />
+                    </td>
+                    <td className="py-2 px-2.5 text-right font-mono font-bold text-slate-900 dark:text-foreground">
+                      {baseCurrency}
+                      {item.total.toFixed(2)}
+                    </td>
+                    <td className="py-2 px-1.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => removeItem(idx)}
+                        className="p-1 rounded text-slate-400 hover:text-destructive transition-colors cursor-pointer"
+                        title="Remove Item"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {items.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-slate-400">
+                      No items added yet. Use the search bar above to add products to this bill.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 pt-3 border-t border-slate-100 dark:border-border/40">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-slate-700 dark:text-foreground">Items in Bill:</span>
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-muted font-bold text-slate-800 dark:text-foreground text-[11px]">
+                {items.length}
+              </span>
+            </div>
+
+            {/* "Apply discount(%) to all items" text box visible all the time */}
+            <div className="flex items-center gap-2 bg-blue-50/70 dark:bg-blue-950/20 px-3 py-1.5 rounded-lg border border-blue-200/80 dark:border-blue-900/40">
+              <label
+                htmlFor="apply-bulk-discount-input"
+                className="font-semibold text-slate-800 dark:text-foreground flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Tag className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Apply discount(%) to all items:</span>
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="apply-bulk-discount-input"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  placeholder="0"
+                  value={bulkDiscount}
+                  onChange={(e) => handleBulkDiscountChange(e.target.value)}
+                  className="w-20 h-7 pl-2.5 pr-6 text-right rounded border border-slate-300 dark:border-border bg-white dark:bg-card font-semibold text-xs text-slate-900 dark:text-foreground focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                />
+                <span className="absolute right-2 text-[11px] font-bold text-slate-400 pointer-events-none">%</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => applyBulkDiscountToAll(bulkDiscount)}
+                className="h-7 px-2.5 text-[11px] font-semibold bg-white dark:bg-card text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200 dark:border-blue-900/50 shadow-2xs cursor-pointer"
+              >
+                Apply
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Section 3: Notes, Banking, Signatures, and Totals */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+          {/* Left: Notes, Terms, E-waybill, E-invoice */}
+          <div className="lg:col-span-6 space-y-2.5">
+            {/* Notes Accordion */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+              <div
+                onClick={() => setNotesOpen(!notesOpen)}
+                className="flex items-center justify-between cursor-pointer"
+              >
+                <span className="text-xs font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5 text-blue-600" /> Customer Notes
+                </span>
+                <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${notesOpen ? 'rotate-180' : ''}`} />
+              </div>
+              {notesOpen && (
+                <Textarea
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Enter notes for customer (e.g. Thanks for your business)..."
+                />
+              )}
+            </div>
+
+            {/* Terms & Conditions */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+              <div
+                onClick={() => setTermsOpen(!termsOpen)}
+                className="flex items-center justify-between cursor-pointer"
+              >
+                <span className="text-xs font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" /> Terms &amp; Conditions
+                </span>
+                <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${termsOpen ? 'rotate-180' : ''}`} />
+              </div>
+              {termsOpen && (
+                <Textarea
+                  rows={2}
+                  value={terms}
+                  onChange={(e) => setTerms(e.target.value)}
+                  placeholder="Specify payment terms, return policy, warranty..."
+                />
+              )}
+            </div>
+
+            {/* Compliance Toggles */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-2.5 shadow-2xs flex items-center justify-between gap-4">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-foreground">
+                <Checkbox
+                  checked={ewayBill}
+                  onCheckedChange={(checked) => setEwayBill(Boolean(checked))}
+                />
+                <span>Generate E-Waybill</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-foreground">
+                <Checkbox
+                  checked={einvoice}
+                  onCheckedChange={(checked) => setEinvoice(Boolean(checked))}
+                />
+                <span>Generate E-Invoice</span>
+              </label>
+            </div>
+          </div>
+
+          {/* Right: Totals, Banking Account, Payment Record, Digital Signature */}
+          <div className="lg:col-span-6 space-y-2.5">
+            {/* Totals Summary Card */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-2 text-xs">
+              <div className="flex items-center justify-between text-slate-500">
+                <span>Taxable Amount</span>
+                <span className="font-mono font-semibold text-slate-800 dark:text-foreground">
+                  {baseCurrency}
+                  {taxableAmount.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-slate-500">
+                <span>Extra Discount</span>
+                <div className="flex items-center gap-1">
+                  <span>- {baseCurrency}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={extraDiscount}
+                    onChange={(e) => setExtraDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-16 h-6 px-1.5 text-right rounded border border-slate-200 dark:border-border bg-slate-50 font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* GST Tax Breakdown */}
+              {isRegisteredGst && (
+                !isInterState ? (
+                  <>
+                    <div className="flex items-center justify-between text-slate-500">
+                      <span>Central GST (CGST)</span>
+                      <span className="font-mono font-semibold text-slate-800 dark:text-foreground">
+                        {baseCurrency}{(taxTotal / 2).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-slate-500">
+                      <span>State GST (SGST)</span>
+                      <span className="font-mono font-semibold text-slate-800 dark:text-foreground">
+                        {baseCurrency}{(taxTotal / 2).toFixed(2)}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between text-slate-500">
+                    <span>Integrated GST (IGST 100%)</span>
+                    <span className="font-mono font-semibold text-slate-800 dark:text-foreground">
+                      {baseCurrency}{taxTotal.toFixed(2)}
+                    </span>
+                  </div>
+                )
+              )}
+
+              <div className="flex items-center justify-between text-slate-500 pt-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span>Round Off</span>
+                  <Checkbox
+                    checked={roundOff}
+                    onCheckedChange={(checked) => setRoundOff(Boolean(checked))}
+                  />
+                </div>
+                <span className="font-mono">{roundOffAmount >= 0 ? `+${roundOffAmount}` : roundOffAmount}</span>
+              </div>
+
+              <div className="pt-1.5 border-t border-slate-200 dark:border-border flex items-center justify-between">
+                <span className="font-bold text-sm text-slate-900 dark:text-foreground">Total Amount</span>
+                <span className="font-mono font-extrabold text-base text-blue-600 dark:text-primary">
+                  {baseCurrency}
+                  {roundedTotal.toFixed(2)}
+                </span>
+              </div>
+            </div>
+
+            {/* Bank Account Selection */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                  <Building className="h-3.5 w-3.5 text-blue-600" /> Deposit Bank Account
+                </span>
+              </div>
+              <select
+                value={selectedBankId}
+                onChange={(e) => setSelectedBankId(e.target.value)}
+                className="w-full h-8 px-2.5 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs font-medium focus:bg-white focus:outline-none"
+              >
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.account_name} &bull; {acc.account_code}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Add Payment Box */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                  <CreditCard className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" /> Add Payment
+                </span>
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 cursor-pointer">
+                  <Checkbox
+                    checked={markFullyPaid}
+                    onCheckedChange={(checked) => setMarkFullyPaid(Boolean(checked))}
+                  />
+                  <span>Mark as fully paid</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                <div>
+                  <label className="text-[10px] text-slate-500 block mb-0.5">Amount Paid</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={paymentAmount}
+                    onChange={(e) => setPaymentAmount(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="w-full h-7 px-2 text-right rounded border border-slate-200 dark:border-border bg-slate-50 font-mono text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] text-slate-500 block mb-0.5">Payment Date</label>
+                  <input
+                    type="date"
+                    value={paymentDate}
+                    onChange={(e) => setPaymentDate(e.target.value)}
+                    className="w-full h-7 px-2 rounded border border-slate-200 dark:border-border bg-slate-50 text-xs font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] text-slate-500 block mb-0.5">Payment Mode</label>
+                  <select
+                    value={paymentMode}
+                    onChange={(e) => setPaymentMode(e.target.value)}
+                    className="w-full h-7 px-2 rounded border border-slate-200 dark:border-border bg-slate-50 text-xs font-medium"
+                  >
+                    <option value="UPI">UPI / QR Code</option>
+                    <option value="CASH">Cash on Hand</option>
+                    <option value="BANK_TRANSFER">Bank IMPS / NEFT</option>
+                    <option value="CARD">Credit / Debit Card</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Select Signature Box */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                  <PenTool className="h-3.5 w-3.5 text-purple-600" /> Authorized Signature
+                </span>
+              </div>
+              <select
+                value={selectedSignatureId}
+                onChange={(e) => setSelectedSignatureId(e.target.value)}
+                className="w-full h-8 px-2.5 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs font-medium focus:bg-white focus:outline-none"
+              >
+                {signatures.map((sig) => (
+                  <option key={sig.id} value={sig.id}>
+                    {sig.signer_name} &bull; {sig.signer_title || 'Authorized Signatory'}
+                  </option>
+                ))}
+              </select>
+
+              {/* Visual signature preview card */}
+              <div className="rounded-md border border-purple-200/60 bg-purple-50/40 dark:bg-purple-950/20 dark:border-purple-900/30 p-2 text-right">
+                <span className="text-[10px] text-purple-700 dark:text-purple-300 font-semibold uppercase tracking-wider block mb-0.5">
+                  Signature on document
+                </span>
+                <div className="font-serif italic text-xl text-purple-900 dark:text-purple-200 pr-2">
+                  {signatures.find((s) => s.id === selectedSignatureId)?.signer_name || 'Karunakaran S'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Form Actions (Static, not floating over content when scrolling) */}
+        <div className="mt-4 p-3 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-slate-500 dark:text-muted-foreground">Total payable:</span>
+            <span className="text-lg font-bold font-mono text-blue-600 dark:text-primary">
+              {baseCurrency}
+              {roundedTotal.toFixed(2)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="cancel" size="sm" onClick={onBack}>
+              Cancel
+            </Button>
+            <Button
+              variant="save"
+              size="sm"
+              onClick={handleSaveInvoice}
+              loading={saving}
+              disabled={saving || items.length === 0}
+              className="text-xs px-5 shadow-xs"
+            >
+              Save Invoice &rarr;
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Floating Quick View Popover on top (uses QUICK_VIEW layout option, clean label-value rows) */}
+      {quickViewItemIndex !== null && items[quickViewItemIndex] && (
+        <>
+          {/* Backdrop to dismiss on outside click */}
+          <div
+            className="fixed inset-0 z-40 bg-slate-900/10 backdrop-blur-3xs"
+            onClick={() => setQuickViewItemIndex(null)}
+          />
+
+          <div
+            style={{
+              position: 'fixed',
+              top: `${quickViewCoords.top}px`,
+              left: `${quickViewCoords.left}px`,
+            }}
+            className="z-50 w-80 sm:w-96 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xl p-4 text-xs animate-in fade-in zoom-in-95 duration-150 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Popover Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-border/60 pb-2">
+              <div className="flex items-center gap-2 min-w-0 pr-2">
+                {(() => {
+                  const matched = products.find(
+                    (p) => p.id === items[quickViewItemIndex].productId || (p.product_name || p.name) === items[quickViewItemIndex].productName
+                  );
+                  return matched?.image_url ? (
+                    <img
+                      src={matched.image_url}
+                      alt=""
+                      className="w-7 h-7 rounded-md object-contain border border-slate-200 dark:border-border shrink-0 bg-white dark:bg-card p-0.5"
+                    />
+                  ) : null;
+                })()}
+                <span className="font-bold text-slate-900 dark:text-foreground text-sm truncate">
+                  {items[quickViewItemIndex].productName || 'Product Glance'}
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold border border-blue-200/60 dark:border-blue-800/60 shrink-0">
+                  Quick View
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handleOpenProductEditDrawer(items[quickViewItemIndex], quickViewItemIndex)}
+                  className="btn-save h-6.5 px-2.5 text-xs font-semibold flex items-center gap-1 rounded shadow-2xs cursor-pointer"
+                >
+                  <Edit2 className="h-3 w-3" />
+                  <span>Edit</span>
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setQuickViewItemIndex(null)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-muted transition-colors cursor-pointer"
+                  title="Close quick view"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Quick View Fields: Label and Value one after another (Clean, non-editable text list) */}
+            <div className="divide-y divide-slate-100 dark:divide-border/50 max-h-[60vh] overflow-y-auto">
+              {getProductQuickViewFields(items[quickViewItemIndex]).map((field) => (
+                <div
+                  key={field.key}
+                  className="py-1.5 px-1 flex items-start justify-between gap-3 text-xs hover:bg-slate-50/60 dark:hover:bg-muted/30 rounded transition-colors"
+                >
+                  <span className="text-slate-500 dark:text-muted-foreground font-medium shrink-0">
+                    {field.label}:
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-foreground text-right break-words font-mono">
+                    {field.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Slide-over Drawer 1: Add Customer (Reference Image 4) */}
+      {customerDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-150">
+          <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-2xs" onClick={() => setCustomerDrawerOpen(false)} />
+          <div className="relative w-full max-w-md bg-white dark:bg-card h-full shadow-2xl z-10 flex flex-col overflow-hidden border-l border-slate-200 dark:border-border animate-in slide-in-from-right duration-200">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCustomerDrawerOpen(false)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+                <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">Add Customer</h3>
+              </div>
+              <Button size="sm" onClick={handleCreateCustomerSubmit} className="btn-save text-xs cursor-pointer">
+                Save &rarr;
+              </Button>
+            </div>
+
+            <form onSubmit={handleCreateCustomerSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  * Customer Name
+                </label>
+                <Input
+                  required
+                  placeholder="e.g. Ratan TATA"
+                  value={newCustomerForm.name}
+                  onChange={(e) => {
+                    setNewCustomerForm({ ...newCustomerForm, name: e.target.value });
+                    clearNewCustomerError('name');
+                  }}
+                  className={newCustomerErrors.name ? 'border-destructive ring-1 ring-destructive/40' : ''}
+                />
+                <InlineError message={newCustomerErrors.name} />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Phone</label>
+                  <Input
+                    placeholder="+91 9876543210"
+                    value={newCustomerForm.phone}
+                    onChange={(e) => {
+                      setNewCustomerForm({ ...newCustomerForm, phone: e.target.value });
+                      clearNewCustomerError('phone');
+                    }}
+                    className={newCustomerErrors.phone ? 'border-destructive ring-1 ring-destructive/40' : ''}
+                  />
+                  <InlineError message={newCustomerErrors.phone} />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Email</label>
+                  <Input
+                    type="email"
+                    placeholder="name@example.com"
+                    value={newCustomerForm.email}
+                    onChange={(e) => {
+                      setNewCustomerForm({ ...newCustomerForm, email: e.target.value });
+                      clearNewCustomerError('email');
+                    }}
+                    className={newCustomerErrors.email ? 'border-destructive ring-1 ring-destructive/40' : ''}
+                  />
+                  <InlineError message={newCustomerErrors.email} />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Customer Type</label>
+                <select
+                  value={newCustomerForm.customerType}
+                  onChange={(e) => setNewCustomerForm({ ...newCustomerForm, customerType: e.target.value })}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                >
+                  <option value="RETAIL">Retail Customer</option>
+                  <option value="WHOLESALE">Wholesale / Trade Client</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  GSTIN (Optional)
+                </label>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="29AABCT1332L000"
+                    value={newCustomerForm.gstin}
+                    onChange={(e) => {
+                      setNewCustomerForm({ ...newCustomerForm, gstin: e.target.value.toUpperCase() });
+                      clearNewCustomerError('gstin');
+                    }}
+                    className={`font-mono ${newCustomerErrors.gstin ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                  />
+                  <Button type="button" variant="outline" size="sm" className="whitespace-nowrap text-xs">
+                    Fetch Details
+                  </Button>
+                </div>
+                <InlineError message={newCustomerErrors.gstin} />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  Company / Legal Name
+                </label>
+                <Input
+                  placeholder="e.g. NextSpeed Technologies Pvt Ltd"
+                  value={newCustomerForm.companyName}
+                  onChange={(e) => setNewCustomerForm({ ...newCustomerForm, companyName: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-3 pt-2">
+                <AddressFieldsGroup
+                  title="Billing Address"
+                  subtitle="Address Lines 1-5, Pincode auto-lookup"
+                  value={newCustomerBillingAddr}
+                  onChange={(val) => {
+                    setNewCustomerBillingAddr(val);
+                    if (newCustomerSameAsBilling) {
+                      setNewCustomerShippingAddr(val);
+                    }
+                  }}
+                />
+
+                <div className="flex items-center gap-2 pt-1 pb-1">
+                  <Checkbox
+                    id="drawerSameAddress"
+                    checked={newCustomerSameAsBilling}
+                    onCheckedChange={(checked) => {
+                      const isCheck = Boolean(checked);
+                      setNewCustomerSameAsBilling(isCheck);
+                      if (isCheck) {
+                        setNewCustomerShippingAddr({ ...newCustomerBillingAddr });
+                      }
+                    }}
+                  />
+                  <label htmlFor="drawerSameAddress" className="text-xs text-slate-700 dark:text-foreground cursor-pointer font-medium select-none">
+                    Shipping address is the same as billing address
+                  </label>
+                </div>
+
+                {!newCustomerSameAsBilling && (
+                  <div className="animate-in fade-in pt-1">
+                    <AddressFieldsGroup
+                      title="Shipping Address"
+                      subtitle="Alternate delivery site"
+                      value={newCustomerShippingAddr}
+                      onChange={setNewCustomerShippingAddr}
+                    />
+                  </div>
+                )}
+              </div>
+            </form>
+
+            <div className="p-4 border-t border-slate-200 dark:border-border flex items-center justify-end gap-2 bg-slate-50 dark:bg-muted/40">
+              <Button
+                size="sm"
+                onClick={handleCreateCustomerSubmit}
+                disabled={!newCustomerForm.name.trim()}
+                className="btn-save cursor-pointer"
+              >
+                Save &rarr;
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setCustomerDrawerOpen(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Slide-over Drawer 2: Add Product / Item (Reference Image 5) */}
+      {productDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-150">
+          <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-2xs" onClick={() => setProductDrawerOpen(false)} />
+          <div className="relative w-full max-w-md bg-white dark:bg-card h-full shadow-2xl z-10 flex flex-col overflow-hidden border-l border-slate-200 dark:border-border animate-in slide-in-from-right duration-200">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setProductDrawerOpen(false)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+                <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">Add Item</h3>
+              </div>
+              <Button size="sm" onClick={handleCreateProductSubmit} className="btn-save text-xs cursor-pointer">
+                Add Item
+              </Button>
+            </div>
+
+            <form onSubmit={handleCreateProductSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              {/* Product / Service toggle */}
+              <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-muted rounded-lg w-fit">
+                {['Product', 'Service'].map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setNewItemForm({ ...newItemForm, itemType: t })}
+                    className={`px-3 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
+                      newItemForm.itemType === t ? 'pill-active-theme shadow-2xs' : 'text-slate-600 dark:text-muted-foreground'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  * Item Name
+                </label>
+                <Input
+                  required
+                  placeholder="e.g. Samai Kai Murukku 150g"
+                  value={newItemForm.name}
+                  onChange={(e) => {
+                    setNewItemForm({ ...newItemForm, name: e.target.value });
+                    clearNewItemError('name');
+                  }}
+                  className={newItemErrors.name ? 'border-destructive ring-1 ring-destructive/40' : ''}
+                />
+                <InlineError message={newItemErrors.name} />
+              </div>
+
+              <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Selling Price</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    placeholder="105.00"
+                    value={newItemForm.sellingPrice}
+                    onChange={(e) => {
+                      setNewItemForm({ ...newItemForm, sellingPrice: e.target.value });
+                      clearNewItemError('sellingPrice');
+                    }}
+                    className={newItemErrors.sellingPrice ? 'border-destructive ring-1 ring-destructive/40' : ''}
+                  />
+                  <InlineError message={newItemErrors.sellingPrice} />
+                </div>
+                {isRegisteredGst && (
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Tax Rate (%)</label>
+                    <select
+                      value={newItemForm.taxPercent}
+                      onChange={(e) => setNewItemForm({ ...newItemForm, taxPercent: e.target.value })}
+                      className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                    >
+                      <option value="0">0% (Zero Rated)</option>
+                      <option value="5">5% GST</option>
+                      <option value="12">12% GST</option>
+                      <option value="18">18% GST</option>
+                      <option value="28">28% GST</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Primary Unit</label>
+                  <select
+                    value={newItemForm.unit}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, unit: e.target.value })}
+                    className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                  >
+                    <option value="BOX">BOX</option>
+                    <option value="PAC">PAC (Packet)</option>
+                    <option value="KG">KG (Kilogram)</option>
+                    <option value="NOS">NOS (Pieces)</option>
+                  </select>
+                </div>
+                {isRegisteredGst && (
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">HSN / SAC</label>
+                    <Input
+                      placeholder="1904"
+                      value={newItemForm.hsnSac}
+                      onChange={(e) => setNewItemForm({ ...newItemForm, hsnSac: e.target.value })}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Category</label>
+                <select
+                  value={newItemForm.category}
+                  onChange={(e) => setNewItemForm({ ...newItemForm, category: e.target.value })}
+                  className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                >
+                  <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
+                  <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
+                  <option value="Beverages">Beverages</option>
+                  <option value="Bakery">Bakery</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Purchase Price</label>
+                <Input
+                  type="number"
+                  placeholder="85.00"
+                  value={newItemForm.purchasePrice}
+                  onChange={(e) => setNewItemForm({ ...newItemForm, purchasePrice: e.target.value })}
+                />
+              </div>
+            </form>
+
+            <div className="p-4 border-t border-slate-200 dark:border-border flex items-center justify-end gap-2 bg-slate-50 dark:bg-muted/40">
+              <Button
+                size="sm"
+                onClick={handleCreateProductSubmit}
+                disabled={!newItemForm.name.trim() || !newItemForm.sellingPrice}
+                className="btn-save cursor-pointer"
+              >
+                Add Item
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setProductDrawerOpen(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Right Panel Product Update Drawer */}
+      {productEditDrawerOpen && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex justify-end animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-card w-full max-w-md h-full shadow-2xl flex flex-col border-l border-slate-200 dark:border-border animate-in slide-in-from-right duration-200">
+            {/* Drawer Header */}
+            <div className="p-4 border-b border-slate-200 dark:border-border flex items-center justify-between bg-slate-50/60 dark:bg-muted/30">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-base text-slate-900 dark:text-foreground">
+                    Update Product
+                  </h3>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
+                    Catalog Master
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-muted-foreground mt-0.5">
+                  Update product details in catalog and synchronize with invoice line item
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProductEditDrawerOpen(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-muted cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Drawer Form Body */}
+            <form onSubmit={handleSaveProductMasterUpdate} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  Product Name *
+                </label>
+                <Input
+                  required
+                  placeholder="e.g. Ragi Laddu"
+                  value={editProductForm.name}
+                  onChange={(e) => {
+                    setEditProductForm({ ...editProductForm, name: e.target.value });
+                    clearEditProductError('name');
+                  }}
+                  className={`font-medium ${editProductErrors.name ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                />
+                <InlineError message={editProductErrors.name} />
+              </div>
+
+              <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                    Selling Price ({baseCurrency}) *
+                  </label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    placeholder="165.00"
+                    value={editProductForm.sellingPrice}
+                    onChange={(e) => {
+                      setEditProductForm({ ...editProductForm, sellingPrice: e.target.value });
+                      clearEditProductError('sellingPrice');
+                    }}
+                    className={`font-mono ${editProductErrors.sellingPrice ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                  />
+                  <InlineError message={editProductErrors.sellingPrice} />
+                </div>
+                {isRegisteredGst && (
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                      GST Rate (%)
+                    </label>
+                    <select
+                      value={String(editProductForm.taxPercent)}
+                      onChange={(e) => setEditProductForm({ ...editProductForm, taxPercent: e.target.value })}
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                    >
+                      <option value="0">0% (Zero Rated)</option>
+                      <option value="5">5% GST</option>
+                      <option value="12">12% GST</option>
+                      <option value="18">18% GST</option>
+                      <option value="28">28% GST</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                    Primary Unit
+                  </label>
+                  <select
+                    value={editProductForm.unit}
+                    onChange={(e) => setEditProductForm({ ...editProductForm, unit: e.target.value })}
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                  >
+                    <option value="BOX">BOX</option>
+                    <option value="PAC">PAC (Packet)</option>
+                    <option value="KG">KG (Kilogram)</option>
+                    <option value="NOS">NOS (Pieces)</option>
+                    <option value="GM">GM (Gram)</option>
+                    <option value="LTR">LTR (Litre)</option>
+                  </select>
+                </div>
+                {isRegisteredGst && (
+                  <div>
+                    <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                      HSN / SAC Code
+                    </label>
+                    <Input
+                      placeholder="1904"
+                      value={editProductForm.hsnSac}
+                      onChange={(e) => setEditProductForm({ ...editProductForm, hsnSac: e.target.value })}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                    SKU / Item Code
+                  </label>
+                  <Input
+                    placeholder="e.g. RAGI-001"
+                    value={editProductForm.sku}
+                    onChange={(e) => setEditProductForm({ ...editProductForm, sku: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={editProductForm.category}
+                    onChange={(e) => setEditProductForm({ ...editProductForm, category: e.target.value })}
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                  >
+                    <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
+                    <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
+                    <option value="Beverages">Beverages</option>
+                    <option value="Bakery">Bakery</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  Item Description
+                </label>
+                <Textarea
+                  rows={3}
+                  placeholder="Detailed specifications, ingredients, or billing notes..."
+                  value={editProductForm.description}
+                  onChange={(e) => setEditProductForm({ ...editProductForm, description: e.target.value })}
+                />
+              </div>
+
+              {/* Product Photo Upload */}
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  Product Image / Photo
+                </label>
+                <ProductImageUpload
+                  value={editProductForm.imageUrl}
+                  onChange={(img) => setEditProductForm({ ...editProductForm, imageUrl: img })}
+                />
+              </div>
+
+              {/* Barcode Display */}
+              {editProductForm.sku && (
+                <div>
+                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                    Generated Barcode
+                  </label>
+                  <BarcodeDisplay
+                    value={editProductForm.sku}
+                    productName={editProductForm.name}
+                    height={40}
+                  />
+                </div>
+              )}
+            </form>
+
+            {/* Drawer Footer */}
+            <div className="p-4 border-t border-slate-200 dark:border-border flex items-center justify-end gap-2 bg-slate-50 dark:bg-muted/40">
+              <Button
+                type="button"
+                variant="save"
+                size="sm"
+                onClick={handleSaveProductMasterUpdate}
+                disabled={updatingProduct || !isProductEditDirty}
+                className="cursor-pointer"
+              >
+                {updatingProduct ? 'Saving...' : 'Save & Update Item'}
+              </Button>
+              <Button
+                type="button"
+                variant="cancel"
+                size="sm"
+                onClick={() => setProductEditDrawerOpen(false)}
+                disabled={updatingProduct}
+                className="cursor-pointer"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Confirmation Toast */}
+      {successToastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-xs max-w-md border border-slate-700/50">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+            <span className="font-medium flex-1">{successToastMessage}</span>
+            <button
+              type="button"
+              onClick={() => setSuccessToastMessage(null)}
+              className="text-slate-400 hover:text-white dark:hover:text-black font-bold text-sm ml-2 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Add Sales Person Modal */}
+      {quickAddSalesPersonOpen && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xl max-w-sm w-full p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-border pb-2.5">
+              <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">
+                Add New Sales Person
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQuickAddSalesPersonOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleQuickAddSalesPerson} className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  Full Name *
+                </label>
+                <Input
+                  required
+                  placeholder="e.g. Kavitha M., Suresh Raina"
+                  value={quickRepName}
+                  onChange={(e) => setQuickRepName(e.target.value)}
+                  className="text-xs h-8"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  Rep Code / Identifier (Optional)
+                </label>
+                <Input
+                  placeholder="e.g. SP-005"
+                  value={quickRepCode}
+                  onChange={(e) => setQuickRepCode(e.target.value)}
+                  className="text-xs h-8 font-mono"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-border">
+                <Button
+                  type="submit"
+                  variant="save"
+                  size="sm"
+                  disabled={!quickRepName.trim()}
+                  className="text-xs h-8"
+                >
+                  Save &amp; Select
+                </Button>
+                <Button
+                  type="button"
+                  variant="cancel"
+                  size="sm"
+                  onClick={() => setQuickAddSalesPersonOpen(false)}
+                  className="text-xs h-8"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

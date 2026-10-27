@@ -1,0 +1,70 @@
+// Unified Notification Dispatcher for Billing Application
+// Dispatches custom window events listened to by the global Toast Container in App.tsx
+
+export type NotificationType = 'success' | 'error' | 'info' | 'warning';
+
+export interface NotificationPayload {
+  id?: string;
+  message: string;
+  description?: string;
+  type: NotificationType;
+  duration?: number;
+}
+
+/**
+ * Sanitizes technical stack traces, database exceptions, and unhandled code errors into
+ * warm, reassuring, customer-friendly messages with recovery guidance.
+ */
+export function sanitizeErrorMessage(rawMessage: string, rawDesc?: string): { message: string; description?: string } {
+  if (!rawMessage || typeof rawMessage !== 'string') {
+    return {
+      message: 'Sorry for the inconvenience!',
+      description: rawDesc || 'Something went sideways on our end. Please try again in a moment.',
+    };
+  }
+
+  const trimmed = rawMessage.trim();
+
+  // Pattern matching raw internal errors, stack dumps, or technical strings
+  const isTechnicalError =
+    /TypeError|ReferenceError|SyntaxError|Unhandled|Babel|failed to fetch|networkerror|cannot read propert|is not a function|internal server error|500|502|503|504|econnrefused|pglite|postgres|duplicate key|violates foreign key|constraint|token < in JSON|JSON.parse/i.test(
+      trimmed
+    );
+
+  if (isTechnicalError) {
+    return {
+      message: 'Sorry for the inconvenience!',
+      description:
+        rawDesc ||
+        'We hit a brief bump completing that request. Please try again in a moment or refresh.',
+    };
+  }
+
+  // Friendly human readable business/validation errors:
+  return {
+    message: trimmed,
+    description: rawDesc,
+  };
+}
+
+export function notify(payload: NotificationPayload) {
+  if (typeof window !== 'undefined') {
+    const detail: NotificationPayload = {
+      id: payload.id || `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      message: payload.message,
+      description: payload.description,
+      type: payload.type,
+      duration: payload.duration ?? (payload.type === 'error' ? 5000 : 3500),
+    };
+    window.dispatchEvent(new CustomEvent('billing:notify', { detail }));
+  }
+}
+
+export function notifySuccess(message: string, description?: string, duration?: number) {
+  notify({ message, description, type: 'success', duration });
+}
+
+export function notifyError(message: string, description?: string, duration?: number) {
+  const sanitized = sanitizeErrorMessage(message, description);
+  notify({ message: sanitized.message, description: sanitized.description, type: 'error', duration });
+}

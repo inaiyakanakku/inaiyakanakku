@@ -1,0 +1,186 @@
+import express from 'express';
+import { requirePermission } from '../middleware/auth.js';
+import { recordAudit } from '../middleware/audit.js';
+
+export function createVendorsRouter(db, authenticate) {
+  const router = express.Router();
+
+  // GET /api/v1/vendors
+  router.get('/', authenticate, requirePermission('vendors:view'), async (req, res) => {
+    const { search, status = 'ACTIVE', limit = 50, offset = 0 } = req.query;
+    const companyId = req.company.id;
+
+    try {
+      let query = `SELECT * FROM vendors WHERE company_id = $1`;
+      const params = [companyId];
+      let paramIndex = 2;
+
+      if (status && status !== 'ALL') {
+        query += ` AND status = $${paramIndex++}`;
+        params.push(status);
+      }
+
+      if (search) {
+        query += ` AND (lower(display_name) LIKE $${paramIndex} OR phone LIKE $${paramIndex} OR vendor_code LIKE $${paramIndex})`;
+        params.push(`%${search.trim().toLowerCase()}%`);
+        paramIndex++;
+      }
+
+      query += ` ORDER BY created_at DESC LIMIT $${paramIndex++} OFFSET $${paramIndex++};`;
+      params.push(parseInt(limit, 10), parseInt(offset, 10));
+
+      const result = await db.query(query, params);
+      const countRes = await db.query(`SELECT COUNT(*) AS total FROM vendors WHERE company_id = $1;`, [companyId]);
+
+      return res.status(200).json({
+        data: result.rows,
+        pagination: {
+          total: parseInt(countRes.rows[0].total, 10),
+          limit: parseInt(limit, 10),
+          offset: parseInt(offset, 10),
+        },
+      });
+    } catch (err) {
+      console.error('[VendorsRoute] List error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to list vendors.' } });
+    }
+  });
+
+  // GET /api/v1/vendors/:id
+  router.get('/:id', authenticate, requirePermission('vendors:view'), async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT * FROM vendors WHERE id = $1 AND company_id = $2;`,
+        [req.params.id, req.company.id]
+      );
+      if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'FETCH_ERROR' } });
+    }
+  });
+
+  // POST /api/v1/vendors
+  router.post('/', authenticate, requirePermission('vendors:manage'), async (req, res) => {
+    const {
+      displayName,
+      legalName,
+      vendorCode,
+      contactPerson,
+      phone,
+      email,
+      address,
+      gstin,
+      paymentTerms = 'Net 30',
+      notes,
+    } = req.body || {};
+
+    if (!displayName || displayName.trim().length < 2) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Vendor display name must be at least 2 characters.' },
+      });
+    }
+
+    const companyId = req.company.id;
+
+    try {
+      const result = await db.query(
+        `INSERT INTO vendors (
+          company_id, vendor_code, display_name, legal_name, contact_person, phone, email,
+          address, gstin, payment_terms, notes, created_by, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+        RETURNING *;`,
+        [
+          companyId,
+          vendorCode ? vendorCode.trim() : null,
+          displayName.trim(),
+          legalName ? legalName.trim() : null,
+          contactPerson ? contactPerson.trim() : null,
+          phone ? phone.trim() : null,
+          email ? email.trim().toLowerCase() : null,
+          address || null,
+          gstin ? gstin.trim().toUpperCase() : null,
+          paymentTerms,
+          notes || null,
+          req.user.id,
+        ]
+      );
+
+      const vendor = result.rows[0];
+
+      await recordAudit(db, {
+        companyId,
+        actorUserId: req.user.id,
+        action: 'VENDOR_CREATE',
+        targetType: 'vendor',
+        targetId: vendor.id,
+        details: { displayName: vendor.display_name },
+        ipAddress: req.ip,
+      });
+
+      return res.status(201).json({ data: vendor });
+    } catch (err) {
+      if (err.message && err.message.includes('unique')) {
+        return res.status(409).json({ error: { code: 'DUPLICATE_CODE', message: 'Vendor code already exists.' } });
+      }
+      return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create vendor.' } });
+    }
+  });
+
+  // PATCH /api/v1/vendors/:id
+  router.patch('/:id', authenticate, requirePermission('vendors:manage'), async (req, res) => {
+    const {
+      displayName,
+      legalName,
+      vendorCode,
+      contactPerson,
+      phone,
+      email,
+      address,
+      gstin,
+      paymentTerms,
+      notes,
+    } = req.body || {};
+
+    try {
+      const result = await db.query(
+        `UPDATE vendors
+         SET display_name = COALESCE($1, display_name),
+             legal_name = COALESCE($2, legal_name),
+             vendor_code = COALESCE($3, vendor_code),
+             contact_person = COALESCE($4, contact_person),
+             phone = COALESCE($5, phone),
+             email = COALESCE($6, email),
+             address = COALESCE($7, address),
+             gstin = COALESCE($8, gstin),
+             payment_terms = COALESCE($9, payment_terms),
+             notes = COALESCE($10, notes),
+             updated_at = now()
+         WHERE id = $11 AND company_id = $12
+         RETURNING *;`,
+        [
+          displayName ? displayName.trim() : null,
+          legalName ? legalName.trim() : null,
+          vendorCode ? vendorCode.trim() : null,
+          contactPerson,
+          phone,
+          email,
+          address,
+          gstin ? gstin.trim().toUpperCase() : null,
+          paymentTerms,
+          notes,
+          req.params.id,
+          req.company.id,
+        ]
+      );
+
+      if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
+    }
+  });
+
+  return router;
+}

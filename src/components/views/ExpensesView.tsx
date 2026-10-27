@@ -1,0 +1,1056 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Receipt,
+  Plus,
+  Search,
+  RefreshCw,
+  Building2,
+  DollarSign,
+  ArrowLeft,
+  Check,
+  Calendar,
+  AlertCircle,
+  Eye,
+  Tag,
+  Filter,
+  CheckCircle2,
+  TrendingDown,
+  FileSpreadsheet,
+  Settings,
+  Download,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { exportToCSV, cn } from '@/lib/utils';
+import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
+import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
+import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+
+interface ExpenseCategory {
+  id: string;
+  name: string;
+  description?: string;
+  is_tax_deductible: boolean;
+}
+
+interface Expense {
+  id: string;
+  expense_number: string;
+  category_id?: string;
+  category_name: string;
+  vendor_id?: string;
+  vendor_name?: string;
+  amount: string | number;
+  tax_amount: string | number;
+  total_amount: string | number;
+  payment_method: string;
+  payment_account_name?: string;
+  reference_number?: string;
+  expense_date: string;
+  receipt_url?: string;
+  notes?: string;
+  status: 'DRAFT' | 'PAID' | 'CANCELLED';
+  created_at: string;
+}
+
+interface ExpensesViewProps {
+  token: string;
+  companyId: string;
+  roles?: string[];
+  permissions?: string[];
+  initialCreate?: boolean;
+}
+
+const EXPENSE_COLUMNS: ColumnDefinition[] = [
+  { key: 'expense_number', label: 'Expense #', required: true, defaultVisible: true },
+  { key: 'category_name', label: 'Category', required: true, defaultVisible: true },
+  { key: 'vendor_name', label: 'Vendor / Payee', defaultVisible: true },
+  { key: 'amount', label: 'Pre-Tax (₹)', defaultVisible: true },
+  { key: 'tax_amount', label: 'Tax (₹)', defaultVisible: true },
+  { key: 'total_amount', label: 'Total Amount (₹)', required: true, defaultVisible: true },
+  { key: 'payment_method', label: 'Method', defaultVisible: true },
+  { key: 'expense_date', label: 'Date', defaultVisible: true },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
+];
+
+export function ExpensesView({ token, companyId, roles = [], permissions = [], initialCreate = false }: ExpensesViewProps) {
+  const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [categories, setCategories] = useState<ExpenseCategory[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+
+  // Full-Page Creator State (NO POPUPS)
+  const [isCreating, setIsCreating] = useState(initialCreate);
+  const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
+
+  // New Category inline toggle
+  const [showNewCatInput, setShowNewCatInput] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+
+  // Form State
+  const [catId, setCatId] = useState('');
+  const [vendorName, setVendorName] = useState('');
+  const [amount, setAmount] = useState('');
+  const [taxAmount, setTaxAmount] = useState('0.00');
+  const [paymentMethod, setPaymentMethod] = useState('BANK_TRANSFER');
+  const [referenceNumber, setReferenceNumber] = useState('');
+  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
+
+  const isFormDirty =
+    vendorName.trim() !== '' ||
+    amount.trim() !== '' ||
+    referenceNumber.trim() !== '' ||
+    notes.trim() !== '';
+
+  // View Mode: table | kanban | icon
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      return (localStorage.getItem('view_mode_expenses') as ViewMode) || 'table';
+    } catch {
+      return 'table';
+    }
+  });
+
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('view_cols_expenses');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return EXPENSE_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  });
+
+  const handleViewModeChange = (mode: ViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('view_mode_expenses', mode);
+    } catch {}
+  };
+
+  const handleColumnsChange = (cols: string[]) => {
+    setVisibleColumns(cols);
+    try {
+      localStorage.setItem('view_cols_expenses', JSON.stringify(cols));
+    } catch {}
+  };
+
+  const loadCategories = async () => {
+    try {
+      const res = await fetch('/api/v1/expenses/categories', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setCategories(json.data || []);
+        if (json.data?.length > 0 && !catId) {
+          setCatId(json.data[0].id);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load expense categories:', err);
+    }
+  };
+
+  const displayedExpenses = React.useMemo(() => {
+    return expenses.filter((e) => evaluateRecordAgainstCriteria(e, activeSavedView?.criteria, 'EXPENSES'));
+  }, [expenses, activeSavedView]);
+
+  // Multi-select & Bulk operations
+  const [selectedExpenseIds, setSelectedExpenseIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    setSelectedExpenseIds(new Set());
+  }, [activeSavedView]);
+
+  const toggleSelectExpense = (id: string) => {
+    setSelectedExpenseIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedExpenseIds.size === displayedExpenses.length && displayedExpenses.length > 0) {
+      setSelectedExpenseIds(new Set());
+    } else {
+      setSelectedExpenseIds(new Set(displayedExpenses.map((e) => e.id)));
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    if (selectedExpenseIds.size === 0) return;
+    const selected = displayedExpenses.filter((e) => selectedExpenseIds.has(e.id));
+    const rows = selected.map((e) => ({
+      'Expense #': e.expense_number,
+      Category: e.category_name,
+      Vendor: e.vendor_name || 'Direct',
+      Amount: e.amount,
+      GST: e.tax_amount,
+      Total: e.total_amount,
+      Method: e.payment_method,
+      'Ref #': e.reference_number || '',
+      Date: e.expense_date,
+      Status: e.status,
+    }));
+    exportToCSV(`expenses_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    notifySuccess(`Exported ${selected.length} expenses to CSV.`);
+  };
+
+  const expensesKanbanColumns: KanbanColumn[] = React.useMemo(() => {
+    const paidTasks: KanbanTask[] = [];
+    const draftTasks: KanbanTask[] = [];
+    const cancelledTasks: KanbanTask[] = [];
+
+    displayedExpenses.forEach((e) => {
+      const task: KanbanTask = {
+        id: e.id,
+        title: `${e.expense_number} • ₹${parseFloat(e.total_amount as any).toFixed(2)}`,
+        note: `${e.category_name} • ${e.vendor_name || 'Direct'}`,
+        priority: e.status === 'PAID' ? 'normal' : e.status === 'DRAFT' ? 'high' : 'low',
+        category: e.category_name,
+        icon: 'docs',
+        due: e.expense_date,
+        metadata: {
+          expense: e,
+        },
+      };
+
+      if (e.status === 'PAID') paidTasks.push(task);
+      else if (e.status === 'CANCELLED') cancelledTasks.push(task);
+      else draftTasks.push(task);
+    });
+
+    return [
+      {
+        id: 'PAID',
+        name: 'Paid & Settled',
+        accent: 'emerald',
+        tasks: paidTasks,
+      },
+      {
+        id: 'DRAFT',
+        name: 'Draft Expenses',
+        accent: 'amber',
+        tasks: draftTasks,
+      },
+      {
+        id: 'CANCELLED',
+        name: 'Cancelled',
+        accent: 'slate',
+        tasks: cancelledTasks,
+      },
+    ];
+  }, [expenses]);
+
+  const loadExpenses = async () => {
+    setLoading(true);
+    try {
+      let url = `/api/v1/expenses?`;
+      if (categoryFilter !== 'ALL') url += `categoryId=${categoryFilter}&`;
+      if (statusFilter !== 'ALL') url += `status=${statusFilter}&`;
+      if (search.trim()) url += `search=${encodeURIComponent(search.trim())}&`;
+
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setExpenses(json.data || []);
+      }
+    } catch (err) {
+      console.error('Failed to load expenses:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadCategories();
+  }, [companyId]);
+
+  useEffect(() => {
+    loadExpenses();
+  }, [categoryFilter, statusFilter, companyId]);
+
+  const handleCreateCategory = async () => {
+    if (!newCatName.trim()) return;
+    try {
+      const res = await fetch('/api/v1/expenses/categories', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name: newCatName.trim() }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setCategories((prev) => [...prev, json.data]);
+        setCatId(json.data.id);
+        setNewCatName('');
+        setShowNewCatInput(false);
+      }
+    } catch (err) {
+      console.error('Failed to create category:', err);
+    }
+  };
+
+  const calculatedTotal = (parseFloat(amount || '0') + parseFloat(taxAmount || '0')).toFixed(2);
+
+  const handleRecordExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!amount || parseFloat(amount) <= 0) {
+      setCreateError('Please enter a positive expense amount.');
+      notifyError('Please enter a positive expense amount.');
+      return;
+    }
+
+    setSubmitting(true);
+    setCreateError('');
+
+    try {
+      const matchedCat = categories.find((c) => c.id === catId);
+      const res = await fetch('/api/v1/expenses', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          categoryId: catId || null,
+          categoryName: matchedCat?.name || 'Operational Expense',
+          vendorName: vendorName.trim(),
+          amount: parseFloat(amount),
+          taxAmount: parseFloat(taxAmount || '0'),
+          paymentMethod,
+          referenceNumber: referenceNumber.trim() || null,
+          expenseDate: expenseDate || null,
+          notes: notes.trim(),
+          status: 'PAID',
+        }),
+      });
+
+      if (res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setIsCreating(false);
+        setAmount('');
+        setTaxAmount('0.00');
+        setVendorName('');
+        setReferenceNumber('');
+        setNotes('');
+        const expNum = json.data?.expense_number || '';
+        const msg = expNum ? `Expense ${expNum} recorded successfully!` : 'Expense recorded successfully!';
+        setSuccessMessage(msg);
+        notifySuccess(msg);
+        setTimeout(() => setSuccessMessage(null), 3500);
+        loadExpenses();
+      } else {
+        const errJson = await res.json();
+        const msg = errJson.error?.message || 'Failed to record expense.';
+        setCreateError(msg);
+        notifyError(msg);
+      }
+    } catch (err: any) {
+      const msg = err.message || 'Network error recording expense.';
+      setCreateError(msg);
+      notifyError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Metrics
+  const totalExpensesAmount = expenses.reduce((acc, e) => acc + parseFloat(e.total_amount as any || 0), 0);
+  const totalTaxAmount = expenses.reduce((acc, e) => acc + parseFloat(e.tax_amount as any || 0), 0);
+
+  // -------------------------------------------------------------
+  // FULL PAGE EXPENSE CREATOR (NO POPUPS)
+  // -------------------------------------------------------------
+  if (isCreating) {
+    return (
+      <div className="space-y-6 pb-20 animate-in fade-in duration-200">
+        {/* Header Bar */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsCreating(false)}
+              className="h-9 w-9 p-0 rounded-lg"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg">
+                  <Receipt className="h-5 w-5" />
+                </div>
+                <h1 className="text-xl font-bold tracking-tight text-foreground">
+                  Record Business Expense
+                </h1>
+                <Badge tone="outline" className="bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200/60 dark:border-rose-800/40 font-mono text-xs">
+                  Phase 8 Operations
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Record factory operations, raw material purchases, logistics, and utilities with full GST input tax credit tracking.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              onClick={handleRecordExpense}
+              disabled={submitting || !isFormDirty || !amount.trim()}
+              className="btn-save font-semibold text-xs gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5" />
+              {submitting ? 'Saving...' : 'Save Expense'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsCreating(false)}
+              className="text-xs"
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+
+        {createError && (
+          <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-lg text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{createError}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-6">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <Tag className="h-4 w-4 text-indigo-600" /> Expense Classification
+              </h2>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-medium text-foreground">
+                      Category <span className="text-rose-500">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowNewCatInput(!showNewCatInput)}
+                      className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      {showNewCatInput ? 'Select Existing' : '+ New Category'}
+                    </button>
+                  </div>
+
+                  {showNewCatInput ? (
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        placeholder="Category name..."
+                        value={newCatName}
+                        onChange={(e) => setNewCatName(e.target.value)}
+                        className="text-xs h-9"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleCreateCategory}
+                        className="btn-save h-9 px-3 text-xs"
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  ) : (
+                    <select
+                      value={catId}
+                      onChange={(e) => setCatId(e.target.value)}
+                      className="w-full text-xs h-9 rounded-md border border-input bg-background px-3 font-medium"
+                    >
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-foreground mb-1">
+                    Vendor / Payee
+                  </label>
+                  <Input
+                    placeholder="e.g. Madurai Industrial Estates"
+                    value={vendorName}
+                    onChange={(e) => setVendorName(e.target.value)}
+                    className="text-xs h-9"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-foreground mb-1">
+                    Pre-Tax Base Amount (₹) <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    className="text-xs h-9 font-semibold"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-foreground mb-1">
+                    GST / Tax Amount (₹)
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    placeholder="0.00"
+                    value={taxAmount}
+                    onChange={(e) => setTaxAmount(e.target.value)}
+                    className="text-xs h-9"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-foreground mb-1">
+                    Payment Method
+                  </label>
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    className="w-full text-xs h-9 rounded-md border border-input bg-background px-3 font-medium"
+                  >
+                    <option value="BANK_TRANSFER">Bank Transfer (NEFT/RTGS/IMPS)</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CASH">Cash</option>
+                    <option value="CARD">Corporate Card</option>
+                    <option value="CHEQUE">Cheque</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-foreground mb-1">
+                    Reference / Invoice / UTR #
+                  </label>
+                  <Input
+                    placeholder="e.g. BILL-9922 or UTR-3321"
+                    value={referenceNumber}
+                    onChange={(e) => setReferenceNumber(e.target.value)}
+                    className="text-xs h-9"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-foreground mb-1">
+                    Expense Date
+                  </label>
+                  <Input
+                    type="date"
+                    value={expenseDate}
+                    onChange={(e) => setExpenseDate(e.target.value)}
+                    className="text-xs h-9"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-foreground mb-1">
+                    Notes / Description
+                  </label>
+                  <Input
+                    placeholder="e.g. Monthly factory lease payment"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    className="text-xs h-9"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Summary Card */}
+          <div className="space-y-4">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <DollarSign className="h-4 w-4 text-indigo-600" /> Expense Summary
+              </h2>
+
+              <div className="space-y-2.5 text-xs">
+                <div className="flex justify-between py-1 border-b border-border">
+                  <span className="text-muted-foreground">Pre-Tax Amount:</span>
+                  <span className="font-mono font-bold text-foreground">₹{parseFloat(amount || '0').toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-border">
+                  <span className="text-muted-foreground">GST / Tax:</span>
+                  <span className="font-mono font-semibold text-muted-foreground">+ ₹{parseFloat(taxAmount || '0').toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between py-2 bg-indigo-50/60 dark:bg-indigo-950/30 px-2 rounded-lg">
+                  <span className="font-semibold text-indigo-900 dark:text-indigo-300">Total Payable:</span>
+                  <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300 text-base">
+                    ₹{calculatedTotal}
+                  </span>
+                </div>
+              </div>
+
+              <Button
+                size="sm"
+                onClick={handleRecordExpense}
+                disabled={submitting || parseFloat(amount || '0') <= 0}
+                className="btn-save w-full font-semibold text-xs shadow-xs cursor-pointer"
+              >
+                {submitting ? 'Saving...' : 'Confirm & Save Expense'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // LIST VIEW
+  // -------------------------------------------------------------
+  return (
+    <div className="space-y-6 pb-20 animate-in fade-in duration-200">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="p-2 bg-rose-500/10 text-rose-600 dark:text-rose-400 rounded-lg">
+              <Receipt className="h-5 w-5" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground">Business Expenses</h1>
+            <Badge tone="outline" className="font-mono text-xs bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200/60 dark:border-rose-800/40">
+              Phase 8 Operations
+            </Badge>
+
+            <ModuleViewsDropdown
+              entityType="EXPENSES"
+              token={token}
+              roles={roles}
+              permissions={permissions}
+              records={expenses}
+              activeViewId={activeSavedView?.id || null}
+              onViewChange={setActiveSavedView}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Record operating expenditures, facility rentals, raw materials procurement, and tax deductions.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIsDocumentSettingsOpen(true)}
+            className="h-8 gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+          >
+            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <span>Document Settings</span>
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={() => setIsCreating(true)}
+            className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" /> Record Expense
+          </Button>
+        </div>
+      </div>
+
+      {/* Notifications (Green for Success) */}
+      {successMessage && (
+        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between animate-in fade-in duration-150">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{successMessage}</span>
+          </div>
+          <button onClick={() => setSuccessMessage(null)} className="text-emerald-700 dark:text-emerald-400 hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+          <div className="text-xs text-muted-foreground font-medium">Total Operating Expenses</div>
+          <div className="text-xl font-bold text-foreground mt-1 font-mono">
+            ₹{totalExpensesAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
+          <div className="text-[11px] text-muted-foreground mt-1 flex items-center gap-1">
+            <TrendingDown className="h-3 w-3 text-rose-500" /> Total expenditures recorded
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+          <div className="text-xs text-muted-foreground font-medium">Input Tax Credit / Deductible</div>
+          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+            ₹{totalTaxAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
+          <div className="text-[11px] text-muted-foreground mt-1">
+            GST input credit available
+          </div>
+        </div>
+
+        <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+          <div className="text-xs text-muted-foreground font-medium">Active Categories</div>
+          <div className="text-xl font-bold text-foreground mt-1 font-mono">
+            {categories.length}
+          </div>
+          <div className="text-[11px] text-muted-foreground mt-1">
+            Configured cost centers
+          </div>
+        </div>
+      </div>
+
+      {/* Filter & ViewMode Bar */}
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 flex-1 max-w-md">
+          <div className="relative flex-1">
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+            <Input
+              placeholder="Search expenses..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && loadExpenses()}
+              className="pl-8 text-xs h-8"
+            />
+          </div>
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="text-xs h-8 rounded-md border border-input bg-background px-2.5 font-medium"
+          >
+            <option value="ALL">All Categories</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="text-xs h-8 rounded-md border border-input bg-background px-2.5 font-medium"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="PAID">Paid</option>
+            <option value="DRAFT">Draft</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={loadExpenses}
+            className="h-8 w-8 p-0"
+            title="Refresh"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </Button>
+        </div>
+
+        <ViewModeBar
+          viewKey="expenses"
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
+          columns={EXPENSE_COLUMNS}
+          visibleColumns={visibleColumns}
+          onVisibleColumnsChange={handleColumnsChange}
+        />
+      </div>
+
+      {/* 1. TABLE VIEW */}
+      {viewMode === 'table' && (
+        <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
+                <tr>
+                  <th className="p-3 w-10">
+                    <Checkbox
+                      checked={
+                        displayedExpenses.length > 0 && selectedExpenseIds.size === displayedExpenses.length
+                          ? true
+                          : selectedExpenseIds.size > 0
+                          ? 'indeterminate'
+                          : false
+                      }
+                      onCheckedChange={toggleSelectAll}
+                      aria-label="Select all expenses"
+                    />
+                  </th>
+                  {visibleColumns.includes('expense_number') && <th className="p-3 text-left">Expense #</th>}
+                  {visibleColumns.includes('category_name') && <th className="p-3 text-left">Category</th>}
+                  {visibleColumns.includes('vendor_name') && <th className="p-3 text-left">Vendor</th>}
+                  {visibleColumns.includes('amount') && <th className="p-3 text-right">Pre-Tax (₹)</th>}
+                  {visibleColumns.includes('tax_amount') && <th className="p-3 text-right">Tax (₹)</th>}
+                  {visibleColumns.includes('total_amount') && <th className="p-3 text-right">Total (₹)</th>}
+                  {visibleColumns.includes('payment_method') && <th className="p-3 text-left">Method</th>}
+                  {visibleColumns.includes('expense_date') && <th className="p-3 text-left">Date</th>}
+                  {visibleColumns.includes('status') && <th className="p-3 text-left">Status</th>}
+                  {visibleColumns.includes('actions') && <th className="p-3 text-right">Actions</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {expenses.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="p-8 text-center text-muted-foreground">
+                      No expenses found. Click "Record Expense" to add operating expenditures.
+                    </td>
+                  </tr>
+                ) : (
+                  displayedExpenses.map((e) => {
+                    const isSelected = selectedExpenseIds.has(e.id);
+                    return (
+                    <tr
+                      key={e.id}
+                      className={cn(
+                        "hover:bg-muted/30 transition-colors",
+                        isSelected && "bg-primary/5 dark:bg-primary/10"
+                      )}
+                    >
+                      <td className="p-3 w-10">
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={() => toggleSelectExpense(e.id)}
+                          aria-label={`Select expense ${e.expense_number}`}
+                        />
+                      </td>
+                      {visibleColumns.includes('expense_number') && (
+                        <td className="p-3 font-mono font-medium text-rose-700 dark:text-rose-400">
+                          {e.expense_number}
+                        </td>
+                      )}
+                      {visibleColumns.includes('category_name') && (
+                        <td className="p-3 font-medium text-foreground">{e.category_name}</td>
+                      )}
+                      {visibleColumns.includes('vendor_name') && (
+                        <td className="p-3 text-muted-foreground">{e.vendor_name || '—'}</td>
+                      )}
+                      {visibleColumns.includes('amount') && (
+                        <td className="p-3 text-right font-mono">₹{parseFloat(e.amount as any).toFixed(2)}</td>
+                      )}
+                      {visibleColumns.includes('tax_amount') && (
+                        <td className="p-3 text-right font-mono text-muted-foreground">₹{parseFloat(e.tax_amount as any).toFixed(2)}</td>
+                      )}
+                      {visibleColumns.includes('total_amount') && (
+                        <td className="p-3 text-right font-mono font-bold text-foreground">
+                          ₹{parseFloat(e.total_amount as any).toFixed(2)}
+                        </td>
+                      )}
+                      {visibleColumns.includes('payment_method') && (
+                        <td className="p-3 text-muted-foreground">{e.payment_method}</td>
+                      )}
+                      {visibleColumns.includes('expense_date') && (
+                        <td className="p-3 text-muted-foreground">{e.expense_date}</td>
+                      )}
+                      {visibleColumns.includes('status') && (
+                        <td className="p-3">
+                          <Badge className="bg-emerald-600 text-white font-mono text-[11px]">{e.status}</Badge>
+                        </td>
+                      )}
+                      {visibleColumns.includes('actions') && (
+                        <td className="p-3 text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setSelectedExpense(e)}
+                            className="h-7 px-2 text-[11px] gap-1"
+                          >
+                            <Eye className="h-3 w-3" /> View
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 2. KANBAN VIEW (Layro Pro KanbanBoard) */}
+      {viewMode === 'kanban' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+            <span className="font-medium text-foreground">
+              Expenses settlement lifecycle • Click card to view details
+            </span>
+            <span className="font-mono text-[11px] font-semibold">{expenses.length} Expenses</span>
+          </div>
+          <KanbanBoard
+            columns={expensesKanbanColumns}
+            addTaskLabel="Record Expense"
+            label="Expenses Board"
+            onAddTask={() => setIsCreating(true)}
+            onTaskClick={(task) => {
+              const exp = expenses.find((e) => e.id === task.id);
+              if (exp) setSelectedExpense(exp);
+            }}
+          />
+        </div>
+      )}
+
+      {/* 3. ICON GRID VIEW */}
+      {viewMode === 'icon' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {displayedExpenses.map((e) => (
+            <div
+              key={e.id}
+              onClick={() => setSelectedExpense(e)}
+              className="bg-card border border-border rounded-xl p-4 shadow-2xs hover:border-rose-500/50 cursor-pointer transition-all space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <div className="h-9 w-9 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <Receipt className="h-5 w-5" />
+                </div>
+                <Badge className="bg-emerald-600 text-white font-mono text-[11px]">{e.status}</Badge>
+              </div>
+              <div>
+                <div className="font-mono text-xs font-semibold text-rose-700 dark:text-rose-400">
+                  {e.expense_number}
+                </div>
+                <div className="text-sm font-bold text-foreground truncate mt-0.5">{e.category_name}</div>
+                <div className="text-xs text-muted-foreground truncate">{e.vendor_name || 'Direct Payee'}</div>
+              </div>
+              <div className="pt-2 border-t border-border flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">{e.payment_method}</span>
+                <span className="font-mono text-sm font-bold text-foreground">
+                  ₹{parseFloat(e.total_amount as any).toFixed(2)}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Detail Drawer */}
+      {selectedExpense && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end">
+          <div className="bg-card w-full max-w-md h-full shadow-2xl border-l border-border flex flex-col p-6 overflow-y-auto animate-in slide-in-from-right duration-200 space-y-6">
+            <div className="flex items-center justify-between border-b border-border pb-4">
+              <div className="flex items-center gap-2">
+                <Receipt className="h-5 w-5 text-indigo-600" />
+                <h2 className="text-base font-bold text-foreground">{selectedExpense.expense_number}</h2>
+              </div>
+              <button
+                onClick={() => setSelectedExpense(null)}
+                className="text-muted-foreground hover:text-foreground text-sm font-bold p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <div>
+                <span className="text-muted-foreground">Category:</span>
+                <div className="font-semibold text-foreground text-sm mt-0.5">{selectedExpense.category_name}</div>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Vendor / Payee:</span>
+                <div className="font-medium text-foreground mt-0.5">{selectedExpense.vendor_name || '—'}</div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <span className="text-muted-foreground">Base Amount:</span>
+                  <div className="font-mono font-semibold text-foreground mt-0.5">₹{parseFloat(selectedExpense.amount as any).toFixed(2)}</div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Tax Amount:</span>
+                  <div className="font-mono font-semibold text-muted-foreground mt-0.5">₹{parseFloat(selectedExpense.tax_amount as any).toFixed(2)}</div>
+                </div>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Total Paid:</span>
+                <div className="font-mono font-bold text-indigo-600 text-base mt-0.5">
+                  ₹{parseFloat(selectedExpense.total_amount as any).toFixed(2)}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <span className="text-muted-foreground">Payment Method:</span>
+                  <div className="font-medium text-foreground mt-0.5">{selectedExpense.payment_method}</div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Expense Date:</span>
+                  <div className="font-medium text-foreground mt-0.5">{selectedExpense.expense_date}</div>
+                </div>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Reference / UTR #:</span>
+                <div className="font-mono text-foreground mt-0.5">{selectedExpense.reference_number || '—'}</div>
+              </div>
+              {selectedExpense.notes && (
+                <div>
+                  <span className="text-muted-foreground">Notes:</span>
+                  <div className="text-foreground mt-0.5 p-2 bg-muted/40 rounded-lg">{selectedExpense.notes}</div>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-6 border-t border-border mt-auto">
+              <Button
+                size="sm"
+                onClick={() => setSelectedExpense(null)}
+                className="w-full text-xs"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Bulk Action Bar */}
+      <BulkActionBar
+        selectedCount={selectedExpenseIds.size}
+        entityLabel="expenses"
+        onClearSelection={() => setSelectedExpenseIds(new Set())}
+      >
+        <BulkActionButton
+          variant="default"
+          icon={<Download className="h-3.5 w-3.5" />}
+          onClick={handleBulkExportCSV}
+        >
+          Export CSV
+        </BulkActionButton>
+      </BulkActionBar>
+
+      {/* Document Settings Slide-over Drawer */}
+      <DocumentSettingsModal
+        isOpen={isDocumentSettingsOpen}
+        onClose={() => setIsDocumentSettingsOpen(false)}
+        token={token}
+        companyId={companyId}
+        moduleKey="EXPENSES"
+      />
+    </div>
+  );
+}

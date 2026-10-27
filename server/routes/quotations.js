@@ -1,0 +1,334 @@
+import express from 'express';
+import { calculateInvoiceTaxes } from '../services/taxEngine.js';
+
+export function createQuotationsRouter(db, authenticate) {
+  const router = express.Router();
+  router.use(authenticate);
+
+  // 1. GET /api/v1/quotations - List quotations / estimates
+  router.get('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { status, search } = req.query;
+
+      let query = `
+        SELECT q.*, inv.invoice_number as converted_invoice_number
+        FROM quotations q
+        LEFT JOIN invoices inv ON q.converted_invoice_id = inv.id
+        WHERE q.company_id = $1
+      `;
+      const params = [companyId];
+      let pIdx = 2;
+
+      if (status && status !== 'ALL') {
+        query += ` AND q.status = $${pIdx++}`;
+        params.push(status);
+      }
+
+      if (search && search.trim()) {
+        query += ` AND (q.quotation_number ILIKE $${pIdx} OR q.customer_name ILIKE $${pIdx})`;
+        params.push(`%${search.trim()}%`);
+        pIdx++;
+      }
+
+      query += ` ORDER BY q.issue_date DESC, q.created_at DESC;`;
+
+      const result = await db.query(query, params);
+      return res.status(200).json({ data: result.rows });
+    } catch (err) {
+      console.error('[QuotationsRoute] Error listing quotations:', err);
+      return res.status(500).json({ error: { code: 'QUOTATIONS_FETCH_ERROR', message: 'Failed to fetch quotations.' } });
+    }
+  });
+
+  // 2. GET /api/v1/quotations/:id - Get single quotation
+  router.get('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const result = await db.query(
+        `SELECT q.*, inv.invoice_number as converted_invoice_number
+         FROM quotations q
+         LEFT JOIN invoices inv ON q.converted_invoice_id = inv.id
+         WHERE q.company_id = $1 AND q.id = $2;`,
+        [companyId, id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'QUOTATION_NOT_FOUND', message: 'Quotation not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[QuotationsRoute] Error fetching quotation:', err);
+      return res.status(500).json({ error: { code: 'QUOTATION_FETCH_ERROR', message: 'Failed to fetch quotation.' } });
+    }
+  });
+
+  // 3. POST /api/v1/quotations - Create quotation
+  router.post('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const {
+        customerName,
+        customerId,
+        placeOfSupply = '33-Tamil Nadu',
+        expiryDays = 15,
+        expiryDate,
+        status = 'DRAFT',
+        items = [],
+        notes = '',
+        termsConditions = '',
+        extraDiscount = 0,
+        roundOff = true,
+      } = req.body;
+
+      if (!customerName || !customerName.trim()) {
+        return res.status(400).json({ error: { code: 'INVALID_QUOTATION', message: 'Customer name is required.' } });
+      }
+
+      // Fetch company state
+      const compRes = await db.query(
+        `SELECT c.country_code, g.gstin, g.state_code, g.state_name
+         FROM companies c
+         LEFT JOIN company_gst_profiles g ON c.id = g.company_id
+         WHERE c.id = $1;`,
+        [companyId]
+      );
+      const company = compRes.rows[0] || {};
+      const supplierState = company.gstin || (company.state_code ? `${company.state_code}-${company.state_name || 'State'}` : null) || '33-Tamil Nadu';
+
+      const calcResult = calculateInvoiceTaxes({
+        items,
+        placeOfSupply,
+        supplierState,
+        extraDiscount,
+        roundOff,
+      });
+
+      // Sequence numbering
+      const countRes = await db.query(
+        `SELECT COUNT(*) FROM quotations WHERE company_id = $1;`,
+        [companyId]
+      );
+      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      const quotationNumber = `QUO-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+
+      // Calculate expiry date if not provided
+      let finalExpiry = expiryDate;
+      if (!finalExpiry) {
+        const d = new Date();
+        d.setDate(d.getDate() + (parseInt(expiryDays, 10) || 15));
+        finalExpiry = d.toISOString().split('T')[0];
+      }
+
+      const insertRes = await db.query(
+        `INSERT INTO quotations (
+          company_id, quotation_number, customer_id, customer_name, place_of_supply,
+          issue_date, expiry_date, status, subtotal, tax_total, discount_total,
+          grand_total, round_off, items, notes, terms_conditions
+        ) VALUES (
+          $1, $2, $3, $4, $5,
+          CURRENT_DATE, $6, $7, $8, $9, $10,
+          $11, $12, $13, $14, $15
+        )
+        RETURNING *;`,
+        [
+          companyId,
+          quotationNumber,
+          customerId || null,
+          customerName.trim(),
+          placeOfSupply,
+          finalExpiry,
+          status,
+          calcResult.subtotal,
+          calcResult.taxTotal,
+          calcResult.totalDiscount,
+          calcResult.grandTotal,
+          calcResult.roundOff,
+          JSON.stringify(calcResult.items || []),
+          notes,
+          termsConditions,
+        ]
+      );
+
+      return res.status(201).json({ data: insertRes.rows[0] });
+    } catch (err) {
+      console.error('[QuotationsRoute] Error creating quotation:', err);
+      return res.status(500).json({ error: { code: 'QUOTATION_CREATE_ERROR', message: 'Failed to create quotation.' } });
+    }
+  });
+
+  // 4. PATCH /api/v1/quotations/:id/status - Update quotation status
+  router.patch('/:id/status', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const { status } = req.body;
+
+      const validStatuses = ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CONVERTED'];
+      if (!validStatuses.includes(status)) {
+        return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid quotation status.' } });
+      }
+
+      const result = await db.query(
+        `UPDATE quotations
+         SET status = $1, updated_at = now()
+         WHERE company_id = $2 AND id = $3
+         RETURNING *;`,
+        [status, companyId, id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'QUOTATION_NOT_FOUND', message: 'Quotation not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[QuotationsRoute] Error updating quotation status:', err);
+      return res.status(500).json({ error: { code: 'QUOTATION_UPDATE_ERROR', message: 'Failed to update quotation.' } });
+    }
+  });
+
+  // 5. POST /api/v1/quotations/:id/convert - 1-Click Convert Quotation to Sales Invoice
+  router.post('/:id/convert', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const qRes = await db.query(
+        `SELECT * FROM quotations WHERE company_id = $1 AND id = $2;`,
+        [companyId, id]
+      );
+
+      if (qRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'QUOTATION_NOT_FOUND', message: 'Quotation not found.' } });
+      }
+
+      const quotation = qRes.rows[0];
+
+      if (quotation.status === 'CONVERTED' || quotation.converted_invoice_id) {
+        return res.status(400).json({
+          error: {
+            code: 'QUOTATION_ALREADY_CONVERTED',
+            message: `Quotation ${quotation.quotation_number} has already been converted to an invoice.`,
+          },
+        });
+      }
+
+      // Generate invoice sequence number
+      const countRes = await db.query(
+        `SELECT COUNT(*) FROM invoices WHERE company_id = $1;`,
+        [companyId]
+      );
+      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      const invoiceNumber = `INV-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+
+      const items = Array.isArray(quotation.items) ? quotation.items : JSON.parse(quotation.items || '[]');
+
+      // Fetch company profile for immutable snapshot
+      const compRes = await db.query(
+        `SELECT c.id, c.display_name as name, c.legal_name,
+                g.gstin, g.state_code, g.state_name
+         FROM companies c
+         LEFT JOIN company_gst_profiles g ON c.id = g.company_id
+         WHERE c.id = $1;`,
+        [companyId]
+      );
+      const company = compRes.rows[0] || {};
+
+      const subtotal = parseFloat(quotation.subtotal) || 0;
+      const taxTotal = parseFloat(quotation.tax_total) || 0;
+      const grandTotal = parseFloat(quotation.grand_total) || 0;
+      const roundOff = parseFloat(quotation.round_off) || 0;
+      const discountTotal = parseFloat(quotation.discount_total) || 0;
+
+      const issueSnapshot = {
+        snapshotVersion: '1.0',
+        issuedAt: new Date().toISOString(),
+        invoiceNumber,
+        sourceQuotationNumber: quotation.quotation_number,
+        placeOfSupply: quotation.place_of_supply,
+        company: {
+          id: company.id,
+          name: company.name,
+          legalName: company.legal_name,
+          gstin: company.gstin,
+        },
+        customer: {
+          id: quotation.customer_id,
+          name: quotation.customer_name,
+          placeOfSupply: quotation.place_of_supply,
+        },
+        items,
+        financials: {
+          subtotal,
+          taxTotal,
+          discountTotal,
+          roundOff,
+          grandTotal,
+          amountPaid: 0,
+          balanceDue: grandTotal,
+        },
+      };
+
+      // Create the invoice
+      const invRes = await db.query(
+        `INSERT INTO invoices (
+          company_id, invoice_number, customer_id, customer_name, place_of_supply,
+          issue_date, due_date, status, subtotal, tax_total, discount_total,
+          grand_total, amount_paid, balance_due, notes, terms_conditions,
+          items, round_off, issue_snapshot
+        ) VALUES (
+          $1, $2, $3, $4, $5,
+          CURRENT_DATE, CURRENT_DATE + interval '15 days', 'ISSUED', $6, $7, $8,
+          $9, 0.00, $9, $10, $11,
+          $12, $13, $14
+        )
+        RETURNING *;`,
+        [
+          companyId,
+          invoiceNumber,
+          quotation.customer_id,
+          quotation.customer_name,
+          quotation.place_of_supply,
+          subtotal,
+          taxTotal,
+          discountTotal,
+          grandTotal,
+          quotation.notes ? `${quotation.notes} (Converted from Quotation ${quotation.quotation_number})` : `Converted from Quotation ${quotation.quotation_number}`,
+          quotation.terms_conditions,
+          JSON.stringify(items),
+          roundOff,
+          JSON.stringify(issueSnapshot),
+        ]
+      );
+
+      const createdInvoice = invRes.rows[0];
+
+      // Update quotation with converted state and linked invoice
+      const updatedQRes = await db.query(
+        `UPDATE quotations
+         SET status = 'CONVERTED',
+             converted_invoice_id = $1,
+             updated_at = now()
+         WHERE company_id = $2 AND id = $3
+         RETURNING *;`,
+        [createdInvoice.id, companyId, id]
+      );
+
+      return res.status(200).json({
+        data: {
+          quotation: updatedQRes.rows[0],
+          invoice: createdInvoice,
+        },
+      });
+    } catch (err) {
+      console.error('[QuotationsRoute] Error converting quotation:', err);
+      return res.status(500).json({ error: { code: 'CONVERT_QUOTATION_ERROR', message: 'Failed to convert quotation.' } });
+    }
+  });
+
+  return router;
+}

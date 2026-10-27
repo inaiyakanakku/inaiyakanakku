@@ -1,0 +1,625 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Truck,
+  Search,
+  Plus,
+  Phone,
+  Mail,
+  MapPin,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  Building2,
+  CreditCard,
+  X,
+  Download,
+  CheckCircle,
+  Ban,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { exportToCSV, cn } from '@/lib/utils';
+import { notifySuccess, notifyError } from '@/lib/notify';
+
+export interface Vendor {
+  id: string;
+  vendor_code: string;
+  display_name: string;
+  contact_person?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  gstin?: string;
+  pan?: string;
+  payment_terms?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  notes?: string;
+  created_at: string;
+}
+
+interface VendorsViewProps {
+  token: string;
+  companyId: string;
+  permissions: string[];
+}
+
+export function VendorsView({ token, companyId }: VendorsViewProps) {
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Multi-select & Bulk operations
+  const [selectedVendorIds, setSelectedVendorIds] = useState<Set<string>>(new Set());
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  useEffect(() => {
+    setSelectedVendorIds(new Set());
+  }, [statusFilter]);
+
+  const toggleSelectVendor = (id: string) => {
+    setSelectedVendorIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedVendorIds.size === vendors.length && vendors.length > 0) {
+      setSelectedVendorIds(new Set());
+    } else {
+      setSelectedVendorIds(new Set(vendors.map((v) => v.id)));
+    }
+  };
+
+  const handleBulkStatusChange = async (newStatus: 'ACTIVE' | 'INACTIVE') => {
+    if (selectedVendorIds.size === 0) return;
+    const ids = Array.from(selectedVendorIds);
+    setBulkProcessing(true);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/v1/vendors/${id}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ status: newStatus }),
+          })
+        )
+      );
+      notifySuccess(`Updated ${ids.length} vendors to ${newStatus}.`);
+      setSelectedVendorIds(new Set());
+      loadVendors();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk status update failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    if (selectedVendorIds.size === 0) return;
+    const selected = vendors.filter((v) => selectedVendorIds.has(v.id));
+    const rows = selected.map((v) => ({
+      'Vendor Code': v.vendor_code,
+      'Display Name': v.display_name,
+      'Contact Person': v.contact_person || '',
+      Phone: v.phone || '',
+      Email: v.email || '',
+      Address: v.address || '',
+      GSTIN: v.gstin || '',
+      PAN: v.pan || '',
+      'Payment Terms': v.payment_terms || '',
+      Status: v.status,
+    }));
+    exportToCSV(`vendors_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    notifySuccess(`Exported ${selected.length} vendors to CSV.`);
+  };
+
+  // New Vendor Modal
+  const [showModal, setShowModal] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    vendorCode: '',
+    displayName: '',
+    contactPerson: '',
+    phone: '',
+    email: '',
+    gstin: '',
+    pan: '',
+    paymentTerms: 'Net 15',
+    address: '',
+    notes: '',
+  });
+
+  const isFormDirty =
+    form.displayName.trim() !== '' ||
+    form.phone.trim() !== '' ||
+    form.email.trim() !== '' ||
+    form.gstin.trim() !== '' ||
+    form.contactPerson.trim() !== '' ||
+    form.address.trim() !== '';
+
+  const loadVendors = async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const params = new URLSearchParams();
+      if (search.trim()) params.append('search', search.trim());
+      if (statusFilter !== 'ALL') params.append('status', statusFilter);
+
+      const res = await fetch(`/api/v1/vendors?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to load vendors');
+      setVendors(data.data || []);
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadVendors();
+  }, [statusFilter]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    loadVendors();
+  };
+
+  const handleCreateVendor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.displayName.trim()) {
+      const msg = 'Vendor Display Name is required.';
+      setErrorMessage(msg);
+      notifyError(msg);
+      return;
+    }
+    setSaving(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch('/api/v1/vendors', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to create vendor');
+
+      setShowModal(false);
+      setForm({
+        vendorCode: '',
+        displayName: '',
+        contactPerson: '',
+        phone: '',
+        email: '',
+        gstin: '',
+        pan: '',
+        paymentTerms: 'Net 15',
+        address: '',
+        notes: '',
+      });
+      const msg = `Vendor '${data.data.display_name}' created successfully.`;
+      setSuccessMessage(msg);
+      notifySuccess(msg);
+      setTimeout(() => setSuccessMessage(null), 3000);
+      loadVendors();
+    } catch (err: any) {
+      setErrorMessage(err.message);
+      notifyError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
+              <Truck className="h-5 w-5" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground">Vendors &amp; Suppliers</h1>
+            <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
+              {vendors.length} Total
+            </Badge>
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">
+            Supplier accounts, raw material procurement terms, payment tenures, and GSTIN compliance.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadVendors}
+            disabled={loading}
+            className="gap-2"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={() => setShowModal(true)}
+            className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" />
+            Add Vendor
+          </Button>
+        </div>
+      </div>
+
+      {/* Notifications */}
+      {successMessage && (
+        <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-sm px-4 py-3 rounded-xl animate-in fade-in">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{successMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="flex items-center gap-2 bg-destructive/10 border border-destructive/20 text-destructive text-sm px-4 py-3 rounded-xl animate-in fade-in">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{errorMessage}</span>
+          <button onClick={() => setErrorMessage(null)} className="ml-auto text-xs hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Search & Filter Bar */}
+      <div className="flex flex-col sm:flex-row gap-3 items-center justify-between bg-card border border-border p-3 rounded-2xl shadow-xs">
+        <form onSubmit={handleSearchSubmit} className="relative flex-1 w-full">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by vendor name, code, contact person, or GSTIN..."
+            className="pl-9 bg-background h-10 w-full"
+          />
+        </form>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-xs text-muted-foreground font-medium">Status:</span>
+          {(['ACTIVE', 'ALL', 'INACTIVE'] as const).map((st) => (
+            <button
+              key={st}
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                statusFilter === st
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'bg-muted/50 text-muted-foreground hover:bg-muted'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Vendors Grid */}
+      {vendors.length > 0 && (
+        <div className="flex items-center justify-between px-2 py-1 text-xs text-muted-foreground bg-muted/30 border border-border/60 rounded-xl">
+          <div className="flex items-center gap-2">
+            <Checkbox
+              checked={
+                vendors.length > 0 && selectedVendorIds.size === vendors.length
+                  ? true
+                  : selectedVendorIds.size > 0
+                  ? 'indeterminate'
+                  : false
+              }
+              onCheckedChange={toggleSelectAll}
+              aria-label="Select all vendors"
+            />
+            <span className="font-medium text-foreground">Select All ({vendors.length} vendors)</span>
+          </div>
+          {selectedVendorIds.size > 0 && (
+            <span className="font-semibold text-primary">{selectedVendorIds.size} selected</span>
+          )}
+        </div>
+      )}
+
+      {loading && vendors.length === 0 ? (
+        <div className="flex flex-col items-center justify-center p-12 bg-card border border-border rounded-2xl">
+          <RefreshCw className="h-8 w-8 text-primary animate-spin mb-3" />
+          <p className="text-sm text-muted-foreground">Loading vendors directory...</p>
+        </div>
+      ) : vendors.length === 0 ? (
+        <div className="flex flex-col items-center justify-center p-12 bg-card border border-dashed border-border rounded-2xl text-center">
+          <Truck className="h-12 w-12 text-muted-foreground/40 mb-3" />
+          <h3 className="font-semibold text-foreground">No vendors found</h3>
+          <p className="text-sm text-muted-foreground mt-1 max-w-sm">
+            {search ? `No vendor matched "${search}".` : 'Add your first supplier or farmer collective profile to register purchase receipts.'}
+          </p>
+          <Button
+            size="sm"
+            onClick={() => setShowModal(true)}
+            className="mt-4 gap-2"
+          >
+            <Plus className="h-4 w-4" />
+            Add First Vendor
+          </Button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {vendors.map((vendor) => {
+            const isSelected = selectedVendorIds.has(vendor.id);
+            return (
+            <div
+              key={vendor.id}
+              className={cn(
+                "flex flex-col justify-between p-5 rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all duration-200",
+                isSelected && "border-primary ring-1 ring-primary/40 bg-primary/5 dark:bg-primary/10"
+              )}
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <Checkbox
+                      checked={isSelected}
+                      onCheckedChange={() => toggleSelectVendor(vendor.id)}
+                      aria-label={`Select ${vendor.display_name}`}
+                    />
+                    <div className="h-9 w-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-bold text-sm shrink-0">
+                      <Building2 className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-semibold text-foreground leading-tight">{vendor.display_name}</h3>
+                      <span className="text-[11px] font-mono text-muted-foreground">{vendor.vendor_code}</span>
+                    </div>
+                  </div>
+
+                  <Badge tone={vendor.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                    {vendor.status}
+                  </Badge>
+                </div>
+
+                {vendor.contact_person && (
+                  <p className="text-xs text-muted-foreground">Contact: <span className="font-medium text-foreground">{vendor.contact_person}</span></p>
+                )}
+
+                <div className="space-y-1.5 text-xs text-muted-foreground pt-1 border-t border-border/50">
+                  {vendor.phone && (
+                    <div className="flex items-center gap-2">
+                      <Phone className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
+                      <span className="font-medium text-foreground">{vendor.phone}</span>
+                    </div>
+                  )}
+
+                  {vendor.email && (
+                    <div className="flex items-center gap-2 truncate">
+                      <Mail className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
+                      <span className="truncate">{vendor.email}</span>
+                    </div>
+                  )}
+
+                  {vendor.address && (
+                    <div className="flex items-start gap-2 line-clamp-2">
+                      <MapPin className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0 mt-0.5" />
+                      <span className="line-clamp-2">{vendor.address}</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1 flex-wrap">
+                    {vendor.payment_terms && (
+                      <div className="flex items-center gap-1 font-mono text-[11px] bg-muted px-2 py-0.5 rounded-md">
+                        <CreditCard className="h-3 w-3 text-muted-foreground" />
+                        <span>{vendor.payment_terms}</span>
+                      </div>
+                    )}
+
+                    {vendor.gstin && (
+                      <div className="flex items-center gap-1 font-mono text-[11px] bg-muted px-2 py-0.5 rounded-md">
+                        <span className="text-muted-foreground">GSTIN:</span>
+                        <span className="font-semibold text-foreground">{vendor.gstin}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-4 mt-3 border-t border-border/50 text-[11px] text-muted-foreground">
+                <span>Registered {new Date(vendor.created_at).toLocaleDateString()}</span>
+                {vendor.pan && <span>PAN: {vendor.pan}</span>}
+              </div>
+            </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* New Vendor Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-5 animate-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                  <Plus className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-foreground">Add New Vendor</h3>
+                  <p className="text-xs text-muted-foreground">Register raw material or packaging supplier profile.</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowModal(false)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {errorMessage && (
+              <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-600 text-xs px-3 py-2 rounded-lg">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateVendor} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">Vendor Code (Optional)</label>
+                  <Input
+                    placeholder="Auto-generated if empty"
+                    value={form.vendorCode}
+                    onChange={(e) => setForm({ ...form, vendorCode: e.target.value })}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">Payment Terms</label>
+                  <select
+                    className="w-full h-10 px-3 rounded-lg border border-border bg-background text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
+                    value={form.paymentTerms}
+                    onChange={(e) => setForm({ ...form, paymentTerms: e.target.value })}
+                  >
+                    <option value="Immediate">Immediate / Cash on Delivery</option>
+                    <option value="Net 7">Net 7 Days</option>
+                    <option value="Net 15">Net 15 Days</option>
+                    <option value="Net 30">Net 30 Days</option>
+                    <option value="Net 45">Net 45 Days</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">
+                  Display Name <span className="text-destructive">*</span>
+                </label>
+                <Input
+                  required
+                  placeholder="e.g. Coimbatore Millet Organic Farms"
+                  value={form.displayName}
+                  onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">Contact Person</label>
+                  <Input
+                    placeholder="e.g. Murugan K."
+                    value={form.contactPerson}
+                    onChange={(e) => setForm({ ...form, contactPerson: e.target.value })}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">Phone Number</label>
+                  <Input
+                    placeholder="Mobile / Office phone"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">GSTIN</label>
+                  <Input
+                    placeholder="15-char GSTIN"
+                    value={form.gstin}
+                    onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">PAN</label>
+                  <Input
+                    placeholder="10-char PAN"
+                    value={form.pan}
+                    onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Supplier Address</label>
+                <textarea
+                  rows={2}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
+                  placeholder="Street, City, District, PIN"
+                  value={form.address}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
+                <Button
+                  type="submit"
+                  disabled={saving || !isFormDirty || !form.displayName.trim()}
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                >
+                  {saving ? 'Creating...' : 'Create Vendor'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowModal(false)}
+                  disabled={saving}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Floating Bulk Action Bar */}
+      <BulkActionBar
+        selectedCount={selectedVendorIds.size}
+        entityLabel="vendors"
+        onClearSelection={() => setSelectedVendorIds(new Set())}
+      >
+        <BulkActionButton
+          variant="success"
+          icon={<CheckCircle className="h-3.5 w-3.5" />}
+          onClick={() => handleBulkStatusChange('ACTIVE')}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Updating...' : 'Mark Active'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="outline"
+          icon={<Ban className="h-3.5 w-3.5" />}
+          onClick={() => handleBulkStatusChange('INACTIVE')}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Updating...' : 'Mark Inactive'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="default"
+          icon={<Download className="h-3.5 w-3.5" />}
+          onClick={handleBulkExportCSV}
+          disabled={bulkProcessing}
+        >
+          Export CSV
+        </BulkActionButton>
+      </BulkActionBar>
+    </div>
+  );
+}

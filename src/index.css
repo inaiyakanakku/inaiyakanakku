@@ -1,0 +1,76 @@
+@import "tailwindcss";
+@import "./styles/layro.css";
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-feature-settings: "rlig" 1, "calt" 1;
+    min-height: 100vh;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif;
+  }
+}
+
+:root {
+  --sidebar-bg: color-mix(in srgb, var(--primary, #4f46e5) 4%, var(--card, #ffffff));
+  --sidebar-border: color-mix(in srgb, var(--primary, #4f46e5) 12%, var(--border, rgba(0, 0, 0, 0.08)));
+  --sidebar-hover: color-mix(in srgb, var(--primary, #4f46e5) 10%, transparent);
+  --sidebar-active-bg: color-mix(in srgb, var(--primary, #4f46e5) 12%, transparent);
+  --sidebar-active-text: var(--primary, #4f46e5);
+
+  --btn-save-bg: var(--primary, #4f46e5);
+  --btn-save-hover: var(--primary, #4338ca);
+  --btn-save-text: var(--primary-foreground, #ffffff);
+  --btn-save-border: transparent;
+  --btn-cancel-bg: transparent;
+  --btn-cancel-hover: rgba(0, 0, 0, 0.05);
+  --btn-cancel-text: var(--foreground);
+  --btn-cancel-border: var(--border);
+}
+
+.dark {
+  --sidebar-bg: color-mix(in srgb, var(--primary, #818cf8) 5%, var(--card, #1c1c1e));
+  --sidebar-border: color-mix(in srgb, var(--primary, #818cf8) 14%, var(--border, rgba(255, 255, 255, 0.1)));
+  --sidebar-hover: color-mix(in srgb, var(--primary, #818cf8) 12%, transparent);
+  --sidebar-active-bg: color-mix(in srgb, var(--primary, #818cf8) 20%, transparent);
+  --sidebar-active-text: var(--primary, #818cf8);
+
+  --btn-cancel-hover: rgba(255, 255, 255, 0.08);
+}
+
+.pill-active-theme {
+  background-color: var(--btn-save-bg, var(--primary)) !important;
+  color: var(--btn-save-text, var(--primary-foreground)) !important;
+}
+
+.pill-active-subtle {
+  background-color: color-mix(in srgb, var(--primary) 14%, transparent) !important;
+  color: var(--primary) !important;
+}
+
+.btn-save {
+  background-color: var(--btn-save-bg) !important;
+  color: var(--btn-save-text) !important;
+  border: 1px solid var(--btn-save-border) !important;
+  transition: all 0.15s ease-in-out;
+}
+.btn-save:hover {
+  background-color: var(--btn-save-hover) !important;
+  filter: brightness(0.96);
+}
+
+.btn-cancel {
+  background-color: var(--btn-cancel-bg) !important;
+  color: var(--btn-cancel-text) !important;
+  border: 1px solid var(--btn-cancel-border) !important;
+  transition: all 0.15s ease-in-out;
+}
+.btn-cancel:hover {
+  background-color: var(--btn-cancel-hover) !important;
+}
+

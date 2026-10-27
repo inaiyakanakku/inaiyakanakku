@@ -1,0 +1,1148 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Boxes,
+  Search,
+  Plus,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  Upload,
+  Download,
+  MessageSquare,
+  Send,
+  Calendar,
+  X,
+  Archive,
+  RotateCcw,
+  Tag,
+  ArrowRight,
+  Sliders,
+  DollarSign,
+  Layers,
+  Cpu,
+  ArrowLeft,
+  Check,
+  Settings,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { exportToCSV, cn } from '@/lib/utils';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
+
+export interface CustomRecord {
+  id: string;
+  record_number?: string;
+  data: Record<string, any>;
+  status: 'ACTIVE' | 'ARCHIVED';
+  owner_id?: string;
+  owner_name?: string;
+  created_by?: string;
+  creator_name?: string;
+  comment_count?: string | number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomField {
+  id: string;
+  api_name: string;
+  label: string;
+  field_type: string;
+  is_required: boolean;
+  is_unique: boolean;
+  default_value?: string;
+  help_text?: string;
+  display_order: number;
+  min_value?: number;
+  max_value?: number;
+  lookup_target_module?: string;
+  options?: Array<{ label: string; value: string; isDefault?: boolean }>;
+}
+
+export interface CustomModule {
+  id: string;
+  api_name: string;
+  label_singular: string;
+  label_plural: string;
+  icon?: string;
+  version: number;
+  has_auto_number: boolean;
+  auto_number_prefix?: string;
+}
+
+export interface RecordComment {
+  id: string;
+  author_name?: string;
+  author_email?: string;
+  comment_text: string;
+  created_at: string;
+}
+
+interface CustomRecordsViewProps {
+  token: string;
+  companyId: string;
+  permissions: string[];
+}
+
+export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) {
+  const [modules, setModules] = useState<CustomModule[]>([]);
+  const [selectedModuleApi, setSelectedModuleApi] = useState<string>('');
+  const [fields, setFields] = useState<CustomField[]>([]);
+  const [records, setRecords] = useState<CustomRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ACTIVE');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
+
+  // New/Edit Record Modal
+  const [showRecordModal, setShowRecordModal] = useState(false);
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+  const [formData, setFormData] = useState<Record<string, any>>({});
+  const [savingRecord, setSavingRecord] = useState(false);
+
+  const isRecordDirty = Object.values(formData).some(
+    (v) => v !== undefined && v !== null && String(v).trim() !== ''
+  );
+
+  // Comments Drawer
+  const [drawerRecord, setDrawerRecord] = useState<CustomRecord | null>(null);
+  const [comments, setComments] = useState<RecordComment[]>([]);
+  const [newComment, setNewComment] = useState('');
+  const [commentsLoading, setCommentsLoading] = useState(false);
+
+  // Multi-select & Bulk operations
+  const [selectedRecordIds, setSelectedRecordIds] = useState<Set<string>>(new Set());
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  // Clear selections when module or status filter changes
+  useEffect(() => {
+    setSelectedRecordIds(new Set());
+  }, [selectedModuleApi, statusFilter]);
+
+  const toggleSelectRecord = (id: string) => {
+    setSelectedRecordIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedRecordIds.size === records.length && records.length > 0) {
+      setSelectedRecordIds(new Set());
+    } else {
+      setSelectedRecordIds(new Set(records.map((r) => r.id)));
+    }
+  };
+
+  const handleBulkArchive = async () => {
+    if (selectedRecordIds.size === 0) return;
+    const ids = Array.from(selectedRecordIds);
+    setBulkProcessing(true);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}/archive`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        )
+      );
+      notifySuccess(`Archived ${ids.length} records.`);
+      setSelectedRecordIds(new Set());
+      loadModuleData();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk archive failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkRestore = async () => {
+    if (selectedRecordIds.size === 0) return;
+    const ids = Array.from(selectedRecordIds);
+    setBulkProcessing(true);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}/restore`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        )
+      );
+      notifySuccess(`Restored ${ids.length} records.`);
+      setSelectedRecordIds(new Set());
+      loadModuleData();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk restore failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    if (selectedRecordIds.size === 0) return;
+    const selected = records.filter((r) => selectedRecordIds.has(r.id));
+    const rows = selected.map((r) => {
+      const row: Record<string, any> = {
+        'Record Number': r.record_number || r.id,
+        Status: r.status,
+        Created: r.created_at,
+      };
+      fields.forEach((f) => {
+        row[f.label] = r.data[f.api_name] ?? '';
+      });
+      return row;
+    });
+    exportToCSV(`${selectedModuleApi || 'custom'}_selected_records.csv`, rows);
+    notifySuccess(`Exported ${selected.length} records to CSV.`);
+  };
+
+  // Import Modal
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importJson, setImportJson] = useState('');
+  const [isDryRun, setIsDryRun] = useState(true);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<any>(null);
+
+  // 1. Load active custom modules
+  const loadModules = async () => {
+    try {
+      const res = await fetch('/api/v1/custom-modules', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok && data.data && data.data.length > 0) {
+        setModules(data.data);
+        if (!selectedModuleApi) {
+          setSelectedModuleApi(data.data[0].api_name);
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    loadModules();
+  }, []);
+
+  // 2. Load fields metadata & records when selected module changes
+  const loadModuleData = async () => {
+    if (!selectedModuleApi) return;
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      // Fetch metadata & fields
+      const metaRes = await fetch(`/api/v1/custom-modules/${selectedModuleApi}/metadata`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const metaData = await metaRes.json();
+      if (!metaRes.ok) throw new Error(metaData.error?.message || 'Failed to load module schema');
+      setFields(metaData.data.fields || []);
+
+      // Fetch records
+      const params = new URLSearchParams();
+      if (statusFilter !== 'ALL') params.append('status', statusFilter);
+      if (search.trim()) params.append('search', search.trim());
+
+      const recRes = await fetch(`/api/v1/modules/${selectedModuleApi}/records?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const recData = await recRes.json();
+      if (!recRes.ok) throw new Error(recData.error?.message || 'Failed to load records');
+      setRecords(recData.data || []);
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadModuleData();
+  }, [selectedModuleApi, statusFilter]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    loadModuleData();
+  };
+
+  // Open modal for new record
+  const handleOpenCreateModal = () => {
+    const initial: Record<string, any> = {};
+    fields.forEach((f) => {
+      if (f.default_value) initial[f.api_name] = f.default_value;
+      else if (f.field_type === 'BOOLEAN') initial[f.api_name] = false;
+      else if (f.field_type === 'PICKLIST' && f.options && f.options.length > 0) {
+        const def = f.options.find((o) => o.isDefault);
+        if (def) initial[f.api_name] = def.value;
+      }
+    });
+    setFormData(initial);
+    setEditingRecordId(null);
+    setShowRecordModal(true);
+  };
+
+  // Open modal for editing record
+  const handleOpenEditModal = (rec: CustomRecord) => {
+    setFormData({ ...rec.data });
+    setEditingRecordId(rec.id);
+    setShowRecordModal(true);
+  };
+
+  const handleSaveRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingRecord(true);
+    setErrorMessage(null);
+    try {
+      const url = editingRecordId
+        ? `/api/v1/modules/${selectedModuleApi}/records/${editingRecordId}`
+        : `/api/v1/modules/${selectedModuleApi}/records`;
+      const method = editingRecordId ? 'PATCH' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ data: formData }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to save record');
+
+      setShowRecordModal(false);
+      const msg = editingRecordId ? 'Record updated successfully.' : 'Record created successfully.';
+      setSuccessMessage(msg);
+      notifySuccess(msg);
+      setTimeout(() => setSuccessMessage(null), 3000);
+      loadModuleData();
+    } catch (err: any) {
+      setErrorMessage(err.message);
+      notifyError(err.message);
+    } finally {
+      setSavingRecord(false);
+    }
+  };
+
+  const handleArchive = async (id: string, recordNum?: string) => {
+    if (!confirm(`Archive record ${recordNum || id}?`)) return;
+    try {
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}/archive`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Archive error');
+      const msg = 'Record archived.';
+      setSuccessMessage(msg);
+      notifySuccess(msg);
+      setTimeout(() => setSuccessMessage(null), 3000);
+      loadModuleData();
+    } catch (err: any) {
+      setErrorMessage(err.message);
+      notifyError(err.message);
+    }
+  };
+
+  const handleRestore = async (id: string) => {
+    try {
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}/restore`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Restore error');
+      const msg = 'Record restored to active status.';
+      setSuccessMessage(msg);
+      notifySuccess(msg);
+      setTimeout(() => setSuccessMessage(null), 3000);
+      loadModuleData();
+    } catch (err: any) {
+      setErrorMessage(err.message);
+      notifyError(err.message);
+    }
+  };
+
+  // Open comments drawer
+  const openDrawer = async (rec: CustomRecord) => {
+    setDrawerRecord(rec);
+    setCommentsLoading(true);
+    try {
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/${rec.id}/comments`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok) setComments(data.data || []);
+    } finally {
+      setCommentsLoading(false);
+    }
+  };
+
+  const handlePostComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!drawerRecord || !newComment.trim()) return;
+    try {
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/${drawerRecord.id}/comments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ commentText: newComment.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Comment error');
+      setComments([...comments, data.data]);
+      setNewComment('');
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    }
+  };
+
+  // Export records
+  const handleExport = async () => {
+    try {
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/export`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${selectedModuleApi}_export_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setErrorMessage('Export failed');
+    }
+  };
+
+  // Run Batch Import
+  const handleRunImport = async () => {
+    setImporting(true);
+    setImportResult(null);
+    setErrorMessage(null);
+    try {
+      let parsedRows = [];
+      try {
+        parsedRows = JSON.parse(importJson);
+      } catch (e) {
+        throw new Error('Invalid JSON format. Please provide an array of JSON objects.');
+      }
+
+      if (!Array.isArray(parsedRows)) {
+        throw new Error('Import data must be a JSON array of objects.');
+      }
+
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/import-jobs`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rows: parsedRows, dryRun: isDryRun }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Import failed');
+
+      setImportResult(data.data);
+      if (!isDryRun && data.data.importedRows > 0) {
+        loadModuleData();
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const activeModule = modules.find((m) => m.api_name === selectedModuleApi);
+
+  // Full-page Record Creator / Editor (NO POPUPS)
+  if (showRecordModal) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-background pb-20">
+        {/* Sticky Top Header Bar */}
+        <div className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setShowRecordModal(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Back to {activeModule?.label_plural || 'Records'}</span>
+              </button>
+              <div className="h-4 w-px bg-slate-200 dark:bg-border" />
+              <div>
+                <h1 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+                  <Boxes className="h-4 w-4 text-blue-600" />
+                  {editingRecordId ? `Edit ${activeModule?.label_singular}` : `New ${activeModule?.label_singular}`}
+                </h1>
+                <p className="text-[11px] text-slate-400">
+                  Populate dynamic attributes according to the schema definition
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSaveRecord}
+                disabled={savingRecord || !isRecordDirty}
+                className="btn-save h-8 px-4 font-semibold text-xs shadow-xs gap-1.5 cursor-pointer"
+              >
+                {savingRecord ? (
+                  <>
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Saving...
+                  </>
+                ) : (
+                  <>
+                    Save Record <Check className="h-3.5 w-3.5" />
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowRecordModal(false)}
+                disabled={savingRecord}
+                className="h-8 text-xs font-semibold"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Full Page Body */}
+        <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
+          {errorMessage && (
+            <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveRecord} className="space-y-6">
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-blue-600" />
+                  <h3 className="font-bold text-sm text-foreground">Record Attributes</h3>
+                </div>
+                <span className="text-[11px] text-rose-500 font-medium">* Required fields</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {fields.map((field) => (
+                  <div key={field.id} className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                      <span>
+                        {field.label} {field.is_required && <span className="text-rose-500">*</span>}
+                      </span>
+                      <span className="text-[10px] font-mono text-muted-foreground">{field.field_type}</span>
+                    </label>
+
+                    {/* Dynamic inputs */}
+                    {['TEXT', 'EMAIL', 'PHONE', 'URL'].includes(field.field_type) && (
+                      <Input
+                        required={field.is_required}
+                        placeholder={field.help_text || `Enter ${field.label.toLowerCase()}`}
+                        value={formData[field.api_name] || ''}
+                        onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
+                        className="text-xs h-9"
+                      />
+                    )}
+
+                    {field.field_type === 'LONG_TEXT' && (
+                      <textarea
+                        rows={3}
+                        required={field.is_required}
+                        placeholder={field.help_text || `Enter ${field.label.toLowerCase()}`}
+                        value={formData[field.api_name] || ''}
+                        onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                      />
+                    )}
+
+                    {['NUMBER', 'DECIMAL', 'CURRENCY'].includes(field.field_type) && (
+                      <div className="relative">
+                        {field.field_type === 'CURRENCY' && (
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">₹</span>
+                        )}
+                        <Input
+                          type="number"
+                          step={field.field_type === 'NUMBER' ? '1' : '0.01'}
+                          required={field.is_required}
+                          value={formData[field.api_name] || ''}
+                          onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
+                          className={`text-xs h-9 ${field.field_type === 'CURRENCY' ? 'pl-7' : ''}`}
+                        />
+                      </div>
+                    )}
+
+                    {['DATE', 'DATETIME'].includes(field.field_type) && (
+                      <Input
+                        type={field.field_type === 'DATE' ? 'date' : 'datetime-local'}
+                        required={field.is_required}
+                        value={formData[field.api_name] || ''}
+                        onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
+                        className="text-xs h-9"
+                      />
+                    )}
+
+                    {field.field_type === 'BOOLEAN' && (
+                      <label className="flex items-center gap-2 cursor-pointer py-1">
+                        <input
+                          type="checkbox"
+                          checked={!!formData[field.api_name]}
+                          onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.checked })}
+                          className="h-4 w-4 rounded-sm border-border text-blue-600 focus:ring-blue-500"
+                        />
+                        <span className="text-xs text-foreground font-medium">{field.help_text || `Enable ${field.label}`}</span>
+                      </label>
+                    )}
+
+                    {field.field_type === 'PICKLIST' && (
+                      <select
+                        required={field.is_required}
+                        value={formData[field.api_name] || ''}
+                        onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
+                        className="w-full h-9 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                      >
+                        <option value="">-- Choose Option --</option>
+                        {field.options?.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {field.help_text && field.field_type !== 'BOOLEAN' && (
+                      <p className="text-[10px] text-muted-foreground">{field.help_text}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Bottom Bar */}
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-border">
+              <Button
+                type="submit"
+                disabled={savingRecord || !isRecordDirty}
+                className="btn-save text-xs font-semibold px-5 cursor-pointer"
+              >
+                {savingRecord ? 'Saving...' : editingRecordId ? 'Update Record →' : 'Save Record →'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowRecordModal(false)}
+                disabled={savingRecord}
+                className="text-xs font-semibold"
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
+              <Boxes className="h-6 w-6 text-primary" />
+              Custom Records &amp; Operations
+            </h1>
+            <Badge tone="primary">Phase 5</Badge>
+          </div>
+          <p className="text-sm text-muted-foreground mt-1">
+            Operate custom business entities with dynamic typed inputs, auto-numbering, timeline notes, and batch import jobs.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsDocumentSettingsOpen(true)}
+            className="gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+          >
+            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            Document Settings
+          </Button>
+
+          <Button variant="outline" size="sm" onClick={handleExport} className="gap-1.5 text-xs">
+            <Download className="h-3.5 w-3.5" />
+            Export Data
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setImportJson('[\n  {\n    "serial_number": "MACHINE-100",\n    "equipment_type": "ROASTER",\n    "purchase_cost": 125000\n  }\n]');
+              setImportResult(null);
+              setShowImportModal(true);
+            }}
+            className="gap-1.5 text-xs"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import Records
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={handleOpenCreateModal}
+            className="gap-2 bg-primary text-primary-foreground font-semibold"
+          >
+            <Plus className="h-4 w-4" />
+            New {activeModule?.label_singular || 'Record'}
+          </Button>
+        </div>
+      </div>
+
+      {/* Notifications */}
+      {successMessage && (
+        <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-sm px-4 py-3 rounded-xl animate-in fade-in">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{successMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="flex items-center gap-2 bg-destructive/10 border border-destructive/20 text-destructive text-sm px-4 py-3 rounded-xl animate-in fade-in">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{errorMessage}</span>
+          <button onClick={() => setErrorMessage(null)} className="ml-auto text-xs hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Module Selector Bar (Dropdown + Pills) */}
+      <div className="flex flex-wrap items-center gap-3 pb-1">
+        <div className="flex items-center gap-2">
+          <label htmlFor="custom-records-module-dropdown" className="text-xs text-muted-foreground font-semibold uppercase tracking-wider shrink-0">
+            Active Module:
+          </label>
+          <select
+            id="custom-records-module-dropdown"
+            value={selectedModuleApi}
+            onChange={(e) => setSelectedModuleApi(e.target.value)}
+            className="h-8 px-2.5 rounded-xl border border-border bg-background text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary cursor-pointer"
+          >
+            {modules.map((m) => (
+              <option key={m.id} value={m.api_name}>
+                {m.label_plural} ({m.api_name})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2 overflow-x-auto">
+          {modules.map((m) => (
+            <button
+              key={m.id}
+              onClick={() => setSelectedModuleApi(m.api_name)}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                selectedModuleApi === m.api_name
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'bg-card border border-border text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Cpu className="h-3.5 w-3.5" />
+              <span>{m.label_plural}</span>
+              <span className="text-[10px] font-mono opacity-80">v{m.version}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Search & Filter Toolbar */}
+      <div className="flex flex-col sm:flex-row gap-3 items-center justify-between bg-card border border-border p-3 rounded-2xl shadow-xs">
+        <form onSubmit={handleSearchSubmit} className="relative flex-1 w-full">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Search ${activeModule?.label_plural || 'records'} by number or attributes...`}
+            className="pl-9 bg-background h-10 w-full text-xs"
+          />
+        </form>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-xs text-muted-foreground font-medium">Status:</span>
+          {(['ACTIVE', 'ALL', 'ARCHIVED'] as const).map((st) => (
+            <button
+              key={st}
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                statusFilter === st
+                  ? 'bg-primary text-primary-foreground shadow-xs'
+                  : 'bg-muted/50 text-muted-foreground hover:bg-muted'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+
+          <Button variant="outline" size="sm" onClick={loadModuleData} disabled={loading} className="gap-1 text-xs">
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </Button>
+        </div>
+      </div>
+
+      {/* Records Table */}
+      {loading && records.length === 0 ? (
+        <div className="flex flex-col items-center justify-center p-12 bg-card border border-border rounded-2xl">
+          <RefreshCw className="h-8 w-8 text-primary animate-spin mb-3" />
+          <p className="text-sm text-muted-foreground">Loading records...</p>
+        </div>
+      ) : records.length === 0 ? (
+        <div className="flex flex-col items-center justify-center p-12 bg-card border border-dashed border-border rounded-2xl text-center">
+          <Boxes className="h-12 w-12 text-muted-foreground/30 mb-3" />
+          <h3 className="font-semibold text-foreground">No records found</h3>
+          <p className="text-sm text-muted-foreground mt-1 max-w-sm">
+            {search ? `No record matched "${search}".` : `Add your first ${activeModule?.label_singular || 'record'} or import a batch.`}
+          </p>
+          <Button size="sm" onClick={handleOpenCreateModal} className="mt-4 gap-2">
+            <Plus className="h-4 w-4" />
+            Add First {activeModule?.label_singular || 'Record'}
+          </Button>
+        </div>
+      ) : (
+        <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
+                <tr>
+                  <th className="py-3 px-4 w-10">
+                    <Checkbox
+                      checked={
+                        records.length > 0 && selectedRecordIds.size === records.length
+                          ? true
+                          : selectedRecordIds.size > 0
+                          ? 'indeterminate'
+                          : false
+                      }
+                      onCheckedChange={toggleSelectAll}
+                      aria-label="Select all records"
+                    />
+                  </th>
+                  <th className="py-3 px-4">Record #</th>
+                  {fields.slice(0, 4).map((f) => (
+                    <th key={f.id} className="py-3 px-4">{f.label}</th>
+                  ))}
+                  <th className="py-3 px-4">Timeline</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {records.map((rec) => {
+                  const isSelected = selectedRecordIds.has(rec.id);
+                  return (
+                    <tr
+                      key={rec.id}
+                      className={cn(
+                        'hover:bg-muted/20 transition-colors',
+                        isSelected && 'bg-primary/5 dark:bg-primary/10'
+                      )}
+                    >
+                      <td className="py-3 px-4 w-10">
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={() => toggleSelectRecord(rec.id)}
+                          aria-label={`Select record ${rec.record_number || rec.id}`}
+                        />
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="font-mono font-bold text-foreground bg-muted px-2 py-0.5 rounded-md">
+                          {rec.record_number || rec.id.slice(0, 8)}
+                        </span>
+                      </td>
+
+                    {fields.slice(0, 4).map((f) => {
+                      const val = rec.data[f.api_name];
+                      return (
+                        <td key={f.id} className="py-3 px-4">
+                          {val === undefined || val === null || val === '' ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : f.field_type === 'CURRENCY' ? (
+                            <span className="font-mono font-semibold text-foreground">
+                              ₹{Number(val).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </span>
+                          ) : f.field_type === 'PICKLIST' ? (
+                            <Badge tone="info" size="sm">
+                              {f.options?.find((o) => o.value === String(val))?.label || String(val)}
+                            </Badge>
+                          ) : f.field_type === 'DATE' ? (
+                            <span className="text-foreground">{new Date(val).toLocaleDateString()}</span>
+                          ) : f.field_type === 'BOOLEAN' ? (
+                            <Badge tone={val ? 'success' : 'neutral'} size="sm">
+                              {val ? 'Yes' : 'No'}
+                            </Badge>
+                          ) : (
+                            <span className="text-foreground font-medium truncate max-w-xs block">
+                              {String(val)}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+
+                    <td className="py-3 px-4">
+                      <button
+                        onClick={() => openDrawer(rec)}
+                        className="flex items-center gap-1.5 text-xs text-primary font-medium hover:underline"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        <span>{Number(rec.comment_count || 0)} notes</span>
+                      </button>
+                    </td>
+
+                    <td className="py-3 px-4">
+                      <Badge tone={rec.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                        {rec.status}
+                      </Badge>
+                    </td>
+
+                    <td className="py-3 px-4 text-right space-x-2">
+                      <button
+                        onClick={() => handleOpenEditModal(rec)}
+                        className="text-xs font-semibold text-primary hover:underline"
+                      >
+                        Edit
+                      </button>
+
+                      {rec.status === 'ACTIVE' ? (
+                        <button
+                          onClick={() => handleArchive(rec.id, rec.record_number)}
+                          className="text-xs font-semibold text-muted-foreground hover:text-destructive"
+                        >
+                          Archive
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleRestore(rec.id)}
+                          className="text-xs font-semibold text-primary hover:underline"
+                        >
+                          Restore
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+
+
+      {/* DRAWER: RECORD COMMENTS & TIMELINE */}
+      {drawerRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-end bg-black/50 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-card border-l border-border h-full w-full max-w-md shadow-2xl p-6 flex flex-col justify-between animate-in slide-in-from-right">
+            <div>
+              <div className="flex items-center justify-between border-b border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="h-4 w-4 text-primary" />
+                  <h3 className="font-bold text-foreground">Record Timeline &amp; Notes</h3>
+                </div>
+                <button onClick={() => setDrawerRecord(null)} className="text-muted-foreground hover:text-foreground">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="py-3 border-b border-border/50">
+                <span className="font-mono text-xs font-bold text-foreground bg-muted px-2 py-0.5 rounded-md">
+                  {drawerRecord.record_number || drawerRecord.id}
+                </span>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Added on {new Date(drawerRecord.created_at).toLocaleString()}
+                </p>
+              </div>
+
+              <div className="py-4 space-y-3 max-h-[60vh] overflow-y-auto">
+                {commentsLoading ? (
+                  <p className="text-xs text-muted-foreground">Loading comments...</p>
+                ) : comments.length === 0 ? (
+                  <p className="text-xs text-muted-foreground italic text-center py-6">
+                    No timeline notes on this record yet. Post an update below.
+                  </p>
+                ) : (
+                  comments.map((c) => (
+                    <div key={c.id} className="p-3 rounded-xl bg-muted/40 border border-border/50 space-y-1 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-foreground">{c.author_name || 'Staff Member'}</span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {new Date(c.created_at).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <p className="text-foreground/90 leading-relaxed">{c.comment_text}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <form onSubmit={handlePostComment} className="pt-3 border-t border-border flex gap-2">
+              <Input
+                placeholder="Post comment or operational note..."
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                className="text-xs"
+              />
+              <Button type="submit" size="sm" className="gap-1 shrink-0">
+                <Send className="h-3.5 w-3.5" />
+                Post
+              </Button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BATCH IMPORT ENGINE */}
+      {showImportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-5 animate-in zoom-in-95 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Upload className="h-5 w-5 text-primary" />
+                <h3 className="text-lg font-bold text-foreground">Import Records</h3>
+              </div>
+              <button onClick={() => setShowImportModal(false)} className="text-muted-foreground hover:text-foreground">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Paste JSON Rows Array</label>
+                <textarea
+                  rows={8}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-mono text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
+                  value={importJson}
+                  onChange={(e) => setImportJson(e.target.value)}
+                />
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer p-3 rounded-xl bg-muted/40 border border-border/50">
+                <input
+                  type="checkbox"
+                  checked={isDryRun}
+                  onChange={(e) => setIsDryRun(e.target.checked)}
+                  className="h-4 w-4 rounded-sm border-border text-primary"
+                />
+                <div>
+                  <span className="text-xs font-bold text-foreground block">Dry Run Validation Only</span>
+                  <span className="text-[11px] text-muted-foreground">Test schema constraints without inserting records into the database.</span>
+                </div>
+              </label>
+
+              {importResult && (
+                <div className={`p-4 rounded-xl border space-y-2 text-xs animate-in fade-in ${
+                  importResult.failedRows === 0 ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-amber-500/10 border-amber-500/30'
+                }`}>
+                  <div className="flex justify-between font-bold text-foreground">
+                    <span>Total Rows: {importResult.totalRows}</span>
+                    <span className="text-emerald-500">Valid: {importResult.importedRows}</span>
+                    <span className="text-destructive">Failed: {importResult.failedRows}</span>
+                  </div>
+
+                  {importResult.errors && importResult.errors.length > 0 && (
+                    <div className="space-y-1 pt-2 border-t border-border/40 max-h-32 overflow-y-auto">
+                      <span className="text-[11px] font-bold text-destructive">Row Failures:</span>
+                      {importResult.errors.map((err: any, i: number) => (
+                        <div key={i} className="text-[11px] font-mono text-muted-foreground">
+                          Row {err.rowNumber}: {err.errors?.map((e: any) => e.message).join(', ')}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
+                <Button onClick={handleRunImport} disabled={importing || !importJson.trim()} className="bg-primary text-primary-foreground font-semibold">
+                  {importing ? 'Processing...' : isDryRun ? 'Validate Rows (Dry Run)' : 'Execute Import'}
+                </Button>
+                <Button variant="outline" onClick={() => setShowImportModal(false)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Bulk Action Bar */}
+      <BulkActionBar
+        selectedCount={selectedRecordIds.size}
+        entityLabel={activeModule?.label_plural?.toLowerCase() || 'records'}
+        onClearSelection={() => setSelectedRecordIds(new Set())}
+      >
+        <BulkActionButton
+          variant="outline"
+          icon={<Archive className="h-3.5 w-3.5" />}
+          onClick={handleBulkArchive}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Archiving...' : 'Archive Selected'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="outline"
+          icon={<RotateCcw className="h-3.5 w-3.5" />}
+          onClick={handleBulkRestore}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Restoring...' : 'Restore Selected'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="default"
+          icon={<Download className="h-3.5 w-3.5" />}
+          onClick={handleBulkExportCSV}
+          disabled={bulkProcessing}
+        >
+          Export CSV
+        </BulkActionButton>
+      </BulkActionBar>
+
+      {/* Document Settings Slide-over Drawer */}
+      <DocumentSettingsModal
+        isOpen={isDocumentSettingsOpen}
+        onClose={() => setIsDocumentSettingsOpen(false)}
+        token={token}
+        companyId={companyId}
+        moduleKey={selectedModuleApi ? selectedModuleApi.toUpperCase() : 'DELIVERY_CHALLANS'}
+      />
+    </div>
+  );
+}

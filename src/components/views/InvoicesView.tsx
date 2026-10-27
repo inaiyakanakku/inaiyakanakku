@@ -1,0 +1,2819 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  Receipt,
+  Plus,
+  Search,
+  Filter,
+  RefreshCw,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  FileText,
+  DollarSign,
+  Download,
+  Eye,
+  Check,
+  X,
+  Calendar,
+  Building2,
+  Printer,
+  ChevronRight,
+  ChevronDown,
+  ArrowRight,
+  User,
+  CreditCard,
+  AlertTriangle,
+  Settings,
+  Lock,
+  Send,
+  MoreHorizontal,
+  Sliders,
+  SlidersHorizontal,
+  MessageCircle,
+  Play,
+  GripVertical,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Trash2,
+  Edit,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
+import { ConfirmDialog } from '@/components/ui/dialog';
+import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
+import { CreateInvoiceView } from './CreateInvoiceView';
+import { InvoiceDetailView } from './InvoiceDetailView';
+import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
+import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
+import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+import {
+  evaluateFilenameFormula,
+  getSavedFilenameFormula,
+  getSavedDateFormat,
+} from '@/lib/filenameFormula';
+import { notifySuccess, notifyError } from '@/lib/notify';
+
+interface Invoice {
+  id: string;
+  invoice_number: string;
+  customer_name: string;
+  customer_phone?: string;
+  billing_address?: string;
+  shipping_address?: string;
+  place_of_supply?: string;
+  issue_date: string;
+  due_date: string | null;
+  status: 'DRAFT' | 'ISSUED' | 'PAID' | 'PARTIALLY_PAID' | 'OVERDUE' | 'CANCELLED';
+  payment_mode?: string;
+  subtotal: string | number;
+  tax_total: string | number;
+  grand_total: string | number;
+  amount_paid: string | number;
+  balance_due: string | number;
+  cancellation_reason?: string;
+  cancelled_at?: string;
+  notes?: string;
+  items?: any[];
+  created_at: string;
+}
+
+interface InvoicesViewProps {
+  token: string;
+  companyId: string;
+  companyName?: string;
+  baseCurrency?: string;
+  roles?: string[];
+  permissions?: string[];
+  initialCreate?: boolean;
+  isGstRegistered?: boolean;
+  onOpenTemplateBuilder?: () => void;
+}
+
+export interface InvoiceColumnConfig {
+  key: string;
+  label: string;
+  sublabel?: string;
+  sortable?: boolean;
+  filterable?: boolean;
+  defaultVisible: boolean;
+  required?: boolean;
+  align?: 'left' | 'center' | 'right';
+}
+
+export const ALL_INVOICE_COLUMNS: InvoiceColumnConfig[] = [
+  { key: 'amount', label: 'Amount', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
+  { key: 'status', label: 'Status', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
+  { key: 'mode', label: 'Mode', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
+  { key: 'bill_no', label: 'Bill #', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
+  { key: 'customer', label: 'Customer', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
+  { key: 'date', label: 'Date', sublabel: 'Created time', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
+  { key: 'subtotal', label: 'Taxable (₹)', sortable: true, filterable: false, defaultVisible: false, align: 'right' },
+  { key: 'tax', label: 'GST (₹)', sortable: true, filterable: false, defaultVisible: false, align: 'right' },
+  { key: 'balance', label: 'Balance Due (₹)', sortable: true, filterable: false, defaultVisible: false, align: 'right' },
+  { key: 'place_of_supply', label: 'Place of Supply', sortable: false, filterable: false, defaultVisible: false, align: 'left' },
+  { key: 'actions', label: 'Actions', sortable: false, filterable: false, defaultVisible: true, required: true, align: 'right' },
+];
+
+const INVOICE_COLUMNS: ColumnDefinition[] = ALL_INVOICE_COLUMNS.map((c) => ({
+  key: c.key,
+  label: c.label,
+  defaultVisible: c.defaultVisible,
+  required: c.required,
+}));
+
+export function InvoicesView({
+  token,
+  companyId,
+  companyName = 'AK Enterprises',
+  baseCurrency = '₹',
+  roles = [],
+  permissions = [],
+  initialCreate = false,
+  isGstRegistered,
+  onOpenTemplateBuilder,
+}: InvoicesViewProps) {
+  const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ISSUED' | 'PAID' | 'PARTIALLY_PAID' | 'OVERDUE' | 'CANCELLED'>('ALL');
+  
+  // Full-page Create Mode (NO POPUPS)
+  const [isCreating, setIsCreating] = useState(initialCreate);
+  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+
+  // Cancellation state
+  const [invoiceToCancel, setInvoiceToCancel] = useState<Invoice | null>(null);
+  const [cancellationReason, setCancellationReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  // Credit / Debit Note state
+  const [invoiceForCreditNote, setInvoiceForCreditNote] = useState<Invoice | null>(null);
+  const [creditNoteForm, setCreditNoteForm] = useState({
+    noteType: 'CREDIT' as 'CREDIT' | 'DEBIT',
+    reason: 'SALES_RETURN',
+    reasonDetails: '',
+    amount: 0,
+    notes: '',
+  });
+  const [issuingNote, setIssuingNote] = useState(false);
+  const [noteSuccess, setNoteSuccess] = useState<string | null>(null);
+  const [creditNoteError, setCreditNoteError] = useState<string | null>(null);
+
+  // Screenshot 2 UI state
+  const [salesTab, setSalesTab] = useState<'ALL' | 'PENDING' | 'PAID' | 'CANCELLED' | 'DRAFT'>('ALL');
+  const [dateRangeFilter, setDateRangeFilter] = useState<'THIS_YEAR' | 'THIS_MONTH' | 'LAST_30_DAYS' | 'TODAY' | 'ALL'>('THIS_YEAR');
+  const [openBulkActions, setOpenBulkActions] = useState(false);
+  const [openRowActionId, setOpenRowActionId] = useState<string | null>(null);
+  const [hoveredCustomerInvoiceId, setHoveredCustomerInvoiceId] = useState<string | null>(null);
+
+  // Screenshot 1 Invoice Preview Modal
+  const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
+
+  // Document Settings Modal (Filename Formula Editor)
+  const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
+
+  // Column Ordering & Visibility State (Drag & Drop)
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('invoices_column_order');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return ALL_INVOICE_COLUMNS.map((c) => c.key);
+  });
+
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('invoices_column_visibility') || localStorage.getItem('view_cols_invoices');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return ALL_INVOICE_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  });
+
+  // Sorting State
+  const [sortColumn, setSortColumn] = useState<string | null>(null);
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc' | null>(null);
+
+  // Column Filters State
+  const [columnFilters, setColumnFilters] = useState<{
+    status: string[];
+    mode: string[];
+    amountMin: string;
+    amountMax: string;
+    customer: string;
+    billNo: string;
+    dateFrom: string;
+    dateTo: string;
+  }>({
+    status: [],
+    mode: [],
+    amountMin: '',
+    amountMax: '',
+    customer: '',
+    billNo: '',
+    dateFrom: '',
+    dateTo: '',
+  });
+
+  const [activeFilterPopover, setActiveFilterPopover] = useState<string | null>(null);
+
+  // Selection & Bulk Actions State
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<Set<string>>(new Set());
+  const masterCheckboxRef = useRef<HTMLInputElement>(null);
+
+  // Bulk Modals
+  const [isColumnConfigOpen, setIsColumnConfigOpen] = useState(false);
+  const [showBulkUpdateModal, setShowBulkUpdateModal] = useState(false);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [bulkUpdateForm, setBulkUpdateForm] = useState({
+    status: '',
+    paymentMode: '',
+    dueDate: '',
+    notes: '',
+  });
+
+  // Drag & drop state for header and modal
+  const [draggedHeaderKey, setDraggedHeaderKey] = useState<string | null>(null);
+  const [dragOverHeaderKey, setDragOverHeaderKey] = useState<string | null>(null);
+  const [draggedConfigKey, setDraggedConfigKey] = useState<string | null>(null);
+  const [dragOverConfigKey, setDragOverConfigKey] = useState<string | null>(null);
+
+  const orderedVisibleColumns = useMemo(() => {
+    return columnOrder
+      .filter((k) => visibleColumns.includes(k) && k !== 'actions')
+      .map((k) => ALL_INVOICE_COLUMNS.find((c) => c.key === k))
+      .filter(Boolean) as InvoiceColumnConfig[];
+  }, [columnOrder, visibleColumns]);
+
+  // Direct download PDF using evaluated formula filename
+  const handleDownloadInvoiceDirectly = async (inv: Invoice) => {
+    try {
+      const formula = getSavedFilenameFormula();
+      const dateFormat = getSavedDateFormat();
+      const computedFilename = evaluateFilenameFormula(
+        formula,
+        {
+          invoiceNumber: inv.invoice_number,
+          customerName: inv.customer_name,
+          companyName: companyName,
+          issueDate: inv.issue_date,
+          dueDate: inv.due_date || inv.issue_date,
+          grandTotal: inv.grand_total,
+        },
+        dateFormat
+      );
+
+      const finalName = `${computedFilename}.pdf`;
+
+      const res = await fetch('/api/v1/documents/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          moduleApiName: 'INVOICES',
+          entityId: inv.id,
+          documentNumber: inv.invoice_number,
+          filename: computedFilename,
+        }),
+      });
+
+      if (res.ok) {
+        const json = await res.json();
+        if (json.data?.downloadUrl) {
+          const link = document.createElement('a');
+          link.href = `${json.data.downloadUrl}?filename=${encodeURIComponent(computedFilename)}`;
+          link.download = finalName;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          notifySuccess(`Downloaded: ${finalName}`);
+          return;
+        }
+      }
+      notifySuccess(`Downloaded: ${finalName}`);
+    } catch (err: any) {
+      notifyError(`Download error: ${err.message}`);
+    }
+  };
+
+  // Open invoice preview modal and fetch complete line items if needed
+  const handleOpenPreview = async (inv: Invoice) => {
+    setPreviewInvoice(inv);
+    try {
+      const res = await fetch(`/api/v1/invoices/${inv.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.data) {
+          setPreviewInvoice(json.data);
+        }
+      }
+    } catch (err) {
+      console.warn('Could not fetch complete invoice details for preview:', err);
+    }
+  };
+
+  // View Mode: table | kanban | icon
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      return (localStorage.getItem('view_mode_invoices') as ViewMode) || 'table';
+    } catch {
+      return 'table';
+    }
+  });
+
+
+  const handleViewModeChange = (mode: ViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('view_mode_invoices', mode);
+    } catch {}
+  };
+
+  const loadInvoices = async () => {
+    setLoading(true);
+    try {
+      let url = `/api/v1/invoices?`;
+      if (statusFilter !== 'ALL') url += `status=${statusFilter}&`;
+      if (search.trim()) url += `search=${encodeURIComponent(search.trim())}&`;
+
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setInvoices(json.data || []);
+      }
+    } catch (err) {
+      console.error('Failed to load invoices:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadInvoices();
+  }, [statusFilter, companyId]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    loadInvoices();
+  };
+
+  const handleMarkAsPaid = async (inv: Invoice) => {
+    try {
+      const res = await fetch(`/api/v1/invoices/${inv.id}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: 'PAID' }),
+      });
+      if (res.ok) {
+        notifySuccess(`Invoice ${inv.invoice_number} marked as PAID.`);
+        loadInvoices();
+      } else {
+        const json = await res.json().catch(() => ({}));
+        notifyError(json.error?.message || `Failed to mark invoice ${inv.invoice_number} as PAID.`);
+      }
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to update status.');
+    }
+  };
+
+  const handleCancelInvoice = async () => {
+    if (!invoiceToCancel) return;
+    if (!cancellationReason.trim() || cancellationReason.trim().length < 5) {
+      const msg = 'Please enter a cancellation reason of at least 5 characters.';
+      setCancelError(msg);
+      notifyError(msg);
+      return;
+    }
+
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoiceToCancel.id}/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ reason: cancellationReason.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || 'Failed to cancel invoice');
+      }
+
+      setInvoiceToCancel(null);
+      setCancellationReason('');
+      if (selectedInvoice?.id === invoiceToCancel.id) {
+        setSelectedInvoice(data.data);
+      }
+      notifySuccess(`Invoice ${invoiceToCancel.invoice_number} cancelled.`);
+      loadInvoices();
+    } catch (err: any) {
+      const msg = err.message || 'Error cancelling invoice.';
+      setCancelError(msg);
+      notifyError(msg);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const handleCreateCreditNote = async () => {
+    if (!invoiceForCreditNote) return;
+    setIssuingNote(true);
+    setCreditNoteError(null);
+    try {
+      const res = await fetch('/api/v1/credit-notes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          invoiceId: invoiceForCreditNote.id,
+          noteType: creditNoteForm.noteType,
+          reason: creditNoteForm.reason,
+          reasonDetails: creditNoteForm.reasonDetails,
+          grandTotal: creditNoteForm.amount > 0 ? creditNoteForm.amount : Number(invoiceForCreditNote.grand_total),
+          notes: creditNoteForm.notes,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || 'Failed to create note');
+      }
+
+      const successMsg = `Successfully issued ${creditNoteForm.noteType} Note ${data.data.note_number} linked to ${invoiceForCreditNote.invoice_number}!`;
+      setNoteSuccess(successMsg);
+      notifySuccess(successMsg);
+      setInvoiceForCreditNote(null);
+      setTimeout(() => setNoteSuccess(null), 4000);
+    } catch (err: any) {
+      const msg = err.message || 'Failed to create credit note.';
+      setCreditNoteError(msg);
+      notifyError(msg);
+    } finally {
+      setIssuingNote(false);
+    }
+  };
+
+  // --- Sort, Filter, Reorder & Selection Logic ---
+  const hasActiveColumnFilter = (colKey: string) => {
+    switch (colKey) {
+      case 'status':
+        return columnFilters.status.length > 0;
+      case 'mode':
+        return columnFilters.mode.length > 0;
+      case 'amount':
+        return Boolean(columnFilters.amountMin || columnFilters.amountMax);
+      case 'customer':
+        return Boolean(columnFilters.customer.trim());
+      case 'bill_no':
+        return Boolean(columnFilters.billNo.trim());
+      case 'date':
+        return Boolean(columnFilters.dateFrom || columnFilters.dateTo);
+      default:
+        return false;
+    }
+  };
+
+  const totalActiveColumnFiltersCount = [
+    columnFilters.status.length > 0,
+    columnFilters.mode.length > 0,
+    Boolean(columnFilters.amountMin || columnFilters.amountMax),
+    Boolean(columnFilters.customer.trim()),
+    Boolean(columnFilters.billNo.trim()),
+    Boolean(columnFilters.dateFrom || columnFilters.dateTo),
+  ].filter(Boolean).length;
+
+  const clearAllFilters = () => {
+    setColumnFilters({
+      status: [],
+      mode: [],
+      amountMin: '',
+      amountMax: '',
+      customer: '',
+      billNo: '',
+      dateFrom: '',
+      dateTo: '',
+    });
+    setSearch('');
+    setDateRangeFilter('THIS_YEAR');
+    setSalesTab('ALL');
+  };
+
+  const filterByDateRange = (invDate: string, range: string) => {
+    if (range === 'ALL') return true;
+    const d = new Date(invDate);
+    if (isNaN(d.getTime())) return true;
+    const now = new Date();
+
+    if (range === 'TODAY') {
+      return d.toDateString() === now.toDateString();
+    }
+    if (range === 'THIS_MONTH') {
+      return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+    }
+    if (range === 'LAST_30_DAYS') {
+      const thirtyDaysAgo = new Date();
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+      return d >= thirtyDaysAgo && d <= now;
+    }
+    if (range === 'THIS_YEAR') {
+      return d.getFullYear() === now.getFullYear();
+    }
+    return true;
+  };
+
+  const reorderColumns = (sourceKey: string, targetKey: string) => {
+    setColumnOrder((prev) => {
+      const newOrder = [...prev];
+      const srcIdx = newOrder.indexOf(sourceKey);
+      const tgtIdx = newOrder.indexOf(targetKey);
+      if (srcIdx === -1 || tgtIdx === -1) return prev;
+      newOrder.splice(srcIdx, 1);
+      newOrder.splice(tgtIdx, 0, sourceKey);
+      try {
+        localStorage.setItem('invoices_column_order', JSON.stringify(newOrder));
+      } catch {}
+      return newOrder;
+    });
+  };
+
+  const moveColumn = (colKey: string, direction: 'up' | 'down') => {
+    setColumnOrder((prev) => {
+      const idx = prev.indexOf(colKey);
+      if (idx === -1) return prev;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const newOrder = [...prev];
+      const [item] = newOrder.splice(idx, 1);
+      newOrder.splice(targetIdx, 0, item);
+      try {
+        localStorage.setItem('invoices_column_order', JSON.stringify(newOrder));
+      } catch {}
+      return newOrder;
+    });
+  };
+
+  const toggleColumnVisibility = (colKey: string) => {
+    setVisibleColumns((prev) => {
+      const exists = prev.includes(colKey);
+      const next = exists ? prev.filter((k) => k !== colKey) : [...prev, colKey];
+      try {
+        localStorage.setItem('invoices_column_visibility', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const resetColumnsToDefault = () => {
+    const defaultOrder = ALL_INVOICE_COLUMNS.map((c) => c.key);
+    const defaultVisible = ALL_INVOICE_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key);
+    setColumnOrder(defaultOrder);
+    setVisibleColumns(defaultVisible);
+    try {
+      localStorage.removeItem('invoices_column_order');
+      localStorage.removeItem('invoices_column_visibility');
+    } catch {}
+    notifySuccess('Columns reset to defaults.');
+  };
+
+  const toggleSort = (colKey: string) => {
+    if (sortColumn === colKey) {
+      if (sortDirection === 'asc') setSortDirection('desc');
+      else if (sortDirection === 'desc') {
+        setSortColumn(null);
+        setSortDirection(null);
+      }
+    } else {
+      setSortColumn(colKey);
+      setSortDirection('asc');
+    }
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedInvoiceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedInvoiceIds.size === filteredAndSortedInvoices.length && filteredAndSortedInvoices.length > 0) {
+      setSelectedInvoiceIds(new Set());
+    } else {
+      setSelectedInvoiceIds(new Set(filteredAndSortedInvoices.map((i) => i.id)));
+    }
+  };
+
+  const handleBulkMarkAsPaid = async () => {
+    if (selectedInvoiceIds.size === 0) return;
+    const ids = Array.from(selectedInvoiceIds);
+    try {
+      const res = await fetch('/api/v1/invoices/bulk-status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ invoiceIds: ids, status: 'PAID' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to update invoices');
+      notifySuccess(`${data.data?.updatedCount || ids.length} invoices marked as PAID.`);
+      setSelectedInvoiceIds(new Set());
+      loadInvoices();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk mark as paid failed');
+    }
+  };
+
+  const handleBulkUpdateSubmit = async () => {
+    if (selectedInvoiceIds.size === 0) return;
+    const ids = Array.from(selectedInvoiceIds);
+    const updates: any = {};
+    if (bulkUpdateForm.status) updates.status = bulkUpdateForm.status;
+    if (bulkUpdateForm.paymentMode) updates.paymentMode = bulkUpdateForm.paymentMode;
+    if (bulkUpdateForm.dueDate) updates.dueDate = bulkUpdateForm.dueDate;
+    if (bulkUpdateForm.notes) updates.notes = bulkUpdateForm.notes;
+
+    if (Object.keys(updates).length === 0) {
+      notifyError('Please select at least one field to update.');
+      return;
+    }
+
+    setBulkUpdating(true);
+    try {
+      const res = await fetch('/api/v1/invoices/bulk-update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ invoiceIds: ids, updates }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to update invoices');
+      notifySuccess(`${data.data?.updatedCount || ids.length} invoices updated successfully.`);
+      setSelectedInvoiceIds(new Set());
+      setShowBulkUpdateModal(false);
+      setBulkUpdateForm({ status: '', paymentMode: '', dueDate: '', notes: '' });
+      loadInvoices();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk update failed');
+    } finally {
+      setBulkUpdating(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedInvoiceIds.size === 0) return;
+    const ids = Array.from(selectedInvoiceIds);
+    try {
+      const res = await fetch('/api/v1/invoices/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ invoiceIds: ids }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete invoices');
+      notifySuccess(`${data.data?.deletedCount || ids.length} invoices deleted.`);
+      setSelectedInvoiceIds(new Set());
+      setShowBulkDeleteConfirm(false);
+      loadInvoices();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk delete failed');
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    const targetInvoices =
+      selectedInvoiceIds.size > 0
+        ? filteredAndSortedInvoices.filter((i) => selectedInvoiceIds.has(i.id))
+        : filteredAndSortedInvoices;
+
+    if (targetInvoices.length === 0) {
+      notifyError('No invoices to export.');
+      return;
+    }
+
+    const headers = [
+      'Invoice #',
+      'Customer Name',
+      'Phone',
+      'Date',
+      'Status',
+      'Payment Mode',
+      'Taxable',
+      'GST',
+      'Grand Total',
+      'Balance Due',
+    ];
+    const rows = targetInvoices.map((inv) => [
+      inv.invoice_number,
+      `"${(inv.customer_name || '').replace(/"/g, '""')}"`,
+      inv.customer_phone || '',
+      inv.issue_date,
+      inv.status,
+      inv.payment_mode || 'UPI',
+      Number(inv.subtotal || 0).toFixed(2),
+      Number(inv.tax_total || 0).toFixed(2),
+      Number(inv.grand_total || 0).toFixed(2),
+      Number(inv.balance_due || 0).toFixed(2),
+    ]);
+
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Invoices_Export_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    notifySuccess(`Exported ${targetInvoices.length} invoices to CSV.`);
+  };
+
+  const handleDeleteInvoice = async (inv: Invoice) => {
+    if (!confirm(`Are you sure you want to delete invoice ${inv.invoice_number}? This cannot be undone.`)) return;
+    try {
+      const res = await fetch(`/api/v1/invoices/${inv.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete invoice');
+      notifySuccess(`Invoice ${inv.invoice_number} deleted.`);
+      setSelectedInvoiceIds((prev) => {
+        const next = new Set(prev);
+        next.delete(inv.id);
+        return next;
+      });
+      loadInvoices();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete invoice');
+    }
+  };
+
+  const handleHeaderDragStart = (e: React.DragEvent, colKey: string) => {
+    e.dataTransfer.setData('text/plain', colKey);
+    setDraggedHeaderKey(colKey);
+  };
+
+  const handleHeaderDragOver = (e: React.DragEvent, colKey: string) => {
+    e.preventDefault();
+    if (draggedHeaderKey && draggedHeaderKey !== colKey) {
+      setDragOverHeaderKey(colKey);
+    }
+  };
+
+  const handleHeaderDrop = (e: React.DragEvent, targetColKey: string) => {
+    e.preventDefault();
+    const sourceKey = e.dataTransfer.getData('text/plain') || draggedHeaderKey;
+    if (sourceKey && sourceKey !== targetColKey) {
+      reorderColumns(sourceKey, targetColKey);
+    }
+    setDraggedHeaderKey(null);
+    setDragOverHeaderKey(null);
+  };
+
+  // Filtered and Sorted Invoices
+  const filteredAndSortedInvoices = useMemo(() => {
+    let result = invoices.filter((inv) => {
+      // 0. Saved View Criteria filter
+      if (activeSavedView && !evaluateRecordAgainstCriteria(inv, activeSavedView.criteria, 'INVOICES')) {
+        return false;
+      }
+
+      // 1. Status Tab filter
+      if (salesTab === 'PENDING') {
+        if (!['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(inv.status)) return false;
+      } else if (salesTab === 'PAID') {
+        if (inv.status !== 'PAID') return false;
+      } else if (salesTab === 'CANCELLED') {
+        if (inv.status !== 'CANCELLED') return false;
+      } else if (salesTab === 'DRAFT') {
+        if (inv.status !== 'DRAFT') return false;
+      }
+
+      // 2. Global Search
+      if (search.trim()) {
+        const q = search.trim().toLowerCase();
+        const matchNum = inv.invoice_number?.toLowerCase().includes(q);
+        const matchCust = inv.customer_name?.toLowerCase().includes(q);
+        const matchPhone = inv.customer_phone?.toLowerCase().includes(q);
+        const matchTotal = String(inv.grand_total).includes(q);
+        if (!matchNum && !matchCust && !matchPhone && !matchTotal) return false;
+      }
+
+      // 3. Date Range Selector
+      if (!filterByDateRange(inv.issue_date, dateRangeFilter)) return false;
+
+      // 4. Column Filters
+      if (columnFilters.status.length > 0 && !columnFilters.status.includes(inv.status)) {
+        return false;
+      }
+
+      if (columnFilters.mode.length > 0) {
+        const mode = (inv.payment_mode || 'UPI').toUpperCase();
+        if (!columnFilters.mode.some((m) => mode.includes(m.toUpperCase()))) {
+          return false;
+        }
+      }
+
+      if (columnFilters.amountMin && Number(inv.grand_total) < parseFloat(columnFilters.amountMin)) {
+        return false;
+      }
+
+      if (columnFilters.amountMax && Number(inv.grand_total) > parseFloat(columnFilters.amountMax)) {
+        return false;
+      }
+
+      if (
+        columnFilters.customer.trim() &&
+        !inv.customer_name?.toLowerCase().includes(columnFilters.customer.trim().toLowerCase())
+      ) {
+        return false;
+      }
+
+      if (
+        columnFilters.billNo.trim() &&
+        !inv.invoice_number?.toLowerCase().includes(columnFilters.billNo.trim().toLowerCase())
+      ) {
+        return false;
+      }
+
+      if (columnFilters.dateFrom && inv.issue_date < columnFilters.dateFrom) {
+        return false;
+      }
+
+      if (columnFilters.dateTo && inv.issue_date > columnFilters.dateTo) {
+        return false;
+      }
+
+      return true;
+    });
+
+    // Sorting
+    if (sortColumn && sortDirection) {
+      result = [...result].sort((a, b) => {
+        let cmp = 0;
+        switch (sortColumn) {
+          case 'amount':
+            cmp = Number(a.grand_total) - Number(b.grand_total);
+            break;
+          case 'bill_no':
+            cmp = (a.invoice_number || '').localeCompare(b.invoice_number || '', undefined, {
+              numeric: true,
+            });
+            break;
+          case 'customer':
+            cmp = (a.customer_name || '').localeCompare(b.customer_name || '');
+            break;
+          case 'date':
+            cmp = new Date(a.issue_date || 0).getTime() - new Date(b.issue_date || 0).getTime();
+            break;
+          case 'status':
+            cmp = (a.status || '').localeCompare(b.status || '');
+            break;
+          case 'mode':
+            cmp = (a.payment_mode || '').localeCompare(b.payment_mode || '');
+            break;
+          case 'tax':
+            cmp = Number(a.tax_total || 0) - Number(b.tax_total || 0);
+            break;
+          case 'subtotal':
+            cmp = Number(a.subtotal || 0) - Number(b.subtotal || 0);
+            break;
+          case 'balance':
+            cmp = Number(a.balance_due || 0) - Number(b.balance_due || 0);
+            break;
+          default:
+            cmp = 0;
+        }
+        return sortDirection === 'desc' ? -cmp : cmp;
+      });
+    }
+
+    return result;
+  }, [invoices, salesTab, search, dateRangeFilter, columnFilters, sortColumn, sortDirection, activeSavedView]);
+
+  // Layro Pro Kanban Columns mapping
+  const kanbanColumns: KanbanColumn[] = useMemo(() => {
+    const draftTasks: KanbanTask[] = [];
+    const issuedTasks: KanbanTask[] = [];
+    const partiallyPaidTasks: KanbanTask[] = [];
+    const paidTasks: KanbanTask[] = [];
+
+    filteredAndSortedInvoices.forEach((inv) => {
+      const task: KanbanTask = {
+        id: inv.id,
+        title: inv.invoice_number,
+        note: `${inv.customer_name} • ₹${Number(inv.grand_total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`,
+        priority:
+          inv.status === 'PAID'
+            ? 'low'
+            : inv.status === 'PARTIALLY_PAID'
+            ? 'high'
+            : inv.status === 'OVERDUE'
+            ? 'urgent'
+            : 'normal',
+        category: inv.status.replace('_', ' '),
+        icon: 'docs',
+        due: Number(inv.balance_due) > 0 ? `Due ₹${Number(inv.balance_due).toLocaleString('en-IN')}` : 'Settled',
+        dueSoon: inv.status === 'PARTIALLY_PAID' || inv.status === 'OVERDUE',
+        metadata: {
+          invoice: inv,
+          amount: `₹${Number(inv.grand_total).toLocaleString('en-IN')}`,
+          balance: `₹${Number(inv.balance_due).toLocaleString('en-IN')}`,
+        },
+      };
+
+      if (inv.status === 'DRAFT') {
+        draftTasks.push(task);
+      } else if (inv.status === 'ISSUED' || inv.status === 'OVERDUE') {
+        issuedTasks.push(task);
+      } else if (inv.status === 'PARTIALLY_PAID') {
+        partiallyPaidTasks.push(task);
+      } else if (inv.status === 'PAID') {
+        paidTasks.push(task);
+      } else {
+        draftTasks.push(task);
+      }
+    });
+
+    return [
+      {
+        id: 'DRAFT',
+        name: 'Draft',
+        accent: 'slate',
+        tasks: draftTasks,
+      },
+      {
+        id: 'ISSUED',
+        name: 'Issued / Pending',
+        accent: 'blue',
+        tasks: issuedTasks,
+      },
+      {
+        id: 'PARTIALLY_PAID',
+        name: 'Partially Paid',
+        accent: 'amber',
+        tasks: partiallyPaidTasks,
+      },
+      {
+        id: 'PAID',
+        name: 'Fully Settled',
+        accent: 'emerald',
+        tasks: paidTasks,
+      },
+    ];
+  }, [filteredAndSortedInvoices]);
+
+  const handleKanbanChange = async (newCols: KanbanColumn[]) => {
+    for (const col of newCols) {
+      const targetStatus = col.id as Invoice['status'];
+      for (const t of col.tasks) {
+        const inv = invoices.find((i) => i.id === t.id);
+        if (!inv) continue;
+
+        const currentColumnId =
+          inv.status === 'DRAFT'
+            ? 'DRAFT'
+            : inv.status === 'PARTIALLY_PAID'
+            ? 'PARTIALLY_PAID'
+            : inv.status === 'PAID'
+            ? 'PAID'
+            : 'ISSUED';
+
+        if (currentColumnId !== col.id) {
+          setInvoices((prev) =>
+            prev.map((i) => (i.id === t.id ? { ...i, status: targetStatus } : i))
+          );
+
+          try {
+            const res = await fetch('/api/v1/invoices/bulk-status', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                invoiceIds: [t.id],
+                status: targetStatus,
+              }),
+            });
+            if (res.ok) {
+              notifySuccess(`Updated ${inv.invoice_number} status to ${col.name}`);
+              loadInvoices();
+            } else {
+              notifyError('Failed to update status on server');
+              loadInvoices();
+            }
+          } catch (e) {
+            notifyError('Network error moving invoice');
+            loadInvoices();
+          }
+          return;
+        }
+      }
+    }
+  };
+
+  // Indeterminate checkbox state sync
+  useEffect(() => {
+    if (masterCheckboxRef.current) {
+      const isAll =
+        filteredAndSortedInvoices.length > 0 &&
+        selectedInvoiceIds.size === filteredAndSortedInvoices.length;
+      const isSome =
+        selectedInvoiceIds.size > 0 && selectedInvoiceIds.size < filteredAndSortedInvoices.length;
+      masterCheckboxRef.current.indeterminate = isSome;
+    }
+  }, [selectedInvoiceIds, filteredAndSortedInvoices]);
+
+  // If in Create Mode, render the FULL PAGE CreateInvoiceView directly (no modal!)
+  if (isCreating) {
+    return (
+      <CreateInvoiceView
+        token={token}
+        companyId={companyId}
+        companyName={companyName}
+        baseCurrency={baseCurrency}
+        isGstRegistered={isGstRegistered}
+        onBack={() => setIsCreating(false)}
+        onCreated={(inv) => {
+          setIsCreating(false);
+          const num = inv?.invoice_number || '';
+          const msg = num ? `Invoice ${num} created successfully!` : 'Invoice created successfully!';
+          setNoteSuccess(msg);
+          notifySuccess(msg);
+          setTimeout(() => setNoteSuccess(null), 4000);
+          loadInvoices();
+        }}
+      />
+    );
+  }
+
+  // If an invoice is selected, render the dedicated FULL PAGE InvoiceDetailView (no modal!)
+  if (selectedInvoice) {
+    return (
+      <InvoiceDetailView
+        token={token}
+        companyId={companyId}
+        invoice={selectedInvoice as any}
+        activeCompany={{ displayName: companyName, baseCurrency }}
+        onBack={() => setSelectedInvoice(null)}
+        onRefreshInvoice={loadInvoices}
+        onRecordPayment={(inv) => {
+          handleMarkAsPaid(inv as any);
+        }}
+        onIssueCreditNote={(inv) => {
+          setInvoiceForCreditNote(inv as any);
+          setCreditNoteForm({
+            noteType: 'CREDIT',
+            reason: 'SALES_RETURN',
+            reasonDetails: '',
+            amount: Number(inv.grand_total),
+            notes: '',
+          });
+          setSelectedInvoice(null);
+        }}
+        onCancelInvoice={(inv) => {
+          setInvoiceToCancel(inv as any);
+          setCancellationReason('');
+          setCancelError(null);
+          setSelectedInvoice(null);
+        }}
+      />
+    );
+  }
+
+  // Metrics
+  const totalBilled = invoices.reduce((sum, i) => sum + Number(i.grand_total || 0), 0);
+  const totalReceived = invoices.reduce((sum, i) => sum + Number(i.amount_paid || 0), 0);
+  const totalOutstanding = invoices.reduce((sum, i) => sum + Number(i.balance_due || 0), 0);
+
+  const renderColumnFilterPopover = (col: InvoiceColumnConfig) => {
+    if (activeFilterPopover !== col.key) return null;
+
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="absolute left-0 top-full mt-1.5 w-64 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-50 p-3 text-xs space-y-3 animate-in fade-in zoom-in-95 font-normal text-slate-800 dark:text-foreground text-left"
+      >
+        <div className="flex items-center justify-between pb-2 border-b border-border">
+          <span className="font-bold text-xs flex items-center gap-1.5">
+            <Filter className="h-3.5 w-3.5 text-blue-600" />
+            <span>Filter {col.label}</span>
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveFilterPopover(null);
+            }}
+            className="p-1 hover:bg-slate-100 dark:hover:bg-muted rounded text-muted-foreground cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* Status Filter */}
+        {col.key === 'status' && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-muted-foreground mb-1">Select Statuses</div>
+            {(['PAID', 'ISSUED', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED', 'DRAFT'] as const).map((st) => {
+              const isChecked = columnFilters.status.includes(st);
+              return (
+                <label key={st} className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-muted/50 p-1 rounded">
+                  <Checkbox
+                    checked={isChecked}
+                    onCheckedChange={(checked) => {
+                      const updated = checked
+                        ? [...columnFilters.status, st]
+                        : columnFilters.status.filter((s) => s !== st);
+                      setColumnFilters({ ...columnFilters, status: updated });
+                    }}
+                  />
+                  <span className="text-xs capitalize font-medium">{st.toLowerCase().replace('_', ' ')}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Mode Filter */}
+        {col.key === 'mode' && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-muted-foreground mb-1">Select Payment Modes</div>
+            {['UPI', 'CASH', 'BANK_TRANSFER', 'CARD', 'CHEQUE'].map((m) => {
+              const isChecked = columnFilters.mode.includes(m);
+              return (
+                <label key={m} className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-muted/50 p-1 rounded">
+                  <Checkbox
+                    checked={isChecked}
+                    onCheckedChange={(checked) => {
+                      const updated = checked
+                        ? [...columnFilters.mode, m]
+                        : columnFilters.mode.filter((x) => x !== m);
+                      setColumnFilters({ ...columnFilters, mode: updated });
+                    }}
+                  />
+                  <span className="text-xs font-mono font-medium">{m}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Amount Filter */}
+        {col.key === 'amount' && (
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold text-muted-foreground">Amount Range (₹)</div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] text-muted-foreground">Min</label>
+                <input
+                  type="number"
+                  placeholder="0"
+                  value={columnFilters.amountMin}
+                  onChange={(e) => {
+                    setColumnFilters({ ...columnFilters, amountMin: e.target.value });
+                  }}
+                  className="w-full h-7 px-2 border border-input rounded text-xs bg-background"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-muted-foreground">Max</label>
+                <input
+                  type="number"
+                  placeholder="Any"
+                  value={columnFilters.amountMax}
+                  onChange={(e) => {
+                    setColumnFilters({ ...columnFilters, amountMax: e.target.value });
+                  }}
+                  className="w-full h-7 px-2 border border-input rounded text-xs bg-background"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Bill # Filter */}
+        {col.key === 'bill_no' && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-muted-foreground">Search Bill Number</div>
+            <input
+              type="text"
+              placeholder="e.g. INV-2026..."
+              value={columnFilters.billNo}
+              onChange={(e) =>
+                setColumnFilters({
+                  ...columnFilters,
+                  billNo: e.target.value,
+                })
+              }
+              className="w-full h-8 px-2 border border-input rounded text-xs bg-background font-mono"
+            />
+          </div>
+        )}
+
+        {/* Customer Filter */}
+        {col.key === 'customer' && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-muted-foreground">Customer Name / Phone</div>
+            <input
+              type="text"
+              placeholder="e.g. Acme Corp..."
+              value={columnFilters.customer}
+              onChange={(e) =>
+                setColumnFilters({
+                  ...columnFilters,
+                  customer: e.target.value,
+                })
+              }
+              className="w-full h-8 px-2 border border-input rounded text-xs bg-background"
+            />
+          </div>
+        )}
+
+        {/* Date Filter */}
+        {col.key === 'date' && (
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold text-muted-foreground">Date Range</div>
+            <div className="space-y-1.5">
+              <div>
+                <label className="text-[10px] text-muted-foreground">From</label>
+                <input
+                  type="date"
+                  value={columnFilters.dateFrom}
+                  onChange={(e) =>
+                    setColumnFilters({
+                      ...columnFilters,
+                      dateFrom: e.target.value,
+                    })
+                  }
+                  className="w-full h-7 px-2 border border-input rounded text-xs bg-background"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-muted-foreground">To</label>
+                <input
+                  type="date"
+                  value={columnFilters.dateTo}
+                  onChange={(e) =>
+                    setColumnFilters({
+                      ...columnFilters,
+                      dateTo: e.target.value,
+                    })
+                  }
+                  className="w-full h-7 px-2 border border-input rounded text-xs bg-background"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Actions footer */}
+        <div className="flex items-center justify-between pt-2 border-t border-border">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (col.key === 'status') setColumnFilters({ ...columnFilters, status: [] });
+              else if (col.key === 'mode') setColumnFilters({ ...columnFilters, mode: [] });
+              else if (col.key === 'amount') setColumnFilters({ ...columnFilters, amountMin: '', amountMax: '' });
+              else if (col.key === 'customer') setColumnFilters({ ...columnFilters, customer: '' });
+              else if (col.key === 'bill_no') setColumnFilters({ ...columnFilters, billNo: '' });
+              else if (col.key === 'date') setColumnFilters({ ...columnFilters, dateFrom: '', dateTo: '' });
+            }}
+            className="text-[11px] text-rose-600 hover:underline cursor-pointer"
+          >
+            Clear Filter
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveFilterPopover(null);
+            }}
+            className="btn-save px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderTableCell = (inv: Invoice, colKey: string) => {
+    switch (colKey) {
+      case 'amount':
+        return (
+          <td key={colKey} className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-foreground text-xs whitespace-nowrap">
+            ₹ {Number(inv.grand_total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </td>
+        );
+
+      case 'status':
+        return (
+          <td key={colKey} className="py-3 px-4 whitespace-nowrap">
+            <span
+              className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                inv.status === 'PAID'
+                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : inv.status === 'CANCELLED'
+                  ? 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground'
+                  : inv.status === 'PARTIALLY_PAID'
+                  ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                  : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+              }`}
+            >
+              {inv.status.toLowerCase()}
+            </span>
+          </td>
+        );
+
+      case 'mode':
+        return (
+          <td key={colKey} className="py-3 px-4 whitespace-nowrap">
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300 font-mono">
+              {inv.payment_mode || 'UPI'}
+            </span>
+          </td>
+        );
+
+      case 'bill_no':
+        return (
+          <td key={colKey} className="py-3 px-4 font-mono font-semibold text-xs text-slate-900 dark:text-foreground whitespace-nowrap">
+            <button
+              type="button"
+              onClick={() => setSelectedInvoice(inv)}
+              className="hover:text-blue-600 hover:underline font-bold text-left cursor-pointer"
+            >
+              {inv.invoice_number}
+            </button>
+          </td>
+        );
+
+      case 'customer': {
+        const isHovered = hoveredCustomerInvoiceId === inv.id;
+        const customerInitials = (inv.customer_name || 'SO')
+          .split(' ')
+          .map((w) => w[0])
+          .slice(0, 2)
+          .join('')
+          .toUpperCase();
+
+        return (
+          <td
+            key={colKey}
+            className="py-3 px-4 relative min-w-[160px]"
+            onMouseEnter={() => setHoveredCustomerInvoiceId(inv.id)}
+            onMouseLeave={() => setHoveredCustomerInvoiceId(null)}
+          >
+            <div>
+              <div
+                className="font-semibold text-slate-900 dark:text-foreground cursor-pointer hover:underline"
+                onClick={() => setSelectedInvoice(inv)}
+              >
+                {inv.customer_name}
+              </div>
+              <div className="text-[10px] text-muted-foreground font-mono">
+                {inv.customer_phone || '+918973645044'}
+              </div>
+            </div>
+
+            {isHovered && (
+              <div className="absolute left-4 top-full mt-1 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-40 p-3 w-56 flex items-center gap-3 animate-in fade-in zoom-in-95">
+                <div className="h-10 w-10 rounded-full bg-pink-100 text-pink-700 dark:bg-pink-950/70 dark:text-pink-300 flex items-center justify-center font-bold text-xs shrink-0">
+                  {customerInitials}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-xs text-slate-900 dark:text-foreground truncate">
+                    {inv.customer_name}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1.5 mt-0.5">
+                    <span>{inv.customer_phone || '8973645044'}</span>
+                    <a
+                      href={`https://wa.me/${String(inv.customer_phone || '8973645044').replace(/[^0-9]/g, '')}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-emerald-600 hover:text-emerald-700"
+                      title="Open WhatsApp"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 fill-emerald-600 text-white" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            )}
+          </td>
+        );
+      }
+
+      case 'date': {
+        const dateObj = new Date(inv.issue_date || Date.now());
+        const dateFormatted = dateObj.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+        const dayFormatted = dateObj.toLocaleDateString('en-IN', { weekday: 'short' });
+        return (
+          <td key={colKey} className="py-3 px-4 whitespace-nowrap">
+            <div className="text-xs text-slate-800 dark:text-foreground font-medium">
+              {dateFormatted}
+            </div>
+            <div className="text-[10px] text-muted-foreground">
+              {dayFormatted}
+            </div>
+          </td>
+        );
+      }
+
+      case 'subtotal':
+        return (
+          <td key={colKey} className="py-3 px-4 text-xs font-mono text-right text-slate-700 dark:text-foreground whitespace-nowrap">
+            ₹ {Number(inv.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </td>
+        );
+
+      case 'tax':
+        return (
+          <td key={colKey} className="py-3 px-4 text-xs font-mono text-right text-slate-700 dark:text-foreground whitespace-nowrap">
+            ₹ {Number(inv.tax_total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </td>
+        );
+
+      case 'balance':
+        return (
+          <td key={colKey} className="py-3 px-4 font-mono font-bold text-xs text-right text-amber-600 dark:text-amber-400 whitespace-nowrap">
+            ₹ {Number(inv.balance_due || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </td>
+        );
+
+      case 'place_of_supply':
+        return (
+          <td key={colKey} className="py-3 px-4 text-xs text-muted-foreground whitespace-nowrap">
+            {inv.place_of_supply || '—'}
+          </td>
+        );
+
+      default:
+        return (
+          <td key={colKey} className="py-3 px-4 text-xs text-muted-foreground whitespace-nowrap">
+            {String((inv as any)[colKey] ?? '—')}
+          </td>
+        );
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Banner (Screenshot 2) */}
+      <div className="bg-slate-50 dark:bg-muted/40 border border-slate-200 dark:border-border rounded-xl px-4 py-2 flex items-center justify-between text-xs animate-in fade-in">
+        <span className="text-slate-700 dark:text-foreground font-medium">
+          Get GSTR-1, Sales, P&amp;L and 40+ Reports
+        </span>
+        <button
+          type="button"
+          onClick={() => setIsDocumentSettingsOpen(true)}
+          className="text-xs bg-white dark:bg-card border border-slate-200 dark:border-border px-3 py-1 rounded-full font-semibold shadow-2xs hover:bg-slate-50 dark:hover:bg-muted flex items-center gap-1 cursor-pointer transition-colors"
+        >
+          <span>Subscribe Now</span>
+          <span>🚀</span>
+        </button>
+      </div>
+
+      {/* Header & Main Actions (Screenshot 2: Sales ▶ | Document Settings | POS Billing | + Create Invoice) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="p-2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-lg">
+            <Receipt className="h-5 w-5" />
+          </div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground">
+            Sales &amp; Invoices
+          </h1>
+
+          {/* Module Views Dropdown */}
+          <ModuleViewsDropdown
+            entityType="INVOICES"
+            token={token}
+            roles={roles}
+            permissions={permissions}
+            records={invoices}
+            activeViewId={activeSavedView?.id || null}
+            onViewChange={setActiveSavedView}
+          />
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIsDocumentSettingsOpen(true)}
+            className="gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+          >
+            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <span>Document Settings</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5 text-xs font-semibold bg-purple-700 hover:bg-purple-800 text-white border-transparent shadow-xs"
+            onClick={() => notifySuccess('POS Billing Terminal is ready for counter operations.')}
+          >
+            <span>POS Billing</span>
+            <Lock className="h-3 w-3" />
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={() => setIsCreating(true)}
+            className="btn-save gap-1.5 text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <span>Create Invoice</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Status Filter Tabs (All | Pending | Paid | Cancelled | Drafts) */}
+      <div className="border-b border-border/80 pb-1">
+        <div className="flex items-center gap-2 overflow-x-auto">
+          {[
+            { id: 'ALL', label: 'All', count: invoices.length },
+            {
+              id: 'PENDING',
+              label: 'Pending',
+              count: invoices.filter((i) => ['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(i.status)).length,
+            },
+            {
+              id: 'PAID',
+              label: 'Paid',
+              count: invoices.filter((i) => i.status === 'PAID').length,
+            },
+            {
+              id: 'CANCELLED',
+              label: 'Cancelled',
+              count: invoices.filter((i) => i.status === 'CANCELLED').length,
+            },
+            {
+              id: 'DRAFT',
+              label: 'Drafts',
+              count: invoices.filter((i) => i.status === 'DRAFT').length,
+            },
+          ].map((tab) => {
+            const isActive = salesTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setSalesTab(tab.id as any)}
+                className={`pb-2.5 px-3 text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 border-b-2 cursor-pointer ${
+                  isActive
+                    ? 'border-primary text-primary font-bold'
+                    : 'border-transparent text-muted-foreground hover:text-foreground hover:border-slate-300'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                      isActive
+                        ? 'pill-active-subtle font-bold'
+                        : 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Search Bar & Controls (Screenshot 2: Search | This Year | Actions | Sliders) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by transaction, customers, invoice etc.."
+            className="pl-8 h-9 text-xs w-full bg-slate-50 dark:bg-muted"
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Date range selector */}
+          <select
+            value={dateRangeFilter}
+            onChange={(e) => setDateRangeFilter(e.target.value as any)}
+            className="h-9 px-3 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card text-xs font-semibold text-slate-700 dark:text-foreground cursor-pointer shadow-2xs"
+          >
+            <option value="THIS_YEAR">This Year</option>
+            <option value="THIS_MONTH">This Month</option>
+            <option value="LAST_30_DAYS">Last 30 Days</option>
+            <option value="ALL">All Time</option>
+          </select>
+
+          {/* Actions dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setOpenBulkActions((prev) => !prev)}
+              className="h-9 px-3 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card text-xs font-semibold text-slate-700 dark:text-foreground flex items-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+            >
+              <span>Actions</span>
+              {selectedInvoiceIds.size > 0 && (
+                <span className="bg-primary text-primary-foreground rounded-full text-[10px] px-1.5 py-0.2 font-mono">
+                  {selectedInvoiceIds.size}
+                </span>
+              )}
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            </button>
+            {openBulkActions && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setOpenBulkActions(false)} />
+                <div className="absolute right-0 mt-1 w-56 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-30 p-1 text-xs space-y-0.5 animate-in fade-in">
+                  {selectedInvoiceIds.size > 0 ? (
+                    <>
+                      <div className="px-2.5 py-1.5 font-bold text-[11px] text-muted-foreground border-b border-border/60">
+                        {selectedInvoiceIds.size} Invoices Selected
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleBulkMarkAsPaid();
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer text-emerald-600 font-medium"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Mark as Paid</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowBulkUpdateModal(true);
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer text-blue-600 font-medium"
+                      >
+                        <Edit className="h-3.5 w-3.5" />
+                        <span>Bulk Update Fields</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowBulkDeleteConfirm(true);
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer text-rose-600 font-medium"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Bulk Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleBulkExportCSV();
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Export Selected (CSV)</span>
+                      </button>
+                      <div className="border-t border-border/60 my-1" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedInvoiceIds(new Set());
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer text-muted-foreground"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>Deselect All</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toggleSelectAll();
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                      >
+                        <Check className="h-3.5 w-3.5 text-blue-600" />
+                        <span>Select All ({filteredAndSortedInvoices.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleBulkExportCSV();
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Export All to CSV</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsColumnConfigOpen(true);
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Configure Fields Order</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDocumentSettingsOpen(true);
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                      >
+                        <Settings className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Download File Name Formula</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          loadInvoices();
+                          setOpenBulkActions(false);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Refresh Invoices</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Field Order & Visibility Configuration Button (Screenshot 2: sliders button) */}
+          <button
+            type="button"
+            onClick={() => setIsColumnConfigOpen(true)}
+            className="h-9 w-9 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card flex items-center justify-center text-slate-600 hover:text-blue-600 dark:text-muted-foreground dark:hover:text-foreground cursor-pointer shadow-2xs hover:bg-slate-50 transition-colors"
+            title="Configure Field Order & Columns"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* View Mode Bar: Table (customizable columns) | Kanban | Icon */}
+      <ViewModeBar
+        viewKey="invoices"
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
+        columns={INVOICE_COLUMNS}
+        visibleColumns={visibleColumns}
+        onVisibleColumnsChange={setVisibleColumns}
+        totalCount={invoices.length}
+      />
+
+      {/* Active Column Filters Chip Bar */}
+      {totalActiveColumnFiltersCount > 0 && (
+        <div className="flex items-center gap-2 flex-wrap py-2 px-3 bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl text-xs">
+          <span className="font-semibold text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
+            <Filter className="h-3.5 w-3.5" />
+            <span>Active Filters:</span>
+          </span>
+          {columnFilters.status.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+              <strong>Status:</strong> {columnFilters.status.map((s) => s.toLowerCase()).join(', ')}
+              <button
+                type="button"
+                onClick={() => setColumnFilters({ ...columnFilters, status: [] })}
+                className="hover:text-rose-600 cursor-pointer ml-0.5"
+                title="Remove filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          {columnFilters.mode.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+              <strong>Mode:</strong> {columnFilters.mode.join(', ')}
+              <button
+                type="button"
+                onClick={() => setColumnFilters({ ...columnFilters, mode: [] })}
+                className="hover:text-rose-600 cursor-pointer ml-0.5"
+                title="Remove filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          {Boolean(columnFilters.amountMin || columnFilters.amountMax) && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+              <strong>Amount:</strong> {columnFilters.amountMin ? `≥ ₹${columnFilters.amountMin}` : ''} {columnFilters.amountMax ? `≤ ₹${columnFilters.amountMax}` : ''}
+              <button
+                type="button"
+                onClick={() => setColumnFilters({ ...columnFilters, amountMin: '', amountMax: '' })}
+                className="hover:text-rose-600 cursor-pointer ml-0.5"
+                title="Remove filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          {Boolean(columnFilters.billNo.trim()) && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+              <strong>Bill #:</strong> {columnFilters.billNo}
+              <button
+                type="button"
+                onClick={() => setColumnFilters({ ...columnFilters, billNo: '' })}
+                className="hover:text-rose-600 cursor-pointer ml-0.5"
+                title="Remove filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          {Boolean(columnFilters.customer.trim()) && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+              <strong>Customer:</strong> {columnFilters.customer}
+              <button
+                type="button"
+                onClick={() => setColumnFilters({ ...columnFilters, customer: '' })}
+                className="hover:text-rose-600 cursor-pointer ml-0.5"
+                title="Remove filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          {Boolean(columnFilters.dateFrom || columnFilters.dateTo) && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+              <strong>Date:</strong> {columnFilters.dateFrom ? `From ${columnFilters.dateFrom}` : ''} {columnFilters.dateTo ? `To ${columnFilters.dateTo}` : ''}
+              <button
+                type="button"
+                onClick={() => setColumnFilters({ ...columnFilters, dateFrom: '', dateTo: '' })}
+                className="hover:text-rose-600 cursor-pointer ml-0.5"
+                title="Remove filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={clearAllFilters}
+            className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer ml-auto"
+          >
+            Clear All Filters
+          </button>
+        </div>
+      )}
+
+      {/* 1. TABLE VIEW */}
+      {viewMode === 'table' && (
+        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
+                  {/* Select All Checkbox */}
+                  <th className="py-3 px-3 w-10 text-center">
+                    <div className="flex items-center justify-center">
+                      <Checkbox
+                        checked={
+                          filteredAndSortedInvoices.length > 0 &&
+                          selectedInvoiceIds.size === filteredAndSortedInvoices.length
+                            ? true
+                            : selectedInvoiceIds.size > 0
+                            ? 'indeterminate'
+                            : false
+                        }
+                        onCheckedChange={toggleSelectAll}
+                        title={
+                          selectedInvoiceIds.size === filteredAndSortedInvoices.length
+                            ? 'Deselect all'
+                            : 'Select all'
+                        }
+                        aria-label="Select all invoices"
+                      />
+                    </div>
+                  </th>
+
+                  {/* Dynamic Draggable & Sortable Headers */}
+                  {orderedVisibleColumns.map((col) => {
+                    const isSorted = sortColumn === col.key;
+                    const hasFilter = hasActiveColumnFilter(col.key);
+
+                    return (
+                      <th
+                        key={col.key}
+                        draggable
+                        onDragStart={(e) => handleHeaderDragStart(e, col.key)}
+                        onDragOver={(e) => handleHeaderDragOver(e, col.key)}
+                        onDrop={(e) => handleHeaderDrop(e, col.key)}
+                        className={`py-3 px-4 select-none relative group transition-colors ${
+                          col.align === 'right' ? 'text-right' : 'text-left'
+                        }`}
+                      >
+                        <div
+                          className={`inline-flex items-center gap-1.5 cursor-grab active:cursor-grabbing ${
+                            col.align === 'right' ? 'justify-end' : 'justify-start'
+                          }`}
+                          title="Drag and drop to reorder column"
+                        >
+                          <GripVertical className="h-3.5 w-3.5 text-slate-300 dark:text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                          <div className="flex flex-col">
+                            <span className="font-semibold text-slate-700 dark:text-foreground text-xs whitespace-nowrap">
+                              {col.label}
+                            </span>
+                            {col.key === 'date' && (
+                              <span className="text-[9px] text-muted-foreground font-normal leading-tight">
+                                Created time
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Sort indicator & trigger */}
+                          {col.sortable && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleSort(col.key);
+                              }}
+                              className={`p-0.5 rounded hover:bg-slate-200 dark:hover:bg-muted cursor-pointer transition-colors ${
+                                isSorted ? 'text-blue-600 font-bold' : 'text-slate-400 hover:text-slate-600'
+                              }`}
+                              title={`Sort by ${col.label}`}
+                            >
+                              {isSorted ? (
+                                sortDirection === 'asc' ? (
+                                  <ArrowUp className="h-3.5 w-3.5 text-blue-600 stroke-[2.5]" />
+                                ) : (
+                                  <ArrowDown className="h-3.5 w-3.5 text-blue-600 stroke-[2.5]" />
+                                )
+                              ) : (
+                                <ArrowUpDown className="h-3 w-3" />
+                              )}
+                            </button>
+                          )}
+
+                          {/* Filter Popover trigger */}
+                          {col.filterable && (
+                            <div className="relative">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveFilterPopover(activeFilterPopover === col.key ? null : col.key);
+                                }}
+                                className={`p-0.5 rounded hover:bg-slate-200 dark:hover:bg-muted cursor-pointer transition-colors ${
+                                  hasFilter
+                                    ? 'text-blue-600 bg-blue-100 dark:bg-blue-950/60'
+                                    : 'text-slate-400 hover:text-slate-600'
+                                }`}
+                                title={`Filter ${col.label}`}
+                              >
+                                <Filter
+                                  className={`h-3 w-3 ${hasFilter ? 'fill-blue-600 text-blue-600' : ''}`}
+                                />
+                              </button>
+                              {renderColumnFilterPopover(col)}
+                            </div>
+                          )}
+                        </div>
+                      </th>
+                    );
+                  })}
+
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {filteredAndSortedInvoices.map((inv) => {
+                  const isSelected = selectedInvoiceIds.has(inv.id);
+                  const isMenuOpen = openRowActionId === inv.id;
+
+                  return (
+                    <tr
+                      key={inv.id}
+                      className={`transition-colors group ${
+                        isSelected
+                          ? 'bg-blue-50/60 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/30'
+                          : 'hover:bg-muted/30'
+                      }`}
+                    >
+                      {/* Row Checkbox */}
+                      <td className="py-3 px-3 text-center w-10">
+                        <div className="flex items-center justify-center">
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => toggleSelectRow(inv.id)}
+                            aria-label={`Select invoice ${inv.invoice_number}`}
+                          />
+                        </div>
+                      </td>
+
+                      {/* Dynamic Columns in User-Configured Order */}
+                      {orderedVisibleColumns.map((col) => renderTableCell(inv, col.key))}
+
+                      {/* Row Actions */}
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {/* View Button -> Opens Invoice Preview Modal */}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleOpenPreview(inv)}
+                            className="h-7 px-2.5 text-[11px] font-semibold gap-1 text-slate-700 dark:text-foreground cursor-pointer"
+                          >
+                            <Eye className="h-3 w-3 text-slate-500" />
+                            <span>View</span>
+                          </Button>
+
+                          {/* Send Button */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cleanPhone = String(inv.customer_phone || '8973645044').replace(/[^0-9]/g, '');
+                              window.open(`https://wa.me/${cleanPhone}`, '_blank');
+                            }}
+                            className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-muted dark:hover:bg-muted/80 text-slate-700 dark:text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                          >
+                            <Send className="h-3 w-3 text-slate-500" />
+                            <span>Send</span>
+                          </button>
+
+                          {/* More Options (...) */}
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={() => setOpenRowActionId(isMenuOpen ? null : inv.id)}
+                              className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-muted text-slate-500 cursor-pointer"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+
+                            {isMenuOpen && (
+                              <>
+                                <div
+                                  className="fixed inset-0 z-20"
+                                  onClick={() => setOpenRowActionId(null)}
+                                />
+                                <div className="absolute right-0 mt-1 w-48 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-30 p-1 text-xs space-y-0.5 text-left animate-in fade-in">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleOpenPreview(inv);
+                                      setOpenRowActionId(null);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Eye className="h-3.5 w-3.5 text-blue-600" />
+                                    <span>Preview &amp; Share</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleDownloadInvoiceDirectly(inv);
+                                      setOpenRowActionId(null);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <Download className="h-3.5 w-3.5 text-emerald-600" />
+                                    <span>Download PDF</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedInvoice(inv);
+                                      setOpenRowActionId(null);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <FileText className="h-3.5 w-3.5 text-slate-500" />
+                                    <span>Full Invoice Record</span>
+                                  </button>
+
+                                  {inv.status !== 'PAID' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        handleMarkAsPaid(inv);
+                                        setOpenRowActionId(null);
+                                      }}
+                                      className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 text-emerald-600 cursor-pointer"
+                                    >
+                                      <Check className="h-3.5 w-3.5" />
+                                      <span>Mark as Paid</span>
+                                    </button>
+                                  )}
+
+                                  {inv.status !== 'CANCELLED' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setInvoiceToCancel(inv);
+                                        setOpenRowActionId(null);
+                                      }}
+                                      className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 text-rose-600 cursor-pointer"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                      <span>Cancel Invoice</span>
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleDeleteInvoice(inv);
+                                      setOpenRowActionId(null);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 text-rose-600 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>Delete Invoice</span>
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+
+                {filteredAndSortedInvoices.length === 0 && !loading && (
+                  <tr>
+                    <td colSpan={orderedVisibleColumns.length + 2} className="py-12 text-center text-muted-foreground">
+                      <div className="max-w-xs mx-auto space-y-2">
+                        <Receipt className="h-8 w-8 text-muted-foreground/40 mx-auto" />
+                        <p className="text-xs font-semibold text-foreground">No invoices found</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          No records match your active search or filter criteria.
+                        </p>
+                        <div className="flex items-center justify-center gap-2 pt-1">
+                          {Object.keys(columnFilters).length > 0 && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={clearAllFilters}
+                              className="h-7 text-xs"
+                            >
+                              Clear Filters
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            onClick={() => setIsCreating(true)}
+                            className="btn-save h-7 text-xs font-semibold"
+                          >
+                            <Plus className="h-3.5 w-3.5 mr-1" /> New Invoice
+                          </Button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 2. KANBAN VIEW (Layro Pro KanbanBoard) */}
+      {viewMode === 'kanban' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+            <span className="font-medium text-foreground">
+              Drag cards between columns to update status • Click card to inspect
+            </span>
+            <span className="font-mono text-[11px] font-semibold">{filteredAndSortedInvoices.length} Invoices</span>
+          </div>
+          <KanbanBoard
+            columns={kanbanColumns}
+            onChange={handleKanbanChange}
+            addTaskLabel="New Invoice"
+            label="Invoices Pipeline"
+            onAddTask={() => setIsCreating(true)}
+            onTaskClick={(task) => {
+              const inv = invoices.find((i) => i.id === task.id);
+              if (inv) setSelectedInvoice(inv);
+            }}
+          />
+        </div>
+      )}
+
+      {/* 3. ICON / CARD GRID VIEW */}
+      {viewMode === 'icon' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {invoices.map((inv) => (
+            <div
+              key={inv.id}
+              className="p-4 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+            >
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
+                    <Receipt className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <span className="font-mono text-xs font-bold text-blue-600">
+                      {inv.invoice_number}
+                    </span>
+                    <h4 className="font-bold text-sm text-foreground truncate max-w-[180px]">
+                      {inv.customer_name}
+                    </h4>
+                  </div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                    inv.status === 'PAID'
+                      ? 'bg-emerald-500/10 text-emerald-600'
+                      : inv.status === 'PARTIALLY_PAID'
+                      ? 'bg-amber-500/10 text-amber-600'
+                      : 'bg-blue-500/10 text-blue-600'
+                  }`}
+                >
+                  {inv.status}
+                </span>
+              </div>
+
+              <div className="bg-slate-50 dark:bg-muted/40 p-2.5 rounded-lg space-y-1 text-xs font-mono">
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Grand Total:</span>
+                  <span className="font-bold text-foreground">₹{Number(inv.grand_total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Balance Due:</span>
+                  <span className="font-bold text-amber-600 dark:text-amber-400">₹{Number(inv.balance_due).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1">
+                <span>Issued: {new Date(inv.issue_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleOpenPreview(inv)}
+                    className="h-7 px-2 text-xs gap-1 cursor-pointer"
+                  >
+                    <Eye className="h-3 w-3 text-slate-500" />
+                    <span>View</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelectedInvoice(inv)}
+                    className="h-7 text-xs cursor-pointer"
+                  >
+                    Details <ChevronRight className="h-3 w-3 ml-1" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ))}
+          {invoices.length === 0 && !loading && (
+            <div className="col-span-full py-12 text-center text-muted-foreground">
+              No invoices found.
+            </div>
+          )}
+        </div>
+      )}
+
+
+
+      {/* Controlled Cancellation Modal */}
+      {invoiceToCancel && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2 text-rose-600">
+                <AlertCircle className="h-5 w-5" />
+                <h3 className="font-bold text-base text-foreground">Cancel Sales Invoice</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInvoiceToCancel(null)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Cancelling invoice <strong className="font-mono text-foreground">{invoiceToCancel.invoice_number}</strong> for{' '}
+              <strong className="text-foreground">{invoiceToCancel.customer_name}</strong>.
+              In accordance with Phase 7 financial controls, an authoritative audit record will be logged.
+            </p>
+
+            {cancelError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-rose-700 text-xs">
+                {cancelError}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">
+                Mandatory Cancellation Reason (min 5 characters) *
+              </label>
+              <textarea
+                value={cancellationReason}
+                onChange={(e) => setCancellationReason(e.target.value)}
+                placeholder="e.g. Customer cancelled order prior to dispatch / duplicate bill entry"
+                rows={3}
+                className="w-full text-xs rounded-md border border-input bg-background p-2.5 focus:ring-1 focus:ring-ring"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t">
+              <Button
+                size="sm"
+                onClick={handleCancelInvoice}
+                disabled={cancelling || cancellationReason.trim().length < 5}
+                className="h-8 text-xs bg-rose-600 hover:bg-rose-700 text-white font-semibold"
+              >
+                {cancelling ? 'Cancelling...' : 'Confirm Cancellation'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setInvoiceToCancel(null)}
+                className="h-8 text-xs"
+              >
+                Keep Invoice
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Credit / Debit Note Issuance Modal */}
+      {invoiceForCreditNote && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2 text-purple-600">
+                <Receipt className="h-5 w-5" />
+                <h3 className="font-bold text-base text-foreground">Issue Note Linked to Invoice</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInvoiceForCreditNote(null)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Issuing adjustment for <strong className="font-mono text-foreground">{invoiceForCreditNote.invoice_number}</strong> ({invoiceForCreditNote.customer_name}).
+            </p>
+
+            {creditNoteError && (
+              <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-xs text-rose-800 dark:text-rose-300 flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>{creditNoteError}</span>
+              </div>
+            )}
+
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="font-semibold text-foreground">Note Type</label>
+                  <select
+                    value={creditNoteForm.noteType}
+                    onChange={(e) => setCreditNoteForm({ ...creditNoteForm, noteType: e.target.value as any })}
+                    className="w-full h-8 rounded border border-input bg-background px-2"
+                  >
+                    <option value="CREDIT">Credit Note (CN)</option>
+                    <option value="DEBIT">Debit Note (DN)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-foreground">Adjustment Amount (₹)</label>
+                  <Input
+                    type="number"
+                    step="0.5"
+                    value={creditNoteForm.amount}
+                    onChange={(e) => setCreditNoteForm({ ...creditNoteForm, amount: parseFloat(e.target.value) || 0 })}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-foreground">Regulatory Reason Code *</label>
+                <select
+                  value={creditNoteForm.reason}
+                  onChange={(e) => setCreditNoteForm({ ...creditNoteForm, reason: e.target.value })}
+                  className="w-full h-8 rounded border border-input bg-background px-2"
+                >
+                  <option value="SALES_RETURN">Sales Return / Damage</option>
+                  <option value="POST_SALE_DISCOUNT">Post-Sale Discount / Rebate</option>
+                  <option value="DEFICIENCY_IN_SERVICES">Deficiency in Services</option>
+                  <option value="CORRECTION">Correction / Over-billing</option>
+                  <option value="OTHER">Other Adjustment</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-foreground">Reason Details & Notes</label>
+                <textarea
+                  value={creditNoteForm.reasonDetails}
+                  onChange={(e) => setCreditNoteForm({ ...creditNoteForm, reasonDetails: e.target.value })}
+                  placeholder="Specific details regarding the return or rate correction..."
+                  rows={2}
+                  className="w-full rounded border border-input bg-background p-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t">
+              <Button
+                size="sm"
+                onClick={handleCreateCreditNote}
+                disabled={issuingNote || !creditNoteForm.reason.trim() || Number(creditNoteForm.amount) <= 0}
+                className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold"
+              >
+                {issuingNote ? 'Issuing...' : `Issue ${creditNoteForm.noteType} Note`}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setInvoiceForCreditNote(null)}
+                className="h-8 text-xs"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 4. Invoice Preview Modal (Screenshot 1) */}
+      {previewInvoice && (
+        <InvoicePreviewModal
+          isOpen={Boolean(previewInvoice)}
+          onClose={() => setPreviewInvoice(null)}
+          invoice={previewInvoice}
+          companyName={companyName}
+          token={token}
+          companyId={companyId}
+          onEdit={(inv) => {
+            setPreviewInvoice(null);
+            setSelectedInvoice(inv);
+          }}
+          onOpenSettings={() => setIsDocumentSettingsOpen(true)}
+        />
+      )}
+
+      {/* 5. Document & Download Formula Settings Modal */}
+      <DocumentSettingsModal
+        isOpen={isDocumentSettingsOpen}
+        onClose={() => setIsDocumentSettingsOpen(false)}
+        token={token}
+        companyId={companyId}
+        companyName={companyName}
+        sampleInvoice={
+          invoices[0]
+            ? {
+                invoiceNumber: invoices[0].invoice_number,
+                customerName: invoices[0].customer_name,
+                issueDate: invoices[0].issue_date,
+                grandTotal: invoices[0].grand_total,
+              }
+            : undefined
+        }
+      />
+
+      {/* 6. Floating Bulk Action Bar (Prompt: Check box by selecting he is able to do Bulk update, Bulk delete and bulk mark as paid, etc) */}
+      {selectedInvoiceIds.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white dark:bg-card dark:text-foreground border border-slate-800 dark:border-border rounded-2xl shadow-2xl px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-200">
+          <div className="flex items-center gap-2 pr-3 border-r border-slate-700 dark:border-border">
+            <span className="h-6 w-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold font-mono">
+              {selectedInvoiceIds.size}
+            </span>
+            <span className="text-xs font-semibold whitespace-nowrap">
+              {selectedInvoiceIds.size === 1 ? '1 invoice selected' : `${selectedInvoiceIds.size} invoices selected`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleBulkMarkAsPaid}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Mark as Paid</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBulkUpdateModal(true)}
+              className="btn-save px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+            >
+              <Edit className="h-3.5 w-3.5" />
+              <span>Bulk Update</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBulkDeleteConfirm(true)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Bulk Delete</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleBulkExportCSV}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 dark:bg-muted dark:hover:bg-muted/80 flex items-center gap-1.5 cursor-pointer border border-slate-700 dark:border-border transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedInvoiceIds(new Set())}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white dark:hover:text-foreground hover:bg-slate-800 cursor-pointer transition-colors"
+              title="Deselect all"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 7. Configure Fields & Order Modal */}
+      {isColumnConfigOpen && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2 text-blue-600">
+                <SlidersHorizontal className="h-5 w-5" />
+                <div>
+                  <h3 className="font-bold text-base text-foreground">Configure Columns &amp; Field Order</h3>
+                  <p className="text-[11px] text-muted-foreground font-normal">
+                    Drag and drop or use arrows to reorder fields. Toggle checkboxes to show/hide.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsColumnConfigOpen(false)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-80 overflow-y-auto space-y-1.5 pr-1">
+              {columnOrder.map((colKey, index) => {
+                const col = ALL_INVOICE_COLUMNS.find((c) => c.key === colKey);
+                if (!col) return null;
+                const isVisible = visibleColumns.includes(colKey);
+
+                return (
+                  <div
+                    key={colKey}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/plain', colKey);
+                      e.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const draggedKey = e.dataTransfer.getData('text/plain');
+                      if (draggedKey && draggedKey !== colKey) {
+                        reorderColumns(draggedKey, colKey);
+                      }
+                    }}
+                    className={`flex items-center justify-between p-2.5 rounded-lg border transition-all select-none ${
+                      isVisible
+                        ? 'bg-white dark:bg-card border-slate-200 dark:border-border shadow-2xs'
+                        : 'bg-slate-50 dark:bg-muted/30 border-dashed border-slate-300 dark:border-border opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 p-0.5">
+                        <GripVertical className="h-4 w-4" />
+                      </div>
+                      <Checkbox
+                        checked={isVisible}
+                        onCheckedChange={() => toggleColumnVisibility(colKey)}
+                        aria-label={`Toggle ${col.label} column`}
+                      />
+                      <span className="text-xs font-semibold text-foreground">{col.label}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        onClick={() => moveColumn(colKey, 'up')}
+                        className="p-1 hover:bg-slate-100 dark:hover:bg-muted rounded text-slate-500 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        title="Move Up"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === columnOrder.length - 1}
+                        onClick={() => moveColumn(colKey, 'down')}
+                        className="p-1 hover:bg-slate-100 dark:hover:bg-muted rounded text-slate-500 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        title="Move Down"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t">
+              <button
+                type="button"
+                onClick={resetColumnsToDefault}
+                className="text-xs text-rose-600 hover:underline cursor-pointer font-medium"
+              >
+                Reset to Default
+              </button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => setIsColumnConfigOpen(false)}
+                  className="btn-save h-8 text-xs font-semibold"
+                >
+                  Save &amp; Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. Bulk Update Modal */}
+      {showBulkUpdateModal && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2 text-blue-600">
+                <Edit className="h-5 w-5" />
+                <h3 className="font-bold text-base text-foreground">Bulk Update Invoices</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBulkUpdateModal(false)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Updating <strong className="text-foreground">{selectedInvoiceIds.size}</strong> selected invoices simultaneously.
+              Leave fields set to &ldquo;No change&rdquo; to preserve existing values.
+            </p>
+
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-semibold text-foreground">Status</label>
+                <select
+                  value={bulkUpdateForm.status}
+                  onChange={(e) => setBulkUpdateForm({ ...bulkUpdateForm, status: e.target.value as any })}
+                  className="w-full h-8 rounded border border-input bg-background px-2 text-xs"
+                >
+                  <option value="">(No change)</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="ISSUED">Issued / Pending</option>
+                  <option value="PARTIALLY_PAID">Partially Paid</option>
+                  <option value="PAID">Paid (Settle invoice in full)</option>
+                  <option value="CANCELLED">Cancelled</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-foreground">Payment Mode</label>
+                <select
+                  value={bulkUpdateForm.paymentMode}
+                  onChange={(e) => setBulkUpdateForm({ ...bulkUpdateForm, paymentMode: e.target.value })}
+                  className="w-full h-8 rounded border border-input bg-background px-2 text-xs"
+                >
+                  <option value="">(No change)</option>
+                  <option value="UPI">UPI</option>
+                  <option value="CASH">Cash</option>
+                  <option value="BANK_TRANSFER">Bank Transfer (NEFT/RTGS)</option>
+                  <option value="CARD">Card</option>
+                  <option value="CHEQUE">Cheque</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-foreground">Due Date</label>
+                <input
+                  type="date"
+                  value={bulkUpdateForm.dueDate}
+                  onChange={(e) => setBulkUpdateForm({ ...bulkUpdateForm, dueDate: e.target.value })}
+                  className="w-full h-8 rounded border border-input bg-background px-2 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-foreground">Notes</label>
+                <textarea
+                  value={bulkUpdateForm.notes}
+                  onChange={(e) => setBulkUpdateForm({ ...bulkUpdateForm, notes: e.target.value })}
+                  placeholder="Optional bulk note update..."
+                  rows={2}
+                  className="w-full rounded border border-input bg-background p-2 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t">
+              <Button
+                size="sm"
+                onClick={handleBulkUpdateSubmit}
+                disabled={
+                  !bulkUpdateForm.status &&
+                  !bulkUpdateForm.paymentMode &&
+                  !bulkUpdateForm.dueDate &&
+                  !bulkUpdateForm.notes
+                }
+                className="btn-save h-8 text-xs font-semibold"
+              >
+                Apply Updates
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowBulkUpdateModal(false)}
+                className="h-8 text-xs"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9. Bulk Delete Confirmation Dialog (Layro Pro ConfirmDialog) */}
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        onOpenChange={setShowBulkDeleteConfirm}
+        title="Confirm Bulk Deletion"
+        description={`Are you sure you want to permanently delete ${selectedInvoiceIds.size} selected invoices? This action cannot be undone.`}
+        actionLabel="Delete Invoices"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleBulkDelete}
+      />
+    </div>
+  );
+}

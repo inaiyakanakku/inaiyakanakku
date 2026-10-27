@@ -1,0 +1,1073 @@
+import React, { useState, useEffect } from 'react';
+import {
+  ShoppingBag,
+  Plus,
+  Search,
+  Filter,
+  RefreshCw,
+  Clock,
+  CheckCircle2,
+  Truck,
+  Package,
+  DollarSign,
+  X,
+  Calendar,
+  AlertCircle,
+  Eye,
+  Check,
+  ArrowLeft,
+  ChevronRight,
+  User,
+  Settings,
+  Download,
+  CheckCircle,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { exportToCSV, cn } from '@/lib/utils';
+import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
+import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
+import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+
+interface Order {
+  id: string;
+  order_number: string;
+  customer_name: string;
+  order_date: string;
+  due_date: string | null;
+  status: 'DRAFT' | 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  payment_status: 'UNPAID' | 'PARTIAL' | 'PAID';
+  subtotal: string | number;
+  tax_total: string | number;
+  total_amount: string | number;
+  items_count: number;
+  notes?: string;
+  created_at: string;
+}
+
+interface OrdersViewProps {
+  token: string;
+  companyId: string;
+  roles?: string[];
+  permissions?: string[];
+  initialCreate?: boolean;
+}
+
+const ORDER_COLUMNS: ColumnDefinition[] = [
+  { key: 'order_number', label: 'Order #', required: true, defaultVisible: true },
+  { key: 'customer_name', label: 'Customer', required: true, defaultVisible: true },
+  { key: 'order_date', label: 'Order Date', defaultVisible: true },
+  { key: 'due_date', label: 'Delivery Date', defaultVisible: true },
+  { key: 'items_count', label: 'Items', defaultVisible: true },
+  { key: 'total_amount', label: 'Total (₹)', defaultVisible: true },
+  { key: 'payment_status', label: 'Payment', defaultVisible: true },
+  { key: 'status', label: 'Fulfillment Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
+];
+
+export function OrdersView({ token, companyId, roles = [], permissions = [], initialCreate = false }: OrdersViewProps) {
+  const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  
+  // Full-page Create Mode (NO POPUPS)
+  const [isCreating, setIsCreating] = useState(initialCreate);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // View Mode: table | kanban | icon
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      return (localStorage.getItem('view_mode_orders') as ViewMode) || 'table';
+    } catch {
+      return 'table';
+    }
+  });
+
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('view_cols_orders');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return ORDER_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  });
+
+  // Form State
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newDueDate, setNewDueDate] = useState('');
+  const [newSubtotal, setNewSubtotal] = useState('');
+  const [newTaxRate, setNewTaxRate] = useState('5');
+  const [newItemsCount, setNewItemsCount] = useState('2');
+  const [newNotes, setNewNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const isFormDirty =
+    newCustomerName.trim() !== '' ||
+    newSubtotal.trim() !== '' ||
+    newNotes.trim() !== '';
+
+  const handleViewModeChange = (mode: ViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('view_mode_orders', mode);
+    } catch {}
+  };
+
+  const loadOrders = async () => {
+    setLoading(true);
+    try {
+      let url = `/api/v1/orders?`;
+      if (statusFilter !== 'ALL') url += `status=${statusFilter}&`;
+      if (search.trim()) url += `search=${encodeURIComponent(search.trim())}&`;
+
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setOrders(json.data || []);
+      }
+    } catch (err) {
+      console.error('Failed to load orders:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const displayedOrders = React.useMemo(() => {
+    return orders.filter((ord) => evaluateRecordAgainstCriteria(ord, activeSavedView?.criteria, 'ORDERS'));
+  }, [orders, activeSavedView]);
+
+  // Multi-select & Bulk operations
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  useEffect(() => {
+    setSelectedOrderIds(new Set());
+  }, [activeSavedView]);
+
+  const toggleSelectOrder = (id: string) => {
+    setSelectedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedOrderIds.size === displayedOrders.length && displayedOrders.length > 0) {
+      setSelectedOrderIds(new Set());
+    } else {
+      setSelectedOrderIds(new Set(displayedOrders.map((o) => o.id)));
+    }
+  };
+
+  const handleBulkStatusChange = async (newStatus: 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED') => {
+    if (selectedOrderIds.size === 0) return;
+    const ids = Array.from(selectedOrderIds);
+    setBulkProcessing(true);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/v1/orders/${id}/status`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ status: newStatus }),
+          })
+        )
+      );
+      notifySuccess(`Updated ${ids.length} orders to ${newStatus}.`);
+      setSelectedOrderIds(new Set());
+      loadOrders();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk status update failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    if (selectedOrderIds.size === 0) return;
+    const selected = displayedOrders.filter((o) => selectedOrderIds.has(o.id));
+    const rows = selected.map((o) => ({
+      'Order #': o.order_number,
+      Customer: o.customer_name,
+      'Order Date': o.order_date,
+      'Due Date': o.due_date || '',
+      Status: o.status,
+      'Payment Status': o.payment_status,
+      Items: o.items_count,
+      Total: o.total_amount,
+    }));
+    exportToCSV(`orders_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    notifySuccess(`Exported ${selected.length} orders to CSV.`);
+  };
+
+  const ordersKanbanColumns: KanbanColumn[] = React.useMemo(() => {
+    const confirmed: KanbanTask[] = [];
+    const processing: KanbanTask[] = [];
+    const shipped: KanbanTask[] = [];
+    const delivered: KanbanTask[] = [];
+
+    displayedOrders.forEach((ord) => {
+      const task: KanbanTask = {
+        id: ord.id,
+        title: ord.order_number,
+        note: `${ord.customer_name} • ₹${Number(ord.total_amount).toLocaleString('en-IN')}`,
+        priority: ord.status === 'DELIVERED' ? 'normal' : ord.status === 'SHIPPED' ? 'high' : 'urgent',
+        category: ord.status,
+        icon: 'docs',
+        due: ord.due_date ? new Date(ord.due_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : 'No due',
+        metadata: {
+          order: ord,
+        },
+      };
+
+      if (ord.status === 'PROCESSING') processing.push(task);
+      else if (ord.status === 'SHIPPED') shipped.push(task);
+      else if (ord.status === 'DELIVERED') delivered.push(task);
+      else confirmed.push(task);
+    });
+
+    return [
+      {
+        id: 'CONFIRMED',
+        name: 'Confirmed Orders',
+        accent: 'blue',
+        tasks: confirmed,
+      },
+      {
+        id: 'PROCESSING',
+        name: 'Processing / Packing',
+        accent: 'violet',
+        tasks: processing,
+      },
+      {
+        id: 'SHIPPED',
+        name: 'Shipped / In Transit',
+        accent: 'amber',
+        tasks: shipped,
+      },
+      {
+        id: 'DELIVERED',
+        name: 'Delivered',
+        accent: 'emerald',
+        tasks: delivered,
+      },
+    ];
+  }, [orders]);
+
+  useEffect(() => {
+    loadOrders();
+  }, [statusFilter, companyId]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    loadOrders();
+  };
+
+  const handleCreateOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCustomerName.trim()) {
+      setErrorMessage('Customer name is required.');
+      notifyError('Customer name is required.');
+      return;
+    }
+    if (!newSubtotal || parseFloat(newSubtotal) <= 0) {
+      setErrorMessage('Order subtotal must be greater than zero.');
+      notifyError('Order subtotal must be greater than zero.');
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      const subtotalNum = parseFloat(newSubtotal) || 0;
+      const rateNum = parseFloat(newTaxRate) || 0;
+      const taxNum = Math.round(subtotalNum * (rateNum / 100) * 100) / 100;
+      const totalNum = Math.round((subtotalNum + taxNum) * 100) / 100;
+
+      const res = await fetch('/api/v1/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          customerName: newCustomerName.trim(),
+          dueDate: newDueDate || null,
+          status: 'CONFIRMED',
+          paymentStatus: 'UNPAID',
+          subtotal: subtotalNum,
+          taxTotal: taxNum,
+          totalAmount: totalNum,
+          itemsCount: parseInt(newItemsCount) || 1,
+          notes: newNotes.trim(),
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || 'Failed to create sales order');
+      }
+
+      setIsCreating(false);
+      setNewCustomerName('');
+      setNewDueDate('');
+      setNewSubtotal('');
+      setNewItemsCount('2');
+      setNewNotes('');
+      const orderNum = json.data?.order_number || '';
+      const successText = orderNum ? `Sales order ${orderNum} created successfully!` : 'Sales order created successfully!';
+      setSuccessMessage(successText);
+      notifySuccess(successText);
+      setTimeout(() => setSuccessMessage(null), 3500);
+      loadOrders();
+    } catch (err: any) {
+      const errText = err.message || 'Failed to create sales order.';
+      setErrorMessage(errText);
+      notifyError(errText);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUpdateStatus = async (orderId: string, newStatus: string) => {
+    try {
+      const res = await fetch(`/api/v1/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        notifySuccess(`Order status updated to ${newStatus}.`);
+        loadOrders();
+      } else {
+        const json = await res.json().catch(() => ({}));
+        notifyError(json.error?.message || 'Failed to update order status.');
+      }
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to update order status.');
+    }
+  };
+
+  // -------------------------------------------------------------
+  // FULL PAGE ORDER CREATOR (NO POPUPS)
+  // -------------------------------------------------------------
+  if (isCreating) {
+    const subtotalVal = parseFloat(newSubtotal) || 0;
+    const taxRateVal = parseFloat(newTaxRate) || 0;
+    const taxVal = Math.round(subtotalVal * (taxRateVal / 100) * 100) / 100;
+    const totalVal = Math.round((subtotalVal + taxVal) * 100) / 100;
+
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-background pb-20">
+        {/* Top Sticky Bar */}
+        <div className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsCreating(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Back to Orders</span>
+              </button>
+              <div className="h-4 w-px bg-slate-200 dark:bg-border" />
+              <div>
+                <h1 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+                  <ShoppingBag className="h-4 w-4 text-pink-600" />
+                  Create Sales Order
+                </h1>
+                <p className="text-[11px] text-slate-400">
+                  Book customer order, reserve inventory, and set delivery schedule
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleCreateOrder}
+                disabled={submitting || !isFormDirty || !newCustomerName.trim()}
+                className="btn-save h-8 px-4 font-semibold text-xs shadow-xs gap-1.5 cursor-pointer"
+              >
+                {submitting ? (
+                  <>
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Saving...
+                  </>
+                ) : (
+                  <>
+                    Save Order <Check className="h-3.5 w-3.5" />
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsCreating(false)}
+                disabled={submitting}
+                className="h-8 text-xs font-semibold"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Full Page Body */}
+        <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
+          {errorMessage && (
+            <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-800 dark:text-rose-300 flex items-center justify-between animate-in fade-in duration-150">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>{errorMessage}</span>
+              </div>
+              <button onClick={() => setErrorMessage(null)} className="text-rose-700 dark:text-rose-400 hover:underline">
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleCreateOrder} className="space-y-6">
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <User className="h-4 w-4 text-blue-600" />
+                  <h3 className="font-bold text-sm text-foreground">Order Information</h3>
+                </div>
+                <span className="text-[11px] text-rose-500 font-medium">* Required</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">
+                    Customer Name <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    required
+                    placeholder="Enter customer name or company"
+                    value={newCustomerName}
+                    onChange={(e) => setNewCustomerName(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">Expected Delivery Date</label>
+                  <Input
+                    type="date"
+                    value={newDueDate}
+                    onChange={(e) => setNewDueDate(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">Approx. Item Count</label>
+                  <Input
+                    type="number"
+                    min="1"
+                    placeholder="2"
+                    value={newItemsCount}
+                    onChange={(e) => setNewItemsCount(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">GST Tax Rate</label>
+                  <select
+                    value={newTaxRate}
+                    onChange={(e) => setNewTaxRate(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-input bg-background px-3 text-xs font-medium text-foreground cursor-pointer"
+                  >
+                    <option value="0">0% (Nil / Exempt)</option>
+                    <option value="5">5% (Millet &amp; Essentials)</option>
+                    <option value="12">12% Standard</option>
+                    <option value="18">18% Standard</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Pricing Summary Card */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <DollarSign className="h-4 w-4 text-emerald-600" />
+                  <h3 className="font-bold text-sm text-foreground">Order Valuation</h3>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">
+                    Taxable Subtotal (₹) <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    placeholder="1500.00"
+                    value={newSubtotal}
+                    onChange={(e) => setNewSubtotal(e.target.value)}
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+
+                <div className="bg-slate-50 dark:bg-muted/40 p-4 rounded-xl flex items-center justify-between text-xs font-mono">
+                  <div>
+                    <div className="text-muted-foreground text-[11px]">GST ({newTaxRate}%): ₹{taxVal.toFixed(2)}</div>
+                    <div className="text-xs font-bold text-foreground mt-0.5">Total Order Value:</div>
+                  </div>
+                  <div className="text-xl font-extrabold text-blue-600">₹{totalVal.toFixed(2)}</div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-2">
+                <label className="text-xs font-semibold text-foreground">Delivery Instructions / Notes</label>
+                <textarea
+                  rows={2}
+                  placeholder="Dispatch address, transport carrier preference, packing requirements..."
+                  value={newNotes}
+                  onChange={(e) => setNewNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Bottom Save Bar */}
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-border">
+              <Button
+                type="submit"
+                disabled={submitting || !isFormDirty || !newCustomerName.trim()}
+                className="btn-save text-xs font-semibold px-5 cursor-pointer"
+              >
+                {submitting ? 'Creating...' : 'Save Order →'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsCreating(false)}
+                disabled={submitting}
+                className="text-xs font-semibold"
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // ORDERS LIST VIEW
+  // -------------------------------------------------------------
+  const totalOrderValue = orders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+  const deliveredCount = orders.filter((o) => o.status === 'DELIVERED').length;
+  const pendingCount = orders.filter((o) => ['DRAFT', 'CONFIRMED', 'PROCESSING'].includes(o.status)).length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="p-2 bg-pink-500/10 text-pink-600 rounded-lg">
+              <ShoppingBag className="h-5 w-5" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground">Sales Orders</h1>
+
+            <ModuleViewsDropdown
+              entityType="ORDERS"
+              token={token}
+              roles={roles}
+              permissions={permissions}
+              records={orders}
+              activeViewId={activeSavedView?.id || null}
+              onViewChange={setActiveSavedView}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground mt-1">
+            Order processing queue, fulfillment tracking, shipping status, and order-to-invoice pipeline.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIsDocumentSettingsOpen(true)}
+            className="h-8 gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+          >
+            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <span>Document Settings</span>
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={() => setIsCreating(true)}
+            className="btn-save gap-1.5 text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <span>New Order</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">Total Orders</span>
+            <ShoppingBag className="h-4 w-4 text-pink-500" />
+          </div>
+          <div className="text-xl font-bold text-foreground font-mono">{orders.length}</div>
+          <div className="text-[11px] text-muted-foreground">All logged orders</div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">Order Value</span>
+            <DollarSign className="h-4 w-4 text-blue-500" />
+          </div>
+          <div className="text-xl font-bold text-blue-600 font-mono">
+            ₹{totalOrderValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
+          <div className="text-[11px] text-muted-foreground">Cumulative value</div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">Pending Delivery</span>
+            <Clock className="h-4 w-4 text-amber-500" />
+          </div>
+          <div className="text-xl font-bold text-amber-600 font-mono">{pendingCount}</div>
+          <div className="text-[11px] text-amber-600/80 font-medium">Needs fulfillment</div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">Delivered</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+          </div>
+          <div className="text-xl font-bold text-emerald-600 font-mono">{deliveredCount}</div>
+          <div className="text-[11px] text-emerald-600/80 font-medium">Successfully completed</div>
+        </div>
+      </div>
+
+      {/* Notifications (Green for Success, Red for Error) */}
+      {successMessage && (
+        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between animate-in fade-in duration-150">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{successMessage}</span>
+          </div>
+          <button onClick={() => setSuccessMessage(null)} className="text-emerald-700 dark:text-emerald-400 hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+      {errorMessage && (
+        <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-800 dark:text-rose-300 flex items-center justify-between animate-in fade-in duration-150">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>{errorMessage}</span>
+          </div>
+          <button onClick={() => setErrorMessage(null)} className="text-rose-700 dark:text-rose-400 hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Filter Tabs & Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/80 pb-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+          {['ALL', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].map((tab) => (
+            <button
+              key={tab}
+              onClick={() => setStatusFilter(tab)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                statusFilter === tab
+                  ? 'pill-active-theme shadow-xs font-bold'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              {tab === 'ALL' ? 'All Orders' : tab}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search order # or customer..."
+              className="pl-8 h-8 text-xs w-48 sm:w-64"
+            />
+          </div>
+          <Button type="submit" size="sm" variant="outline" className="h-8 text-xs">
+            Filter
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('ALL');
+              loadOrders();
+            }}
+            className="h-8 w-8 p-0"
+            title="Refresh list"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-muted-foreground" />
+          </Button>
+        </form>
+      </div>
+
+      {/* View Mode Bar: Table (customizable columns) | Kanban | Icon */}
+      <ViewModeBar
+        viewKey="orders"
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
+        columns={ORDER_COLUMNS}
+        visibleColumns={visibleColumns}
+        onVisibleColumnsChange={setVisibleColumns}
+        totalCount={orders.length}
+      />
+
+      {/* 1. TABLE VIEW */}
+      {viewMode === 'table' && (
+        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
+                  <th className="py-3 px-4 w-10">
+                    <Checkbox
+                      checked={
+                        displayedOrders.length > 0 && selectedOrderIds.size === displayedOrders.length
+                          ? true
+                          : selectedOrderIds.size > 0
+                          ? 'indeterminate'
+                          : false
+                      }
+                      onCheckedChange={toggleSelectAll}
+                      aria-label="Select all orders"
+                    />
+                  </th>
+                  {visibleColumns.includes('order_number') && <th className="py-3 px-4">Order #</th>}
+                  {visibleColumns.includes('customer_name') && <th className="py-3 px-4">Customer</th>}
+                  {visibleColumns.includes('order_date') && <th className="py-3 px-4">Order Date</th>}
+                  {visibleColumns.includes('due_date') && <th className="py-3 px-4">Due Date</th>}
+                  {visibleColumns.includes('items_count') && <th className="py-3 px-4 text-center">Items</th>}
+                  {visibleColumns.includes('total_amount') && <th className="py-3 px-4 text-right">Total (₹)</th>}
+                  {visibleColumns.includes('payment_status') && <th className="py-3 px-4 text-center">Payment</th>}
+                  {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Fulfillment</th>}
+                  {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {displayedOrders.map((ord) => {
+                  const isSelected = selectedOrderIds.has(ord.id);
+                  return (
+                  <tr
+                    key={ord.id}
+                    className={cn(
+                      'hover:bg-muted/20 transition-colors',
+                      isSelected && 'bg-primary/5 dark:bg-primary/10'
+                    )}
+                  >
+                    <td className="py-3 px-4 w-10">
+                      <Checkbox
+                        checked={isSelected}
+                        onCheckedChange={() => toggleSelectOrder(ord.id)}
+                        aria-label={`Select order ${ord.order_number}`}
+                      />
+                    </td>
+                    {visibleColumns.includes('order_number') && (
+                      <td className="py-3 px-4 font-mono font-bold text-pink-600">
+                        {ord.order_number}
+                      </td>
+                    )}
+                    {visibleColumns.includes('customer_name') && (
+                      <td className="py-3 px-4 font-semibold text-foreground">
+                        {ord.customer_name}
+                      </td>
+                    )}
+                    {visibleColumns.includes('order_date') && (
+                      <td className="py-3 px-4 text-muted-foreground">
+                        {new Date(ord.order_date).toLocaleDateString('en-IN', {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </td>
+                    )}
+                    {visibleColumns.includes('due_date') && (
+                      <td className="py-3 px-4 text-muted-foreground">
+                        {ord.due_date ? new Date(ord.due_date).toLocaleDateString('en-IN') : '—'}
+                      </td>
+                    )}
+                    {visibleColumns.includes('items_count') && (
+                      <td className="py-3 px-4 text-center font-mono">
+                        {ord.items_count}
+                      </td>
+                    )}
+                    {visibleColumns.includes('total_amount') && (
+                      <td className="py-3 px-4 text-right font-mono font-bold text-foreground">
+                        ₹{Number(ord.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      </td>
+                    )}
+                    {visibleColumns.includes('payment_status') && (
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                            ord.payment_status === 'PAID'
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : 'bg-amber-500/10 text-amber-600'
+                          }`}
+                        >
+                          {ord.payment_status}
+                        </span>
+                      </td>
+                    )}
+                    {visibleColumns.includes('status') && (
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                            ord.status === 'DELIVERED'
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : ord.status === 'SHIPPED'
+                              ? 'bg-blue-500/10 text-blue-600'
+                              : 'bg-purple-500/10 text-purple-600'
+                          }`}
+                        >
+                          {ord.status}
+                        </span>
+                      </td>
+                    )}
+                    {visibleColumns.includes('actions') && (
+                      <td className="py-3 px-4 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setSelectedOrder(ord)}
+                          className="h-7 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          <Eye className="h-3 w-3 mr-1" /> View
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                  );
+                })}
+                {orders.length === 0 && !loading && (
+                  <tr>
+                    <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
+                      <div className="max-w-xs mx-auto space-y-2">
+                        <ShoppingBag className="h-8 w-8 text-muted-foreground/40 mx-auto" />
+                        <p className="text-xs font-semibold text-foreground">No orders found</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Book a new customer order to get started.
+                        </p>
+                        <Button
+                          size="sm"
+                          onClick={() => setIsCreating(true)}
+                          className="btn-save h-7 text-xs mt-2"
+                        >
+                          <Plus className="h-3.5 w-3.5 mr-1" /> New Order
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 2. KANBAN VIEW (Layro Pro KanbanBoard) */}
+      {viewMode === 'kanban' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+            <span className="font-medium text-foreground">
+              Sales Order fulfilment flow board • Click card to view details
+            </span>
+            <span className="font-mono text-[11px] font-semibold">{orders.length} Orders</span>
+          </div>
+          <KanbanBoard
+            columns={ordersKanbanColumns}
+            addTaskLabel="New Order"
+            label="Orders Pipeline"
+            onAddTask={() => setIsCreating(true)}
+            onTaskClick={(task) => {
+              const ord = orders.find((o) => o.id === task.id);
+              if (ord) setSelectedOrder(ord);
+            }}
+          />
+        </div>
+      )}
+
+      {/* 3. ICON / CARD GRID VIEW */}
+      {viewMode === 'icon' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {displayedOrders.map((ord) => (
+            <div
+              key={ord.id}
+              className="p-4 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+            >
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-10 w-10 rounded-xl bg-pink-500/10 text-pink-600 flex items-center justify-center font-bold">
+                    <ShoppingBag className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <span className="font-mono text-xs font-bold text-pink-600">{ord.order_number}</span>
+                    <h4 className="font-bold text-sm text-foreground truncate max-w-[170px]">{ord.customer_name}</h4>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-600">
+                  {ord.status}
+                </span>
+              </div>
+
+              <div className="bg-slate-50 dark:bg-muted/40 p-2.5 rounded-lg flex items-center justify-between text-xs font-mono">
+                <span className="text-muted-foreground">{ord.items_count} items</span>
+                <span className="font-bold text-foreground">₹{Number(ord.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/80">
+                <span>{new Date(ord.order_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</span>
+                <Button size="sm" variant="outline" onClick={() => setSelectedOrder(ord)} className="h-7 text-xs">
+                  Details <ChevronRight className="h-3 w-3 ml-1" />
+                </Button>
+              </div>
+            </div>
+          ))}
+          {orders.length === 0 && !loading && (
+            <div className="col-span-full py-12 text-center text-muted-foreground">
+              No orders found.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Order Details Viewer */}
+      {selectedOrder && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <span className="font-mono text-xs font-bold text-pink-600">{selectedOrder.order_number}</span>
+                <h3 className="font-bold text-base text-foreground mt-0.5">{selectedOrder.customer_name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="bg-muted/30 p-4 rounded-lg space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Status:</span>
+                <span className="font-bold text-blue-600">{selectedOrder.status}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Order Date:</span>
+                <span className="font-semibold text-foreground">{new Date(selectedOrder.order_date).toLocaleDateString('en-IN')}</span>
+              </div>
+              <div className="flex justify-between font-bold border-t border-border/80 pt-2 text-sm text-foreground">
+                <span>Total Amount:</span>
+                <span className="font-mono text-blue-600">₹{Number(selectedOrder.total_amount).toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t">
+              <Button size="sm" onClick={() => setSelectedOrder(null)} className="h-8 text-xs bg-primary text-primary-foreground font-semibold">
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Bulk Action Bar */}
+      <BulkActionBar
+        selectedCount={selectedOrderIds.size}
+        entityLabel="orders"
+        onClearSelection={() => setSelectedOrderIds(new Set())}
+      >
+        <BulkActionButton
+          variant="primary"
+          icon={<CheckCircle className="h-3.5 w-3.5" />}
+          onClick={() => handleBulkStatusChange('CONFIRMED')}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Updating...' : 'Confirm'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="outline"
+          icon={<Truck className="h-3.5 w-3.5" />}
+          onClick={() => handleBulkStatusChange('SHIPPED')}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Updating...' : 'Mark Shipped'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="success"
+          icon={<CheckCircle className="h-3.5 w-3.5" />}
+          onClick={() => handleBulkStatusChange('DELIVERED')}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Updating...' : 'Delivered'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="default"
+          icon={<Download className="h-3.5 w-3.5" />}
+          onClick={handleBulkExportCSV}
+          disabled={bulkProcessing}
+        >
+          Export CSV
+        </BulkActionButton>
+      </BulkActionBar>
+
+      {/* Document Settings Slide-over Drawer */}
+      <DocumentSettingsModal
+        isOpen={isDocumentSettingsOpen}
+        onClose={() => setIsDocumentSettingsOpen(false)}
+        token={token}
+        companyId={companyId}
+        moduleKey="ORDERS"
+      />
+    </div>
+  );
+}

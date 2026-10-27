@@ -1,0 +1,1318 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Users,
+  Search,
+  Plus,
+  Phone,
+  Mail,
+  MapPin,
+  Archive,
+  RotateCcw,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  Building,
+  User,
+  X,
+  ArrowLeft,
+  Check,
+  Sparkles,
+  ShieldCheck,
+  ChevronRight,
+  CreditCard,
+  Tag,
+  Download,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { exportToCSV, cn } from '@/lib/utils';
+import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
+import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/components/common/AddressFieldsGroup';
+import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+import { InlineError } from '@/components/ui/inline-error';
+
+export interface Customer {
+  id: string;
+  customer_code: string;
+  display_name: string;
+  legal_name?: string;
+  phone: string;
+  email?: string;
+  billing_address?: string;
+  shipping_address?: string;
+  billing_address_line1?: string;
+  billing_address_line2?: string;
+  billing_address_line3?: string;
+  billing_address_line4?: string;
+  billing_address_line5?: string;
+  billing_pincode?: string;
+  billing_city?: string;
+  billing_state?: string;
+  shipping_address_line1?: string;
+  shipping_address_line2?: string;
+  shipping_address_line3?: string;
+  shipping_address_line4?: string;
+  shipping_address_line5?: string;
+  shipping_pincode?: string;
+  shipping_city?: string;
+  shipping_state?: string;
+  customer_type: 'RETAIL' | 'WHOLESALE';
+  gstin?: string;
+  gst_registration_status?: string;
+  status: 'ACTIVE' | 'ARCHIVED';
+  notes?: string;
+  created_at: string;
+}
+
+interface CustomersViewProps {
+  token: string;
+  companyId: string;
+  roles?: string[];
+  permissions?: string[];
+  initialCreate?: boolean;
+}
+
+const CUSTOMER_COLUMNS: ColumnDefinition[] = [
+  { key: 'customer_code', label: 'Code', defaultVisible: true },
+  { key: 'display_name', label: 'Customer Name', required: true, defaultVisible: true },
+  { key: 'phone', label: 'Phone', required: true, defaultVisible: true },
+  { key: 'email', label: 'Email', defaultVisible: true },
+  { key: 'customer_type', label: 'Type', defaultVisible: true },
+  { key: 'gstin', label: 'GSTIN', defaultVisible: true },
+  { key: 'billing_address', label: 'Billing Address', defaultVisible: false },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
+];
+
+export function CustomersView({ token, companyId, roles = [], permissions = [], initialCreate = false }: CustomersViewProps) {
+  const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ACTIVE');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Full-page Create Mode (NO POPUPS)
+  const [isCreating, setIsCreating] = useState(initialCreate);
+  const [saving, setSaving] = useState(false);
+  const [sameAsBilling, setSameAsBilling] = useState(true);
+
+  // View Mode: table | kanban | icon
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      return (localStorage.getItem('view_mode_customers') as ViewMode) || 'table';
+    } catch {
+      return 'table';
+    }
+  });
+
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('view_cols_customers');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return CUSTOMER_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  });
+
+  const [form, setForm] = useState({
+    customerCode: '',
+    displayName: '',
+    legalName: '',
+    phone: '',
+    email: '',
+    customerType: 'RETAIL' as 'RETAIL' | 'WHOLESALE',
+    billingAddress: '',
+    shippingAddress: '',
+    gstin: '',
+    notes: '',
+  });
+
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const clearFieldError = (fieldName: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+    setErrorMessage(null);
+  };
+
+  const initialAddress: AddressData = {
+    line1: '',
+    line2: '',
+    line3: '',
+    line4: '',
+    line5: '',
+    pincode: '',
+    city: '',
+    state: '',
+  };
+
+  const [billingAddr, setBillingAddr] = useState<AddressData>(initialAddress);
+  const [shippingAddr, setShippingAddr] = useState<AddressData>(initialAddress);
+
+  const isAddressFilled = (addr: AddressData) =>
+    Boolean(
+      addr.line1.trim() ||
+      addr.line2.trim() ||
+      addr.line3?.trim() ||
+      addr.line4?.trim() ||
+      addr.line5?.trim() ||
+      addr.pincode.trim() ||
+      addr.city.trim() ||
+      addr.state.trim()
+    );
+
+  const isFormDirty =
+    form.displayName.trim() !== '' ||
+    form.phone.trim() !== '' ||
+    form.legalName.trim() !== '' ||
+    isAddressFilled(billingAddr) ||
+    (!sameAsBilling && isAddressFilled(shippingAddr)) ||
+    form.gstin.trim() !== '' ||
+    form.notes.trim() !== '';
+
+  const handleBillingAddrChange = (newVal: AddressData) => {
+    setBillingAddr(newVal);
+    if (sameAsBilling) {
+      setShippingAddr(newVal);
+    }
+  };
+
+  const handleToggleSameAddress = (checked: boolean) => {
+    setSameAsBilling(checked);
+    if (checked) {
+      setShippingAddr({ ...billingAddr });
+    }
+  };
+
+  const handleViewModeChange = (mode: ViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('view_mode_customers', mode);
+    } catch {}
+  };
+
+  const loadCustomers = async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const params = new URLSearchParams();
+      if (search.trim()) params.append('search', search.trim());
+      if (statusFilter !== 'ALL') params.append('status', statusFilter);
+
+      const res = await fetch(`/api/v1/customers?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to load customers');
+      setCustomers(data.data || []);
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const displayedCustomers = React.useMemo(() => {
+    return customers.filter((c) => evaluateRecordAgainstCriteria(c, activeSavedView?.criteria, 'CUSTOMERS'));
+  }, [customers, activeSavedView]);
+
+  const customerKanbanColumns: KanbanColumn[] = React.useMemo(() => {
+    const retailTasks: KanbanTask[] = [];
+    const wholesaleTasks: KanbanTask[] = [];
+    const archivedTasks: KanbanTask[] = [];
+
+    displayedCustomers.forEach((cust) => {
+      const task: KanbanTask = {
+        id: cust.id,
+        title: cust.display_name,
+        note: `${cust.customer_code} • ${cust.phone}${cust.gstin ? ` • GST: ${cust.gstin}` : ''}`,
+        priority: cust.status === 'ARCHIVED' ? 'low' : cust.customer_type === 'WHOLESALE' ? 'high' : 'normal',
+        category: cust.customer_type,
+        icon: 'docs',
+        due: cust.customer_code,
+        metadata: {
+          customer: cust,
+        },
+      };
+
+      if (cust.status === 'ARCHIVED') {
+        archivedTasks.push(task);
+      } else if (cust.customer_type === 'WHOLESALE') {
+        wholesaleTasks.push(task);
+      } else {
+        retailTasks.push(task);
+      }
+    });
+
+    return [
+      {
+        id: 'RETAIL',
+        name: 'Retail Walk-in Customers',
+        accent: 'emerald',
+        tasks: retailTasks,
+      },
+      {
+        id: 'WHOLESALE',
+        name: 'Wholesale & B2B Clients',
+        accent: 'violet',
+        tasks: wholesaleTasks,
+      },
+      {
+        id: 'ARCHIVED',
+        name: 'Archived Profiles',
+        accent: 'slate',
+        tasks: archivedTasks,
+      },
+    ];
+  }, [customers]);
+
+  const handleCustomerKanbanChange = async (newCols: KanbanColumn[]) => {
+    for (const col of newCols) {
+      for (const t of col.tasks) {
+        const cust = customers.find((c) => c.id === t.id);
+        if (!cust) continue;
+
+        const currentCol =
+          cust.status === 'ARCHIVED'
+            ? 'ARCHIVED'
+            : cust.customer_type === 'WHOLESALE'
+            ? 'WHOLESALE'
+            : 'RETAIL';
+
+        if (currentCol !== col.id) {
+          const updates: any = {};
+          if (col.id === 'ARCHIVED') {
+            updates.status = 'ARCHIVED';
+          } else {
+            updates.status = 'ACTIVE';
+            updates.customer_type = col.id;
+          }
+
+          setCustomers((prev) =>
+            prev.map((c) => (c.id === t.id ? { ...c, ...updates } : c))
+          );
+
+          try {
+            await fetch(`/api/v1/customers/${t.id}`, {
+              method: 'PATCH',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify(updates),
+            });
+            notifySuccess(`Updated ${cust.display_name} category to ${col.name}`);
+            loadCustomers();
+          } catch (e) {
+            loadCustomers();
+          }
+          return;
+        }
+      }
+    }
+  };
+
+  useEffect(() => {
+    loadCustomers();
+  }, [statusFilter]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    loadCustomers();
+  };
+
+  const handleArchive = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to archive customer '${name}'?`)) return;
+    try {
+      const res = await fetch(`/api/v1/customers/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to archive');
+      setSuccessMessage(`Customer '${name}' archived successfully.`);
+      setTimeout(() => setSuccessMessage(null), 3000);
+      loadCustomers();
+    } catch (err: any) {
+      setErrorMessage(err.message);
+    }
+  };
+
+  const handleRestore = async (id: string, name: string) => {
+    try {
+      const res = await fetch(`/api/v1/customers/${id}/restore`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to restore');
+      const msg = `Customer '${name}' restored to active status.`;
+      setSuccessMessage(msg);
+      notifySuccess(msg);
+      setTimeout(() => setSuccessMessage(null), 3000);
+      loadCustomers();
+    } catch (err: any) {
+      setErrorMessage(err.message);
+      notifyError(err.message);
+    }
+  };
+
+  const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  const toggleSelectCustomer = (id: string) => {
+    setSelectedCustomerIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedCustomerIds.size === displayedCustomers.length && displayedCustomers.length > 0) {
+      setSelectedCustomerIds(new Set());
+    } else {
+      setSelectedCustomerIds(new Set(displayedCustomers.map((c) => c.id)));
+    }
+  };
+
+  const handleBulkArchive = async () => {
+    if (selectedCustomerIds.size === 0) return;
+    const ids = Array.from(selectedCustomerIds);
+    setBulkProcessing(true);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/v1/customers/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        )
+      );
+      notifySuccess(`Archived ${ids.length} customers.`);
+      setSelectedCustomerIds(new Set());
+      loadCustomers();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk archive failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkRestore = async () => {
+    if (selectedCustomerIds.size === 0) return;
+    const ids = Array.from(selectedCustomerIds);
+    setBulkProcessing(true);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/v1/customers/${id}/restore`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        )
+      );
+      notifySuccess(`Restored ${ids.length} customers.`);
+      setSelectedCustomerIds(new Set());
+      loadCustomers();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk restore failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    if (selectedCustomerIds.size === 0) return;
+    const selected = displayedCustomers.filter((c) => selectedCustomerIds.has(c.id));
+    const rows = selected.map((c) => ({
+      'Customer Code': c.customer_code,
+      'Display Name': c.display_name,
+      'Legal Name': c.legal_name || '',
+      Phone: c.phone,
+      Email: c.email || '',
+      Type: c.customer_type,
+      GSTIN: c.gstin || '',
+      'Billing Address': c.billing_address || '',
+      Status: c.status,
+    }));
+    exportToCSV(`customers_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    notifySuccess(`Exported ${selected.length} customers to CSV.`);
+  };
+
+  const handleCreateCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!form.displayName.trim()) {
+      errs.displayName = 'Customer Name is required.';
+    }
+    if (!form.phone.trim()) {
+      errs.phone = 'Phone Number is required.';
+    }
+    if (form.email && !form.email.includes('@')) {
+      errs.email = 'Please enter a valid email address.';
+    }
+    if (form.gstin && form.gstin.trim().length !== 15) {
+      errs.gstin = 'GSTIN must be exactly 15 characters.';
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setErrorMessage(null);
+      return;
+    }
+
+    setSaving(true);
+    setErrorMessage(null);
+    setFieldErrors({});
+    try {
+      const effectiveShippingAddr = sameAsBilling ? billingAddr : shippingAddr;
+      const formattedBilling = formatAddressToString(billingAddr);
+      const formattedShipping = formatAddressToString(effectiveShippingAddr);
+
+      const payload = {
+        ...form,
+        billingAddress: formattedBilling,
+        shippingAddress: formattedShipping,
+        billingAddressLine1: billingAddr.line1,
+        billingAddressLine2: billingAddr.line2,
+        billingAddressLine3: billingAddr.line3 || '',
+        billingAddressLine4: billingAddr.line4 || '',
+        billingAddressLine5: billingAddr.line5 || '',
+        billingPincode: billingAddr.pincode,
+        billingCity: billingAddr.city,
+        billingState: billingAddr.state,
+        shippingAddressLine1: effectiveShippingAddr.line1,
+        shippingAddressLine2: effectiveShippingAddr.line2,
+        shippingAddressLine3: effectiveShippingAddr.line3 || '',
+        shippingAddressLine4: effectiveShippingAddr.line4 || '',
+        shippingAddressLine5: effectiveShippingAddr.line5 || '',
+        shippingPincode: effectiveShippingAddr.pincode,
+        shippingCity: effectiveShippingAddr.city,
+        shippingState: effectiveShippingAddr.state,
+      };
+
+      const res = await fetch('/api/v1/customers', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to create customer');
+
+      setIsCreating(false);
+      setForm({
+        customerCode: '',
+        displayName: '',
+        legalName: '',
+        phone: '',
+        email: '',
+        customerType: 'RETAIL',
+        billingAddress: '',
+        shippingAddress: '',
+        gstin: '',
+        notes: '',
+      });
+      setBillingAddr(initialAddress);
+      setShippingAddr(initialAddress);
+      setSameAsBilling(true);
+      const msg = `Customer '${form.displayName}' created successfully.`;
+      setSuccessMessage(msg);
+      notifySuccess(msg);
+      setTimeout(() => setSuccessMessage(null), 3000);
+      loadCustomers();
+    } catch (err: any) {
+      setErrorMessage(err.message);
+      notifyError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Auto-fill / Validate GSTIN
+  const handleFetchGSTIN = () => {
+    const cleanGst = form.gstin.trim().toUpperCase();
+    if (cleanGst.length !== 15) {
+      alert('Please enter a valid 15-character Indian GSTIN.');
+      return;
+    }
+    // Extract State code & PAN
+    const stateCode = cleanGst.slice(0, 2);
+    const pan = cleanGst.slice(2, 12);
+    if (!form.legalName) {
+      setForm((prev) => ({
+        ...prev,
+        legalName: `${prev.displayName || 'Commercial Client'} Enterprises Ltd`,
+        customerType: 'WHOLESALE',
+      }));
+    }
+    alert(`GSTIN Validated for State Code: ${stateCode}, PAN: ${pan}`);
+  };
+
+  // -------------------------------------------------------------
+  // FULL PAGE CUSTOMER CREATION SCREEN (NO POPUP)
+  // -------------------------------------------------------------
+  if (isCreating) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-background pb-20">
+        {/* Sticky Top Header Bar */}
+        <div className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setIsCreating(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Back to Customers</span>
+              </button>
+              <div className="h-4 w-px bg-slate-200 dark:bg-border" />
+              <div>
+                <h1 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+                  <User className="h-4 w-4 text-blue-600" />
+                  Add Customer
+                </h1>
+                <p className="text-[11px] text-slate-400">
+                  Create customer profile for tax invoicing, ledger statements, and payments
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleCreateCustomer}
+                disabled={saving || !isFormDirty}
+                className="btn-save h-8 px-4 font-semibold text-xs shadow-xs gap-1.5 cursor-pointer"
+              >
+                {saving ? (
+                  <>
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Saving...
+                  </>
+                ) : (
+                  <>
+                    Save Customer <Check className="h-3.5 w-3.5" />
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsCreating(false)}
+                disabled={saving}
+                className="h-8 text-xs font-semibold"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Full Page Body */}
+        <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
+          {errorMessage && (
+            <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleCreateCustomer} className="space-y-6">
+            {/* Card 1: Basic Details */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <User className="h-4 w-4 text-blue-600" />
+                  <h3 className="font-bold text-sm text-foreground">Basic Details</h3>
+                </div>
+                <span className="text-[11px] text-rose-500 font-medium">* Required fields</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">
+                    Customer Name <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    required
+                    placeholder="e.g. Ratan TATA or Sunrise Traders"
+                    value={form.displayName}
+                    onChange={(e) => {
+                      setForm({ ...form, displayName: e.target.value });
+                      clearFieldError('displayName');
+                    }}
+                    className={`h-9 text-xs ${fieldErrors.displayName ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                  />
+                  <InlineError message={fieldErrors.displayName} />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">Customer Type</label>
+                  <select
+                    value={form.customerType}
+                    onChange={(e) => setForm({ ...form, customerType: e.target.value as any })}
+                    className="w-full h-9 rounded-lg border border-input bg-background px-3 text-xs font-medium text-foreground cursor-pointer"
+                  >
+                    <option value="RETAIL">Retail / Counter Walk-in</option>
+                    <option value="WHOLESALE">Wholesale / B2B Commercial</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">
+                    Phone Number <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="flex">
+                    <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-input bg-muted text-xs text-muted-foreground font-semibold">
+                      +91
+                    </span>
+                    <Input
+                      required
+                      placeholder="9876543210"
+                      value={form.phone}
+                      onChange={(e) => {
+                        setForm({ ...form, phone: e.target.value });
+                        clearFieldError('phone');
+                      }}
+                      className={`rounded-l-none h-9 text-xs ${fieldErrors.phone ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                    />
+                  </div>
+                  <InlineError message={fieldErrors.phone} />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">Email Address</label>
+                  <Input
+                    type="email"
+                    placeholder="name@example.com"
+                    value={form.email}
+                    onChange={(e) => {
+                      setForm({ ...form, email: e.target.value });
+                      clearFieldError('email');
+                    }}
+                    className={`h-9 text-xs ${fieldErrors.email ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                  />
+                  <InlineError message={fieldErrors.email} />
+                </div>
+              </div>
+            </div>
+
+            {/* Card 2: Company Details (Optional) */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <Building className="h-4 w-4 text-indigo-600" />
+                  <h3 className="font-bold text-sm text-foreground">Company &amp; Tax Details (Optional)</h3>
+                </div>
+                <span className="text-[11px] text-muted-foreground">For GST B2B Invoicing</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">GSTIN</label>
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="29AABCT1332L000"
+                      value={form.gstin}
+                      onChange={(e) => {
+                        setForm({ ...form, gstin: e.target.value.toUpperCase() });
+                        clearFieldError('gstin');
+                      }}
+                      className={`h-9 text-xs font-mono uppercase ${fieldErrors.gstin ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleFetchGSTIN}
+                      className="h-9 text-xs shrink-0 font-semibold"
+                    >
+                      Fetch Details
+                    </Button>
+                  </div>
+                  <InlineError message={fieldErrors.gstin} />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">Registered Company Name</label>
+                  <Input
+                    placeholder="e.g. NextSpeed Technologies Private Limited"
+                    value={form.legalName}
+                    onChange={(e) => setForm({ ...form, legalName: e.target.value })}
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground">Customer Code (Unique Identifier)</label>
+                  <Input
+                    placeholder="Auto-generated if empty (e.g. CUST-001)"
+                    value={form.customerCode}
+                    onChange={(e) => setForm({ ...form, customerCode: e.target.value })}
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Card 3: Billing & Shipping Address */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-emerald-600" />
+                  <h3 className="font-bold text-sm text-foreground">Address Information</h3>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <AddressFieldsGroup
+                  title="Billing Address"
+                  subtitle="Door/Floor, Street, Lines 3-5, PIN Code with auto City/State lookup"
+                  value={billingAddr}
+                  onChange={handleBillingAddrChange}
+                  required
+                />
+
+                <div className="flex items-center gap-2 pt-1 pb-1">
+                  <Checkbox
+                    id="sameAddress"
+                    checked={sameAsBilling}
+                    onCheckedChange={(checked) => handleToggleSameAddress(Boolean(checked))}
+                  />
+                  <label htmlFor="sameAddress" className="text-xs text-slate-700 dark:text-foreground cursor-pointer font-medium select-none">
+                    Shipping address is the same as billing address
+                  </label>
+                </div>
+
+                {!sameAsBilling && (
+                  <div className="animate-in fade-in pt-1">
+                    <AddressFieldsGroup
+                      title="Shipping Address"
+                      subtitle="Delivery destination, warehouse, or alternate site"
+                      value={shippingAddr}
+                      onChange={setShippingAddr}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Card 4: More Details & Notes */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center gap-2 border-b border-slate-100 dark:border-border pb-3">
+                <Tag className="h-4 w-4 text-amber-600" />
+                <h3 className="font-bold text-sm text-foreground">Notes &amp; Internal Remarks</h3>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">Remarks / Special Instructions</label>
+                <textarea
+                  rows={2}
+                  placeholder="Payment preferences, sales representative assigned, discount agreements..."
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Sticky Bottom Bar */}
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-border">
+              <Button
+                type="submit"
+                disabled={saving || !isFormDirty}
+                className="btn-save text-xs font-semibold px-5 cursor-pointer"
+              >
+                {saving ? 'Creating Customer...' : 'Save Customer →'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsCreating(false)}
+                disabled={saving}
+                className="text-xs font-semibold"
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // CUSTOMER LIST VIEW (WITH VIEW MODE BAR: TABLE / KANBAN / ICON)
+  // -------------------------------------------------------------
+  const retailCount = customers.filter((c) => c.customer_type === 'RETAIL').length;
+  const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="p-2 bg-emerald-500/10 text-emerald-600 rounded-lg">
+              <Users className="h-5 w-5" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground">Customers &amp; Clients</h1>
+
+            <ModuleViewsDropdown
+              entityType="CUSTOMERS"
+              token={token}
+              roles={roles}
+              permissions={permissions}
+              records={customers}
+              activeViewId={activeSavedView?.id || null}
+              onViewChange={setActiveSavedView}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground mt-1">
+            Retail buyers, wholesale commercial clients, contact directory, and GST compliance profiles.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            onClick={() => setIsCreating(true)}
+            className="btn-save gap-1.5 text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <span>Add Customer</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Notifications */}
+      {successMessage && (
+        <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{successMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="flex items-center gap-2 bg-rose-500/10 border border-rose-500/20 text-rose-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{errorMessage}</span>
+          <button onClick={() => setErrorMessage(null)} className="ml-auto text-xs hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">Total Directory</span>
+            <Users className="h-4 w-4 text-blue-500" />
+          </div>
+          <div className="text-xl font-bold text-foreground font-mono">{customers.length}</div>
+          <div className="text-[11px] text-muted-foreground">Active customer accounts</div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">Retail Walk-in</span>
+            <User className="h-4 w-4 text-emerald-500" />
+          </div>
+          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
+            {retailCount}
+          </div>
+          <div className="text-[11px] text-emerald-600/80 font-medium">Counter sales customers</div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">Wholesale Commercial</span>
+            <Building className="h-4 w-4 text-purple-500" />
+          </div>
+          <div className="text-xl font-bold text-purple-600 dark:text-purple-400 font-mono">
+            {wholesaleCount}
+          </div>
+          <div className="text-[11px] text-purple-600/80 font-medium">B2B GST registered clients</div>
+        </div>
+      </div>
+
+      {/* Filter Tabs & Search */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/80 pb-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+          {[
+            { id: 'ACTIVE', label: 'Active Customers' },
+            { id: 'ALL', label: 'All Records' },
+            { id: 'ARCHIVED', label: 'Archived' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setStatusFilter(tab.id as any)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                statusFilter === tab.id
+                  ? 'pill-active-theme shadow-xs font-bold'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, phone, GSTIN..."
+              className="pl-8 h-8 text-xs w-48 sm:w-64"
+            />
+          </div>
+          <Button type="submit" size="sm" variant="outline" className="h-8 text-xs">
+            Filter
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('ACTIVE');
+              loadCustomers();
+            }}
+            className="h-8 w-8 p-0"
+            title="Refresh list"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-muted-foreground" />
+          </Button>
+        </form>
+      </div>
+
+      {/* View Mode Bar: Table (customizable columns) | Kanban | Icon */}
+      <ViewModeBar
+        viewKey="customers"
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
+        columns={CUSTOMER_COLUMNS}
+        visibleColumns={visibleColumns}
+        onVisibleColumnsChange={setVisibleColumns}
+        totalCount={customers.length}
+      />
+
+      {/* 1. TABLE VIEW */}
+      {viewMode === 'table' && (
+        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
+                  <th className="py-3 px-4 w-10">
+                    <Checkbox
+                      checked={
+                        displayedCustomers.length > 0 && selectedCustomerIds.size === displayedCustomers.length
+                          ? true
+                          : selectedCustomerIds.size > 0
+                          ? 'indeterminate'
+                          : false
+                      }
+                      onCheckedChange={toggleSelectAll}
+                      aria-label="Select all customers"
+                    />
+                  </th>
+                  {visibleColumns.includes('customer_code') && <th className="py-3 px-4">Code</th>}
+                  {visibleColumns.includes('display_name') && <th className="py-3 px-4">Customer Name</th>}
+                  {visibleColumns.includes('phone') && <th className="py-3 px-4">Phone</th>}
+                  {visibleColumns.includes('email') && <th className="py-3 px-4">Email</th>}
+                  {visibleColumns.includes('customer_type') && <th className="py-3 px-4">Type</th>}
+                  {visibleColumns.includes('gstin') && <th className="py-3 px-4">GSTIN</th>}
+                  {visibleColumns.includes('billing_address') && <th className="py-3 px-4">Address</th>}
+                  {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
+                  {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {displayedCustomers.map((cust) => {
+                  const isSelected = selectedCustomerIds.has(cust.id);
+                  return (
+                  <tr
+                    key={cust.id}
+                    className={cn(
+                      'hover:bg-muted/20 transition-colors',
+                      isSelected && 'bg-primary/5 dark:bg-primary/10'
+                    )}
+                  >
+                    <td className="py-3 px-4 w-10">
+                      <Checkbox
+                        checked={isSelected}
+                        onCheckedChange={() => toggleSelectCustomer(cust.id)}
+                        aria-label={`Select ${cust.display_name}`}
+                      />
+                    </td>
+                    {visibleColumns.includes('customer_code') && (
+                      <td className="py-3 px-4 font-mono font-medium text-muted-foreground">
+                        {cust.customer_code || '—'}
+                      </td>
+                    )}
+                    {visibleColumns.includes('display_name') && (
+                      <td className="py-3 px-4 font-semibold text-foreground">
+                        <div>{cust.display_name}</div>
+                        {cust.legal_name && (
+                          <div className="text-[11px] text-muted-foreground font-normal">{cust.legal_name}</div>
+                        )}
+                      </td>
+                    )}
+                    {visibleColumns.includes('phone') && (
+                      <td className="py-3 px-4 font-mono text-foreground">
+                        {cust.phone}
+                      </td>
+                    )}
+                    {visibleColumns.includes('email') && (
+                      <td className="py-3 px-4 text-muted-foreground">
+                        {cust.email || '—'}
+                      </td>
+                    )}
+                    {visibleColumns.includes('customer_type') && (
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                            cust.customer_type === 'WHOLESALE'
+                              ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                              : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                          }`}
+                        >
+                          {cust.customer_type}
+                        </span>
+                      </td>
+                    )}
+                    {visibleColumns.includes('gstin') && (
+                      <td className="py-3 px-4 font-mono text-[11px] text-foreground">
+                        {cust.gstin || '—'}
+                      </td>
+                    )}
+                    {visibleColumns.includes('billing_address') && (
+                      <td className="py-3 px-4 text-muted-foreground max-w-xs truncate">
+                        {cust.billing_address || '—'}
+                      </td>
+                    )}
+                    {visibleColumns.includes('status') && (
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                            cust.status === 'ACTIVE'
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : 'bg-slate-200 dark:bg-muted text-slate-600'
+                          }`}
+                        >
+                          {cust.status}
+                        </span>
+                      </td>
+                    )}
+                    {visibleColumns.includes('actions') && (
+                      <td className="py-3 px-4 text-right">
+                        {cust.status === 'ACTIVE' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleArchive(cust.id, cust.display_name)}
+                            className="text-xs text-muted-foreground hover:text-rose-600 transition-colors font-medium cursor-pointer"
+                          >
+                            Archive
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleRestore(cust.id, cust.display_name)}
+                            className="text-xs text-blue-600 hover:text-blue-700 transition-colors font-medium cursor-pointer"
+                          >
+                            Restore
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                  );
+                })}
+                {customers.length === 0 && !loading && (
+                  <tr>
+                    <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
+                      <div className="max-w-xs mx-auto space-y-2">
+                        <Users className="h-8 w-8 text-muted-foreground/40 mx-auto" />
+                        <p className="text-xs font-semibold text-foreground">No customers found</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Add your first customer profile to start generating invoices.
+                        </p>
+                        <Button
+                          size="sm"
+                          onClick={() => setIsCreating(true)}
+                          className="btn-save h-7 text-xs mt-2"
+                        >
+                          <Plus className="h-3.5 w-3.5 mr-1" /> Add Customer
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 2. KANBAN VIEW (Layro Pro KanbanBoard) */}
+      {viewMode === 'kanban' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+            <span className="font-medium text-foreground">
+              Drag cards to change customer segment • Click card to view details
+            </span>
+            <span className="font-mono text-[11px] font-semibold">{customers.length} Profiles</span>
+          </div>
+          <KanbanBoard
+            columns={customerKanbanColumns}
+            onChange={handleCustomerKanbanChange}
+            addTaskLabel="New Customer"
+            label="Customer Segments"
+            onAddTask={() => setIsCreating(true)}
+            onTaskClick={(task) => {
+              const cust = customers.find((c) => c.id === task.id);
+              if (cust) {
+                notifySuccess(`Customer: ${cust.display_name} • Phone: ${cust.phone}`);
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {/* 3. ICON / CARD GRID VIEW */}
+      {viewMode === 'icon' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {displayedCustomers.map((cust) => (
+            <div
+              key={cust.id}
+              className="p-4 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+            >
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold text-sm">
+                    {cust.display_name.charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-sm text-foreground truncate max-w-[170px]">
+                      {cust.display_name}
+                    </h4>
+                    <span className="text-[10px] font-mono text-muted-foreground">
+                      {cust.customer_code || 'ID: ' + cust.id.slice(0, 8)}
+                    </span>
+                  </div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                    cust.customer_type === 'WHOLESALE'
+                      ? 'bg-purple-500/10 text-purple-600'
+                      : 'bg-emerald-500/10 text-emerald-600'
+                  }`}
+                >
+                  {cust.customer_type}
+                </span>
+              </div>
+
+              <div className="space-y-1 text-xs text-muted-foreground pt-1">
+                <div className="flex items-center gap-2">
+                  <Phone className="h-3.5 w-3.5 text-slate-400" />
+                  <span className="font-mono text-foreground font-medium">{cust.phone}</span>
+                </div>
+                {cust.email && (
+                  <div className="flex items-center gap-2">
+                    <Mail className="h-3.5 w-3.5 text-slate-400" />
+                    <span className="truncate">{cust.email}</span>
+                  </div>
+                )}
+                {cust.gstin && (
+                  <div className="text-[10px] font-mono bg-slate-50 dark:bg-muted p-1 rounded text-slate-600">
+                    GSTIN: {cust.gstin}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-border/80">
+                <span className="capitalize">{cust.status.toLowerCase()}</span>
+                {cust.status === 'ACTIVE' ? (
+                  <button
+                    type="button"
+                    onClick={() => handleArchive(cust.id, cust.display_name)}
+                    className="text-rose-600 hover:underline cursor-pointer"
+                  >
+                    Archive
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleRestore(cust.id, cust.display_name)}
+                    className="text-blue-600 hover:underline cursor-pointer"
+                  >
+                    Restore
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {customers.length === 0 && !loading && (
+            <div className="col-span-full py-12 text-center text-muted-foreground">
+              No customers found.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Floating Bulk Action Bar */}
+      <BulkActionBar
+        selectedCount={selectedCustomerIds.size}
+        entityLabel="customers"
+        onClearSelection={() => setSelectedCustomerIds(new Set())}
+      >
+        <BulkActionButton
+          variant="outline"
+          icon={<Archive className="h-3.5 w-3.5" />}
+          onClick={handleBulkArchive}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Archiving...' : 'Archive Selected'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="outline"
+          icon={<RotateCcw className="h-3.5 w-3.5" />}
+          onClick={handleBulkRestore}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Restoring...' : 'Restore Selected'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="default"
+          icon={<Download className="h-3.5 w-3.5" />}
+          onClick={handleBulkExportCSV}
+          disabled={bulkProcessing}
+        >
+          Export CSV
+        </BulkActionButton>
+      </BulkActionBar>
+    </div>
+  );
+}

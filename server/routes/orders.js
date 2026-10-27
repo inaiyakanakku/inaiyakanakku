@@ -1,0 +1,165 @@
+import express from 'express';
+
+export function createOrdersRouter(db, authenticate) {
+  const router = express.Router();
+  router.use(authenticate);
+
+  // 1. GET /api/v1/orders - List orders
+  router.get('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { status, search } = req.query;
+
+      let query = `
+        SELECT o.*, 
+               c.phone as customer_phone,
+               c.email as customer_email
+        FROM orders o
+        LEFT JOIN customers c ON c.id = o.customer_id
+        WHERE o.company_id = $1
+      `;
+      const params = [companyId];
+      let pIdx = 2;
+
+      if (status && status !== 'ALL') {
+        query += ` AND o.status = $${pIdx++}`;
+        params.push(status);
+      }
+
+      if (search && search.trim()) {
+        query += ` AND (o.order_number ILIKE $${pIdx} OR o.customer_name ILIKE $${pIdx})`;
+        params.push(`%${search.trim()}%`);
+        pIdx++;
+      }
+
+      query += ` ORDER BY o.order_date DESC, o.created_at DESC;`;
+
+      const result = await db.query(query, params);
+      return res.status(200).json({ data: result.rows });
+    } catch (err) {
+      console.error('[OrdersRoute] Error listing orders:', err);
+      return res.status(500).json({ error: { code: 'ORDERS_FETCH_ERROR', message: 'Failed to fetch orders.' } });
+    }
+  });
+
+  // 2. POST /api/v1/orders - Create new order
+  router.post('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const {
+        customerName,
+        customerId,
+        dueDate,
+        status = 'CONFIRMED',
+        paymentStatus = 'UNPAID',
+        subtotal = 0,
+        taxTotal = 0,
+        totalAmount = 0,
+        notes = '',
+        items = [],
+      } = req.body;
+
+      if (!customerName || !customerName.trim()) {
+        return res.status(400).json({ error: { code: 'INVALID_ORDER', message: 'Customer name is required.' } });
+      }
+
+      // Generate sequence order number
+      const countRes = await db.query(
+        `SELECT COUNT(*) FROM orders WHERE company_id = $1;`,
+        [companyId]
+      );
+      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      const orderNumber = `ORD-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+
+      const insertRes = await db.query(
+        `INSERT INTO orders (
+          company_id, order_number, customer_id, customer_name, order_date, due_date,
+          status, payment_status, subtotal, tax_total, total_amount, notes, items_count
+        ) VALUES ($1, $2, $3, $4, CURRENT_DATE, $5, $6, $7, $8, $9, $10, $11, $12)
+        RETURNING *;`,
+        [
+          companyId,
+          orderNumber,
+          customerId || null,
+          customerName.trim(),
+          dueDate || null,
+          status,
+          paymentStatus,
+          subtotal,
+          taxTotal,
+          totalAmount,
+          notes,
+          items.length || 1,
+        ]
+      );
+
+      const createdOrder = insertRes.rows[0];
+
+      // Insert line items if provided
+      if (items.length > 0) {
+        for (const it of items) {
+          await db.query(
+            `INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price, tax_rate, line_total)
+             VALUES ($1, $2, $3, $4, $5, $6, $7);`,
+            [
+              createdOrder.id,
+              it.productId || null,
+              it.productName || 'Custom Item',
+              it.quantity || 1,
+              it.unitPrice || 0,
+              it.taxRate || 0,
+              it.lineTotal || 0,
+            ]
+          );
+        }
+      }
+
+      return res.status(201).json({ data: createdOrder });
+    } catch (err) {
+      console.error('[OrdersRoute] Error creating order:', err);
+      return res.status(500).json({ error: { code: 'ORDER_CREATE_ERROR', message: 'Failed to create order.' } });
+    }
+  });
+
+  // 3. PATCH /api/v1/orders/:id/status - Update order fulfillment or payment status
+  router.patch('/:id/status', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const { status, paymentStatus } = req.body;
+
+      const updates = [];
+      const params = [companyId, id];
+      let pIdx = 3;
+
+      if (status) {
+        updates.push(`status = $${pIdx++}`);
+        params.push(status);
+      }
+      if (paymentStatus) {
+        updates.push(`payment_status = $${pIdx++}`);
+        params.push(paymentStatus);
+      }
+      updates.push(`updated_at = now()`);
+
+      const query = `
+        UPDATE orders
+        SET ${updates.join(', ')}
+        WHERE company_id = $1 AND id = $2
+        RETURNING *;
+      `;
+
+      const result = await db.query(query, params);
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[OrdersRoute] Error updating order status:', err);
+      return res.status(500).json({ error: { code: 'ORDER_UPDATE_ERROR', message: 'Failed to update order status.' } });
+    }
+  });
+
+  return router;
+}

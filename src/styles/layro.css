@@ -1,0 +1,504 @@
+/* ==========================================================================
+   Layro theme — shadcn/ui token format
+
+   Import once, after Tailwind:
+
+     @import "tailwindcss";
+     @import "./layro.css";
+
+   Import it from that CSS file, not from JavaScript (main.tsx, layout.tsx):
+   Tailwind has to process it. A build warning such as "Unknown at rule:
+   @theme" or "@custom-variant" means it was not, and the theme is missing.
+
+   Every Layro component reads its colours from these variables, so this file
+   is the whole theme. It uses the shadcn/ui names (background, card,
+   foreground, muted, primary, border, ring, destructive…), so an existing
+   shadcn project can keep its own globals.css and the components follow it.
+   Layro adds three status colours shadcn does not define — success, warning,
+   info — plus a type scale, motion and layering tokens.
+
+   The values are the Layro look: soft neutrals (an off-white page, charcoal
+   rather than black in dark mode), Geist, hairline borders
+   drawn as translucent ink so they sit on any surface, red for danger only.
+   Every status colour clears 4.5:1 as text on the card and on its own 12%
+   tint, in both themes. In dark mode the status colours are light, so a
+   solid destructive button uses `dark:bg-destructive/60` to keep white text
+   legible — the same trick shadcn/ui uses.
+
+   Dark mode is class-based. `.dark` on any element themes its subtree, and
+   `.light` inside a dark page switches one region back — that is how a docs
+   page shows a light and a dark preview side by side.
+   ========================================================================== */
+
+@custom-variant dark (&:is(.dark *));
+
+:root,
+.light {
+  --radius: 0.625rem;
+
+  --background: oklch(0.991 0 0);
+  --foreground: oklch(0.163 0 0);
+  --card: oklch(0.991 0 0);
+  --card-foreground: oklch(0.163 0 0);
+  --popover: oklch(0.991 0 0);
+  --popover-foreground: oklch(0.163 0 0);
+
+  --primary: oklch(0.163 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.966 0 0);
+  --secondary-foreground: oklch(0.163 0 0);
+  --muted: oklch(0.966 0 0);
+  --muted-foreground: oklch(0.5 0 0);
+  --accent: oklch(0.966 0 0);
+  --accent-foreground: oklch(0.163 0 0);
+
+  /* Hairlines are translucent ink, not a grey: they read the same on a card,
+     on a muted row and on a tinted status panel. */
+  --border: oklch(0 0 0 / 0.09);
+  --input: oklch(0 0 0 / 0.15);
+  --ring: oklch(0.163 0 0 / 0.5);
+
+  --destructive: #c0272c; /* #e5484d deepened to pass 4.5:1 for text on white */
+  --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.47 0.13 152);
+  --success-foreground: oklch(0.985 0 0);
+  --warning: oklch(0.525 0.155 48);
+  --warning-fill: oklch(0.769 0.188 70.08);
+  --warning-foreground: oklch(0.205 0 0);
+  --info: oklch(0.51 0.23 262.881);
+  --info-foreground: oklch(0.985 0 0);
+
+  /* Chart series, in fixed order — never cycled: one blue in steps, the
+     same family Breakdown Chart uses, deepest for the first series. The
+     lighter slots sit under 3:1, so charts always carry a legend, a tooltip
+     and a data table. Want another colour? Set --chart-1 … --chart-5 on a
+     parent. */
+  --chart-1: var(--info);
+  --chart-2: color-mix(in oklab, var(--info) 72%, var(--card));
+  --chart-3: color-mix(in oklab, var(--info) 50%, var(--card));
+  --chart-4: color-mix(in oklab, var(--info) 34%, var(--card));
+  --chart-5: color-mix(in oklab, var(--info) 22%, var(--card));
+
+  color-scheme: light;
+}
+
+.dark {
+  --background: oklch(0.195 0 0);
+  --foreground: oklch(0.96 0 0);
+  --card: oklch(0.223 0 0);
+  --card-foreground: oklch(0.96 0 0);
+  --popover: oklch(0.223 0 0);
+  --popover-foreground: oklch(0.96 0 0);
+
+  --primary: oklch(0.96 0 0);
+  --primary-foreground: oklch(0.163 0 0);
+  --secondary: oklch(0.27 0 0);
+  --secondary-foreground: oklch(0.96 0 0);
+  --muted: oklch(0.27 0 0);
+  --muted-foreground: oklch(0.68 0 0);
+  --accent: oklch(0.27 0 0);
+  --accent-foreground: oklch(0.96 0 0);
+
+  --border: oklch(1 0 0 / 0.1);
+  --input: oklch(1 0 0 / 0.16);
+  --ring: oklch(1 0 0 / 0.3);
+
+  --destructive: #e5484d;
+  --destructive-foreground: oklch(0.985 0 0);
+  --success: oklch(0.79 0.16 155);
+  --success-foreground: oklch(0.205 0 0);
+  --warning: oklch(0.828 0.189 84.429);
+  --warning-fill: oklch(0.769 0.188 70.08);
+  --warning-foreground: oklch(0.205 0 0);
+  --info: oklch(0.707 0.165 254.624);
+  --info-foreground: oklch(0.205 0 0);
+
+  /* Chart series, in fixed order — never cycled: one blue in steps, the
+     same family Breakdown Chart uses, deepest for the first series. The
+     lighter slots sit under 3:1, so charts always carry a legend, a tooltip
+     and a data table. Want another colour? Set --chart-1 … --chart-5 on a
+     parent. */
+  --chart-1: var(--info);
+  --chart-2: color-mix(in oklab, var(--info) 74%, var(--card));
+  --chart-3: color-mix(in oklab, var(--info) 54%, var(--card));
+  --chart-4: color-mix(in oklab, var(--info) 40%, var(--card));
+  --chart-5: color-mix(in oklab, var(--info) 28%, var(--card));
+
+  color-scheme: dark;
+}
+
+@theme {
+  /* The components read the theme font; Layro sets Geist (load it, or your
+     own font, in your app — the stack falls back to the system face). */
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-fill: var(--warning-fill);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Radius — shadcn steps, plus the Layro surface steps by name. */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-surface: 18px;
+  --radius-panel: 14px;
+  --radius-row: 12px;
+  --radius-control: 10px;
+  --radius-chip: 8px;
+
+  /* Type — product surfaces, not reading surfaces. Mirrors TYPE in tokens.ts. */
+  --text-figure: 27px;
+  --text-title: 15px;
+  --text-body: 13.5px;
+  --text-sub: 13px;
+  --text-dense: 12.5px;
+  --text-meta: 11.5px;
+  --text-chip: 11px;
+  --text-micro: 10.5px;
+
+  /* Elevation. Shadows are for things that float; resting surfaces use a
+     hairline ring instead. */
+  --shadow-float: 0 1px 2px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.1);
+  --shadow-overlay: 0 2px 6px oklch(0 0 0 / 0.08), 0 24px 64px oklch(0 0 0 / 0.18);
+
+  /* Motion. Mirrors DURATION in tokens.ts; springs live in JS. */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+}
+
+/* Accent roles that would otherwise borrow a status colour. Each falls back
+   to the status colour it used before, so the look is unchanged; set them to
+   your brand colour to keep a one-accent theme without recolouring every
+   success, warning and info message.
+     --status-live    AI Chat's "Ready" dot          (default: success)
+     --status-busy    AI Chat's "Thinking" dot       (default: warning-fill)
+     --status-unread  Conversation History's unread  (default: info)
+     --glow-1/2/3     Chat Empty State's glow        (default: info, success, warning) */
+:root {
+  --status-live: var(--success);
+  --status-busy: var(--warning-fill);
+  --status-unread: var(--info);
+  --glow-1: var(--info);
+  --glow-2: var(--success);
+  --glow-3: var(--warning);
+}
+
+/* Layering. Mirrors LAYER in tokens.ts — popovers under dialogs under toasts. */
+:root {
+  --z-popover: 60;
+  --z-dialog: 70;
+  --z-toast: 80;
+}
+
+/* Enter and exit. Radix stamps data-state="open" / "closed" on overlays and
+   holds them in the DOM until the exit animation ends, so these are the whole
+   of the motion for menus, popovers, tooltips, dialogs and toasts. The
+   components apply them behind `motion-safe:`, so reduced motion gets none. */
+@theme {
+  --animate-fade-in: layro-fade-in 180ms var(--ease-out-soft);
+  --animate-fade-out: layro-fade-out 120ms ease-in;
+  --animate-pop-in: layro-pop-in 160ms var(--ease-out-soft);
+  --animate-pop-out: layro-pop-out 110ms ease-in;
+  --animate-dialog-in: layro-dialog-in 220ms var(--ease-out-soft);
+  --animate-dialog-out: layro-dialog-out 140ms ease-in;
+  --animate-toast-in: layro-toast-in 260ms var(--ease-out-soft);
+  --animate-toast-out: layro-toast-out 160ms ease-in;
+
+  @keyframes layro-fade-in { from { opacity: 0; } }
+  @keyframes layro-fade-out { to { opacity: 0; } }
+  @keyframes layro-pop-in { from { opacity: 0; transform: scale(0.96) translateY(var(--pop-y, -4px)); } }
+  /* A chart point growing in under the pointer. */
+  @keyframes layro-dot-in { from { opacity: 0; transform: scale(0.3); } }
+  @keyframes layro-pop-out { to { opacity: 0; transform: scale(0.97); } }
+  @keyframes layro-dialog-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+  @keyframes layro-dialog-out { to { opacity: 0; transform: translateY(4px) scale(0.98); } }
+  @keyframes layro-toast-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
+  @keyframes layro-toast-out { to { opacity: 0; transform: translateX(var(--radix-toast-swipe-end-x, 24px)); } }
+}
+
+/* Height and slide, for Accordion / Collapsible and Drawer. */
+@theme {
+  /* Open and close share one duration and curve: in a single-open set one
+     section closes while the next opens, and matched timing keeps the total
+     height moving one way instead of swelling and then shrinking back. */
+  --animate-accordion-down: layro-accordion-down 220ms var(--ease-out-soft);
+  --animate-accordion-up: layro-accordion-up 220ms var(--ease-out-soft);
+  --animate-sheet-in-right: layro-sheet-in-right 260ms var(--ease-out-soft);
+  --animate-sheet-out-right: layro-sheet-out-right 180ms ease-in;
+  --animate-sheet-in-left: layro-sheet-in-left 260ms var(--ease-out-soft);
+  --animate-sheet-out-left: layro-sheet-out-left 180ms ease-in;
+  --animate-sheet-in-bottom: layro-sheet-in-bottom 280ms var(--ease-out-soft);
+  --animate-sheet-out-bottom: layro-sheet-out-bottom 180ms ease-in;
+  --animate-skeleton: layro-skeleton 1.6s ease-in-out infinite;
+
+  @keyframes layro-accordion-down { from { height: 0; } to { height: var(--radix-accordion-content-height); } }
+  @keyframes layro-accordion-up { from { height: var(--radix-accordion-content-height); } to { height: 0; } }
+  @keyframes layro-sheet-in-right { from { transform: translateX(100%); } }
+  @keyframes layro-sheet-out-right { to { transform: translateX(100%); } }
+  @keyframes layro-sheet-in-left { from { transform: translateX(-100%); } }
+  @keyframes layro-sheet-out-left { to { transform: translateX(-100%); } }
+  @keyframes layro-sheet-in-bottom { from { transform: translateY(100%); } }
+  @keyframes layro-sheet-out-bottom { to { transform: translateY(100%); } }
+  @keyframes layro-skeleton { 50% { opacity: 0.55; } }
+}
+
+/* AI surfaces. Four small motions shared by every chat and agent component:
+   a sheen that sweeps across "Thinking…", the caret at the end of a streaming
+   answer, the fade each new word arrives with, and the three waiting dots.
+   All are applied behind `motion-safe:`. */
+@theme {
+  --animate-shimmer: layro-shimmer 2.2s linear infinite;
+  --animate-caret: layro-caret 1.05s steps(1, end) infinite;
+  --animate-word-in: layro-word-in 380ms var(--ease-out-soft) both;
+  --animate-dot: layro-dot 1.25s ease-in-out infinite;
+
+  @keyframes layro-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes layro-caret { 50% { opacity: 0; } }
+  @keyframes layro-word-in { from { opacity: 0; filter: blur(3px); } }
+  @keyframes layro-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.35; } 30% { transform: translateY(-3px); opacity: 1; } }
+}
+
+/* ==========================================================================
+   Modern Dynamic Theme Presets (Layro Theme System)
+   ========================================================================== */
+
+/* 1. Cyber Indigo (High-Tech Financial & SaaS) */
+[data-theme="indigo"] {
+  --primary: #4f46e5;
+  --primary-foreground: #ffffff;
+  --ring: #4f46e5;
+  --status-live: #4f46e5;
+  --info: #6366f1;
+  --glow-1: #6366f1;
+  --sidebar-bg: #f8faff;
+  --sidebar-border: #e0e7ff;
+  --sidebar-hover: #eef2ff;
+  --sidebar-active-bg: #e0e7ff;
+  --sidebar-active-text: #4338ca;
+}
+.dark[data-theme="indigo"],
+[data-theme="indigo"].dark,
+.dark [data-theme="indigo"] {
+  --primary: #818cf8;
+  --primary-foreground: #0f172a;
+  --ring: #818cf8;
+  --status-live: #818cf8;
+  --info: #818cf8;
+  --sidebar-bg: #131722;
+  --sidebar-border: #1e2638;
+  --sidebar-hover: #1e2538;
+  --sidebar-active-bg: #28334e;
+  --sidebar-active-text: #a5b4fc;
+}
+
+/* 2. Emerald Wealth (Fintech, Modern Accounting & Stripe-inspired) */
+[data-theme="emerald"] {
+  --primary: #059669;
+  --primary-foreground: #ffffff;
+  --ring: #059669;
+  --status-live: #059669;
+  --success: #059669;
+  --glow-1: #10b981;
+  --sidebar-bg: #f2faf6;
+  --sidebar-border: #d1fae5;
+  --sidebar-hover: #e6f7ef;
+  --sidebar-active-bg: #d1fae5;
+  --sidebar-active-text: #065f46;
+}
+.dark[data-theme="emerald"],
+[data-theme="emerald"].dark,
+.dark [data-theme="emerald"] {
+  --primary: #34d399;
+  --primary-foreground: #064e3b;
+  --ring: #34d399;
+  --status-live: #34d399;
+  --success: #34d399;
+  --sidebar-bg: #0f1c16;
+  --sidebar-border: #183327;
+  --sidebar-hover: #17382a;
+  --sidebar-active-bg: #1c4533;
+  --sidebar-active-text: #6ee7b7;
+}
+
+/* 3. Sunset Amber & Bronze (Warm Artisan, Luxury & Enterprise) */
+[data-theme="amber"] {
+  --primary: #d97706;
+  --primary-foreground: #ffffff;
+  --ring: #d97706;
+  --status-live: #d97706;
+  --warning: #d97706;
+  --glow-1: #f59e0b;
+  --sidebar-bg: #fdfaf5;
+  --sidebar-border: #fef3c7;
+  --sidebar-hover: #fef7e6;
+  --sidebar-active-bg: #fde68a;
+  --sidebar-active-text: #92400e;
+}
+.dark[data-theme="amber"],
+[data-theme="amber"].dark,
+.dark [data-theme="amber"] {
+  --primary: #fbbf24;
+  --primary-foreground: #451a03;
+  --ring: #fbbf24;
+  --status-live: #fbbf24;
+  --warning: #fbbf24;
+  --sidebar-bg: #1d1810;
+  --sidebar-border: #332815;
+  --sidebar-hover: #332612;
+  --sidebar-active-bg: #4a3717;
+  --sidebar-active-text: #fcd34d;
+}
+
+/* 4. Ocean Cyan & Deep Teal (Nordic Flow, Crisp SaaS & Medical) */
+[data-theme="cyan"] {
+  --primary: #0891b2;
+  --primary-foreground: #ffffff;
+  --ring: #0891b2;
+  --status-live: #0891b2;
+  --info: #0891b2;
+  --glow-1: #06b6d4;
+  --sidebar-bg: #f0fafd;
+  --sidebar-border: #cffafe;
+  --sidebar-hover: #e0f7fa;
+  --sidebar-active-bg: #cffafe;
+  --sidebar-active-text: #155e75;
+}
+.dark[data-theme="cyan"],
+[data-theme="cyan"].dark,
+.dark [data-theme="cyan"] {
+  --primary: #22d3ee;
+  --primary-foreground: #083344;
+  --ring: #22d3ee;
+  --status-live: #22d3ee;
+  --info: #22d3ee;
+  --sidebar-bg: #0c1a1f;
+  --sidebar-border: #142f38;
+  --sidebar-hover: #143540;
+  --sidebar-active-bg: #184857;
+  --sidebar-active-text: #67e8f9;
+}
+
+/* 5. Royal Violet & Amethyst (Creative Studio & Modern Boutique) */
+[data-theme="violet"] {
+  --primary: #7c3aed;
+  --primary-foreground: #ffffff;
+  --ring: #7c3aed;
+  --status-live: #7c3aed;
+  --glow-1: #8b5cf6;
+  --sidebar-bg: #f9f7fe;
+  --sidebar-border: #ede9fe;
+  --sidebar-hover: #f3f0ff;
+  --sidebar-active-bg: #ede9fe;
+  --sidebar-active-text: #5b21b6;
+}
+.dark[data-theme="violet"],
+[data-theme="violet"].dark,
+.dark [data-theme="violet"] {
+  --primary: #a78bfa;
+  --primary-foreground: #2e1065;
+  --ring: #a78bfa;
+  --status-live: #a78bfa;
+  --sidebar-bg: #181324;
+  --sidebar-border: #291e42;
+  --sidebar-hover: #291e42;
+  --sidebar-active-bg: #3b2a60;
+  --sidebar-active-text: #c4b5fd;
+}
+
+/* 6. Rose Quartz & Crimson (Luxury Brand, Modern Retail & Hospitality) */
+[data-theme="rose"] {
+  --primary: #e11d48;
+  --primary-foreground: #ffffff;
+  --ring: #e11d48;
+  --status-live: #e11d48;
+  --glow-1: #f43f5e;
+  --sidebar-bg: #fdf5f7;
+  --sidebar-border: #ffe4e6;
+  --sidebar-hover: #fef0f2;
+  --sidebar-active-bg: #ffe4e6;
+  --sidebar-active-text: #9f1239;
+}
+.dark[data-theme="rose"],
+[data-theme="rose"].dark,
+.dark [data-theme="rose"] {
+  --primary: #fb7185;
+  --primary-foreground: #4c0519;
+  --ring: #fb7185;
+  --status-live: #fb7185;
+  --sidebar-bg: #200f14;
+  --sidebar-border: #381520;
+  --sidebar-hover: #381520;
+  --sidebar-active-bg: #52192a;
+  --sidebar-active-text: #fda4af;
+}
+
+/* 7. Midnight Obsidian (Deep Charcoal Contrast) */
+[data-theme="obsidian"] {
+  --primary: #09090b;
+  --primary-foreground: #fafafa;
+  --ring: #27272a;
+  --sidebar-bg: #f8fafc;
+  --sidebar-border: #e2e8f0;
+  --sidebar-hover: #f1f5f9;
+  --sidebar-active-bg: #e2e8f0;
+  --sidebar-active-text: #09090b;
+}
+.dark[data-theme="obsidian"],
+[data-theme="obsidian"].dark,
+.dark [data-theme="obsidian"] {
+  --primary: #fafafa;
+  --primary-foreground: #09090b;
+  --ring: #a1a1aa;
+  --sidebar-bg: #121214;
+  --sidebar-border: #222226;
+  --sidebar-hover: #1f1f23;
+  --sidebar-active-bg: #2e2e33;
+  --sidebar-active-text: #fafafa;
+}
+
+/* Typography Selection Tokens */
+[data-font="inter"],
+[data-font="inter"] * {
+  font-family: 'Inter', ui-sans-serif, system-ui, sans-serif !important;
+}
+[data-font="outfit"],
+[data-font="outfit"] * {
+  font-family: 'Outfit', 'Inter', ui-sans-serif, system-ui, sans-serif !important;
+}
+[data-font="plus-jakarta"],
+[data-font="plus-jakarta"] * {
+  font-family: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif !important;
+}

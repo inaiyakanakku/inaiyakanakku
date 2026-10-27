@@ -1,0 +1,1622 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Send,
+  Mail,
+  MessageSquare,
+  Plus,
+  Search,
+  RefreshCw,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  Eye,
+  Sliders,
+  Sparkles,
+  FileText,
+  Users,
+  Copy,
+  ExternalLink,
+  ChevronRight,
+  Filter,
+  Download,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
+import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import { cn, exportToCSV } from '@/lib/utils';
+
+interface MessageDispatch {
+  id: string;
+  company_id: string;
+  dispatch_number: string;
+  channel: 'EMAIL' | 'WHATSAPP';
+  recipient: string;
+  recipient_name?: string;
+  subject?: string;
+  body_rendered: string;
+  status: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
+  source_type?: string;
+  source_id?: string;
+  template_key?: string;
+  idempotency_key?: string;
+  provider_message_id?: string;
+  created_at: string;
+  sent_at?: string;
+  delivered_at?: string;
+}
+
+interface CommunicationTemplate {
+  id: string;
+  template_key: string;
+  channel: 'EMAIL' | 'WHATSAPP';
+  name: string;
+  subject?: string;
+  body_content: string;
+  variables: string[];
+  is_system: boolean;
+  created_at: string;
+}
+
+interface CommunicationsViewProps {
+  token: string;
+  companyId: string;
+  initialCreate?: boolean;
+}
+
+const DISPATCH_COLUMNS: ColumnDefinition[] = [
+  { key: 'dispatch_number', label: 'Dispatch #', required: true, defaultVisible: true },
+  { key: 'channel', label: 'Channel', required: true, defaultVisible: true },
+  { key: 'recipient', label: 'Recipient', required: true, defaultVisible: true },
+  { key: 'subject', label: 'Subject / Preview', defaultVisible: true },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'created_at', label: 'Created At', defaultVisible: true },
+  { key: 'source_type', label: 'Source', defaultVisible: false },
+];
+
+export function CommunicationsView({ token, companyId, initialCreate = false }: CommunicationsViewProps) {
+  const [activeTab, setActiveTab] = useState<'dispatches' | 'templates'>('dispatches');
+  const [viewMode, setViewMode] = useState<ViewMode>('table');
+  const [visibleColumns, setVisibleColumns] = useState<string[]>([
+    'dispatch_number',
+    'channel',
+    'recipient',
+    'subject',
+    'status',
+    'created_at',
+  ]);
+
+  // Data states
+  const [dispatches, setDispatches] = useState<MessageDispatch[]>([]);
+  const [templates, setTemplates] = useState<CommunicationTemplate[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [search, setSearch] = useState<string>('');
+  const [channelFilter, setChannelFilter] = useState<'ALL' | 'EMAIL' | 'WHATSAPP'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+
+  // Full-page creator states (No modal popups!)
+  const [isComposing, setIsComposing] = useState<boolean>(initialCreate);
+  const [isCreatingTemplate, setIsCreatingTemplate] = useState<boolean>(false);
+  const [selectedDispatch, setSelectedDispatch] = useState<MessageDispatch | null>(null);
+
+  // Form states for composer
+  const [composerChannel, setComposerChannel] = useState<'EMAIL' | 'WHATSAPP'>('EMAIL');
+  const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>('');
+  const [composerRecipient, setComposerRecipient] = useState<string>('');
+  const [composerRecipientName, setComposerRecipientName] = useState<string>('');
+  const [composerSubject, setComposerSubject] = useState<string>('');
+  const [composerBody, setComposerBody] = useState<string>('');
+  const [templateVariables, setTemplateVariables] = useState<Record<string, string>>({});
+  const [submittingMessage, setSubmittingMessage] = useState<boolean>(false);
+  const [composerError, setComposerError] = useState<string>('');
+  const [composerSuccess, setComposerSuccess] = useState<string>('');
+
+  // Form states for template creator
+  const [tmplKey, setTmplKey] = useState<string>('');
+  const [tmplName, setTmplName] = useState<string>('');
+  const [tmplChannel, setTmplChannel] = useState<'EMAIL' | 'WHATSAPP'>('EMAIL');
+  const [tmplSubject, setTmplSubject] = useState<string>('');
+  const [tmplBody, setTmplBody] = useState<string>('');
+  const [submittingTemplate, setSubmittingTemplate] = useState<boolean>(false);
+  const [templateError, setTemplateError] = useState<string>('');
+
+  const isComposerDirty = composerRecipient.trim() !== '' || composerBody.trim() !== '';
+  const isTemplateDirty = tmplKey.trim() !== '' || tmplName.trim() !== '' || tmplBody.trim() !== '';
+
+  useEffect(() => {
+    fetchDispatches();
+    fetchTemplates();
+  }, [channelFilter, statusFilter]);
+
+  const fetchDispatches = async () => {
+    setLoading(true);
+    try {
+      let url = `/api/v1/communications/history?limit=100`;
+      if (channelFilter !== 'ALL') url += `&channel=${channelFilter}`;
+      if (statusFilter !== 'ALL') url += `&status=${statusFilter}`;
+      if (search.trim()) url += `&search=${encodeURIComponent(search.trim())}`;
+
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setDispatches(json.data || []);
+      }
+    } catch (err) {
+      console.error('Failed to fetch dispatches:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchTemplates = async () => {
+    try {
+      const res = await fetch('/api/v1/communications/templates', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setTemplates(json.data || []);
+      }
+    } catch (err) {
+      console.error('Failed to fetch templates:', err);
+    }
+  };
+
+  const handleTemplateSelection = (key: string) => {
+    setSelectedTemplateKey(key);
+    if (!key) {
+      return;
+    }
+    const tmpl = templates.find((t) => t.template_key === key);
+    if (tmpl) {
+      setComposerChannel(tmpl.channel);
+      setComposerSubject(tmpl.subject || '');
+      setComposerBody(tmpl.body_content);
+
+      // Extract template variables (e.g. {{name}})
+      const matches = tmpl.body_content.match(/{{([a-zA-Z0-9_]+)}}/g) || [];
+      const varMap: Record<string, string> = {};
+      matches.forEach((m) => {
+        const varName = m.replace(/[{}]/g, '');
+        varMap[varName] = templateVariables[varName] || '';
+      });
+      // also incorporate explicit variables
+      if (Array.isArray(tmpl.variables)) {
+        tmpl.variables.forEach((v) => {
+          if (!varMap[v]) varMap[v] = templateVariables[v] || '';
+        });
+      }
+      setTemplateVariables(varMap);
+    }
+  };
+
+  const getRenderedPreview = () => {
+    let preview = composerBody;
+    for (const [k, v] of Object.entries(templateVariables)) {
+      const regex = new RegExp(`{{${k}}}`, 'g');
+      preview = preview.replace(regex, v || `[${k}]`);
+    }
+    return preview;
+  };
+
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setComposerError('');
+    setComposerSuccess('');
+
+    if (!composerRecipient.trim()) {
+      const msg = 'Please provide a recipient email or phone number.';
+      setComposerError(msg);
+      notifyError(msg);
+      return;
+    }
+    if (!composerBody.trim()) {
+      const msg = 'Message content cannot be blank.';
+      setComposerError(msg);
+      notifyError(msg);
+      return;
+    }
+
+    setSubmittingMessage(true);
+    try {
+      const idempotencyKey = `manual_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      const res = await fetch('/api/v1/communications/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          channel: composerChannel,
+          recipient: composerRecipient.trim(),
+          recipientName: composerRecipientName.trim(),
+          subject: composerChannel === 'EMAIL' ? composerSubject.trim() : undefined,
+          bodyText: composerBody,
+          templateKey: selectedTemplateKey || null,
+          variables: templateVariables,
+          idempotencyKey,
+          sourceType: 'MANUAL_DISPATCH',
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || 'Failed to dispatch message.');
+      }
+
+      const msg = `Message dispatched successfully! Ref: ${json.data?.dispatch_number || ''}`;
+      setComposerSuccess(msg);
+      notifySuccess(msg);
+      setTimeout(() => {
+        setIsComposing(false);
+        setComposerSuccess('');
+        resetComposerForm();
+        fetchDispatches();
+      }, 1200);
+    } catch (err: any) {
+      const errMsg = err.message || 'An error occurred while sending.';
+      setComposerError(errMsg);
+      notifyError(errMsg);
+    } finally {
+      setSubmittingMessage(false);
+    }
+  };
+
+  const resetComposerForm = () => {
+    setSelectedTemplateKey('');
+    setComposerRecipient('');
+    setComposerRecipientName('');
+    setComposerSubject('');
+    setComposerBody('');
+    setTemplateVariables({});
+    setComposerError('');
+    setComposerSuccess('');
+  };
+
+  const handleCreateTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTemplateError('');
+
+    if (!tmplKey.trim() || !tmplName.trim() || !tmplBody.trim()) {
+      const msg = 'Please enter a Template Key, Name, and Body Content.';
+      setTemplateError(msg);
+      notifyError(msg);
+      return;
+    }
+
+    setSubmittingTemplate(true);
+    try {
+      // detect variables from body
+      const matches = tmplBody.match(/{{([a-zA-Z0-9_]+)}}/g) || [];
+      const extractedVars = Array.from(new Set(matches.map((m) => m.replace(/[{}]/g, ''))));
+
+      const res = await fetch('/api/v1/communications/templates', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          templateKey: tmplKey.trim().toUpperCase(),
+          channel: tmplChannel,
+          name: tmplName.trim(),
+          subject: tmplChannel === 'EMAIL' ? tmplSubject.trim() : null,
+          bodyContent: tmplBody.trim(),
+          variables: extractedVars,
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || 'Failed to create template.');
+      }
+
+      const msg = `Communication template "${tmplName.trim()}" created successfully!`;
+      notifySuccess(msg);
+      setIsCreatingTemplate(false);
+      setTmplKey('');
+      setTmplName('');
+      setTmplSubject('');
+      setTmplBody('');
+      fetchTemplates();
+    } catch (err: any) {
+      const errMsg = err.message || 'Failed to create template.';
+      setTemplateError(errMsg);
+      notifyError(errMsg);
+    } finally {
+      setSubmittingTemplate(false);
+    }
+  };
+
+  // Filtered dispatches based on local search
+  const filteredDispatches = dispatches.filter((d) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      d.dispatch_number.toLowerCase().includes(q) ||
+      d.recipient.toLowerCase().includes(q) ||
+      (d.recipient_name && d.recipient_name.toLowerCase().includes(q)) ||
+      (d.subject && d.subject.toLowerCase().includes(q)) ||
+      d.body_rendered.toLowerCase().includes(q)
+    );
+  });
+
+  // Multi-select & Bulk operations
+  const [selectedDispatchIds, setSelectedDispatchIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    setSelectedDispatchIds(new Set());
+  }, [channelFilter, statusFilter, search]);
+
+  const toggleSelectDispatch = (id: string) => {
+    setSelectedDispatchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedDispatchIds.size === filteredDispatches.length && filteredDispatches.length > 0) {
+      setSelectedDispatchIds(new Set());
+    } else {
+      setSelectedDispatchIds(new Set(filteredDispatches.map((d) => d.id)));
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    if (selectedDispatchIds.size === 0) return;
+    const selected = filteredDispatches.filter((d) => selectedDispatchIds.has(d.id));
+    const rows = selected.map((d) => ({
+      'Dispatch #': d.dispatch_number,
+      Channel: d.channel,
+      Recipient: d.recipient,
+      'Recipient Name': d.recipient_name || '',
+      Subject: d.subject || '',
+      Status: d.status,
+      Source: d.source_type || '',
+      Timestamp: d.created_at,
+    }));
+    exportToCSV(`dispatches_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    notifySuccess(`Exported ${selected.length} dispatches to CSV.`);
+  };
+
+  const commKanbanColumns: KanbanColumn[] = React.useMemo(() => {
+    const queuedTasks: KanbanTask[] = [];
+    const sentTasks: KanbanTask[] = [];
+    const deliveredTasks: KanbanTask[] = [];
+    const failedTasks: KanbanTask[] = [];
+
+    filteredDispatches.forEach((d) => {
+      const task: KanbanTask = {
+        id: d.id,
+        title: `${d.dispatch_number} • ${d.channel}`,
+        note: `${d.recipient_name || d.recipient} • ${d.subject || 'Message'}`,
+        priority: d.status === 'FAILED' ? 'urgent' : d.status === 'QUEUED' ? 'normal' : 'low',
+        category: d.channel,
+        icon: 'mobile',
+        due: new Date(d.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        metadata: {
+          dispatch: d,
+        },
+      };
+
+      if (d.status === 'QUEUED') queuedTasks.push(task);
+      else if (d.status === 'SENT') sentTasks.push(task);
+      else if (d.status === 'DELIVERED') deliveredTasks.push(task);
+      else failedTasks.push(task);
+    });
+
+    return [
+      {
+        id: 'QUEUED',
+        name: 'Queued Outbox',
+        accent: 'amber',
+        tasks: queuedTasks,
+      },
+      {
+        id: 'SENT',
+        name: 'Sent to Gateway',
+        accent: 'blue',
+        tasks: sentTasks,
+      },
+      {
+        id: 'DELIVERED',
+        name: 'Delivered',
+        accent: 'emerald',
+        tasks: deliveredTasks,
+      },
+      {
+        id: 'FAILED',
+        name: 'Delivery Failures',
+        accent: 'slate',
+        tasks: failedTasks,
+      },
+    ];
+  }, [filteredDispatches]);
+
+  // Calculate statistics
+  const totalDispatchesCount = dispatches.length;
+  const emailsSentCount = dispatches.filter((d) => d.channel === 'EMAIL').length;
+  const whatsappSentCount = dispatches.filter((d) => d.channel === 'WHATSAPP').length;
+  const deliveredCount = dispatches.filter((d) => d.status === 'DELIVERED' || d.status === 'SENT').length;
+  const successRate = totalDispatchesCount > 0 ? Math.round((deliveredCount / totalDispatchesCount) * 100) : 100;
+
+  // -------------------------------------------------------------
+  // RENDER: FULL PAGE MESSAGE COMPOSER (NO POPUPS)
+  // -------------------------------------------------------------
+  if (isComposing) {
+    return (
+      <div className="min-h-screen bg-background text-foreground p-4 sm:p-6 lg:p-8 animate-fadeIn">
+        <div className="max-w-5xl mx-auto space-y-6">
+          {/* Header */}
+          <div className="flex items-center justify-between pb-4 border-b border-border">
+            <div className="flex items-center gap-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setIsComposing(false);
+                  resetComposerForm();
+                }}
+                className="text-muted-foreground hover:text-foreground hover:bg-muted"
+              >
+                <ArrowLeft className="w-4 h-4 mr-1.5" />
+                Back to Dispatches
+              </Button>
+              <div className="h-4 w-px bg-border" />
+              <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
+                <Send className="w-5 h-5 text-primary" />
+                Dispatch New Message
+              </h1>
+            </div>
+            <Badge tone="outline" className="border-primary/40 text-primary bg-primary/10">
+              Full Page Composer
+            </Badge>
+          </div>
+
+          {composerSuccess && (
+            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100 flex items-center gap-3 shadow-xs animate-in fade-in">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+              <span className="font-medium text-xs">{composerSuccess}</span>
+            </div>
+          )}
+
+          {composerError && (
+            <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100 flex items-center gap-3 shadow-xs animate-in fade-in">
+              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
+              <span className="font-medium text-xs">{composerError}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left Form: Configuration & Fields */}
+            <div className="lg:col-span-7 bg-card border border-border rounded-xl p-5 sm:p-6 space-y-5 shadow-xs">
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 block">
+                  Communication Channel
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setComposerChannel('EMAIL')}
+                    className={cn(
+                      "flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border text-xs font-semibold transition-all cursor-pointer",
+                      composerChannel === 'EMAIL'
+                        ? "bg-primary/10 border-primary text-primary shadow-xs font-bold"
+                        : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted"
+                    )}
+                  >
+                    <Mail className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    <span>Email Dispatch</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setComposerChannel('WHATSAPP')}
+                    className={cn(
+                      "flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border text-xs font-semibold transition-all cursor-pointer",
+                      composerChannel === 'WHATSAPP'
+                        ? "bg-emerald-500/10 border-emerald-500 text-emerald-600 dark:text-emerald-400 shadow-xs font-bold"
+                        : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted"
+                    )}
+                  >
+                    <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>WhatsApp Dispatch</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Template Selector */}
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                  Load Template (Optional)
+                </label>
+                <select
+                  value={selectedTemplateKey}
+                  onChange={(e) => handleTemplateSelection(e.target.value)}
+                  className="w-full bg-background border border-border rounded-lg px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
+                >
+                  <option value="">-- Custom Blank Message --</option>
+                  {templates
+                    .filter((t) => t.channel === composerChannel)
+                    .map((t) => (
+                      <option key={t.id} value={t.template_key}>
+                        {t.name} ({t.template_key})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              {/* Recipient Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                    Recipient Name
+                  </label>
+                  <Input
+                    placeholder="e.g. Acme Corporation / John Doe"
+                    value={composerRecipientName}
+                    onChange={(e) => setComposerRecipientName(e.target.value)}
+                    className="bg-background border-border text-xs text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                    {composerChannel === 'EMAIL' ? 'Recipient Email *' : 'WhatsApp Phone (+1234567890) *'}
+                  </label>
+                  <Input
+                    placeholder={composerChannel === 'EMAIL' ? 'billing@client.com' : '+918939308053'}
+                    value={composerRecipient}
+                    onChange={(e) => setComposerRecipient(e.target.value)}
+                    className="bg-background border-border text-xs text-foreground"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Subject (for Email) */}
+              {composerChannel === 'EMAIL' && (
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                    Email Subject
+                  </label>
+                  <Input
+                    placeholder="e.g. Invoice #{{invoice_number}} from Acme Inc"
+                    value={composerSubject}
+                    onChange={(e) => setComposerSubject(e.target.value)}
+                    className="bg-background border-border text-xs text-foreground"
+                  />
+                </div>
+              )}
+
+              {/* Dynamic Template Variable Inputs if any */}
+              {Object.keys(templateVariables).length > 0 && (
+                <div className="p-3.5 bg-muted/40 rounded-xl border border-border space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Template Variables
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">Auto-merges into body preview</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {Object.keys(templateVariables).map((vKey) => (
+                      <div key={vKey}>
+                        <label className="text-[10px] font-mono text-muted-foreground mb-0.5 block">
+                          {`{{${vKey}}}`}
+                        </label>
+                        <Input
+                          placeholder={`Value for ${vKey}`}
+                          value={templateVariables[vKey]}
+                          onChange={(e) =>
+                            setTemplateVariables({ ...templateVariables, [vKey]: e.target.value })
+                          }
+                          className="bg-background border-border text-xs py-1 h-8 text-foreground"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Body Content */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Message Body Content *
+                  </label>
+                  <span className="text-[11px] text-muted-foreground">Supports variable tokens</span>
+                </div>
+                <textarea
+                  rows={8}
+                  placeholder={
+                    composerChannel === 'EMAIL'
+                      ? 'Hello {{customer_name}},\n\nPlease find attached invoice #{{invoice_number}} for {{amount}}.\n\nThank you for your business!'
+                      : 'Hi {{customer_name}}! Your invoice #{{invoice_number}} is ready. Pay here: {{link}}'
+                  }
+                  value={composerBody}
+                  onChange={(e) => setComposerBody(e.target.value)}
+                  className="w-full bg-background border border-border rounded-xl p-3 text-xs font-mono text-foreground focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
+                  required
+                />
+              </div>
+
+              {/* Action buttons */}
+              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsComposing(false)}
+                  className="border-border text-xs text-foreground hover:bg-muted"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleSendMessage}
+                  disabled={submittingMessage || !isComposerDirty || !composerRecipient.trim() || !composerBody.trim()}
+                  className="btn-save px-5 text-xs font-semibold shadow-xs"
+                >
+                  {submittingMessage ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                      Dispatching...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-3.5 h-3.5 mr-1.5" />
+                      Send Message Now
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            {/* Right Form: Real-time Live Preview */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="bg-card border border-border rounded-xl p-5 shadow-xs sticky top-6 space-y-3.5">
+                <div className="flex items-center justify-between pb-3 border-b border-border">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <Eye className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    Live Rendered Preview
+                  </span>
+                  <Badge
+                    tone="outline"
+                    className={
+                      composerChannel === 'EMAIL'
+                        ? 'border-blue-500/40 text-blue-600 dark:text-blue-400'
+                        : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                    }
+                  >
+                    {composerChannel}
+                  </Badge>
+                </div>
+
+                {composerChannel === 'EMAIL' ? (
+                  // Email Preview Card
+                  <div className="bg-muted/30 rounded-xl border border-border p-3.5 space-y-2.5 font-sans">
+                    <div className="space-y-1 text-xs border-b border-border pb-2.5">
+                      <div className="flex">
+                        <span className="w-16 text-muted-foreground font-semibold">To:</span>
+                        <span className="text-foreground font-medium">
+                          {composerRecipientName ? `${composerRecipientName} <${composerRecipient || '...'}>` : composerRecipient || 'recipient@domain.com'}
+                        </span>
+                      </div>
+                      <div className="flex">
+                        <span className="w-16 text-muted-foreground font-semibold">Subject:</span>
+                        <span className="text-foreground font-semibold">
+                          {composerSubject || '(No subject)'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="pt-1 text-xs leading-relaxed text-foreground whitespace-pre-wrap font-sans min-h-[140px]">
+                      {getRenderedPreview() || (
+                        <span className="text-muted-foreground italic">Message content will appear here...</span>
+                      )}
+                    </div>
+                    <div className="pt-2 border-t border-border text-[10px] text-muted-foreground flex justify-between">
+                      <span>Automated Billing Notification</span>
+                      <span>Kanakku Pro</span>
+                    </div>
+                  </div>
+                ) : (
+                  // WhatsApp Preview Bubble
+                  <div className="bg-muted/30 rounded-xl border border-border p-3.5 space-y-3">
+                    <div className="text-xs text-muted-foreground pb-2 border-b border-border flex items-center justify-between">
+                      <span>Chat with: {composerRecipient || '+91 8939308053'}</span>
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">WhatsApp Official</span>
+                    </div>
+                    <div className="flex justify-end pt-1">
+                      <div className="max-w-[88%] bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800 rounded-2xl rounded-tr-sm p-3 text-xs text-emerald-950 dark:text-emerald-100 shadow-2xs">
+                        <div className="whitespace-pre-wrap leading-relaxed">
+                          {getRenderedPreview() || (
+                            <span className="text-emerald-700 dark:text-emerald-400/60 italic">WhatsApp message bubble preview...</span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-emerald-700 dark:text-emerald-400 text-right mt-1.5 flex items-center justify-end gap-1 font-medium">
+                          <span>Just now</span>
+                          <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-3 rounded-lg bg-muted/40 border border-border text-[11px] text-muted-foreground space-y-1">
+                  <div className="font-semibold text-foreground flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
+                    Idempotent Dispatch Protection
+                  </div>
+                  <div>Every message is assigned a distinct deduplication key to guarantee exactly-once delivery across network retries.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // RENDER: FULL PAGE TEMPLATE BUILDER (NO POPUPS)
+  // -------------------------------------------------------------
+  if (isCreatingTemplate) {
+    return (
+      <div className="min-h-screen bg-background text-foreground p-4 sm:p-6 lg:p-8 animate-fadeIn">
+        <div className="max-w-4xl mx-auto space-y-6">
+          {/* Header */}
+          <div className="flex items-center justify-between pb-4 border-b border-border">
+            <div className="flex items-center gap-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsCreatingTemplate(false)}
+                className="text-muted-foreground hover:text-foreground hover:bg-muted"
+              >
+                <ArrowLeft className="w-4 h-4 mr-1.5" />
+                Back to Templates
+              </Button>
+              <div className="h-4 w-px bg-border" />
+              <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
+                <FileText className="w-5 h-5 text-primary" />
+                Create Communication Template
+              </h1>
+            </div>
+            <Badge tone="outline" className="border-primary/40 text-primary bg-primary/10">
+              Template Studio
+            </Badge>
+          </div>
+
+          {templateError && (
+            <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100 flex items-center gap-3 shadow-xs animate-in fade-in">
+              <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
+              <span className="font-medium text-xs">{templateError}</span>
+            </div>
+          )}
+
+          <div className="bg-card border border-border rounded-xl p-5 sm:p-6 space-y-5 shadow-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                  Template Key (Identifier) *
+                </label>
+                <Input
+                  placeholder="e.g. PAYMENT_REMINDER_SMS"
+                  value={tmplKey}
+                  onChange={(e) => setTmplKey(e.target.value.toUpperCase().replace(/\s+/g, '_'))}
+                  className="bg-background border-border text-foreground font-mono text-xs"
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                  Template Display Name *
+                </label>
+                <Input
+                  placeholder="e.g. Overdue Payment Reminder"
+                  value={tmplName}
+                  onChange={(e) => setTmplName(e.target.value)}
+                  className="bg-background border-border text-foreground text-xs"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                  Delivery Channel *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTmplChannel('EMAIL')}
+                    className={cn(
+                      "py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer",
+                      tmplChannel === 'EMAIL'
+                        ? "bg-primary/10 border-primary text-primary shadow-xs font-bold"
+                        : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted"
+                    )}
+                  >
+                    <Mail className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" /> Email
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTmplChannel('WHATSAPP')}
+                    className={cn(
+                      "py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer",
+                      tmplChannel === 'WHATSAPP'
+                        ? "bg-emerald-500/10 border-emerald-500 text-emerald-600 dark:text-emerald-400 shadow-xs font-bold"
+                        : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted"
+                    )}
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> WhatsApp
+                  </button>
+                </div>
+              </div>
+              {tmplChannel === 'EMAIL' && (
+                <div>
+                  <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                    Email Subject
+                  </label>
+                  <Input
+                    placeholder="e.g. Reminder: Payment due for Invoice {{invoice_number}}"
+                    value={tmplSubject}
+                    onChange={(e) => setTmplSubject(e.target.value)}
+                    className="bg-background border-border text-foreground text-xs"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Quick Variable Token Insertion Chips */}
+            <div>
+              <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2 block">
+                Insert Merge Tokens (Click to append):
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  'customer_name',
+                  'invoice_number',
+                  'amount_due',
+                  'due_date',
+                  'payment_link',
+                  'company_name',
+                ].map((token) => (
+                  <button
+                    key={token}
+                    type="button"
+                    onClick={() => setTmplBody((prev) => `${prev} {{${token}}}`)}
+                    className="px-2.5 py-1 rounded-md bg-muted/60 hover:bg-muted border border-border text-primary text-xs font-mono font-medium transition-colors cursor-pointer"
+                  >
+                    + {`{{${token}}}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Template Body */}
+            <div>
+              <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                Template Body Content *
+              </label>
+              <textarea
+                rows={9}
+                placeholder="Write your template text with {{tokens}}..."
+                value={tmplBody}
+                onChange={(e) => setTmplBody(e.target.value)}
+                className="w-full bg-background border border-border rounded-xl p-3 text-xs font-mono text-foreground focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
+                required
+              />
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsCreatingTemplate(false)}
+                className="border-border text-xs text-foreground hover:bg-muted"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={handleCreateTemplate}
+                disabled={submittingTemplate || !isTemplateDirty || !tmplKey.trim() || !tmplName.trim() || !tmplBody.trim()}
+                className="btn-save px-5 text-xs font-semibold shadow-xs"
+              >
+                {submittingTemplate ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5 mr-1.5" />
+                    Save Template
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // MAIN VIEW: DISPATCHES & TEMPLATES TABS WITH VIEW MODES
+  // -------------------------------------------------------------
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto text-foreground">
+      {/* Top Banner & Stats */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-primary/10 text-primary rounded-lg">
+              <Send className="h-5 w-5" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+              Communications &amp; Messaging Hub
+            </h1>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Dispatch, track, and automate emails &amp; WhatsApp notifications with variable merging and delivery logs.
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsCreatingTemplate(true)}
+            className="h-9 gap-1.5 text-xs font-semibold shadow-2xs border-border"
+          >
+            <Plus className="w-3.5 h-3.5 text-primary" />
+            New Template
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setIsComposing(true)}
+            className="btn-save h-9 gap-1.5 text-xs font-semibold shadow-xs"
+          >
+            <Send className="w-3.5 h-3.5" />
+            Compose Message
+          </Button>
+        </div>
+      </div>
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-4 rounded-xl border border-border bg-card shadow-2xs space-y-1 transition-all hover:shadow-xs">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Total Dispatches</span>
+            <div className="p-1.5 rounded-lg bg-primary/10 text-primary">
+              <Send className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="text-2xl font-extrabold text-foreground font-mono">{totalDispatchesCount}</div>
+          <div className="text-[11px] text-muted-foreground">All recorded message deliveries</div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card shadow-2xs space-y-1 transition-all hover:shadow-xs">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Email Messages</span>
+            <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+              <Mail className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="text-2xl font-extrabold text-foreground font-mono">{emailsSentCount}</div>
+          <div className="text-[11px] text-muted-foreground">Dispatched via SMTP / Postmark</div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card shadow-2xs space-y-1 transition-all hover:shadow-xs">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">WhatsApp Messages</span>
+            <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <MessageSquare className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="text-2xl font-extrabold text-foreground font-mono">{whatsappSentCount}</div>
+          <div className="text-[11px] text-muted-foreground">Direct customer chat dispatches</div>
+        </div>
+
+        <div className="p-4 rounded-xl border border-border bg-card shadow-2xs space-y-1 transition-all hover:shadow-xs">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Delivery Rate</span>
+            <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">{successRate}%</div>
+          <div className="text-[11px] text-muted-foreground">Confirmed delivery without bounce</div>
+        </div>
+      </div>
+
+      {/* Section Tabs */}
+      <div className="flex items-center gap-1 border-b border-border pb-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('dispatches')}
+          className={cn(
+            "px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer",
+            activeTab === 'dispatches'
+              ? "bg-primary text-primary-foreground shadow-2xs font-bold"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted"
+          )}
+        >
+          Dispatch Logs &amp; Deliveries ({dispatches.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('templates')}
+          className={cn(
+            "px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer",
+            activeTab === 'templates'
+              ? "bg-primary text-primary-foreground shadow-2xs font-bold"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted"
+          )}
+        >
+          Message Templates ({templates.length})
+        </button>
+      </div>
+
+      {/* DISPATCHES TAB */}
+      {activeTab === 'dispatches' && (
+        <div className="space-y-4">
+          {/* Controls Bar */}
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 rounded-xl border border-border bg-card shadow-2xs">
+            <div className="flex items-center gap-2 flex-1 max-w-md">
+              <div className="relative w-full">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Search recipient, subject, dispatch #..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="pl-9 bg-background border-border text-xs h-9 text-foreground"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Channel filter */}
+              <select
+                value={channelFilter}
+                onChange={(e) => setChannelFilter(e.target.value as any)}
+                className="bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary h-9"
+              >
+                <option value="ALL">All Channels</option>
+                <option value="EMAIL">Email</option>
+                <option value="WHATSAPP">WhatsApp</option>
+              </select>
+
+              {/* Status filter */}
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary h-9"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="QUEUED">Queued</option>
+                <option value="SENT">Sent</option>
+                <option value="DELIVERED">Delivered</option>
+                <option value="FAILED">Failed</option>
+              </select>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={fetchDispatches}
+                className="h-9 w-9 p-0 text-muted-foreground hover:text-foreground border-border"
+                title="Refresh Dispatches"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              </Button>
+
+              {/* View Mode Bar */}
+              <ViewModeBar
+                viewKey="communications_dispatches"
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                columns={DISPATCH_COLUMNS}
+                visibleColumns={visibleColumns}
+                onVisibleColumnsChange={setVisibleColumns}
+                totalCount={filteredDispatches.length}
+              />
+            </div>
+          </div>
+
+          {/* VIEW: TABLE MODE */}
+          {viewMode === 'table' && (
+            <div className="rounded-xl border border-border bg-card overflow-hidden shadow-2xs">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/50 text-muted-foreground uppercase text-[11px] font-bold tracking-wider border-b border-border">
+                    <tr>
+                      <th className="py-3 px-4 w-10">
+                        <Checkbox
+                          checked={
+                            filteredDispatches.length > 0 && selectedDispatchIds.size === filteredDispatches.length
+                              ? true
+                              : selectedDispatchIds.size > 0
+                              ? 'indeterminate'
+                              : false
+                          }
+                          onCheckedChange={toggleSelectAll}
+                          aria-label="Select all dispatches"
+                        />
+                      </th>
+                      {visibleColumns.includes('dispatch_number') && (
+                        <th className="py-3 px-4">Dispatch #</th>
+                      )}
+                      {visibleColumns.includes('channel') && (
+                        <th className="py-3 px-4">Channel</th>
+                      )}
+                      {visibleColumns.includes('recipient') && (
+                        <th className="py-3 px-4">Recipient</th>
+                      )}
+                      {visibleColumns.includes('subject') && (
+                        <th className="py-3 px-4">Subject / Body</th>
+                      )}
+                      {visibleColumns.includes('status') && (
+                        <th className="py-3 px-4">Status</th>
+                      )}
+                      {visibleColumns.includes('source_type') && (
+                        <th className="py-3 px-4">Source</th>
+                      )}
+                      {visibleColumns.includes('created_at') && (
+                        <th className="py-3 px-4">Timestamp</th>
+                      )}
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={9} className="py-12 text-center text-muted-foreground">
+                          <RefreshCw className="w-5 h-5 mx-auto animate-spin mb-2 text-primary" />
+                          Loading dispatches...
+                        </td>
+                      </tr>
+                    ) : filteredDispatches.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-12 text-center text-muted-foreground">
+                          No message dispatches found matching filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredDispatches.map((d) => {
+                        const isSelected = selectedDispatchIds.has(d.id);
+                        return (
+                        <tr
+                          key={d.id}
+                          className={cn(
+                            "hover:bg-muted/40 transition-colors group cursor-pointer text-foreground",
+                            isSelected && "bg-primary/5 dark:bg-primary/10"
+                          )}
+                          onClick={() => setSelectedDispatch(d)}
+                        >
+                          <td className="py-3 px-4 w-10" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={() => toggleSelectDispatch(d.id)}
+                              aria-label={`Select dispatch ${d.dispatch_number}`}
+                            />
+                          </td>
+                          {visibleColumns.includes('dispatch_number') && (
+                            <td className="py-3 px-4 font-mono font-semibold text-foreground">
+                              {d.dispatch_number}
+                            </td>
+                          )}
+                          {visibleColumns.includes('channel') && (
+                            <td className="py-3 px-4">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border",
+                                  d.channel === 'EMAIL'
+                                    ? "bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
+                                    : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
+                                )}
+                              >
+                                {d.channel === 'EMAIL' ? (
+                                  <Mail className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                                ) : (
+                                  <MessageSquare className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                )}
+                                {d.channel}
+                              </span>
+                            </td>
+                          )}
+                          {visibleColumns.includes('recipient') && (
+                            <td className="py-3 px-4">
+                              <div className="font-semibold text-foreground">
+                                {d.recipient_name || d.recipient}
+                              </div>
+                              {d.recipient_name && (
+                                <div className="text-[10px] text-muted-foreground font-mono">{d.recipient}</div>
+                              )}
+                            </td>
+                          )}
+                          {visibleColumns.includes('subject') && (
+                            <td className="py-3 px-4 max-w-xs truncate">
+                              <span className="font-medium text-foreground">
+                                {d.subject || '(Direct Message)'}
+                              </span>
+                              <div className="text-[11px] text-muted-foreground truncate font-mono">
+                                {d.body_rendered}
+                              </div>
+                            </td>
+                          )}
+                          {visibleColumns.includes('status') && (
+                            <td className="py-3 px-4">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] uppercase font-bold border",
+                                  d.status === 'DELIVERED'
+                                    ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
+                                    : d.status === 'SENT'
+                                    ? "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
+                                    : d.status === 'QUEUED'
+                                    ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900"
+                                    : "bg-destructive/10 text-destructive border-destructive/20"
+                                )}
+                              >
+                                {d.status}
+                              </span>
+                            </td>
+                          )}
+                          {visibleColumns.includes('source_type') && (
+                            <td className="py-3 px-4 text-muted-foreground text-[11px]">
+                              {d.source_type || 'MANUAL'}
+                            </td>
+                          )}
+                          {visibleColumns.includes('created_at') && (
+                            <td className="py-3 px-4 text-muted-foreground text-[11px] whitespace-nowrap">
+                              {new Date(d.created_at).toLocaleString([], {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </td>
+                          )}
+                          <td className="py-3 px-4 text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedDispatch(d);
+                              }}
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </Button>
+                          </td>
+                        </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW: KANBAN MODE (Layro Pro KanbanBoard) */}
+          {viewMode === 'kanban' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+                <span className="font-medium text-foreground">
+                  Communication dispatches lifecycle board • Click card to view details
+                </span>
+                <span className="font-mono text-[11px] font-semibold">{filteredDispatches.length} Dispatches</span>
+              </div>
+              <KanbanBoard
+                columns={commKanbanColumns}
+                addTaskLabel="New Message"
+                label="Communications Queue"
+                onAddTask={() => setIsComposing(true)}
+                onTaskClick={(task) => {
+                  const d = dispatches.find((x) => x.id === task.id);
+                  if (d) setSelectedDispatch(d);
+                }}
+              />
+            </div>
+          )}
+
+          {/* VIEW: ICON / GRID MODE */}
+          {viewMode === 'icon' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredDispatches.map((d) => (
+                <div
+                  key={d.id}
+                  onClick={() => setSelectedDispatch(d)}
+                  className="bg-card border border-border rounded-xl p-4 sm:p-5 hover:border-primary/50 cursor-pointer transition-all space-y-3 hover:shadow-md group shadow-2xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className={cn(
+                          "w-8 h-8 rounded-lg flex items-center justify-center border",
+                          d.channel === 'EMAIL'
+                            ? "bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-900"
+                            : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900"
+                        )}
+                      >
+                        {d.channel === 'EMAIL' ? (
+                          <Mail className="w-4 h-4" />
+                        ) : (
+                          <MessageSquare className="w-4 h-4" />
+                        )}
+                      </div>
+                      <div>
+                        <div className="text-xs font-mono font-semibold text-foreground">
+                          {d.dispatch_number}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">{d.channel}</div>
+                      </div>
+                    </div>
+
+                    <span
+                      className={cn(
+                        "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] uppercase font-bold border",
+                        d.status === 'DELIVERED'
+                          ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
+                          : d.status === 'SENT'
+                          ? "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
+                          : "bg-muted text-muted-foreground border-border"
+                      )}
+                    >
+                      {d.status}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-sm font-semibold text-foreground">
+                      {d.recipient_name || d.recipient}
+                    </div>
+                    <div className="text-xs text-muted-foreground font-mono truncate">{d.recipient}</div>
+                  </div>
+
+                  {d.subject && (
+                    <div className="text-xs text-primary font-medium truncate">
+                      Subject: {d.subject}
+                    </div>
+                  )}
+
+                  <div className="p-3 bg-muted/30 rounded-xl border border-border text-xs font-mono text-muted-foreground line-clamp-3 leading-relaxed">
+                    {d.body_rendered}
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-border">
+                    <span>
+                      {new Date(d.created_at).toLocaleString([], {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    <span className="text-muted-foreground flex items-center gap-1 group-hover:text-primary transition-colors font-medium">
+                      View details <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TEMPLATES TAB */}
+      {activeTab === 'templates' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between pb-2">
+            <div>
+              <h2 className="text-base font-bold text-foreground">System &amp; Custom Templates</h2>
+              <p className="text-xs text-muted-foreground">
+                Pre-configured message formats with dynamic merge variables.
+              </p>
+            </div>
+            <Button
+              onClick={() => setIsCreatingTemplate(true)}
+              className="btn-save text-xs h-8 gap-1.5 font-semibold shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Template
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {templates.map((tmpl) => (
+              <div
+                key={tmpl.id}
+                className="bg-card border border-border rounded-xl p-5 space-y-3 shadow-2xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold border",
+                      tmpl.channel === 'EMAIL'
+                        ? "bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
+                        : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
+                    )}
+                  >
+                    {tmpl.channel}
+                  </span>
+                  {tmpl.is_system && (
+                    <span className="px-2 py-0.5 rounded-full bg-muted border border-border text-[9px] font-bold text-muted-foreground uppercase">
+                      SYSTEM DEFAULT
+                    </span>
+                  )}
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">{tmpl.name}</h3>
+                  <div className="text-xs font-mono text-primary mt-0.5">{tmpl.template_key}</div>
+                </div>
+
+                {tmpl.subject && (
+                  <div className="text-xs text-muted-foreground">
+                    <span className="font-semibold text-foreground">Subject: </span>
+                    {tmpl.subject}
+                  </div>
+                )}
+
+                <div className="p-3 bg-muted/30 rounded-xl border border-border text-xs font-mono text-muted-foreground line-clamp-3">
+                  {tmpl.body_content}
+                </div>
+
+                {tmpl.variables && tmpl.variables.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {tmpl.variables.map((v) => (
+                      <span
+                        key={v}
+                        className="px-2 py-0.5 rounded-md bg-muted border border-border text-[10px] text-muted-foreground font-mono"
+                      >
+                        {`{{${v}}}`}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-border flex items-center justify-end">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      handleTemplateSelection(tmpl.template_key);
+                      setIsComposing(true);
+                    }}
+                    className="text-xs text-primary hover:text-primary hover:bg-primary/10 h-8 gap-1 font-semibold"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Use in Composer
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* DISPATCH DETAILS DRAWER / MODAL */}
+      {selectedDispatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-card border border-border rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-foreground">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border",
+                    selectedDispatch.channel === 'EMAIL'
+                      ? "bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
+                      : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
+                  )}
+                >
+                  {selectedDispatch.channel}
+                </span>
+                <h3 className="text-base font-bold text-foreground font-mono">
+                  {selectedDispatch.dispatch_number}
+                </h3>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedDispatch(null)}
+                className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+              >
+                ✕
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs bg-muted/30 p-4 rounded-xl border border-border">
+              <div>
+                <span className="text-muted-foreground block font-medium">Recipient:</span>
+                <span className="text-foreground font-semibold">
+                  {selectedDispatch.recipient_name
+                    ? `${selectedDispatch.recipient_name} (${selectedDispatch.recipient})`
+                    : selectedDispatch.recipient}
+                </span>
+              </div>
+              <div>
+                <span className="text-muted-foreground block font-medium">Status:</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{selectedDispatch.status}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground block font-medium">Dispatched At:</span>
+                <span className="text-foreground">
+                  {new Date(selectedDispatch.created_at).toLocaleString()}
+                </span>
+              </div>
+              <div>
+                <span className="text-muted-foreground block font-medium">Source:</span>
+                <span className="text-foreground font-mono">
+                  {selectedDispatch.source_type || 'MANUAL'}
+                </span>
+              </div>
+              {selectedDispatch.idempotency_key && (
+                <div className="col-span-2">
+                  <span className="text-muted-foreground block font-medium">Idempotency Key:</span>
+                  <span className="text-primary font-mono text-[11px]">
+                    {selectedDispatch.idempotency_key}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {selectedDispatch.subject && (
+              <div className="text-xs">
+                <span className="text-muted-foreground font-semibold block mb-1">Subject:</span>
+                <div className="p-2.5 bg-muted/30 rounded-lg border border-border text-foreground font-medium">
+                  {selectedDispatch.subject}
+                </div>
+              </div>
+            )}
+
+            <div className="text-xs">
+              <span className="text-muted-foreground font-semibold block mb-1">Rendered Message Body:</span>
+              <div className="p-4 bg-muted/30 rounded-xl border border-border text-foreground font-mono whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
+                {selectedDispatch.body_rendered}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedDispatch(null)}
+                className="border-border text-foreground"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Floating Bulk Action Bar */}
+      <BulkActionBar
+        selectedCount={selectedDispatchIds.size}
+        entityLabel="dispatches"
+        onClearSelection={() => setSelectedDispatchIds(new Set())}
+      >
+        <BulkActionButton
+          variant="default"
+          icon={<Download className="h-3.5 w-3.5" />}
+          onClick={handleBulkExportCSV}
+        >
+          Export CSV
+        </BulkActionButton>
+      </BulkActionBar>
+    </div>
+  );
+}

@@ -1,0 +1,421 @@
+import express from 'express';
+import { requirePermission } from '../middleware/auth.js';
+import { recordAudit } from '../middleware/audit.js';
+import { lookupPincode } from '../services/pincodeService.js';
+
+export function createCustomersRouter(db, authenticate) {
+  const router = express.Router();
+
+  // GET /api/v1/customers/pincode/:pincode (Must precede /:id)
+  router.get('/pincode/:pincode', authenticate, async (req, res) => {
+    const { pincode } = req.params;
+    const cleanPin = String(pincode || '').replace(/[^0-9]/g, '');
+    if (cleanPin.length !== 6) {
+      return res.status(400).json({
+        error: { code: 'INVALID_PINCODE', message: 'Pincode must be exactly 6 numeric digits.' },
+      });
+    }
+    const result = lookupPincode(cleanPin);
+    if (!result) {
+      return res.status(200).json({
+        success: true,
+        data: { pincode: cleanPin, city: '', state: '' },
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      data: {
+        pincode: cleanPin,
+        ...result,
+      },
+    });
+  });
+
+  // GET /api/v1/customers
+  router.get('/', authenticate, requirePermission('customers:view'), async (req, res) => {
+    const { search, type, status = 'ACTIVE', limit = 50, offset = 0 } = req.query;
+    const companyId = req.company.id;
+
+    try {
+      let query = `
+        SELECT id, customer_code, display_name, legal_name, phone, email,
+               billing_address, shipping_address, customer_type, gstin, gst_registration_status, status,
+               billing_address_line1, billing_address_line2, billing_address_line3, billing_address_line4, billing_address_line5,
+               billing_pincode, billing_city, billing_state,
+               shipping_address_line1, shipping_address_line2, shipping_address_line3, shipping_address_line4, shipping_address_line5,
+               shipping_pincode, shipping_city, shipping_state,
+               notes, created_at, updated_at
+        FROM customers
+        WHERE company_id = $1
+      `;
+      const params = [companyId];
+      let paramIndex = 2;
+
+      if (status && status !== 'ALL') {
+        query += ` AND status = $${paramIndex++}`;
+        params.push(status);
+      }
+
+      if (type) {
+        query += ` AND customer_type = $${paramIndex++}`;
+        params.push(type);
+      }
+
+      if (search) {
+        query += ` AND (lower(display_name) LIKE $${paramIndex} OR phone LIKE $${paramIndex} OR customer_code LIKE $${paramIndex})`;
+        params.push(`%${search.trim().toLowerCase()}%`);
+        paramIndex++;
+      }
+
+      query += ` ORDER BY created_at DESC LIMIT $${paramIndex++} OFFSET $${paramIndex++};`;
+      params.push(parseInt(limit, 10), parseInt(offset, 10));
+
+      const result = await db.query(query, params);
+      const countRes = await db.query(`SELECT COUNT(*) AS total FROM customers WHERE company_id = $1;`, [companyId]);
+
+      return res.status(200).json({
+        data: result.rows,
+        pagination: {
+          total: parseInt(countRes.rows[0].total, 10),
+          limit: parseInt(limit, 10),
+          offset: parseInt(offset, 10),
+        },
+      });
+    } catch (err) {
+      console.error('[CustomersRoute] List error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to list customers.' } });
+    }
+  });
+
+  // GET /api/v1/customers/:id
+  router.get('/:id', authenticate, requirePermission('customers:view'), async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT * FROM customers WHERE id = $1 AND company_id = $2;`,
+        [req.params.id, req.company.id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Customer not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch customer.' } });
+    }
+  });
+
+  const formatAddressHelper = (l1, l2, l3, l4, l5, city, state, pin) => {
+    const parts = [l1, l2, l3, l4, l5].map((s) => s && String(s).trim()).filter(Boolean);
+    const cityStatePin = [city && String(city).trim(), state && String(state).trim(), pin && String(pin).trim() ? `- ${String(pin).trim()}` : '']
+      .filter(Boolean)
+      .join(' ');
+    if (cityStatePin) parts.push(cityStatePin);
+    return parts.join(', ');
+  };
+
+  // POST /api/v1/customers
+  router.post('/', authenticate, requirePermission('customers:manage'), async (req, res) => {
+    const {
+      displayName,
+      legalName,
+      customerCode,
+      phone,
+      email,
+      billingAddress,
+      shippingAddress,
+      billingAddressLine1,
+      billingAddressLine2,
+      billingAddressLine3,
+      billingAddressLine4,
+      billingAddressLine5,
+      billingPincode,
+      billingCity,
+      billingState,
+      shippingAddressLine1,
+      shippingAddressLine2,
+      shippingAddressLine3,
+      shippingAddressLine4,
+      shippingAddressLine5,
+      shippingPincode,
+      shippingCity,
+      shippingState,
+      customerType = 'RETAIL',
+      gstin,
+      notes,
+    } = req.body || {};
+
+    if (!displayName || displayName.trim().length < 2) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Customer display name must be at least 2 characters.' },
+      });
+    }
+
+    // Phone normalization (remove spaces, symbols)
+    let normalizedPhone = phone ? phone.replace(/[^0-9+]/g, '') : null;
+    if (normalizedPhone && /^0+$/.test(normalizedPhone)) {
+      return res.status(400).json({
+        error: { code: 'INVALID_PHONE', message: 'Phone number cannot be all zeros.' },
+      });
+    }
+
+    const companyId = req.company.id;
+
+    const computedBilling = formatAddressHelper(
+      billingAddressLine1, billingAddressLine2, billingAddressLine3, billingAddressLine4, billingAddressLine5,
+      billingCity, billingState, billingPincode
+    );
+    const effectiveBilling = billingAddress || computedBilling || null;
+
+    const computedShipping = formatAddressHelper(
+      shippingAddressLine1, shippingAddressLine2, shippingAddressLine3, shippingAddressLine4, shippingAddressLine5,
+      shippingCity, shippingState, shippingPincode
+    );
+    const effectiveShipping = shippingAddress || computedShipping || effectiveBilling || null;
+
+    try {
+      const result = await db.query(
+        `INSERT INTO customers (
+          company_id, customer_code, display_name, legal_name, phone, email,
+          billing_address, shipping_address, customer_type, gstin, notes, created_by, updated_at,
+          billing_address_line1, billing_address_line2, billing_address_line3, billing_address_line4, billing_address_line5,
+          billing_pincode, billing_city, billing_state,
+          shipping_address_line1, shipping_address_line2, shipping_address_line3, shipping_address_line4, shipping_address_line5,
+          shipping_pincode, shipping_city, shipping_state
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6,
+          $7, $8, $9, $10, $11, $12, now(),
+          $13, $14, $15, $16, $17,
+          $18, $19, $20,
+          $21, $22, $23, $24, $25,
+          $26, $27, $28
+        )
+        RETURNING *;`,
+        [
+          companyId,
+          customerCode ? customerCode.trim() : null,
+          displayName.trim(),
+          legalName ? legalName.trim() : null,
+          normalizedPhone,
+          email ? email.trim().toLowerCase() : null,
+          effectiveBilling,
+          effectiveShipping,
+          customerType,
+          gstin ? gstin.trim().toUpperCase() : null,
+          notes || null,
+          req.user.id,
+          billingAddressLine1 || null,
+          billingAddressLine2 || null,
+          billingAddressLine3 || null,
+          billingAddressLine4 || null,
+          billingAddressLine5 || null,
+          billingPincode || null,
+          billingCity || null,
+          billingState || null,
+          shippingAddressLine1 || null,
+          shippingAddressLine2 || null,
+          shippingAddressLine3 || null,
+          shippingAddressLine4 || null,
+          shippingAddressLine5 || null,
+          shippingPincode || null,
+          shippingCity || null,
+          shippingState || null,
+        ]
+      );
+
+      const customer = result.rows[0];
+
+      await recordAudit(db, {
+        companyId,
+        actorUserId: req.user.id,
+        action: 'CUSTOMER_CREATE',
+        targetType: 'customer',
+        targetId: customer.id,
+        details: { displayName: customer.display_name, phone: customer.phone },
+        ipAddress: req.ip,
+      });
+
+      return res.status(201).json({ data: customer });
+    } catch (err) {
+      console.error('[CustomersRoute] Create error:', err);
+      if (err.message && err.message.includes('unique')) {
+        return res.status(409).json({
+          error: { code: 'DUPLICATE_CODE', message: 'A customer with this code already exists in your company.' },
+        });
+      }
+      return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create customer.' } });
+    }
+  });
+
+  // PATCH /api/v1/customers/:id
+  router.patch('/:id', authenticate, requirePermission('customers:manage'), async (req, res) => {
+    const {
+      displayName,
+      legalName,
+      customerCode,
+      phone,
+      email,
+      billingAddress,
+      shippingAddress,
+      billingAddressLine1,
+      billingAddressLine2,
+      billingAddressLine3,
+      billingAddressLine4,
+      billingAddressLine5,
+      billingPincode,
+      billingCity,
+      billingState,
+      shippingAddressLine1,
+      shippingAddressLine2,
+      shippingAddressLine3,
+      shippingAddressLine4,
+      shippingAddressLine5,
+      shippingPincode,
+      shippingCity,
+      shippingState,
+      customerType,
+      gstin,
+      notes,
+    } = req.body || {};
+
+    let normalizedPhone = phone ? phone.replace(/[^0-9+]/g, '') : undefined;
+
+    const computedBilling = formatAddressHelper(
+      billingAddressLine1, billingAddressLine2, billingAddressLine3, billingAddressLine4, billingAddressLine5,
+      billingCity, billingState, billingPincode
+    );
+    const effectiveBilling = billingAddress || (computedBilling || undefined);
+
+    const computedShipping = formatAddressHelper(
+      shippingAddressLine1, shippingAddressLine2, shippingAddressLine3, shippingAddressLine4, shippingAddressLine5,
+      shippingCity, shippingState, shippingPincode
+    );
+    const effectiveShipping = shippingAddress || (computedShipping || undefined);
+
+    try {
+      const result = await db.query(
+        `UPDATE customers
+         SET display_name = COALESCE($1, display_name),
+             legal_name = COALESCE($2, legal_name),
+             customer_code = COALESCE($3, customer_code),
+             phone = COALESCE($4, phone),
+             email = COALESCE($5, email),
+             billing_address = COALESCE($6, billing_address),
+             shipping_address = COALESCE($7, shipping_address),
+             customer_type = COALESCE($8, customer_type),
+             gstin = COALESCE($9, gstin),
+             notes = COALESCE($10, notes),
+             billing_address_line1 = COALESCE($11, billing_address_line1),
+             billing_address_line2 = COALESCE($12, billing_address_line2),
+             billing_address_line3 = COALESCE($13, billing_address_line3),
+             billing_address_line4 = COALESCE($14, billing_address_line4),
+             billing_address_line5 = COALESCE($15, billing_address_line5),
+             billing_pincode = COALESCE($16, billing_pincode),
+             billing_city = COALESCE($17, billing_city),
+             billing_state = COALESCE($18, billing_state),
+             shipping_address_line1 = COALESCE($19, shipping_address_line1),
+             shipping_address_line2 = COALESCE($20, shipping_address_line2),
+             shipping_address_line3 = COALESCE($21, shipping_address_line3),
+             shipping_address_line4 = COALESCE($22, shipping_address_line4),
+             shipping_address_line5 = COALESCE($23, shipping_address_line5),
+             shipping_pincode = COALESCE($24, shipping_pincode),
+             shipping_city = COALESCE($25, shipping_city),
+             shipping_state = COALESCE($26, shipping_state),
+             updated_at = now()
+         WHERE id = $27 AND company_id = $28
+         RETURNING *;`,
+        [
+          displayName ? displayName.trim() : null,
+          legalName ? legalName.trim() : null,
+          customerCode ? customerCode.trim() : null,
+          normalizedPhone,
+          email ? email.trim().toLowerCase() : null,
+          effectiveBilling,
+          effectiveShipping,
+          customerType,
+          gstin ? gstin.trim().toUpperCase() : null,
+          notes,
+          billingAddressLine1,
+          billingAddressLine2,
+          billingAddressLine3,
+          billingAddressLine4,
+          billingAddressLine5,
+          billingPincode,
+          billingCity,
+          billingState,
+          shippingAddressLine1,
+          shippingAddressLine2,
+          shippingAddressLine3,
+          shippingAddressLine4,
+          shippingAddressLine5,
+          shippingPincode,
+          shippingCity,
+          shippingState,
+          req.params.id,
+          req.company.id,
+        ]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Customer not found.' } });
+      }
+
+      await recordAudit(db, {
+        companyId: req.company.id,
+        actorUserId: req.user.id,
+        action: 'CUSTOMER_UPDATE',
+        targetType: 'customer',
+        targetId: req.params.id,
+        ipAddress: req.ip,
+      });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update customer.' } });
+    }
+  });
+
+  // DELETE or POST /api/v1/customers/:id/archive
+  const handleArchive = async (req, res) => {
+    try {
+      const result = await db.query(
+        `UPDATE customers SET status = 'ARCHIVED', updated_at = now() WHERE id = $1 AND company_id = $2 RETURNING id, status;`,
+        [req.params.id, req.company.id]
+      );
+      if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
+      await recordAudit(db, {
+        companyId: req.company.id,
+        actorUserId: req.user.id,
+        action: 'CUSTOMER_ARCHIVE',
+        targetType: 'customer',
+        targetId: req.params.id,
+        ipAddress: req.ip,
+      });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (e) {
+      return res.status(500).json({ error: { code: 'ARCHIVE_ERROR' } });
+    }
+  };
+
+  router.post('/:id/archive', authenticate, requirePermission('customers:manage'), handleArchive);
+  router.delete('/:id', authenticate, requirePermission('customers:manage'), handleArchive);
+
+  // POST /api/v1/customers/:id/restore
+  router.post('/:id/restore', authenticate, requirePermission('customers:manage'), async (req, res) => {
+    try {
+      const result = await db.query(
+        `UPDATE customers SET status = 'ACTIVE', updated_at = now() WHERE id = $1 AND company_id = $2 RETURNING id, status;`,
+        [req.params.id, req.company.id]
+      );
+      if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (e) {
+      return res.status(500).json({ error: { code: 'RESTORE_ERROR' } });
+    }
+  });
+
+  return router;
+}

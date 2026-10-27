@@ -1,0 +1,1527 @@
+import React, { useState, useEffect } from 'react';
+import {
+  FileSpreadsheet,
+  Plus,
+  Search,
+  Filter,
+  RefreshCw,
+  CheckCircle2,
+  Clock,
+  ArrowRight,
+  ChevronRight,
+  Eye,
+  Printer,
+  ArrowLeft,
+  Trash2,
+  Building2,
+  User,
+  Check,
+  X,
+  AlertCircle,
+  Calendar,
+  DollarSign,
+  Layers,
+  Send,
+  Receipt,
+  FileCheck,
+  Tag,
+  AlertTriangle,
+  Settings,
+  Download,
+  CheckCircle,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { exportToCSV, cn } from '@/lib/utils';
+import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
+import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
+import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+
+export interface QuotationItem {
+  id: string;
+  productId?: string;
+  productName: string;
+  description?: string;
+  hsnSac?: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  taxPercent: number;
+  discountPercent: number;
+  total: number;
+}
+
+export interface Quotation {
+  id: string;
+  quotation_number: string;
+  customer_id?: string;
+  customer_name: string;
+  place_of_supply: string;
+  issue_date: string;
+  expiry_date: string;
+  status: 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'CONVERTED';
+  subtotal: number | string;
+  tax_total: number | string;
+  discount_total: number | string;
+  grand_total: number | string;
+  round_off: number | string;
+  items: QuotationItem[] | string;
+  notes?: string;
+  terms_conditions?: string;
+  converted_invoice_id?: string;
+  converted_invoice_number?: string;
+  created_at: string;
+}
+
+interface QuotationsViewProps {
+  token: string;
+  companyId: string;
+  companyName?: string;
+  baseCurrency?: string;
+  roles?: string[];
+  permissions?: string[];
+  initialCreate?: boolean;
+  onNavigateToInvoice?: (invoiceId?: string) => void;
+}
+
+const QUOTATION_COLUMNS: ColumnDefinition[] = [
+  { key: 'quotation_number', label: 'Quotation #', required: true, defaultVisible: true },
+  { key: 'customer_name', label: 'Prospective Customer', required: true, defaultVisible: true },
+  { key: 'place_of_supply', label: 'Place of Supply', defaultVisible: true },
+  { key: 'issue_date', label: 'Date', defaultVisible: true },
+  { key: 'expiry_date', label: 'Valid Until', defaultVisible: true },
+  { key: 'subtotal', label: 'Taxable (₹)', defaultVisible: true },
+  { key: 'tax_total', label: 'GST (₹)', defaultVisible: true },
+  { key: 'grand_total', label: 'Grand Total (₹)', defaultVisible: true },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
+];
+
+const GST_PLACES_OF_SUPPLY = [
+  '33-Tamil Nadu',
+  '29-Karnataka',
+  '27-Maharashtra',
+  '32-Kerala',
+  '36-Telangana',
+  '37-Andhra Pradesh',
+  '07-Delhi',
+  '24-Gujarat',
+  '08-Rajasthan',
+  '09-Uttar Pradesh',
+  '19-West Bengal',
+];
+
+export function QuotationsView({
+  token,
+  companyId,
+  companyName = 'AK Enterprises',
+  baseCurrency = '₹',
+  roles = [],
+  permissions = [],
+  initialCreate = false,
+  onNavigateToInvoice,
+}: QuotationsViewProps) {
+  const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
+  const [quotations, setQuotations] = useState<Quotation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+
+  // Full-page Create Mode (NO POPUPS)
+  const [isCreating, setIsCreating] = useState(initialCreate);
+  const [selectedQuotation, setSelectedQuotation] = useState<Quotation | null>(null);
+  const [convertingId, setConvertingId] = useState<string | null>(null);
+  const [conversionSuccess, setConversionSuccess] = useState<{ quotationNumber: string; invoiceNumber: string } | null>(null);
+
+  // View Mode: table | kanban | icon
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try {
+      return (localStorage.getItem('view_mode_quotations') as ViewMode) || 'table';
+    } catch {
+      return 'table';
+    }
+  });
+
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('view_cols_quotations');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return QUOTATION_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key);
+  });
+
+  const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
+
+  // Master lists for creation flow
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [loadingMasters, setLoadingMasters] = useState(false);
+
+  // New quotation form state
+  const [selectedCustomer, setSelectedCustomer] = useState<any>(null);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [placeOfSupply, setPlaceOfSupply] = useState('33-Tamil Nadu');
+  const [expiryDays, setExpiryDays] = useState(15);
+  const [notes, setNotes] = useState('This quotation is valid for 15 days from issue date. Prices are inclusive of packaging.');
+  const [terms, setTerms] = useState('1. 50% advance upon order confirmation.\n2. Delivery within 7 business days.');
+  const [extraDiscount, setExtraDiscount] = useState<number>(0);
+  const [bulkDiscount, setBulkDiscount] = useState<number | ''>('');
+  const [items, setItems] = useState<QuotationItem[]>([]);
+  const [productSearch, setProductSearch] = useState('');
+  const [savingQuotation, setSavingQuotation] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const fetchQuotations = async () => {
+    setLoading(true);
+    try {
+      let url = `/api/v1/quotations?status=${statusFilter}`;
+      if (search.trim()) {
+        url += `&search=${encodeURIComponent(search.trim())}`;
+      }
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setQuotations(data.data || []);
+      }
+    } catch (err) {
+      console.error('Error fetching quotations:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const displayedQuotations = React.useMemo(() => {
+    return quotations.filter((quo) => evaluateRecordAgainstCriteria(quo, activeSavedView?.criteria, 'QUOTATIONS'));
+  }, [quotations, activeSavedView]);
+
+  // Multi-select & Bulk operations
+  const [selectedQuotationIds, setSelectedQuotationIds] = useState<Set<string>>(new Set());
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  useEffect(() => {
+    setSelectedQuotationIds(new Set());
+  }, [activeSavedView]);
+
+  const toggleSelectQuotation = (id: string) => {
+    setSelectedQuotationIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedQuotationIds.size === displayedQuotations.length && displayedQuotations.length > 0) {
+      setSelectedQuotationIds(new Set());
+    } else {
+      setSelectedQuotationIds(new Set(displayedQuotations.map((q) => q.id)));
+    }
+  };
+
+  const handleBulkStatusChange = async (newStatus: 'SENT' | 'ACCEPTED' | 'REJECTED') => {
+    if (selectedQuotationIds.size === 0) return;
+    const ids = Array.from(selectedQuotationIds);
+    setBulkProcessing(true);
+    try {
+      await Promise.all(
+        ids.map((id) =>
+          fetch(`/api/v1/quotations/${id}/status`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ status: newStatus }),
+          })
+        )
+      );
+      notifySuccess(`Updated ${ids.length} quotations to ${newStatus}.`);
+      setSelectedQuotationIds(new Set());
+      fetchQuotations();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk status update failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    if (selectedQuotationIds.size === 0) return;
+    const selected = displayedQuotations.filter((q) => selectedQuotationIds.has(q.id));
+    const rows = selected.map((q) => ({
+      'Quotation #': q.quotation_number,
+      Customer: q.customer_name,
+      'Issue Date': q.issue_date,
+      'Valid Until': q.expiry_date || '',
+      Taxable: q.subtotal,
+      GST: q.tax_total,
+      Total: q.grand_total,
+      Status: q.status,
+    }));
+    exportToCSV(`quotations_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    notifySuccess(`Exported ${selected.length} quotations to CSV.`);
+  };
+
+  const quotationsKanbanColumns: KanbanColumn[] = React.useMemo(() => {
+    const draftTasks: KanbanTask[] = [];
+    const sentTasks: KanbanTask[] = [];
+    const acceptedTasks: KanbanTask[] = [];
+    const convertedTasks: KanbanTask[] = [];
+
+    displayedQuotations.forEach((quo) => {
+      const task: KanbanTask = {
+        id: quo.id,
+        title: quo.quotation_number,
+        note: `${quo.customer_name} • ₹${Number(quo.grand_total).toLocaleString('en-IN')}`,
+        priority:
+          quo.status === 'CONVERTED'
+            ? 'low'
+            : quo.status === 'ACCEPTED'
+            ? 'normal'
+            : quo.status === 'SENT'
+            ? 'high'
+            : 'normal',
+        category: quo.status,
+        icon: 'docs',
+        due: new Date(quo.issue_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        metadata: {
+          quotation: quo,
+        },
+      };
+
+      if (quo.status === 'SENT') sentTasks.push(task);
+      else if (quo.status === 'ACCEPTED') acceptedTasks.push(task);
+      else if (quo.status === 'CONVERTED') convertedTasks.push(task);
+      else draftTasks.push(task);
+    });
+
+    return [
+      {
+        id: 'DRAFT',
+        name: 'Draft Proposals',
+        accent: 'slate',
+        tasks: draftTasks,
+      },
+      {
+        id: 'SENT',
+        name: 'Sent to Customer',
+        accent: 'blue',
+        tasks: sentTasks,
+      },
+      {
+        id: 'ACCEPTED',
+        name: 'Accepted Quotes',
+        accent: 'emerald',
+        tasks: acceptedTasks,
+      },
+      {
+        id: 'CONVERTED',
+        name: 'Converted to Invoice',
+        accent: 'violet',
+        tasks: convertedTasks,
+      },
+    ];
+  }, [quotations]);
+
+  useEffect(() => {
+    fetchQuotations();
+  }, [token, statusFilter]);
+
+  // Load masters when entering creation mode
+  useEffect(() => {
+    if (!isCreating) return;
+    async function loadMasters() {
+      setLoadingMasters(true);
+      try {
+        const headers = { Authorization: `Bearer ${token}` };
+        const [custRes, prodRes] = await Promise.all([
+          fetch('/api/v1/customers', { headers }),
+          fetch('/api/v1/products', { headers }),
+        ]);
+
+        if (custRes.ok) {
+          const custData = await custRes.json();
+          setCustomers(custData.data || []);
+          if (custData.data && custData.data.length > 0) {
+            setSelectedCustomer(custData.data[0]);
+          }
+        }
+        if (prodRes.ok) {
+          const prodData = await prodRes.json();
+          setProducts(prodData.data || []);
+          if (prodData.data && prodData.data.length > 0) {
+            const first = prodData.data[0];
+            setItems([
+              {
+                id: 'q-item-1',
+                productId: first.id,
+                productName: first.product_name || first.name,
+                description: first.description || '',
+                hsnSac: first.hsn_code || '1904',
+                quantity: 10,
+                unit: first.unit_of_measure || 'BOX',
+                unitPrice: Number(first.selling_price || 95),
+                taxPercent: Number(first.tax_rate || 5),
+                discountPercent: 0,
+                total: 10 * Number(first.selling_price || 95),
+              },
+            ]);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load masters for quotation:', err);
+      } finally {
+        setLoadingMasters(false);
+      }
+    }
+    loadMasters();
+  }, [isCreating, token]);
+
+  const handleViewModeChange = (mode: ViewMode) => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem('view_mode_quotations', mode);
+    } catch {}
+  };
+
+  const handleColumnsChange = (cols: string[]) => {
+    setVisibleColumns(cols);
+    try {
+      localStorage.setItem('view_cols_quotations', JSON.stringify(cols));
+    } catch {}
+  };
+
+  // Recalculate line total
+  const updateItem = (index: number, updates: Partial<QuotationItem>) => {
+    setItems((prev) => {
+      const copy = [...prev];
+      const item = { ...copy[index], ...updates };
+      const sub = item.quantity * item.unitPrice;
+      const disc = sub * (item.discountPercent / 100);
+      item.total = Math.max(0, sub - disc);
+      copy[index] = item;
+      return copy;
+    });
+  };
+
+  const handleBulkDiscountChange = (valStr: string) => {
+    if (valStr === '') {
+      setBulkDiscount('');
+      return;
+    }
+    const val = Math.min(100, Math.max(0, parseFloat(valStr) || 0));
+    setBulkDiscount(val);
+    setItems((prev) =>
+      prev.map((it) => {
+        const sub = it.quantity * it.unitPrice;
+        const disc = sub * (val / 100);
+        return {
+          ...it,
+          discountPercent: val,
+          total: Math.max(0, sub - disc),
+        };
+      })
+    );
+  };
+
+  const applyBulkDiscountToAll = (valToApply: number | '') => {
+    const val = valToApply === '' ? 0 : Math.min(100, Math.max(0, Number(valToApply) || 0));
+    setItems((prev) =>
+      prev.map((it) => {
+        const sub = it.quantity * it.unitPrice;
+        const disc = sub * (val / 100);
+        return {
+          ...it,
+          discountPercent: val,
+          total: Math.max(0, sub - disc),
+        };
+      })
+    );
+  };
+
+  const addItemFromProduct = (prod: any) => {
+    const unitPrice = Number(prod.selling_price || 0);
+    const initialDiscount = bulkDiscount !== '' && Number(bulkDiscount) > 0 ? Number(bulkDiscount) : 0;
+    const sub = 5 * unitPrice;
+    const disc = sub * (initialDiscount / 100);
+    const newItem: QuotationItem = {
+      id: `q-item-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      productId: prod.id,
+      productName: prod.product_name || prod.name,
+      description: prod.description || '',
+      hsnSac: prod.hsn_code || '1904',
+      quantity: 5,
+      unit: prod.unit_of_measure || 'BOX',
+      unitPrice,
+      taxPercent: Number(prod.tax_rate || 5),
+      discountPercent: initialDiscount,
+      total: Math.max(0, sub - disc),
+    };
+    setItems((prev) => [...prev, newItem]);
+    setProductSearch('');
+  };
+
+  const removeItem = (index: number) => {
+    setItems((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  // Live tax totals
+  const isInterState = !placeOfSupply.startsWith('33');
+  const taxableAmount = items.reduce((sum, it) => sum + it.total, 0);
+  const taxTotal = items.reduce((sum, it) => sum + (it.total * (it.taxPercent / 100)), 0);
+  const rawTotal = Math.max(0, taxableAmount + taxTotal - Number(extraDiscount || 0));
+  const roundedGrandTotal = Math.round(rawTotal);
+  const roundOffAmount = Number((roundedGrandTotal - rawTotal).toFixed(2));
+
+  // Save quotation
+  const handleSaveQuotation = async (status: 'DRAFT' | 'SENT') => {
+    if (!selectedCustomer) {
+      const msg = 'Please select a customer for this quotation.';
+      setErrorMessage(msg);
+      notifyError(msg);
+      return;
+    }
+    if (items.length === 0) {
+      const msg = 'Please add at least one line item to the quotation.';
+      setErrorMessage(msg);
+      notifyError(msg);
+      return;
+    }
+
+    setSavingQuotation(true);
+    setErrorMessage(null);
+
+    const payload = {
+      customerName: selectedCustomer.display_name || selectedCustomer.name,
+      customerId: selectedCustomer.id,
+      placeOfSupply,
+      expiryDays,
+      status,
+      items,
+      notes,
+      termsConditions: terms,
+      extraDiscount: Number(extraDiscount || 0),
+      roundOff: true,
+    };
+
+    try {
+      const res = await fetch('/api/v1/quotations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || 'Failed to save quotation');
+      }
+
+      setIsCreating(false);
+      const quoteNum = data.data?.quotation_number || '';
+      const msg = quoteNum ? `Quotation ${quoteNum} saved successfully!` : 'Quotation saved successfully!';
+      setSuccessMessage(msg);
+      notifySuccess(msg);
+      setTimeout(() => setSuccessMessage(null), 3500);
+      fetchQuotations();
+    } catch (err: any) {
+      const msg = err.message || 'An error occurred while creating quotation.';
+      setErrorMessage(msg);
+      notifyError(msg);
+    } finally {
+      setSavingQuotation(false);
+    }
+  };
+
+  // 1-Click Convert to Invoice
+  const handleConvertToInvoice = async (quotationId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setConvertingId(quotationId);
+    try {
+      const res = await fetch(`/api/v1/quotations/${quotationId}/convert`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = data.error?.message || 'Failed to convert quotation';
+        setErrorMessage(msg);
+        notifyError(msg);
+        return;
+      }
+
+      const { quotation, invoice } = data.data;
+      setConversionSuccess({
+        quotationNumber: quotation.quotation_number,
+        invoiceNumber: invoice.invoice_number,
+      });
+      notifySuccess(`Quotation ${quotation.quotation_number} converted to Tax Invoice ${invoice.invoice_number}!`);
+
+      // Refresh list
+      fetchQuotations();
+    } catch (err: any) {
+      const msg = err.message || 'Network error while converting quotation to invoice.';
+      setErrorMessage(msg);
+      notifyError(msg);
+    } finally {
+      setConvertingId(null);
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'DRAFT':
+        return <Badge tone="outline" className="text-slate-600 bg-slate-50 dark:bg-muted font-mono text-[11px]">DRAFT</Badge>;
+      case 'SENT':
+        return <Badge className="bg-blue-600 text-white font-mono text-[11px]">SENT</Badge>;
+      case 'ACCEPTED':
+        return <Badge className="bg-emerald-600 text-white font-mono text-[11px]">ACCEPTED</Badge>;
+      case 'REJECTED':
+        return <Badge className="bg-rose-600 text-white font-mono text-[11px]">REJECTED</Badge>;
+      case 'EXPIRED':
+        return <Badge className="bg-amber-600 text-white font-mono text-[11px]">EXPIRED</Badge>;
+      case 'CONVERTED':
+        return <Badge className="bg-purple-600 text-white font-mono text-[11px]">CONVERTED TO INVOICE</Badge>;
+      default:
+        return <Badge tone="outline">{status}</Badge>;
+    }
+  };
+
+  // ==========================================
+  // FULL-PAGE CREATOR (NO POPUPS)
+  // ==========================================
+  if (isCreating) {
+    return (
+      <div className="space-y-6 pb-20 animate-in fade-in duration-200">
+        {/* Header Bar */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsCreating(false)}
+              className="h-9 w-9 p-0 rounded-lg"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+            <div>
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+                <h1 className="text-xl font-bold tracking-tight text-foreground">
+                  New Sales Quotation
+                </h1>
+                <Badge tone="outline" className="bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 font-mono text-xs">
+                  Estimate / Proposal
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Generate a formal customer quotation with place of supply, GST breakdown, and 1-click invoice conversion.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => handleSaveQuotation('DRAFT')}
+              disabled={savingQuotation || items.length === 0 || !selectedCustomer}
+              className="h-9 text-xs gap-1.5"
+            >
+              <Clock className="h-3.5 w-3.5" /> Save as Draft
+            </Button>
+            <Button
+              onClick={() => handleSaveQuotation('SENT')}
+              disabled={savingQuotation || items.length === 0 || !selectedCustomer}
+              className="btn-save h-9 text-xs font-semibold gap-1.5 cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5" /> Send Quotation
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setIsCreating(false)}
+              className="h-9 text-xs"
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+
+        {errorMessage && (
+          <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg flex items-center gap-2 text-rose-700 dark:text-rose-400 text-xs">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        {/* 1. Header Details Card */}
+        <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+          <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+            <Building2 className="h-3.5 w-3.5 text-indigo-600" /> Prospective Client & Tax Facts
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Customer selector */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Customer / Organization *</label>
+              <select
+                className="w-full text-xs h-9 rounded-md border border-input bg-background px-3 py-1 font-medium focus:outline-hidden focus:ring-1 focus:ring-ring"
+                value={selectedCustomer?.id || ''}
+                onChange={(e) => {
+                  const c = customers.find((cust) => cust.id === e.target.value);
+                  setSelectedCustomer(c);
+                  if (c?.state_region) {
+                    const match = GST_PLACES_OF_SUPPLY.find((p) => p.toLowerCase().includes(c.state_region.toLowerCase()));
+                    if (match) setPlaceOfSupply(match);
+                  }
+                }}
+              >
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.display_name} {c.phone ? `(${c.phone})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Place of Supply */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Place of Supply (GST Determination) *</label>
+              <select
+                className="w-full text-xs h-9 rounded-md border border-input bg-background px-3 py-1 font-medium focus:outline-hidden focus:ring-1 focus:ring-ring"
+                value={placeOfSupply}
+                onChange={(e) => setPlaceOfSupply(e.target.value)}
+              >
+                {GST_PLACES_OF_SUPPLY.map((pos) => (
+                  <option key={pos} value={pos}>
+                    {pos} {pos.startsWith('33') ? '(Intra-State: CGST+SGST)' : '(Inter-State: IGST)'}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Quotation Validity */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Quotation Validity</label>
+              <select
+                className="w-full text-xs h-9 rounded-md border border-input bg-background px-3 py-1 font-medium focus:outline-hidden focus:ring-1 focus:ring-ring"
+                value={expiryDays}
+                onChange={(e) => setExpiryDays(parseInt(e.target.value, 10))}
+              >
+                <option value={7}>7 Days Validity</option>
+                <option value={15}>15 Days Validity (Standard)</option>
+                <option value={30}>30 Days Validity (Bulk / Festival)</option>
+                <option value={60}>60 Days Validity</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Line Items Table */}
+        <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">Quotation Line Items</h3>
+              <p className="text-xs text-muted-foreground">Select products, set pricing, line discounts, and GST tax codes.</p>
+            </div>
+
+            {/* Quick add product */}
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative w-full sm:w-64">
+                <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+                <Input
+                  placeholder="Quick add product..."
+                  className="pl-8 text-xs h-8"
+                  value={productSearch}
+                  onChange={(e) => setProductSearch(e.target.value)}
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (products.length > 0) addItemFromProduct(products[0]);
+                }}
+                className="h-8 text-xs gap-1"
+              >
+                <Plus className="h-3 w-3" /> Add Item
+              </Button>
+            </div>
+          </div>
+
+          {/* Product quick-add matches dropdown */}
+          {productSearch.trim().length > 0 && (
+            <div className="border border-border rounded-lg bg-card shadow-lg p-2 max-h-48 overflow-y-auto space-y-1">
+              {products
+                .filter((p) => (p.product_name || p.name || '').toLowerCase().includes(productSearch.toLowerCase()))
+                .map((prod) => (
+                  <button
+                    key={prod.id}
+                    type="button"
+                    onClick={() => addItemFromProduct(prod)}
+                    className="w-full text-left p-2 rounded hover:bg-muted flex items-center justify-between text-xs transition-colors"
+                  >
+                    <div>
+                      <span className="font-semibold text-foreground">{prod.product_name || prod.name}</span>
+                      <span className="text-muted-foreground ml-2">HSN: {prod.hsn_code || '1904'}</span>
+                    </div>
+                    <span className="font-mono font-bold text-indigo-600">₹{Number(prod.selling_price || 0).toFixed(2)}</span>
+                  </button>
+                ))}
+            </div>
+          )}
+
+          {/* Items Table */}
+          <div className="border border-border rounded-lg overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-muted/50 border-b border-border text-muted-foreground">
+                <tr>
+                  <th className="py-2.5 px-3 text-left">Item Name & Details</th>
+                  <th className="py-2.5 px-3 text-left w-24">HSN/SAC</th>
+                  <th className="py-2.5 px-3 text-right w-20">Qty</th>
+                  <th className="py-2.5 px-3 text-right w-24">Unit Rate (₹)</th>
+                  <th className="py-2.5 px-3 text-right w-20">Disc %</th>
+                  <th className="py-2.5 px-3 text-right w-20">GST %</th>
+                  <th className="py-2.5 px-3 text-right w-28">Line Total (₹)</th>
+                  <th className="py-2.5 px-2 text-center w-10"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {items.map((item, idx) => (
+                  <tr key={item.id} className="hover:bg-muted/20">
+                    <td className="py-2 px-3">
+                      <Input
+                        value={item.productName}
+                        onChange={(e) => updateItem(idx, { productName: e.target.value })}
+                        className="h-7 text-xs font-medium"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <Input
+                        value={item.hsnSac || '1904'}
+                        onChange={(e) => updateItem(idx, { hsnSac: e.target.value })}
+                        className="h-7 text-xs font-mono"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <Input
+                        type="number"
+                        min="1"
+                        value={item.quantity}
+                        onChange={(e) => updateItem(idx, { quantity: parseFloat(e.target.value) || 1 })}
+                        className="h-7 text-xs text-right font-mono"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <Input
+                        type="number"
+                        step="0.5"
+                        value={item.unitPrice}
+                        onChange={(e) => updateItem(idx, { unitPrice: parseFloat(e.target.value) || 0 })}
+                        className="h-7 text-xs text-right font-mono"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <Input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={item.discountPercent}
+                        onChange={(e) => updateItem(idx, { discountPercent: parseFloat(e.target.value) || 0 })}
+                        className="h-7 text-xs text-right font-mono"
+                      />
+                    </td>
+                    <td className="py-2 px-3">
+                      <select
+                        value={item.taxPercent}
+                        onChange={(e) => updateItem(idx, { taxPercent: parseFloat(e.target.value) || 0 })}
+                        className="h-7 text-xs text-right rounded border border-input bg-background px-1 font-mono"
+                      >
+                        <option value={0}>0%</option>
+                        <option value={5}>5%</option>
+                        <option value={12}>12%</option>
+                        <option value={18}>18%</option>
+                        <option value={28}>28%</option>
+                      </select>
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono font-bold text-foreground">
+                      ₹{item.total.toFixed(2)}
+                    </td>
+                    <td className="py-2 px-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => removeItem(idx)}
+                        className="p-1 hover:text-rose-600 text-muted-foreground"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Apply discount(%) to all items - text box visible all time */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-muted-foreground pt-3 border-t border-border">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-foreground">Items in Quote:</span>
+              <span className="px-2 py-0.5 rounded-full bg-muted font-bold text-foreground text-[11px]">
+                {items.length}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 bg-muted/40 px-3 py-1.5 rounded-lg border border-border">
+              <label
+                htmlFor="quotation-bulk-discount-input"
+                className="font-semibold text-foreground flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Tag className="h-3.5 w-3.5 text-indigo-500" />
+                <span>Apply discount(%) to all items:</span>
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="quotation-bulk-discount-input"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  placeholder="0"
+                  value={bulkDiscount}
+                  onChange={(e) => handleBulkDiscountChange(e.target.value)}
+                  className="w-20 h-7 pl-2.5 pr-6 text-right rounded border border-input bg-background font-semibold text-xs text-foreground focus:ring-1 focus:ring-ring focus:outline-none"
+                />
+                <span className="absolute right-2 text-[11px] font-bold text-muted-foreground pointer-events-none">%</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => applyBulkDiscountToAll(bulkDiscount)}
+                className="h-7 px-2.5 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border-indigo-200 dark:border-indigo-900/50 shadow-2xs cursor-pointer"
+              >
+                Apply
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* 3. Bottom Summary & Terms */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Notes & Terms */}
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Customer Notes</label>
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                rows={2}
+                className="w-full text-xs rounded-md border border-input bg-background p-2 focus:ring-1 focus:ring-ring"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Terms & Conditions</label>
+              <textarea
+                value={terms}
+                onChange={(e) => setTerms(e.target.value)}
+                rows={3}
+                className="w-full text-xs rounded-md border border-input bg-background p-2 focus:ring-1 focus:ring-ring"
+              />
+            </div>
+          </div>
+
+          {/* Financial Breakdown */}
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Calculation Breakdown
+            </h4>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between text-muted-foreground">
+                <span>Taxable Subtotal:</span>
+                <span className="font-mono text-foreground">₹{taxableAmount.toFixed(2)}</span>
+              </div>
+
+              <div className="flex justify-between items-center text-muted-foreground">
+                <span>Extra Pre-Tax Discount:</span>
+                <div className="flex items-center gap-1">
+                  <span>-₹</span>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={extraDiscount}
+                    onChange={(e) => setExtraDiscount(parseFloat(e.target.value) || 0)}
+                    className="h-6 w-20 text-xs text-right font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Tax components */}
+              {!isInterState ? (
+                <>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Central GST (CGST):</span>
+                    <span className="font-mono text-foreground">₹{(taxTotal / 2).toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>State GST (SGST):</span>
+                    <span className="font-mono text-foreground">₹{(taxTotal / 2).toFixed(2)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Integrated GST (IGST 100%):</span>
+                  <span className="font-mono text-foreground">₹{taxTotal.toFixed(2)}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between text-muted-foreground">
+                <span>Round Off:</span>
+                <span className="font-mono text-foreground">{roundOffAmount >= 0 ? `+₹${roundOffAmount}` : `-₹${Math.abs(roundOffAmount)}`}</span>
+              </div>
+
+              <div className="border-t border-border pt-2 flex justify-between text-base font-bold text-foreground">
+                <span>Quotation Value:</span>
+                <span className="font-mono text-indigo-600 dark:text-indigo-400">
+                  ₹{roundedGrandTotal.toFixed(2)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================
+  // LIST VIEW: Table | Kanban | Icon Grid
+  // ==========================================
+  return (
+    <div className="space-y-6 pb-16">
+      {/* Top Banner for successful creation (Green) */}
+      {successMessage && (
+        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between animate-in fade-in duration-150">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span>{successMessage}</span>
+          </div>
+          <button onClick={() => setSuccessMessage(null)} className="text-emerald-700 dark:text-emerald-400 hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+      {errorMessage && (
+        <div className="p-3.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-xs text-rose-800 dark:text-rose-300 flex items-center justify-between animate-in fade-in duration-150">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>{errorMessage}</span>
+          </div>
+          <button onClick={() => setErrorMessage(null)} className="text-rose-700 dark:text-rose-400 hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Top Banner / Toast for successful 1-click conversion */}
+      {conversionSuccess && (
+        <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl flex items-center justify-between animate-in slide-in-from-top-2">
+          <div className="flex items-center gap-3">
+            <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+            <div>
+              <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                Quotation {conversionSuccess.quotationNumber} successfully converted to Invoice {conversionSuccess.invoiceNumber}!
+              </p>
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                All pricing, tax components, and customer line items were safely cloned into the sales invoice.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {onNavigateToInvoice && (
+              <Button
+                size="sm"
+                onClick={() => onNavigateToInvoice()}
+                className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                Go to Invoices <ArrowRight className="h-3 w-3 ml-1" />
+              </Button>
+            )}
+            <button
+              onClick={() => setConversionSuccess(null)}
+              className="p-1 text-emerald-600 hover:bg-emerald-100 rounded"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="p-2 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-lg">
+              <FileSpreadsheet className="h-5 w-5" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground">Quotations &amp; Estimates</h1>
+            <Badge tone="outline" className="font-mono text-xs bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200/60 dark:border-indigo-800/40">
+              Phase 7
+            </Badge>
+
+            <ModuleViewsDropdown
+              entityType="QUOTATIONS"
+              token={token}
+              roles={roles}
+              permissions={permissions}
+              records={quotations}
+              activeViewId={activeSavedView?.id || null}
+              onViewChange={setActiveSavedView}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Create sales quotations, track customer acceptance, and convert accepted quotes to invoices in 1 click.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setIsDocumentSettingsOpen(true)}
+            className="h-8 gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+          >
+            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <span>Document Settings</span>
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={() => setIsCreating(true)}
+            className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" /> New Quotation
+          </Button>
+        </div>
+      </div>
+
+      {/* Controls & Filter Bar */}
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 flex-1 max-w-md">
+          <div className="relative flex-1">
+            <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+            <Input
+              placeholder="Search by quote # or customer name..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && fetchQuotations()}
+              className="pl-8 text-xs h-8"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="text-xs h-8 rounded-md border border-input bg-background px-2.5 font-medium"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="DRAFT">Draft</option>
+            <option value="SENT">Sent</option>
+            <option value="ACCEPTED">Accepted</option>
+            <option value="CONVERTED">Converted</option>
+            <option value="REJECTED">Rejected</option>
+            <option value="EXPIRED">Expired</option>
+          </select>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={fetchQuotations}
+            className="h-8 w-8 p-0"
+            title="Refresh list"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </Button>
+        </div>
+
+        {/* View Mode Bar */}
+        <ViewModeBar
+          viewKey="quotations"
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
+          columns={QUOTATION_COLUMNS}
+          visibleColumns={visibleColumns}
+          onVisibleColumnsChange={handleColumnsChange}
+        />
+      </div>
+
+      {/* 1. TABLE VIEW */}
+      {viewMode === 'table' && (
+        <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
+                <tr>
+                  <th className="py-3 px-4 w-10">
+                    <Checkbox
+                      checked={
+                        displayedQuotations.length > 0 && selectedQuotationIds.size === displayedQuotations.length
+                          ? true
+                          : selectedQuotationIds.size > 0
+                          ? 'indeterminate'
+                          : false
+                      }
+                      onCheckedChange={toggleSelectAll}
+                      aria-label="Select all quotations"
+                    />
+                  </th>
+                  {visibleColumns.includes('quotation_number') && <th className="py-3 px-4 text-left">Quotation #</th>}
+                  {visibleColumns.includes('customer_name') && <th className="py-3 px-4 text-left">Customer</th>}
+                  {visibleColumns.includes('place_of_supply') && <th className="py-3 px-4 text-left">Place of Supply</th>}
+                  {visibleColumns.includes('issue_date') && <th className="py-3 px-4 text-left">Issue Date</th>}
+                  {visibleColumns.includes('expiry_date') && <th className="py-3 px-4 text-left">Valid Until</th>}
+                  {visibleColumns.includes('subtotal') && <th className="py-3 px-4 text-right">Taxable</th>}
+                  {visibleColumns.includes('tax_total') && <th className="py-3 px-4 text-right">GST</th>}
+                  {visibleColumns.includes('grand_total') && <th className="py-3 px-4 text-right">Total (₹)</th>}
+                  {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
+                  {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {displayedQuotations.map((quo) => {
+                  const isSelected = selectedQuotationIds.has(quo.id);
+                  return (
+                  <tr
+                    key={quo.id}
+                    className={cn(
+                      'hover:bg-muted/30 transition-colors',
+                      isSelected && 'bg-primary/5 dark:bg-primary/10'
+                    )}
+                  >
+                    <td className="py-3 px-4 w-10">
+                      <Checkbox
+                        checked={isSelected}
+                        onCheckedChange={() => toggleSelectQuotation(quo.id)}
+                        aria-label={`Select quotation ${quo.quotation_number}`}
+                      />
+                    </td>
+                    {visibleColumns.includes('quotation_number') && (
+                      <td className="py-3 px-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                        {quo.quotation_number}
+                      </td>
+                    )}
+                    {visibleColumns.includes('customer_name') && (
+                      <td className="py-3 px-4 font-semibold text-foreground">
+                        {quo.customer_name}
+                      </td>
+                    )}
+                    {visibleColumns.includes('place_of_supply') && (
+                      <td className="py-3 px-4 text-muted-foreground font-mono text-[11px]">
+                        {quo.place_of_supply || '33-Tamil Nadu'}
+                      </td>
+                    )}
+                    {visibleColumns.includes('issue_date') && (
+                      <td className="py-3 px-4 text-muted-foreground">
+                        {new Date(quo.issue_date).toLocaleDateString('en-IN')}
+                      </td>
+                    )}
+                    {visibleColumns.includes('expiry_date') && (
+                      <td className="py-3 px-4 text-muted-foreground">
+                        {quo.expiry_date ? new Date(quo.expiry_date).toLocaleDateString('en-IN') : '—'}
+                      </td>
+                    )}
+                    {visibleColumns.includes('subtotal') && (
+                      <td className="py-3 px-4 text-right font-mono text-muted-foreground">
+                        ₹{Number(quo.subtotal).toFixed(2)}
+                      </td>
+                    )}
+                    {visibleColumns.includes('tax_total') && (
+                      <td className="py-3 px-4 text-right font-mono text-muted-foreground">
+                        ₹{Number(quo.tax_total).toFixed(2)}
+                      </td>
+                    )}
+                    {visibleColumns.includes('grand_total') && (
+                      <td className="py-3 px-4 text-right font-mono font-bold text-foreground">
+                        ₹{Number(quo.grand_total).toFixed(2)}
+                      </td>
+                    )}
+                    {visibleColumns.includes('status') && (
+                      <td className="py-3 px-4 text-center">
+                        {getStatusBadge(quo.status)}
+                      </td>
+                    )}
+                    {visibleColumns.includes('actions') && (
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {quo.status !== 'CONVERTED' ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={(e) => handleConvertToInvoice(quo.id, e)}
+                              disabled={convertingId === quo.id}
+                              className="h-7 px-2 text-[11px] text-purple-600 hover:text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/40 border-purple-200"
+                              title="1-Click Convert to Sales Invoice"
+                            >
+                              <Receipt className="h-3 w-3 mr-1 text-purple-600" />
+                              {convertingId === quo.id ? 'Converting...' : 'Convert to Invoice'}
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] font-mono text-muted-foreground px-2 py-0.5">
+                              {quo.converted_invoice_number || 'Converted'}
+                            </span>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setSelectedQuotation(quo)}
+                            className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                          >
+                            <Eye className="h-3 w-3 mr-1" /> View
+                          </Button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                  );
+                })}
+                {quotations.length === 0 && !loading && (
+                  <tr>
+                    <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
+                      <div className="max-w-xs mx-auto space-y-2">
+                        <FileSpreadsheet className="h-8 w-8 text-muted-foreground/40 mx-auto" />
+                        <p className="text-xs font-semibold text-foreground">No quotations found</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Create your first proposal or quotation to start winning business.
+                        </p>
+                        <Button
+                          size="sm"
+                          onClick={() => setIsCreating(true)}
+                          className="btn-save h-7 text-xs mt-2 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5 mr-1" /> New Quotation
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* 2. KANBAN VIEW (Layro Pro KanbanBoard) */}
+      {viewMode === 'kanban' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+            <span className="font-medium text-foreground">
+              Proposals & Quotations lifecycle pipeline • Click card to inspect
+            </span>
+            <span className="font-mono text-[11px] font-semibold">{quotations.length} Quotations</span>
+          </div>
+          <KanbanBoard
+            columns={quotationsKanbanColumns}
+            addTaskLabel="New Quotation"
+            label="Quotations Pipeline"
+            onAddTask={() => setIsCreating(true)}
+            onTaskClick={(task) => {
+              const quo = quotations.find((q) => q.id === task.id);
+              if (quo) setSelectedQuotation(quo);
+            }}
+          />
+        </div>
+      )}
+
+      {/* 3. ICON GRID VIEW */}
+      {viewMode === 'icon' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {displayedQuotations.map((quo) => (
+            <div
+              key={quo.id}
+              onClick={() => setSelectedQuotation(quo)}
+              className="bg-card border border-border rounded-xl p-4 shadow-2xs hover:shadow-sm cursor-pointer transition-all space-y-3"
+            >
+              <div className="flex items-start justify-between">
+                <div className="p-2 bg-indigo-50 dark:bg-indigo-950/40 rounded-lg text-indigo-600 dark:text-indigo-400">
+                  <FileSpreadsheet className="h-5 w-5" />
+                </div>
+                {getStatusBadge(quo.status)}
+              </div>
+
+              <div>
+                <span className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                  {quo.quotation_number}
+                </span>
+                <h4 className="font-bold text-sm text-foreground truncate mt-0.5">
+                  {quo.customer_name}
+                </h4>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Valid until: {quo.expiry_date ? new Date(quo.expiry_date).toLocaleDateString('en-IN') : 'Open'}
+                </p>
+              </div>
+
+              <div className="pt-2 border-t border-border flex items-center justify-between">
+                <span className="text-xs font-mono font-bold text-foreground">
+                  ₹{Number(quo.grand_total).toFixed(2)}
+                </span>
+                {quo.status !== 'CONVERTED' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={(e) => handleConvertToInvoice(quo.id, e)}
+                    className="h-6 text-[10px] px-2 text-purple-600 border-purple-200"
+                  >
+                    Convert
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Quotation Detail Modal Drawer */}
+      {selectedQuotation && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <span className="font-mono text-xs font-bold text-indigo-600">
+                  {selectedQuotation.quotation_number}
+                </span>
+                <h3 className="font-bold text-base text-foreground mt-0.5">
+                  {selectedQuotation.customer_name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedQuotation(null)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="bg-muted/30 p-4 rounded-lg space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Status:</span>
+                <div>{getStatusBadge(selectedQuotation.status)}</div>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Place of Supply:</span>
+                <span className="font-mono text-foreground">{selectedQuotation.place_of_supply || '33-Tamil Nadu'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Issue Date:</span>
+                <span className="font-semibold text-foreground">
+                  {new Date(selectedQuotation.issue_date).toLocaleDateString('en-IN')}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Valid Until:</span>
+                <span className="font-semibold text-foreground">
+                  {selectedQuotation.expiry_date ? new Date(selectedQuotation.expiry_date).toLocaleDateString('en-IN') : '—'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Taxable Value:</span>
+                <span className="font-mono text-foreground">₹{Number(selectedQuotation.subtotal).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">GST Output Tax:</span>
+                <span className="font-mono text-foreground">₹{Number(selectedQuotation.tax_total).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between font-bold border-t border-border/80 pt-2 text-sm text-foreground">
+                <span>Quotation Value:</span>
+                <span className="font-mono text-indigo-600">₹{Number(selectedQuotation.grand_total).toFixed(2)}</span>
+              </div>
+              {selectedQuotation.converted_invoice_id && (
+                <div className="flex justify-between text-purple-600 font-semibold pt-1 border-t border-purple-100">
+                  <span>Linked Invoice:</span>
+                  <span className="font-mono">{selectedQuotation.converted_invoice_number || 'Converted'}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t">
+              {selectedQuotation.status !== 'CONVERTED' && (
+                <Button
+                  size="sm"
+                  onClick={(e) => {
+                    handleConvertToInvoice(selectedQuotation.id, e);
+                    setSelectedQuotation(null);
+                  }}
+                  className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold"
+                >
+                  <Receipt className="h-3.5 w-3.5 mr-1" /> Convert to Invoice
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSelectedQuotation(null)}
+                className="h-8 text-xs font-semibold"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Bulk Action Bar */}
+      <BulkActionBar
+        selectedCount={selectedQuotationIds.size}
+        entityLabel="quotations"
+        onClearSelection={() => setSelectedQuotationIds(new Set())}
+      >
+        <BulkActionButton
+          variant="success"
+          icon={<CheckCircle className="h-3.5 w-3.5" />}
+          onClick={() => handleBulkStatusChange('ACCEPTED')}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Updating...' : 'Mark Accepted'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="outline"
+          icon={<Send className="h-3.5 w-3.5" />}
+          onClick={() => handleBulkStatusChange('SENT')}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Updating...' : 'Mark Sent'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="default"
+          icon={<Download className="h-3.5 w-3.5" />}
+          onClick={handleBulkExportCSV}
+          disabled={bulkProcessing}
+        >
+          Export CSV
+        </BulkActionButton>
+      </BulkActionBar>
+
+      {/* Document Settings Slide-over Drawer */}
+      <DocumentSettingsModal
+        isOpen={isDocumentSettingsOpen}
+        onClose={() => setIsDocumentSettingsOpen(false)}
+        token={token}
+        companyId={companyId}
+        companyName={companyName}
+        moduleKey="QUOTATIONS"
+      />
+    </div>
+  );
+}

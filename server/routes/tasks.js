@@ -1,0 +1,245 @@
+import express from 'express';
+import { requirePermission } from '../middleware/auth.js';
+import { recordAudit } from '../middleware/audit.js';
+
+export function createTasksRouter(db, authenticate) {
+  const router = express.Router();
+
+  // GET /api/v1/tasks
+  router.get('/', authenticate, requirePermission('tasks:view'), async (req, res) => {
+    const { status, priority, assignedTo, limit = 50, offset = 0 } = req.query;
+    const companyId = req.company.id;
+
+    try {
+      let query = `
+        SELECT t.id, t.title, t.description, t.priority, t.status,
+               t.due_date, t.reminder_at, t.completed_at, t.related_entity_type, t.related_entity_id,
+               t.created_at, t.updated_at,
+               creator.display_name AS creator_name,
+               assignee.id AS assignee_id, assignee.display_name AS assignee_name, assignee.email_normalized AS assignee_email
+        FROM tasks t
+        LEFT JOIN users creator ON t.created_by = creator.id
+        LEFT JOIN users assignee ON t.assigned_to = assignee.id
+        WHERE t.company_id = $1
+      `;
+      const params = [companyId];
+      let paramIndex = 2;
+
+      if (status && status !== 'ALL') {
+        query += ` AND t.status = $${paramIndex++}`;
+        params.push(status);
+      }
+
+      if (priority && priority !== 'ALL') {
+        query += ` AND t.priority = $${paramIndex++}`;
+        params.push(priority);
+      }
+
+      if (assignedTo) {
+        query += ` AND t.assigned_to = $${paramIndex++}`;
+        params.push(assignedTo);
+      }
+
+      query += ` ORDER BY CASE t.priority WHEN 'URGENT' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'MEDIUM' THEN 3 ELSE 4 END ASC, t.created_at DESC LIMIT $${paramIndex++} OFFSET $${paramIndex++};`;
+      params.push(parseInt(limit, 10), parseInt(offset, 10));
+
+      const result = await db.query(query, params);
+      const countRes = await db.query(`SELECT COUNT(*) AS total FROM tasks WHERE company_id = $1;`, [companyId]);
+
+      return res.status(200).json({
+        data: result.rows,
+        pagination: {
+          total: parseInt(countRes.rows[0].total, 10),
+          limit: parseInt(limit, 10),
+          offset: parseInt(offset, 10),
+        },
+      });
+    } catch (err) {
+      console.error('[TasksRoute] List error:', err);
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to list tasks.' } });
+    }
+  });
+
+  // GET /api/v1/tasks/:id
+  router.get('/:id', authenticate, requirePermission('tasks:view'), async (req, res) => {
+    try {
+      const taskRes = await db.query(`SELECT * FROM tasks WHERE id = $1 AND company_id = $2;`, [req.params.id, req.company.id]);
+      if (taskRes.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
+      const commentsRes = await db.query(
+        `SELECT tc.*, u.display_name AS author_name FROM task_comments tc LEFT JOIN users u ON tc.author_user_id = u.id WHERE tc.task_id = $1 ORDER BY tc.created_at ASC;`,
+        [req.params.id]
+      );
+
+      return res.status(200).json({
+        data: {
+          ...taskRes.rows[0],
+          comments: commentsRes.rows || [],
+        },
+      });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'FETCH_ERROR' } });
+    }
+  });
+
+  // POST /api/v1/tasks
+  router.post('/', authenticate, requirePermission('tasks:manage'), async (req, res) => {
+    const {
+      title,
+      description,
+      priority = 'MEDIUM',
+      assignedTo,
+      dueDate,
+      relatedEntityType,
+      relatedEntityId,
+    } = req.body || {};
+
+    if (!title || title.trim().length < 2) {
+      return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Task title is required.' } });
+    }
+
+    const companyId = req.company.id;
+
+    // Strict Tenant Isolation check: Assignee must have active membership in THIS company
+    if (assignedTo) {
+      const memberCheck = await db.query(
+        `SELECT 1 FROM company_memberships WHERE company_id = $1 AND user_id = $2 AND status = 'ACTIVE';`,
+        [companyId, assignedTo]
+      );
+      if (memberCheck.rows.length === 0) {
+        return res.status(400).json({
+          error: { code: 'CROSS_TENANT_ASSIGNMENT', message: 'Cannot assign a task to a user who does not belong to your company.' },
+        });
+      }
+    }
+
+    try {
+      const result = await db.query(
+        `INSERT INTO tasks (
+          company_id, title, description, priority, status, created_by, assigned_to,
+          due_date, related_entity_type, related_entity_id, updated_at
+        ) VALUES ($1, $2, $3, $4, 'OPEN', $5, $6, $7, $8, $9, now())
+        RETURNING *;`,
+        [
+          companyId,
+          title.trim(),
+          description || null,
+          priority,
+          req.user.id,
+          assignedTo || null,
+          dueDate || null,
+          relatedEntityType || null,
+          relatedEntityId || null,
+        ]
+      );
+
+      const task = result.rows[0];
+
+      await recordAudit(db, {
+        companyId,
+        actorUserId: req.user.id,
+        action: 'TASK_CREATE',
+        targetType: 'task',
+        targetId: task.id,
+        details: { title: task.title, priority: task.priority },
+        ipAddress: req.ip,
+      });
+
+      return res.status(201).json({ data: task });
+    } catch (err) {
+      console.error('[TasksRoute] Create error:', err);
+      return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create task.' } });
+    }
+  });
+
+  // PATCH /api/v1/tasks/:id
+  router.patch('/:id', authenticate, requirePermission('tasks:manage'), async (req, res) => {
+    const { title, description, priority, status, assignedTo, dueDate } = req.body || {};
+    const companyId = req.company.id;
+
+    if (assignedTo) {
+      const memberCheck = await db.query(
+        `SELECT 1 FROM company_memberships WHERE company_id = $1 AND user_id = $2 AND status = 'ACTIVE';`,
+        [companyId, assignedTo]
+      );
+      if (memberCheck.rows.length === 0) {
+        return res.status(400).json({ error: { code: 'CROSS_TENANT_ASSIGNMENT', message: 'Invalid assignee for this company.' } });
+      }
+    }
+
+    try {
+      const completedAt = status === 'COMPLETED' ? 'now()' : 'completed_at';
+      const result = await db.query(
+        `UPDATE tasks
+         SET title = COALESCE($1, title),
+             description = COALESCE($2, description),
+             priority = COALESCE($3, priority),
+             status = COALESCE($4, status),
+             assigned_to = COALESCE($5, assigned_to),
+             due_date = COALESCE($6, due_date),
+             completed_at = ${status === 'COMPLETED' ? 'now()' : 'completed_at'},
+             updated_at = now()
+         WHERE id = $7 AND company_id = $8
+         RETURNING *;`,
+        [title, description, priority, status, assignedTo, dueDate, req.params.id, companyId]
+      );
+
+      if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
+    }
+  });
+
+  // POST / PATCH /api/v1/tasks/:id/complete
+  const handleComplete = async (req, res) => {
+    try {
+      const result = await db.query(
+        `UPDATE tasks SET status = 'COMPLETED', completed_at = now(), updated_at = now()
+         WHERE id = $1 AND company_id = $2
+         RETURNING *;`,
+        [req.params.id, req.company.id]
+      );
+      if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
+      await recordAudit(db, {
+        companyId: req.company.id,
+        actorUserId: req.user.id,
+        action: 'TASK_COMPLETE',
+        targetType: 'task',
+        targetId: req.params.id,
+        ipAddress: req.ip,
+      });
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (e) {
+      return res.status(500).json({ error: { code: 'COMPLETE_ERROR' } });
+    }
+  };
+
+  router.post('/:id/complete', authenticate, requirePermission('tasks:manage'), handleComplete);
+  router.patch('/:id/complete', authenticate, requirePermission('tasks:manage'), handleComplete);
+
+  // POST /api/v1/tasks/:id/comments
+  router.post('/:id/comments', authenticate, requirePermission('tasks:manage'), async (req, res) => {
+    const { commentText } = req.body || {};
+    if (!commentText || !commentText.trim()) {
+      return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Comment text is required.' } });
+    }
+
+    try {
+      const result = await db.query(
+        `INSERT INTO task_comments (company_id, task_id, author_user_id, comment_text)
+         VALUES ($1, $2, $3, $4)
+         RETURNING *;`,
+        [req.company.id, req.params.id, req.user.id, commentText.trim()]
+      );
+      return res.status(201).json({ data: result.rows[0] });
+    } catch (e) {
+      return res.status(500).json({ error: { code: 'COMMENT_ERROR' } });
+    }
+  });
+
+  return router;
+}

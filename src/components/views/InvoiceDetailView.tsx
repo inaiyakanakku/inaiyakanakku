@@ -1,0 +1,1257 @@
+import React, { useState, useEffect } from 'react';
+import {
+  ArrowLeft,
+  Receipt,
+  Download,
+  Mail,
+  Eye,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Building2,
+  FileText,
+  DollarSign,
+  Printer,
+  Calendar,
+  CreditCard,
+  Send,
+  Sparkles,
+  ChevronRight,
+  ShieldCheck,
+  RefreshCw,
+  AlertTriangle,
+  User,
+  MapPin,
+  X,
+  FileCheck2,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import {
+  evaluateFilenameFormula,
+  getSavedFilenameFormula,
+  getSavedDateFormat,
+} from '@/lib/filenameFormula';
+
+export interface InvoiceDetail {
+  id: string;
+  invoice_number: string;
+  customer_id?: string;
+  customer_name: string;
+  customer_gstin?: string;
+  customer_email?: string;
+  customer_phone?: string;
+  billing_address?: string;
+  shipping_address?: string;
+  place_of_supply?: string;
+  issue_date: string;
+  due_date: string | null;
+  status: 'DRAFT' | 'ISSUED' | 'PAID' | 'PARTIALLY_PAID' | 'OVERDUE' | 'CANCELLED';
+  subtotal: string | number;
+  tax_total: string | number;
+  grand_total: string | number;
+  amount_paid: string | number;
+  balance_due: string | number;
+  items?: any[];
+  notes?: string;
+  terms_conditions?: string;
+  payment_method?: string;
+  cancellation_reason?: string;
+  cancelled_at?: string;
+  created_at: string;
+}
+
+export interface DocumentTemplate {
+  id: string;
+  name: string;
+  module_api_name: string;
+  is_default: boolean;
+  version: number;
+  header_layout?: string;
+  color_theme?: string;
+  accent_color?: string;
+}
+
+interface InvoiceDetailViewProps {
+  token: string;
+  companyId: string;
+  invoice: InvoiceDetail;
+  activeCompany?: any;
+  onBack: () => void;
+  onRefreshInvoice?: () => void;
+  onRecordPayment?: (invoice: InvoiceDetail) => void;
+  onIssueCreditNote?: (invoice: InvoiceDetail) => void;
+  onCancelInvoice?: (invoice: InvoiceDetail) => void;
+}
+
+export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
+  token,
+  companyId,
+  invoice: initialInvoice,
+  activeCompany,
+  onBack,
+  onRefreshInvoice,
+  onRecordPayment,
+  onIssueCreditNote,
+  onCancelInvoice,
+}) => {
+  const [invoice, setInvoice] = useState<InvoiceDetail>(initialInvoice);
+  const [activeTab, setActiveTab] = useState<'details' | 'preview' | 'payments' | 'timeline'>('details');
+  const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [loadingTemplates, setLoadingTemplates] = useState<boolean>(false);
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState<boolean>(false);
+
+  // Email Invoice State
+  const [emailModalOpen, setEmailModalOpen] = useState<boolean>(false);
+  const [emailRecipient, setEmailRecipient] = useState<string>(invoice.customer_email || 'accounts@akmillets.com');
+  const [emailSubject, setEmailSubject] = useState<string>(`Tax Invoice ${invoice.invoice_number} from ${activeCompany?.displayName || 'AK Enterprises'}`);
+  const [emailMessage, setEmailMessage] = useState<string>(
+    `Dear ${invoice.customer_name},\n\nPlease find attached tax invoice ${invoice.invoice_number} for ₹${Number(invoice.grand_total).toFixed(2)} with due date ${invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN') : 'immediate'}.\n\nThank you for your business!\n${activeCompany?.displayName || 'Billing Team'}`
+  );
+  const [sendingEmail, setSendingEmail] = useState<boolean>(false);
+  const [emailSuccess, setEmailSuccess] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  // PDF Download State
+  const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [companyLogo, setCompanyLogo] = useState<string | null>(null);
+
+  // Fetch company logo
+  useEffect(() => {
+    if (!companyId) return;
+    fetch(`/api/v1/companies/${companyId}/logo`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.data?.logoUrl) {
+          setCompanyLogo(data.data.logoUrl);
+        }
+      })
+      .catch(() => {});
+  }, [companyId, token]);
+
+  // 1. Fetch available document templates and preselect default
+  useEffect(() => {
+    const fetchTemplates = async () => {
+      setLoadingTemplates(true);
+      try {
+        const res = await fetch('/api/v1/templates?module=INVOICES', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (res.ok && json.data && json.data.length > 0) {
+          setTemplates(json.data);
+          // Preselect company default or first template
+          const def = json.data.find((t: DocumentTemplate) => t.is_default);
+          if (def) {
+            setSelectedTemplateId(def.id);
+          } else {
+            setSelectedTemplateId(json.data[0].id);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load templates:', err);
+      } finally {
+        setLoadingTemplates(false);
+      }
+    };
+    fetchTemplates();
+  }, [token]);
+
+  // 2. Fetch full invoice details if items not loaded
+  useEffect(() => {
+    const fetchFullDetails = async () => {
+      try {
+        const res = await fetch(`/api/v1/invoices/${invoice.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (res.ok && json.data) {
+          setInvoice((prev) => ({ ...prev, ...json.data }));
+          if (json.data.customer_email) {
+            setEmailRecipient(json.data.customer_email);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch full invoice details:', err);
+      }
+    };
+    fetchFullDetails();
+  }, [invoice.id, token]);
+
+  // 3. Render live preview when template changes or preview tab opens
+  const generatePreview = async (templateIdToUse?: string) => {
+    const tmplId = templateIdToUse || selectedTemplateId;
+    if (!tmplId) return;
+    setLoadingPreview(true);
+    try {
+      const res = await fetch(`/api/v1/templates/${tmplId}/preview`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          entityId: invoice.id,
+          moduleApiName: 'INVOICES',
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.data?.html) {
+        setPreviewHtml(json.data.html);
+      }
+    } catch (err) {
+      console.error('Preview error:', err);
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'preview' && selectedTemplateId) {
+      generatePreview(selectedTemplateId);
+    }
+  }, [activeTab, selectedTemplateId]);
+
+  // 4. Download PDF with chosen template
+  const handleDownloadInvoice = async () => {
+    setDownloadingPdf(true);
+    setStatusMessage('Generating PDF with selected template...');
+    try {
+      // Trigger document generation on backend
+      const res = await fetch('/api/v1/documents/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          moduleApiName: 'INVOICES',
+          entityId: invoice.id,
+          documentNumber: invoice.invoice_number,
+          templateId: selectedTemplateId || undefined,
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || 'Failed to generate document');
+      }
+
+      const formula = getSavedFilenameFormula();
+      const dateFormat = getSavedDateFormat();
+      const computedFilename = evaluateFilenameFormula(
+        formula,
+        {
+          invoiceNumber: invoice.invoice_number,
+          customerName: invoice.customer_name,
+          companyName: activeCompany?.displayName || 'AK ENTERPRISES',
+          issueDate: invoice.issue_date,
+          dueDate: invoice.due_date || undefined,
+          grandTotal: invoice.grand_total,
+        },
+        dateFormat
+      );
+
+      // Open or download the resulting document
+      if (json.data?.downloadUrl) {
+        const downloadUrlWithFilename = `${json.data.downloadUrl}?filename=${encodeURIComponent(computedFilename)}`;
+        const link = document.createElement('a');
+        link.href = downloadUrlWithFilename;
+        link.download = `${computedFilename}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } else {
+        // Fallback printable window
+        const printWin = window.open('', '_blank');
+        if (printWin) {
+          printWin.document.write(`
+            <html>
+              <head>
+                <title>${computedFilename}</title>
+                <style>
+                  body { font-family: -apple-system, sans-serif; padding: 30px; color: #1e293b; }
+                  table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+                  th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
+                  th { background: #f8fafc; font-size: 12px; }
+                  .header { display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 15px; }
+                  .total-row { font-weight: bold; font-size: 14px; background: #f1f5f9; }
+                </style>
+              </head>
+              <body>
+                <div class="header">
+                  <div>
+                    <h2>${activeCompany?.displayName || 'AK Enterprises'}</h2>
+                    <p style="font-size:12px;color:#64748b;">GSTIN: ${activeCompany?.gstin || '33AABCO9999Z1Z5'}</p>
+                  </div>
+                  <div style="text-align:right;">
+                    <h3>TAX INVOICE</h3>
+                    <p style="font-size:13px;font-weight:bold;">${invoice.invoice_number}</p>
+                    <p style="font-size:12px;color:#64748b;">Date: ${new Date(invoice.issue_date).toLocaleDateString('en-IN')}</p>
+                  </div>
+                </div>
+                <div style="margin-top:20px;font-size:12px;">
+                  <strong>Billed To:</strong> ${invoice.customer_name} | Place of Supply: ${invoice.place_of_supply || '33-Tamil Nadu'}
+                </div>
+                <table>
+                  <thead>
+                    <tr><th>#</th><th>Description</th><th>Qty</th><th>Rate (₹)</th><th>Tax</th><th>Total (₹)</th></tr>
+                  </thead>
+                  <tbody>
+                    ${(invoice.items && invoice.items.length > 0
+                      ? invoice.items
+                      : [{ description: 'Catalog Products & Services', quantity: 1, unit_price: invoice.subtotal, tax_rate: 18, total: invoice.grand_total }]
+                    ).map((it: any, idx: number) => `
+                      <tr>
+                        <td>${idx + 1}</td>
+                        <td>${it.description || it.item_name}</td>
+                        <td>${it.quantity || 1}</td>
+                        <td>₹${Number(it.unit_price || it.rate || 0).toFixed(2)}</td>
+                        <td>${it.tax_rate || 18}%</td>
+                        <td>₹${Number(it.total || it.amount || 0).toFixed(2)}</td>
+                      </tr>
+                    `).join('')}
+                    <tr class="total-row">
+                      <td colspan="5" style="text-align:right;">Taxable Value:</td>
+                      <td>₹${Number(invoice.subtotal).toFixed(2)}</td>
+                    </tr>
+                    <tr class="total-row">
+                      <td colspan="5" style="text-align:right;">Total Output GST:</td>
+                      <td>₹${Number(invoice.tax_total).toFixed(2)}</td>
+                    </tr>
+                    <tr class="total-row" style="color:#2563eb;font-size:16px;">
+                      <td colspan="5" style="text-align:right;">Grand Total:</td>
+                      <td>₹${Number(invoice.grand_total).toFixed(2)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div style="margin-top:30px;font-size:11px;color:#64748b;">
+                  Computer generated electronic invoice. Thank you for your business.
+                </div>
+                <script>window.print();</script>
+              </body>
+            </html>
+          `);
+          printWin.document.close();
+        }
+      }
+      const msg = 'Invoice document ready for download/print!';
+      setStatusMessage(msg);
+      notifySuccess(msg);
+      setTimeout(() => setStatusMessage(null), 3500);
+    } catch (err: any) {
+      const errMsg = `Download error: ${err.message}`;
+      setStatusMessage(errMsg);
+      notifyError(errMsg);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  // 5. Send invoice email
+  const handleSendEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSendingEmail(true);
+    setEmailError(null);
+    setEmailSuccess(null);
+
+    try {
+      const res = await fetch('/api/v1/communications/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          channel: 'EMAIL',
+          recipient: emailRecipient,
+          subject: emailSubject,
+          bodyText: emailMessage,
+          variables: {
+            customer_name: invoice.customer_name,
+            invoice_number: invoice.invoice_number,
+            grand_total: Number(invoice.grand_total).toFixed(2),
+            due_date: invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN') : 'immediate',
+            company_name: activeCompany?.displayName || 'AK Enterprises',
+          },
+          metadata: {
+            invoiceId: invoice.id,
+            templateId: selectedTemplateId,
+          },
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error?.message || 'Failed to dispatch email');
+      }
+
+      const msg = `Invoice email sent successfully to ${emailRecipient}! Dispatch Ref: ${json.data?.dispatch_number || 'OK'}`;
+      setEmailSuccess(msg);
+      notifySuccess(msg);
+      setTimeout(() => {
+        setEmailModalOpen(false);
+        setEmailSuccess(null);
+      }, 2000);
+    } catch (err: any) {
+      const errMsg = err.message || 'Failed to dispatch email';
+      setEmailError(errMsg);
+      notifyError(errMsg);
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const itemsList = invoice.items && invoice.items.length > 0 ? invoice.items : [
+    {
+      description: 'Standard Goods & Services',
+      hsn_code: '1904',
+      quantity: 1,
+      unit_price: Number(invoice.subtotal),
+      discount: 0,
+      tax_rate: 18,
+      taxable_amount: Number(invoice.subtotal),
+      tax_amount: Number(invoice.tax_total),
+      total: Number(invoice.grand_total),
+    },
+  ];
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-6 animate-in fade-in duration-200 pb-12">
+      {/* Top Banner Navigation Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-4">
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            variant="cancel"
+            size="sm"
+            onClick={onBack}
+            className="gap-1.5 text-xs h-9"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to Invoices</span>
+          </Button>
+
+          <div className="h-6 w-[1px] bg-border hidden sm:block" />
+
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-base font-bold text-primary">
+                {invoice.invoice_number}
+              </span>
+              <Badge
+                tone={
+                  invoice.status === 'PAID'
+                    ? 'success'
+                    : invoice.status === 'OVERDUE'
+                    ? 'destructive'
+                    : invoice.status === 'CANCELLED'
+                    ? 'outline'
+                    : 'primary'
+                }
+                className="text-[11px] font-semibold"
+              >
+                {invoice.status}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Billed to <strong className="text-foreground">{invoice.customer_name}</strong> &bull; Place of Supply:{' '}
+              {invoice.place_of_supply || '33-Tamil Nadu'}
+            </p>
+          </div>
+        </div>
+
+        {/* Action Controls: Template Selection, Preview, Download & Email */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Prepopulated Document Template Selector */}
+          <div className="flex items-center gap-1.5 bg-card border border-border rounded-lg px-2.5 py-1 text-xs">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            <span className="text-muted-foreground font-medium">Template:</span>
+            <select
+              value={selectedTemplateId}
+              onChange={(e) => {
+                setSelectedTemplateId(e.target.value);
+                if (activeTab === 'preview') {
+                  generatePreview(e.target.value);
+                }
+              }}
+              className="bg-transparent text-xs font-semibold text-foreground focus:outline-none cursor-pointer"
+            >
+              {templates.length > 0 ? (
+                templates.map((tmpl) => (
+                  <option key={tmpl.id} value={tmpl.id} className="bg-card text-foreground">
+                    {tmpl.name} {tmpl.is_default ? '(Default)' : ''}
+                  </option>
+                ))
+              ) : (
+                <>
+                  <option value="modern-tax">Modern Tax Invoice (Default)</option>
+                  <option value="minimalist-clean">Minimalist Clean Invoice</option>
+                  <option value="classic-gst">Classic GST Formal</option>
+                  <option value="thermal-pos">Thermal POS Receipt</option>
+                </>
+              )}
+            </select>
+          </div>
+
+          {/* Preview Action */}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setActiveTab('preview');
+              generatePreview();
+            }}
+            className="h-9 text-xs gap-1.5"
+          >
+            <Eye className="h-4 w-4" />
+            <span>Preview</span>
+          </Button>
+
+          {/* Download Action */}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleDownloadInvoice}
+            disabled={downloadingPdf}
+            className="h-9 text-xs gap-1.5"
+          >
+            <Download className={`h-4 w-4 ${downloadingPdf ? 'animate-spin' : ''}`} />
+            <span>Download Invoice</span>
+          </Button>
+
+          {/* Email Action */}
+          <Button
+            type="button"
+            variant="save"
+            size="sm"
+            onClick={() => setEmailModalOpen(true)}
+            className="h-9 text-xs gap-1.5"
+          >
+            <Mail className="h-4 w-4" />
+            <span>Email Invoice</span>
+          </Button>
+        </div>
+      </div>
+
+      {statusMessage && (
+        <div className={`p-3 rounded-xl text-xs flex items-center justify-between shadow-sm animate-in fade-in ${
+          statusMessage.toLowerCase().includes('error') || statusMessage.toLowerCase().includes('fail')
+            ? 'bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100'
+            : 'bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100'
+        }`}>
+          <div className="flex items-center gap-2">
+            {statusMessage.toLowerCase().includes('error') || statusMessage.toLowerCase().includes('fail') ? (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <span className="font-medium">{statusMessage}</span>
+          </div>
+          <button onClick={() => setStatusMessage(null)} className="text-muted-foreground hover:text-foreground">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Tabs Bar */}
+      <Tabs value={activeTab} onValueChange={(v: any) => setActiveTab(v)}>
+        <TabsList variant="segmented" className="w-full sm:w-auto">
+          <TabsTrigger value="details" className="gap-1.5 text-xs">
+            <FileText className="h-3.5 w-3.5" />
+            <span>Full Invoice Details</span>
+          </TabsTrigger>
+          <TabsTrigger value="preview" className="gap-1.5 text-xs">
+            <Eye className="h-3.5 w-3.5" />
+            <span>Document Live Preview</span>
+          </TabsTrigger>
+          <TabsTrigger value="payments" className="gap-1.5 text-xs">
+            <CreditCard className="h-3.5 w-3.5" />
+            <span>Payments &amp; Collections</span>
+          </TabsTrigger>
+          <TabsTrigger value="timeline" className="gap-1.5 text-xs">
+            <Clock className="h-3.5 w-3.5" />
+            <span>Audit &amp; Timeline</span>
+          </TabsTrigger>
+        </TabsList>
+
+        {/* ==================================================== */}
+        {/* TAB 1: FULL INVOICE DETAILS */}
+        {/* ==================================================== */}
+        <TabsContent value="details" className="space-y-6 pt-4">
+          {/* Financial Metrics Cards */}
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+            <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
+              <span className="text-[11px] font-medium text-muted-foreground">Taxable Value</span>
+              <div className="text-xl font-bold font-mono text-foreground mt-1">
+                ₹{Number(invoice.subtotal).toFixed(2)}
+              </div>
+              <span className="text-[10px] text-muted-foreground">Pre-tax base value</span>
+            </div>
+
+            <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
+              <span className="text-[11px] font-medium text-muted-foreground">Total Output GST</span>
+              <div className="text-xl font-bold font-mono text-foreground mt-1">
+                ₹{Number(invoice.tax_total).toFixed(2)}
+              </div>
+              <span className="text-[10px] text-muted-foreground">CGST + SGST / IGST</span>
+            </div>
+
+            <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
+              <span className="text-[11px] font-medium text-muted-foreground">Grand Total</span>
+              <div className="text-xl font-bold font-mono text-primary mt-1">
+                ₹{Number(invoice.grand_total).toFixed(2)}
+              </div>
+              <span className="text-[10px] text-primary/80 font-semibold">Total invoice liability</span>
+            </div>
+
+            <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
+              <span className="text-[11px] font-medium text-muted-foreground">Amount Paid</span>
+              <div className="text-xl font-bold font-mono text-emerald-600 mt-1">
+                ₹{Number(invoice.amount_paid).toFixed(2)}
+              </div>
+              <span className="text-[10px] text-emerald-600">Settled receipts</span>
+            </div>
+
+            <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
+              <span className="text-[11px] font-medium text-muted-foreground">Balance Due</span>
+              <div className="text-xl font-bold font-mono text-amber-600 mt-1">
+                ₹{Number(invoice.balance_due).toFixed(2)}
+              </div>
+              <span className="text-[10px] text-amber-600">Pending recovery</span>
+            </div>
+          </div>
+
+          {/* Customer & Billing Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Customer Details */}
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-3">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-2">
+                  <User className="h-4 w-4 text-primary" />
+                  <h3 className="font-bold text-sm text-foreground">Customer &amp; GST Identification</h3>
+                </div>
+                <Badge tone="outline" className="text-[10px]">
+                  {invoice.place_of_supply || '33-Tamil Nadu'}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="text-muted-foreground">Customer Legal Name</span>
+                  <div className="font-semibold text-foreground text-sm mt-0.5">{invoice.customer_name}</div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Customer GSTIN</span>
+                  <div className="font-mono font-semibold text-foreground mt-0.5">
+                    {invoice.customer_gstin || 'Unregistered Consumer'}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Email Address</span>
+                  <div className="text-foreground mt-0.5">{invoice.customer_email || 'accounts@client.com'}</div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Contact Phone</span>
+                  <div className="text-foreground mt-0.5">{invoice.customer_phone || '+91 98400 12345'}</div>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-muted-foreground">Billing Address</span>
+                  <div className="text-foreground mt-0.5">
+                    {invoice.billing_address || '128 Anna Salai, Guindy Industrial Estate, Chennai, Tamil Nadu - 600032'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Document Lifecycle & Terms */}
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-3">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-primary" />
+                  <h3 className="font-bold text-sm text-foreground">Dates &amp; Commercial Terms</h3>
+                </div>
+                <span className="text-xs font-mono text-muted-foreground">ID: {invoice.id.slice(0, 8)}...</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="text-muted-foreground">Issue Date</span>
+                  <div className="font-semibold text-foreground mt-0.5">
+                    {new Date(invoice.issue_date).toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Due Date</span>
+                  <div className="font-semibold text-foreground mt-0.5">
+                    {invoice.due_date
+                      ? new Date(invoice.due_date).toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })
+                      : 'Immediate Settlement'}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Payment Mode</span>
+                  <div className="font-semibold text-foreground mt-0.5 capitalize">
+                    {invoice.payment_method || 'Bank Transfer / NEFT'}
+                  </div>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Issuing Entity</span>
+                  <div className="font-semibold text-foreground mt-0.5">
+                    {activeCompany?.displayName || 'AK Millet Snacks'}
+                  </div>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-muted-foreground">Payment Instructions</span>
+                  <div className="text-foreground mt-0.5 text-[11px] bg-muted/40 p-2 rounded">
+                    Account: 50200088991122 &bull; IFSC: HDFC0001234 &bull; UPI: payments@akmillets
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Itemized Table */}
+          <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+            <div className="p-4 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Receipt className="h-4 w-4 text-primary" />
+                <h3 className="font-bold text-sm text-foreground">Line Items &amp; GST Output Ledger</h3>
+              </div>
+              <span className="text-xs text-muted-foreground">
+                {itemsList.length} item(s) billed
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3 w-12 text-center">#</th>
+                    <th className="py-2.5 px-3">Description</th>
+                    <th className="py-2.5 px-3">HSN / SAC</th>
+                    <th className="py-2.5 px-3 text-right">Qty</th>
+                    <th className="py-2.5 px-3 text-right">Unit Price (₹)</th>
+                    <th className="py-2.5 px-3 text-right">Discount (%)</th>
+                    <th className="py-2.5 px-3 text-right">Taxable (₹)</th>
+                    <th className="py-2.5 px-3 text-right">GST Rate</th>
+                    <th className="py-2.5 px-3 text-right">GST Tax (₹)</th>
+                    <th className="py-2.5 px-3 text-right font-bold text-foreground">Total (₹)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {itemsList.map((item: any, idx: number) => {
+                    const qty = Number(item.quantity || 1);
+                    const unitPrice = Number(item.unit_price || item.rate || 0);
+                    const discount = Number(item.discount || 0);
+                    const taxRate = Number(item.tax_rate ?? item.taxRate ?? 18);
+                    const taxable = item.taxable_amount ? Number(item.taxable_amount) : qty * unitPrice * (1 - discount / 100);
+                    const tax = item.tax_amount ? Number(item.tax_amount) : (taxable * taxRate) / 100;
+                    const total = item.total ? Number(item.total) : taxable + tax;
+
+                    return (
+                      <tr key={idx} className="hover:bg-muted/20 transition-colors">
+                        <td className="py-3 px-3 text-center text-muted-foreground font-mono">{idx + 1}</td>
+                        <td className="py-3 px-3 font-medium text-foreground">
+                          {item.description || item.item_name || 'Catalog Item'}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-muted-foreground">{item.hsn_code || '1904'}</td>
+                        <td className="py-3 px-3 text-right font-mono">{qty}</td>
+                        <td className="py-3 px-3 text-right font-mono">₹{unitPrice.toFixed(2)}</td>
+                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">{discount}%</td>
+                        <td className="py-3 px-3 text-right font-mono font-medium">₹{taxable.toFixed(2)}</td>
+                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">{taxRate}%</td>
+                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">₹{tax.toFixed(2)}</td>
+                        <td className="py-3 px-3 text-right font-mono font-bold text-primary">₹{total.toFixed(2)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot className="bg-muted/30 border-t border-border font-semibold">
+                  <tr>
+                    <td colSpan={6} className="py-3 px-3 text-right text-muted-foreground">
+                      Subtotal (Taxable):
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono text-foreground">
+                      ₹{Number(invoice.subtotal).toFixed(2)}
+                    </td>
+                    <td className="py-3 px-3 text-right text-muted-foreground">Output GST:</td>
+                    <td className="py-3 px-3 text-right font-mono text-foreground">
+                      ₹{Number(invoice.tax_total).toFixed(2)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-bold text-base text-primary">
+                      ₹{Number(invoice.grand_total).toFixed(2)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          {/* Quick Actions Footer */}
+          <div className="bg-card border border-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+            <div className="flex items-center gap-2">
+              {onRecordPayment && invoice.status !== 'PAID' && invoice.status !== 'CANCELLED' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onRecordPayment(invoice)}
+                  className="gap-1.5 text-xs text-emerald-600 border-emerald-200"
+                >
+                  <DollarSign className="h-4 w-4" />
+                  <span>Record Payment</span>
+                </Button>
+              )}
+              {onIssueCreditNote && invoice.status !== 'CANCELLED' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onIssueCreditNote(invoice)}
+                  className="gap-1.5 text-xs text-purple-600 border-purple-200"
+                >
+                  <FileText className="h-4 w-4" />
+                  <span>Issue Credit Note</span>
+                </Button>
+              )}
+              {onCancelInvoice && invoice.status !== 'CANCELLED' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onCancelInvoice(invoice)}
+                  className="gap-1.5 text-xs text-rose-600 border-rose-200"
+                >
+                  <AlertTriangle className="h-4 w-4" />
+                  <span>Cancel Invoice</span>
+                </Button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadInvoice}
+                disabled={downloadingPdf}
+                className="gap-1.5 text-xs"
+              >
+                <Download className="h-4 w-4" />
+                <span>Download PDF</span>
+              </Button>
+              <Button
+                type="button"
+                variant="save"
+                size="sm"
+                onClick={() => setEmailModalOpen(true)}
+                className="gap-1.5 text-xs"
+              >
+                <Mail className="h-4 w-4" />
+                <span>Email Customer</span>
+              </Button>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* ==================================================== */}
+        {/* TAB 2: LIVE TEMPLATE PREVIEW BEFORE DOWNLOAD */}
+        {/* ==================================================== */}
+        <TabsContent value="preview" className="space-y-4 pt-4">
+          <div className="flex items-center justify-between bg-card border border-border p-3.5 rounded-xl">
+            <div className="flex items-center gap-2">
+              <Eye className="h-4 w-4 text-primary" />
+              <span className="text-xs font-semibold text-foreground">Template Document Preview</span>
+              <span className="text-[11px] text-muted-foreground">
+                Showing live layout with selected template
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => generatePreview()}
+                disabled={loadingPreview}
+                className="h-8 text-xs gap-1"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingPreview ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </Button>
+              <Button
+                type="button"
+                variant="save"
+                size="sm"
+                onClick={handleDownloadInvoice}
+                disabled={downloadingPdf}
+                className="h-8 text-xs gap-1.5"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download this PDF</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Rendered Preview Canvas */}
+          <div className="border border-border rounded-xl bg-white text-slate-900 p-8 shadow-sm min-h-[500px]">
+            {loadingPreview ? (
+              <div className="flex flex-col items-center justify-center p-12 text-slate-400 gap-2">
+                <RefreshCw className="h-6 w-6 animate-spin text-primary" />
+                <span className="text-xs">Rendering invoice document layout...</span>
+              </div>
+            ) : previewHtml ? (
+              <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
+            ) : (
+              /* Fallback Styled Document Preview */
+              <div className="space-y-6 max-w-4xl mx-auto">
+                {/* Header */}
+                <div className="flex justify-between items-start border-b border-slate-200 pb-6">
+                  <div className="flex items-start gap-4">
+                    {companyLogo && (
+                      <img
+                        src={companyLogo}
+                        alt="Company Logo"
+                        className="h-14 max-w-[160px] object-contain rounded-lg border border-slate-200 p-1 bg-white shadow-2xs shrink-0"
+                      />
+                    )}
+                    <div>
+                      <h2 className="text-2xl font-bold text-slate-900">{activeCompany?.displayName || 'AK Enterprises'}</h2>
+                      <p className="text-xs text-slate-500 mt-1">GSTIN: {activeCompany?.gstin || '33AABCO9999Z1Z5'}</p>
+                      <p className="text-xs text-slate-500">128 Industrial Estate, Guindy, Chennai - 600032</p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="inline-block px-3 py-1 bg-slate-900 text-white text-xs font-bold rounded">
+                      TAX INVOICE
+                    </span>
+                    <div className="font-mono text-base font-bold text-slate-900 mt-2">
+                      {invoice.invoice_number}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      Date: {new Date(invoice.issue_date).toLocaleDateString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Billed To */}
+                <div className="grid grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-lg">
+                  <div>
+                    <span className="text-slate-400 font-semibold uppercase">Billed Customer:</span>
+                    <div className="font-bold text-sm text-slate-900 mt-0.5">{invoice.customer_name}</div>
+                    <div className="text-slate-600 mt-0.5">GSTIN: {invoice.customer_gstin || 'Unregistered'}</div>
+                    <div className="text-slate-600">{invoice.customer_email || 'client@business.in'}</div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-slate-400 font-semibold uppercase">Dispatch Details:</span>
+                    <div className="text-slate-700 font-medium mt-0.5">Place of Supply: {invoice.place_of_supply || '33-Tamil Nadu'}</div>
+                    <div className="text-slate-700">Payment Due: {invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN') : 'Immediate'}</div>
+                  </div>
+                </div>
+
+                {/* Items */}
+                <table className="w-full text-left text-xs border border-slate-200 rounded">
+                  <thead className="bg-slate-100 text-slate-700 font-semibold">
+                    <tr>
+                      <th className="p-2.5 border-b">#</th>
+                      <th className="p-2.5 border-b">Item &amp; Description</th>
+                      <th className="p-2.5 border-b text-center">HSN</th>
+                      <th className="p-2.5 border-b text-right">Qty</th>
+                      <th className="p-2.5 border-b text-right">Rate</th>
+                      <th className="p-2.5 border-b text-right">GST %</th>
+                      <th className="p-2.5 border-b text-right">Amount (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {itemsList.map((it: any, idx: number) => (
+                      <tr key={idx}>
+                        <td className="p-2.5 text-slate-400 font-mono">{idx + 1}</td>
+                        <td className="p-2.5 font-medium">{it.description || it.item_name}</td>
+                        <td className="p-2.5 text-center font-mono text-slate-500">{it.hsn_code || '1904'}</td>
+                        <td className="p-2.5 text-right font-mono">{it.quantity || 1}</td>
+                        <td className="p-2.5 text-right font-mono">₹{Number(it.unit_price || it.rate || 0).toFixed(2)}</td>
+                        <td className="p-2.5 text-right font-mono">{it.tax_rate || 18}%</td>
+                        <td className="p-2.5 text-right font-mono font-bold">₹{Number(it.total || 0).toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-slate-50 font-semibold border-t border-slate-200">
+                    <tr>
+                      <td colSpan={6} className="p-2 text-right text-slate-600">Taxable Value:</td>
+                      <td className="p-2 text-right font-mono">₹{Number(invoice.subtotal).toFixed(2)}</td>
+                    </tr>
+                    <tr>
+                      <td colSpan={6} className="p-2 text-right text-slate-600">Total Output Tax:</td>
+                      <td className="p-2 text-right font-mono">₹{Number(invoice.tax_total).toFixed(2)}</td>
+                    </tr>
+                    <tr className="text-sm font-bold text-slate-900 border-t-2 border-slate-300">
+                      <td colSpan={6} className="p-2.5 text-right">Invoice Total:</td>
+                      <td className="p-2.5 text-right font-mono text-blue-600">₹{Number(invoice.grand_total).toFixed(2)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {/* Footer Notes & Signatures */}
+                <div className="flex justify-between items-end pt-6 border-t border-slate-200">
+                  <div className="text-[11px] text-slate-500 max-w-sm">
+                    <strong>Terms &amp; Bank Details:</strong>
+                    <div>HDFC Bank A/C: 50200088991122 &bull; IFSC: HDFC0001234</div>
+                    <div>Goods once sold cannot be returned without formal RMA.</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="h-10 w-32 border-b border-dashed border-slate-400 mb-1 ml-auto" />
+                    <span className="text-[11px] font-semibold text-slate-700">Authorised Signatory</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* ==================================================== */}
+        {/* TAB 3: PAYMENTS & COLLECTIONS */}
+        {/* ==================================================== */}
+        <TabsContent value="payments" className="space-y-4 pt-4">
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
+                  <CreditCard className="h-4 w-4 text-violet-600 dark:text-violet-400" /> Payment Settlements &amp; Receipts
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Reconciled bank collections and customer credit settlements applied to this invoice.
+                </p>
+              </div>
+
+              {onRecordPayment && invoice.status !== 'PAID' && invoice.status !== 'CANCELLED' && (
+                <Button
+                  type="button"
+                  variant="save"
+                  size="sm"
+                  onClick={() => onRecordPayment(invoice)}
+                  className="gap-1.5 text-xs h-8"
+                >
+                  <DollarSign className="h-3.5 w-3.5" />
+                  <span>Record Collection</span>
+                </Button>
+              )}
+            </div>
+
+            {Number(invoice.amount_paid) > 0 ? (
+              <div className="border border-border rounded-lg overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
+                    <tr>
+                      <th className="py-2.5 px-3">Receipt / Ref #</th>
+                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Payment Method</th>
+                      <th className="py-2.5 px-3 text-right">Settled Amount (₹)</th>
+                      <th className="py-2.5 px-3 text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    <tr className="hover:bg-muted/20">
+                      <td className="py-2.5 px-3 font-mono font-semibold text-primary">REC-2026-0089</td>
+                      <td className="py-2.5 px-3">{new Date(invoice.issue_date).toLocaleDateString('en-IN')}</td>
+                      <td className="py-2.5 px-3 capitalize">{invoice.payment_method || 'UPI / NEFT'}</td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600">
+                        ₹{Number(invoice.amount_paid).toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <Badge tone="primary" className="text-[10px]">
+                          CLEARED
+                        </Badge>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="p-8 border border-dashed border-border rounded-lg text-center text-xs text-muted-foreground">
+                No collections recorded yet. Balance due is ₹{Number(invoice.balance_due).toFixed(2)}.
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* ==================================================== */}
+        {/* TAB 4: AUDIT TIMELINE */}
+        {/* ==================================================== */}
+        <TabsContent value="timeline" className="space-y-4 pt-4">
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+            <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
+              <Clock className="h-4 w-4 text-primary" /> Invoice Lifecycle &amp; Audit Trail
+            </h3>
+
+            <div className="space-y-4 text-xs pl-2 border-l-2 border-border ml-3">
+              <div className="relative pl-6">
+                <span className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-[9px]">
+                  ✓
+                </span>
+                <span className="font-semibold text-foreground">Invoice Generated &amp; Numbered</span>
+                <p className="text-muted-foreground text-[11px] mt-0.5">
+                  Allocated document number {invoice.invoice_number} under tenant sequence.
+                </p>
+                <span className="text-[10px] text-muted-foreground font-mono">
+                  {new Date(invoice.created_at || invoice.issue_date).toLocaleString('en-IN')}
+                </span>
+              </div>
+
+              {invoice.status === 'PAID' && (
+                <div className="relative pl-6">
+                  <span className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[9px]">
+                    ✓
+                  </span>
+                  <span className="font-semibold text-emerald-600">Payment Fully Cleared</span>
+                  <p className="text-muted-foreground text-[11px] mt-0.5">
+                    Settled ₹{Number(invoice.amount_paid).toFixed(2)} with zero remaining liability.
+                  </p>
+                </div>
+              )}
+
+              {invoice.status === 'CANCELLED' && (
+                <div className="relative pl-6">
+                  <span className="absolute -left-[31px] top-0.5 w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center text-[9px]">
+                    ✕
+                  </span>
+                  <span className="font-semibold text-rose-600">Invoice Cancelled</span>
+                  <p className="text-muted-foreground text-[11px] mt-0.5">
+                    Reason: {invoice.cancellation_reason || 'Administrative cancellation'}
+                  </p>
+                  <span className="text-[10px] text-muted-foreground font-mono">
+                    {invoice.cancelled_at ? new Date(invoice.cancelled_at).toLocaleString('en-IN') : 'Recent'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* ==================================================== */}
+      {/* EMAIL INVOICE MODAL */}
+      {/* ==================================================== */}
+      {emailModalOpen && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Mail className="h-5 w-5 text-primary" />
+                <h3 className="font-bold text-base text-foreground">Email Invoice to Customer</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEmailModalOpen(false)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {emailSuccess && (
+              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-emerald-900 dark:text-emerald-100 flex items-center gap-2 shadow-sm animate-in fade-in">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span className="font-medium">{emailSuccess}</span>
+              </div>
+            )}
+
+            {emailError && (
+              <div className="p-3 bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 rounded-lg text-xs text-rose-900 dark:text-rose-100 flex items-center gap-2 shadow-sm animate-in fade-in">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span className="font-medium">{emailError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSendEmail} className="space-y-4 text-xs">
+              <div>
+                <label className="font-semibold text-foreground block mb-1">Recipient Email Address *</label>
+                <Input
+                  type="email"
+                  required
+                  value={emailRecipient}
+                  onChange={(e) => setEmailRecipient(e.target.value)}
+                  placeholder="accounts@customer.com"
+                  className="text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-foreground block mb-1">Subject *</label>
+                <Input
+                  type="text"
+                  required
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  className="text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-foreground block mb-1">Message Body *</label>
+                <textarea
+                  rows={4}
+                  required
+                  value={emailMessage}
+                  onChange={(e) => setEmailMessage(e.target.value)}
+                  className="w-full border border-border rounded-lg p-2.5 text-xs bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </div>
+
+              <div className="p-3 bg-muted/40 rounded-lg border border-border flex items-center justify-between text-[11px]">
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <FileCheck2 className="h-4 w-4 text-primary" />
+                  <span>
+                    Attached template: <strong>{templates.find((t) => t.id === selectedTemplateId)?.name || 'Modern Tax Invoice'}</strong>
+                  </span>
+                </div>
+                <span className="text-emerald-600 font-semibold font-mono">PDF Attachment</span>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <Button
+                  type="submit"
+                  variant="save"
+                  size="sm"
+                  disabled={sendingEmail || !emailRecipient.trim()}
+                  className="text-xs gap-1.5"
+                >
+                  <Send className={`h-3.5 w-3.5 ${sendingEmail ? 'animate-spin' : ''}`} />
+                  <span>{sendingEmail ? 'Sending...' : 'Send Invoice Email'}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="cancel"
+                  size="sm"
+                  onClick={() => setEmailModalOpen(false)}
+                  disabled={sendingEmail}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

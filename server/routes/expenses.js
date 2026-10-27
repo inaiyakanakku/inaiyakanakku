@@ -1,0 +1,200 @@
+import express from 'express';
+
+export function createExpensesRouter(db, authenticate) {
+  const router = express.Router();
+  router.use(authenticate);
+
+  // 1. GET /api/v1/expenses/categories - List expense categories
+  router.get('/categories', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const result = await db.query(
+        `SELECT * FROM expense_categories WHERE company_id = $1 ORDER BY name ASC;`,
+        [companyId]
+      );
+      return res.status(200).json({ data: result.rows });
+    } catch (err) {
+      console.error('[ExpensesRoute] Error fetching categories:', err);
+      return res.status(500).json({ error: { code: 'FETCH_CATEGORIES_ERROR', message: 'Failed to fetch categories.' } });
+    }
+  });
+
+  // 2. POST /api/v1/expenses/categories - Create custom category
+  router.post('/categories', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { name, description = '', isTaxDeductible = true } = req.body;
+
+      if (!name || !name.trim()) {
+        return res.status(400).json({ error: { code: 'NAME_REQUIRED', message: 'Category name is required.' } });
+      }
+
+      const insertRes = await db.query(
+        `INSERT INTO expense_categories (company_id, name, description, is_tax_deductible)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (company_id, name) DO UPDATE SET description = EXCLUDED.description
+         RETURNING *;`,
+        [companyId, name.trim(), description.trim(), Boolean(isTaxDeductible)]
+      );
+
+      return res.status(201).json({ data: insertRes.rows[0] });
+    } catch (err) {
+      console.error('[ExpensesRoute] Error creating category:', err);
+      return res.status(500).json({ error: { code: 'CREATE_CATEGORY_ERROR', message: 'Failed to create category.' } });
+    }
+  });
+
+  // 3. GET /api/v1/expenses - List expenses with filters
+  router.get('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { categoryId, status, search, limit = 50, offset = 0 } = req.query;
+
+      let query = `
+        SELECT e.*, c.name AS category_name_canonical
+        FROM expenses e
+        LEFT JOIN expense_categories c ON e.category_id = c.id
+        WHERE e.company_id = $1
+      `;
+      const params = [companyId];
+      let pIdx = 2;
+
+      if (categoryId && categoryId !== 'ALL') {
+        query += ` AND e.category_id = $${pIdx++}`;
+        params.push(categoryId);
+      }
+
+      if (status && status !== 'ALL') {
+        query += ` AND e.status = $${pIdx++}`;
+        params.push(status);
+      }
+
+      if (search && search.trim()) {
+        query += ` AND (e.expense_number ILIKE $${pIdx} OR e.vendor_name ILIKE $${pIdx} OR e.category_name ILIKE $${pIdx} OR e.notes ILIKE $${pIdx})`;
+        params.push(`%${search.trim()}%`);
+        pIdx++;
+      }
+
+      query += ` ORDER BY e.expense_date DESC, e.created_at DESC LIMIT $${pIdx++} OFFSET $${pIdx++};`;
+      params.push(parseInt(limit), parseInt(offset));
+
+      const result = await db.query(query, params);
+      return res.status(200).json({ data: result.rows });
+    } catch (err) {
+      console.error('[ExpensesRoute] Error listing expenses:', err);
+      return res.status(500).json({ error: { code: 'EXPENSES_FETCH_ERROR', message: 'Failed to fetch expenses.' } });
+    }
+  });
+
+  // 4. GET /api/v1/expenses/:id - Detail view
+  router.get('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const result = await db.query(
+        `SELECT * FROM expenses WHERE id = $1 AND company_id = $2;`,
+        [id, companyId]
+      );
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'EXPENSE_NOT_FOUND', message: 'Expense record not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[ExpensesRoute] Error fetching expense:', err);
+      return res.status(500).json({ error: { code: 'EXPENSE_FETCH_ERROR', message: 'Failed to fetch expense details.' } });
+    }
+  });
+
+  // 5. POST /api/v1/expenses - Create new expense
+  router.post('/', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+
+      const {
+        categoryId,
+        categoryName,
+        vendorId,
+        vendorName = '',
+        amount,
+        taxAmount = 0.00,
+        paymentMethod = 'BANK_TRANSFER',
+        paymentAccountId,
+        paymentAccountName,
+        referenceNumber = '',
+        expenseDate,
+        receiptUrl = null,
+        notes = '',
+        status = 'PAID',
+      } = req.body;
+
+      if (!amount || parseFloat(amount) <= 0) {
+        return res.status(400).json({ error: { code: 'INVALID_AMOUNT', message: 'Positive expense amount is required.' } });
+      }
+
+      const amt = parseFloat(amount);
+      const tax = parseFloat(taxAmount || 0);
+      const totalAmount = amt + tax;
+
+      // Determine category
+      let finalCategoryName = categoryName || 'Operational Expense';
+      if (categoryId) {
+        const catRes = await db.query(`SELECT name FROM expense_categories WHERE id = $1 AND company_id = $2;`, [categoryId, companyId]);
+        if (catRes.rows.length > 0) {
+          finalCategoryName = catRes.rows[0].name;
+        }
+      }
+
+      // Generate sequence number
+      const countRes = await db.query(`SELECT COUNT(*) FROM expenses WHERE company_id = $1;`, [companyId]);
+      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const expenseNumber = `EXP-${todayStr}-${String(nextNum).padStart(4, '0')}`;
+
+      const insertRes = await db.query(
+        `INSERT INTO expenses (
+          company_id, expense_number, category_id, category_name, vendor_id, vendor_name,
+          amount, tax_amount, total_amount, payment_method, payment_account_id, payment_account_name,
+          reference_number, expense_date, receipt_url, notes, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, CURRENT_DATE), $15, $16, $17)
+        RETURNING *;`,
+        [
+          companyId,
+          expenseNumber,
+          categoryId || null,
+          finalCategoryName,
+          vendorId || null,
+          vendorName.trim(),
+          amt,
+          tax,
+          totalAmount,
+          paymentMethod,
+          paymentAccountId || null,
+          paymentAccountName || null,
+          referenceNumber.trim() || null,
+          expenseDate || null,
+          receiptUrl,
+          notes,
+          status,
+        ]
+      );
+      const createdExpense = insertRes.rows[0];
+
+      // Audit Event
+      await db.query(
+        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, 'expense.created', 'expense', $3, $4);`,
+        [companyId, userId, createdExpense.id, JSON.stringify({ expenseNumber, totalAmount, category: finalCategoryName })]
+      );
+
+      return res.status(201).json({ data: createdExpense });
+    } catch (err) {
+      console.error('[ExpensesRoute] Error creating expense:', err);
+      return res.status(500).json({ error: { code: 'EXPENSE_CREATE_ERROR', message: err.message || 'Failed to create expense.' } });
+    }
+  });
+
+  return router;
+}
