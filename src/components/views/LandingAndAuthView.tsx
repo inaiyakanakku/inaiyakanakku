@@ -22,6 +22,7 @@ import {
   Eye,
   EyeOff,
   Building2,
+  User,
   ArrowRight,
   TrendingUp,
 } from 'lucide-react';
@@ -423,102 +424,102 @@ export function LandingAndAuthView({
 
           </div>
 
-          {/* Right Column: Compact, Sleek Sign In / Sign Up Form Card */}
-          <div className="lg:col-span-5 xl:col-span-5 relative">
-            <div className="bg-white dark:bg-card border border-slate-200/90 dark:border-border rounded-2xl shadow-xl p-4 sm:p-5 max-w-sm ml-auto mr-auto lg:mr-0 transition-all space-y-3">
+          {/* Right Column: Spacious, Professional Sign In / Sign Up Card */}
+          <div className="lg:col-span-5 xl:col-span-5 relative flex justify-center lg:justify-end">
+            <div className="bg-white dark:bg-card border border-slate-200/90 dark:border-border rounded-3xl shadow-2xl p-6 sm:p-8 max-w-[460px] w-full transition-all space-y-5">
               
-              {/* Compact Mode Switcher */}
-              <div className="flex items-center p-0.5 bg-slate-100 dark:bg-muted rounded-lg">
+              {/* Roomy Mode Switcher */}
+              <div className="flex items-center p-1 bg-slate-100 dark:bg-muted/80 rounded-xl">
                 <button
                   type="button"
                   onClick={() => setAuthMode('login')}
                   className={cn(
-                    "flex-1 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer flex items-center justify-center gap-1.5",
+                    "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
                     authMode === 'login'
-                      ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 shadow-2xs"
+                      ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 font-bold shadow-xs"
                       : "text-slate-600 dark:text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <Lock className="h-3 w-3" />
+                  <Lock className="h-3.5 w-3.5" />
                   <span>Sign In</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setAuthMode('register')}
                   className={cn(
-                    "flex-1 py-1.5 text-xs font-bold rounded-md transition-all cursor-pointer flex items-center justify-center gap-1.5",
+                    "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
                     authMode === 'register'
-                      ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 shadow-2xs"
+                      ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 font-bold shadow-xs"
                       : "text-slate-600 dark:text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <Sparkles className="h-3 w-3" />
+                  <Sparkles className="h-3.5 w-3.5" />
                   <span>Create Workspace</span>
                 </button>
               </div>
 
               {authMode === 'login' ? (
-                /* Compact Sleek Login Form */
-                <div className="space-y-3">
-                  <form onSubmit={onCompactLoginSubmit} className="space-y-2.5">
+                /* Spacious, Clean Login Form */
+                <div className="space-y-4">
+                  <form onSubmit={onCompactLoginSubmit} className="space-y-3.5">
                     <div>
                       <div className="relative">
-                        <Mail className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                         <Input
                           type="email"
                           required
-                          placeholder="Email address"
+                          placeholder="Email address (e.g. admin@akmillets.com)"
                           value={loginEmail}
                           onChange={(e) => setLoginEmail(e.target.value)}
-                          className="h-8.5 pl-8 text-xs rounded-lg"
+                          className="h-11 pl-10.5 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
                         />
                       </div>
                     </div>
 
                     <div>
                       <div className="relative">
-                        <Lock className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                         <Input
                           type={showPassword ? 'text' : 'password'}
                           required
                           placeholder="Password"
                           value={loginPassword}
                           onChange={(e) => setLoginPassword(e.target.value)}
-                          className="h-8.5 pl-8 pr-8 text-xs rounded-lg"
+                          className="h-11 pl-10.5 pr-11 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
                           tabIndex={-1}
                           title={showPassword ? "Hide password" : "Show password"}
                         >
-                          {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
                       </div>
                     </div>
 
                     {/* Remember me & Forgot Password */}
-                    <div className="flex items-center justify-between text-[11px] pt-0.5">
-                      <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                    <div className="flex items-center justify-between text-xs pt-0.5">
+                      <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300 cursor-pointer select-none font-medium">
                         <Checkbox
                           checked={rememberMe}
                           onCheckedChange={(checked) => setRememberMe(!!checked)}
-                          className="h-3.5 w-3.5"
+                          className="h-4 w-4 rounded-md"
                         />
                         <span>Keep me signed in</span>
                       </label>
                       <button
                         type="button"
                         onClick={() => alert('Password reset link has been dispatched to your email address.')}
-                        className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        className="text-blue-600 dark:text-blue-400 font-medium hover:underline cursor-pointer"
                       >
                         Forgot?
                       </button>
                     </div>
 
                     {loginError && (
-                      <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-2 text-[11px] text-destructive">
+                      <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-2.5 text-xs text-destructive">
                         {loginError}
                       </div>
                     )}
@@ -527,114 +528,163 @@ export function LandingAndAuthView({
                       type="submit"
                       size="sm"
                       loading={loginBusy}
-                      className="w-full h-8.5 font-bold text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-2xs cursor-pointer"
+                      className="w-full h-11 font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
                     >
                       Sign in
                     </Button>
                   </form>
 
-                  {/* Compact 1-Click Demo Logins */}
-                  <div className="pt-2 border-t border-slate-100 dark:border-border/60">
-                    <div className="flex items-center justify-between text-[10px] text-slate-500 mb-1.5">
-                      <span className="font-semibold text-slate-700 dark:text-foreground flex items-center gap-1">
-                        <ShieldCheck className="h-3 w-3 text-blue-600" /> Instant 1-Click Demo Accounts:
+                  {/* 1-Click Demo Logins */}
+                  <div className="pt-3 border-t border-slate-100 dark:border-border/60 space-y-2">
+                    <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                      <span className="font-semibold text-slate-700 dark:text-foreground flex items-center gap-1.5">
+                        <ShieldCheck className="h-3.5 w-3.5 text-blue-600" /> Instant 1-Click Demo Accounts:
                       </span>
                     </div>
-                    <div className="grid gap-1">
+                    <div className="grid gap-1.5">
                       <button
                         type="button"
                         onClick={() => triggerOneClick('admin@akmillets.com', 'Password123!')}
-                        className="flex items-center justify-between px-2 py-1 rounded-md text-[10px] font-semibold bg-blue-50/70 hover:bg-blue-100/80 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800 transition-colors cursor-pointer text-left"
+                        className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-blue-50/70 hover:bg-blue-100/80 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800 transition-colors cursor-pointer text-left"
                         title="Login as Owner (AK Millet)"
                       >
-                        <span>👑 admin@akmillets.com (Owner)</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-blue-200/60 dark:bg-blue-800 text-blue-800 dark:text-blue-100">AK Millet</span>
+                        <span className="flex items-center gap-1.5">👑 admin@akmillets.com (Owner)</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-200/60 dark:bg-blue-800 text-blue-800 dark:text-blue-100">AK Millet</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => triggerOneClick('staff@akmillets.com', 'Password123!')}
-                        className="flex items-center justify-between px-2 py-1 rounded-md text-[10px] font-semibold bg-slate-50 hover:bg-slate-100 dark:bg-muted/50 dark:hover:bg-muted text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-border transition-colors cursor-pointer text-left"
+                        className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 dark:bg-muted/50 dark:hover:bg-muted text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-border transition-colors cursor-pointer text-left"
                         title="Login as Staff (AK Millet)"
                       >
-                        <span>💼 staff@akmillets.com (Staff)</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-800 dark:text-slate-200">AK Millet</span>
+                        <span className="flex items-center gap-1.5">💼 staff@akmillets.com (Staff)</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-700 text-slate-800 dark:text-slate-200">AK Millet</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => triggerOneClick('zenith.admin@zenith.com', 'Password123!')}
-                        className="flex items-center justify-between px-2 py-1 rounded-md text-[10px] font-semibold bg-slate-50 hover:bg-slate-100 dark:bg-muted/50 dark:hover:bg-muted text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-border transition-colors cursor-pointer text-left"
+                        className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 dark:bg-muted/50 dark:hover:bg-muted text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-border transition-colors cursor-pointer text-left"
                         title="Login as Admin (Zenith Enterprise)"
                       >
-                        <span>🏢 zenith.admin@zenith.com (Admin)</span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-800 dark:text-slate-200">Zenith</span>
+                        <span className="flex items-center gap-1.5">🏢 zenith.admin@zenith.com (Admin)</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-700 text-slate-800 dark:text-slate-200">Zenith</span>
                       </button>
                     </div>
                   </div>
 
-                  <div className="text-center pt-0.5">
+                  <div className="text-center pt-1">
                     <button
-                      type="button"
-                      onClick={() => setAuthMode('register')}
-                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                    >
-                      Don't have an account? Sign up for free &rarr;
-                    </button>
-                  </div>
-                </div>
+                  type="button"
+                  onClick={() => setAuthMode('register')}
+                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Don't have an account? Sign up for free &rarr;
+                </button>
+              </div>
+            </div>
               ) : (
-                /* Compact Register Mode */
-                <form onSubmit={handleRegister} className="space-y-2">
+                /* Spacious Register Mode - Fields One After Another */
+                <form onSubmit={handleRegister} className="space-y-3.5">
+                  {/* Field 1: Business / Company Name */}
                   <div>
-                    <Input
-                      required
-                      placeholder="Business / Company Name"
-                      value={regCompany}
-                      onChange={(e) => setRegCompany(e.target.value)}
-                      className="h-8 text-xs rounded-lg"
-                    />
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">
+                      Business or Company Name *
+                    </label>
+                    <div className="relative">
+                      <Building2 className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <Input
+                        required
+                        placeholder="e.g. Acme Retailers Pvt Ltd"
+                        value={regCompany}
+                        onChange={(e) => setRegCompany(e.target.value)}
+                        className="h-11 pl-10.5 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                      />
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <Input
-                      required
-                      placeholder="Your Full Name"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      className="h-8 text-xs rounded-lg"
-                    />
-                    <Input
-                      type="email"
-                      required
-                      placeholder="Work Email"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      className="h-8 text-xs rounded-lg"
-                    />
+                  {/* Field 2: Full Name */}
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">
+                      Full Name *
+                    </label>
+                    <div className="relative">
+                      <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <Input
+                        required
+                        placeholder="e.g. Anand Kumar"
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        className="h-11 pl-10.5 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                      />
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <Input
-                      type="password"
-                      required
-                      placeholder="Password (8+ chars)"
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      className="h-8 text-xs rounded-lg"
-                    />
+                  {/* Field 3: Work Email Address */}
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">
+                      Work Email Address *
+                    </label>
+                    <div className="relative">
+                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <Input
+                        type="email"
+                        required
+                        placeholder="name@company.com"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        className="h-11 pl-10.5 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Field 4: Password with visibility toggle */}
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">
+                      Create Password (8+ characters) *
+                    </label>
+                    <div className="relative">
+                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <Input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        placeholder="••••••••••••"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        className="h-11 pl-10.5 pr-11 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-0.5"
+                        tabIndex={-1}
+                        title={showPassword ? "Hide password" : "Show password"}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Field 5: Base Accounting Currency */}
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">
+                      Base Accounting Currency
+                    </label>
                     <select
                       value={regCurrency}
                       onChange={(e) => setRegCurrency(e.target.value)}
-                      className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="w-full h-11 rounded-xl border border-slate-200 dark:border-border bg-background px-3.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer"
                     >
-                      <option value="INR">INR (₹)</option>
-                      <option value="USD">USD ($)</option>
-                      <option value="EUR">EUR (€)</option>
-                      <option value="GBP">GBP (£)</option>
+                      <option value="INR">INR (₹) - Indian Rupee (GST Ready)</option>
+                      <option value="USD">USD ($) - US Dollar</option>
+                      <option value="EUR">EUR (€) - Euro</option>
+                      <option value="GBP">GBP (£) - British Pound</option>
+                      <option value="AED">AED (د.إ) - UAE Dirham</option>
+                      <option value="SGD">SGD ($) - Singapore Dollar</option>
                     </select>
                   </div>
 
                   {regError && (
-                    <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-2 text-[11px] text-destructive">
+                    <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-2.5 text-xs text-destructive">
                       {regError}
                     </div>
                   )}
@@ -643,16 +693,16 @@ export function LandingAndAuthView({
                     type="submit"
                     size="sm"
                     loading={regBusy}
-                    className="w-full h-8 font-bold text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-2xs cursor-pointer"
+                    className="w-full h-11 font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
                   >
                     Create Workspace &amp; Start Free
                   </Button>
 
-                  <div className="text-center pt-0.5">
+                  <div className="text-center pt-1">
                     <button
                       type="button"
                       onClick={() => setAuthMode('login')}
-                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                     >
                       &larr; Already have an account? Sign in
                     </button>
