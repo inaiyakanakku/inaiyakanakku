@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "client:dev": "vite",
     "client:build": "tsc -b && vite build",
+    "preview": "concurrently -k -p \"[{name}]\" -n \"SERVER,PREVIEW\" -c \"cyan,magenta\" \"npm run server:start\" \"vite preview\"",
     "server:dev": "node --watch server/index.js",
     "server:start": "node server/index.js",
     "migrate": "node server/db/migrate.js",
