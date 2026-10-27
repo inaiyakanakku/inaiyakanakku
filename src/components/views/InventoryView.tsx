@@ -712,9 +712,9 @@ export function InventoryView({ token, companyId, initialCreate = false }: Inven
       <div className="flex border-b border-border gap-6 text-xs font-semibold">
         <button
           onClick={() => setActiveTab('summary')}
-          className={`pb-2.5 flex items-center gap-1.5 transition-colors border-b-2 ${
+          className={`pb-2.5 flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer ${
             activeTab === 'summary'
-              ? 'border-amber-600 text-amber-600 dark:text-amber-400 font-bold'
+              ? 'border-amber-600 text-amber-600 dark:text-amber-400'
               : 'border-transparent text-muted-foreground hover:text-foreground'
           }`}
         >
@@ -722,9 +722,9 @@ export function InventoryView({ token, companyId, initialCreate = false }: Inven
         </button>
         <button
           onClick={() => setActiveTab('movements')}
-          className={`pb-2.5 flex items-center gap-1.5 transition-colors border-b-2 ${
+          className={`pb-2.5 flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer ${
             activeTab === 'movements'
-              ? 'border-amber-600 text-amber-600 dark:text-amber-400 font-bold'
+              ? 'border-amber-600 text-amber-600 dark:text-amber-400'
               : 'border-transparent text-muted-foreground hover:text-foreground'
           }`}
         >

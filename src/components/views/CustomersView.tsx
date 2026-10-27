@@ -966,9 +966,9 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             <button
               key={tab.id}
               onClick={() => setStatusFilter(tab.id as any)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 statusFilter === tab.id
-                  ? 'pill-active-theme shadow-xs font-bold'
+                  ? 'pill-active-theme shadow-xs'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
               }`}
             >

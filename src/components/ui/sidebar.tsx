@@ -418,26 +418,26 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
     activeStyle === 'solid-pill'
       ? "aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:font-semibold aria-[current=page]:shadow-xs aria-[current=page]:[&_svg]:text-primary-foreground"
       : activeStyle === 'border-bar'
-      ? "aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:border-l-[3.5px] aria-[current=page]:border-primary"
+      ? "border-l-[3.5px] border-transparent aria-[current=page]:border-primary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold"
       : activeStyle === 'floating-bar'
-      ? "aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:relative aria-[current=page]:pl-4.5 aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-1.5 aria-[current=page]:before:top-2 aria-[current=page]:before:bottom-2 aria-[current=page]:before:w-1 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
+      ? "relative pl-4.5 pr-2.5 aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-1.5 aria-[current=page]:before:top-2 aria-[current=page]:before:bottom-2 aria-[current=page]:before:w-1 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
       : activeStyle === 'gradient-glow'
-      ? "aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/20 aria-[current=page]:via-primary/10 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:border-l-[3.5px] aria-[current=page]:border-primary"
+      ? "border-l-[3.5px] border-transparent aria-[current=page]:border-primary aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/20 aria-[current=page]:via-primary/10 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold"
       : activeStyle === 'accent-dot'
-      ? "aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:relative aria-[current=page]:pl-4.5 aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-2 aria-[current=page]:before:top-1/2 aria-[current=page]:before:-translate-y-1/2 aria-[current=page]:before:size-1.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
+      ? "relative pl-4.5 pr-2.5 aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-2 aria-[current=page]:before:top-1/2 aria-[current=page]:before:-translate-y-1/2 aria-[current=page]:before:size-1.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
       : activeStyle === 'elevated-card'
-      ? "aria-[current=page]:bg-background dark:aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:font-semibold aria-[current=page]:shadow-xs aria-[current=page]:border aria-[current=page]:border-border/80 aria-[current=page]:ring-1 aria-[current=page]:ring-primary/25"
+      ? "border border-transparent aria-[current=page]:bg-background dark:aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:font-semibold aria-[current=page]:shadow-xs aria-[current=page]:border-border/80 aria-[current=page]:ring-1 aria-[current=page]:ring-primary/25"
       : activeStyle === 'capsule-full'
-      ? "aria-[current=page]:rounded-full aria-[current=page]:bg-primary/12 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:px-3"
+      ? "rounded-full aria-[current=page]:bg-primary/12 aria-[current=page]:text-primary aria-[current=page]:font-semibold px-3"
       : activeStyle === 'outline'
-      ? "aria-[current=page]:border aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/5 aria-[current=page]:text-primary aria-[current=page]:font-semibold"
+      ? "border border-transparent aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/5 aria-[current=page]:text-primary aria-[current=page]:font-semibold"
       : "aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:text-primary";
 
   const hoverClasses =
     hoverStyle === 'subtle'
       ? "hover:bg-slate-500/10 hover:text-foreground hover:[&_svg]:text-foreground"
       : hoverStyle === 'bordered'
-      ? "hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary hover:border-l-[3.5px] hover:border-primary"
+      ? "border-l-[3.5px] border-transparent hover:border-primary hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary"
       : hoverStyle === 'glow'
       ? "hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary hover:shadow-xs"
       : "hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary";

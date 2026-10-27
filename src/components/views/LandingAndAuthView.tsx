@@ -436,7 +436,7 @@ export function LandingAndAuthView({
                   className={cn(
                     "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
                     authMode === 'login'
-                      ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 font-bold shadow-xs"
+                      ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 shadow-xs"
                       : "text-slate-600 dark:text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -449,7 +449,7 @@ export function LandingAndAuthView({
                   className={cn(
                     "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
                     authMode === 'register'
-                      ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 font-bold shadow-xs"
+                      ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 shadow-xs"
                       : "text-slate-600 dark:text-muted-foreground hover:text-foreground"
                   )}
                 >

@@ -565,7 +565,7 @@ export function DocumentLayoutSettingsContent({
                 onClick={() => setActiveTab(tab.id as any)}
                 className={`py-3 px-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
                   isActive
-                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400 font-bold'
+                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
                     : 'border-transparent text-slate-600 dark:text-muted-foreground hover:text-slate-900 dark:hover:text-foreground'
                 }`}
               >

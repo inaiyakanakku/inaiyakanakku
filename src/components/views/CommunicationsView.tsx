@@ -512,7 +512,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false }: 
                     className={cn(
                       "flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border text-xs font-semibold transition-all cursor-pointer",
                       composerChannel === 'EMAIL'
-                        ? "bg-primary/10 border-primary text-primary shadow-xs font-bold"
+                        ? "bg-primary/10 border-primary text-primary shadow-xs"
                         : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted"
                     )}
                   >
@@ -525,7 +525,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false }: 
                     className={cn(
                       "flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border text-xs font-semibold transition-all cursor-pointer",
                       composerChannel === 'WHATSAPP'
-                        ? "bg-emerald-500/10 border-emerald-500 text-emerald-600 dark:text-emerald-400 shadow-xs font-bold"
+                        ? "bg-emerald-500/10 border-emerald-500 text-emerald-600 dark:text-emerald-400 shadow-xs"
                         : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted"
                     )}
                   >
@@ -843,7 +843,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false }: 
                     className={cn(
                       "py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer",
                       tmplChannel === 'EMAIL'
-                        ? "bg-primary/10 border-primary text-primary shadow-xs font-bold"
+                        ? "bg-primary/10 border-primary text-primary shadow-xs"
                         : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted"
                     )}
                   >
@@ -855,7 +855,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false }: 
                     className={cn(
                       "py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer",
                       tmplChannel === 'WHATSAPP'
-                        ? "bg-emerald-500/10 border-emerald-500 text-emerald-600 dark:text-emerald-400 shadow-xs font-bold"
+                        ? "bg-emerald-500/10 border-emerald-500 text-emerald-600 dark:text-emerald-400 shadow-xs"
                         : "bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted"
                     )}
                   >
@@ -1049,7 +1049,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false }: 
           className={cn(
             "px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer",
             activeTab === 'dispatches'
-              ? "bg-primary text-primary-foreground shadow-2xs font-bold"
+              ? "bg-primary text-primary-foreground shadow-2xs"
               : "text-muted-foreground hover:text-foreground hover:bg-muted"
           )}
         >
@@ -1061,7 +1061,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false }: 
           className={cn(
             "px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer",
             activeTab === 'templates'
-              ? "bg-primary text-primary-foreground shadow-2xs font-bold"
+              ? "bg-primary text-primary-foreground shadow-2xs"
               : "text-muted-foreground hover:text-foreground hover:bg-muted"
           )}
         >

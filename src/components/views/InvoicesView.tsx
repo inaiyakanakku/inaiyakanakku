@@ -1595,9 +1595,9 @@ export function InvoicesView({
               <button
                 key={tab.id}
                 onClick={() => setSalesTab(tab.id as any)}
-                className={`pb-2.5 px-3 text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 border-b-2 cursor-pointer ${
+                className={`pb-2.5 px-3 text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 border-b-2 cursor-pointer ${
                   isActive
-                    ? 'border-primary text-primary font-bold'
+                    ? 'border-primary text-primary'
                     : 'border-transparent text-muted-foreground hover:text-foreground hover:border-slate-300'
                 }`}
               >
@@ -1606,7 +1606,7 @@ export function InvoicesView({
                   <span
                     className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
                       isActive
-                        ? 'pill-active-subtle font-bold'
+                        ? 'pill-active-subtle'
                         : 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground'
                     }`}
                   >
@@ -1980,7 +1980,7 @@ export function InvoicesView({
                                 toggleSort(col.key);
                               }}
                               className={`p-0.5 rounded hover:bg-slate-200 dark:hover:bg-muted cursor-pointer transition-colors ${
-                                isSorted ? 'text-blue-600 font-bold' : 'text-slate-400 hover:text-slate-600'
+                                isSorted ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'
                               }`}
                               title={`Sort by ${col.label}`}
                             >

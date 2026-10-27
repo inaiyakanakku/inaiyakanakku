@@ -708,9 +708,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             <button
               key={tab}
               onClick={() => setStatusFilter(tab)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 statusFilter === tab
-                  ? 'pill-active-theme shadow-xs font-bold'
+                  ? 'pill-active-theme shadow-xs'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
               }`}
             >

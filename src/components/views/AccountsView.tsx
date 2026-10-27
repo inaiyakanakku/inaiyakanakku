@@ -572,9 +572,9 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
             <button
               key={tab.id}
               onClick={() => setTypeFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 typeFilter === tab.id
-                  ? 'pill-active-theme shadow-xs font-bold'
+                  ? 'pill-active-theme shadow-xs'
                   : 'text-muted-foreground hover:bg-muted hover:text-foreground'
               }`}
             >

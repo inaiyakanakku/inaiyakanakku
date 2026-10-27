@@ -1541,7 +1541,7 @@ export default function App() {
         showGroupLabels={sidebarShowGroupLabels}
         headerStyle={sidebarHeaderStyle}
         className={cn(
-          "bg-[var(--sidebar-bg)] border-r border-[var(--sidebar-border)] text-foreground select-none transition-all duration-200",
+          "bg-[var(--sidebar-bg)] border-r border-[var(--sidebar-border)] text-foreground select-none transition-[width] duration-200 ease-out",
           sidebarStyle === 'lyte-glass' && "backdrop-blur-md"
         )}
         header={

@@ -601,8 +601,8 @@ export function InvoicePreviewModal({
                   }}
                   className={`inline-flex items-center gap-2 cursor-pointer select-none px-2 py-1 rounded-md transition-colors ${
                     isCurrent
-                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 font-bold'
-                      : 'hover:bg-slate-100 dark:hover:bg-muted'
+                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 font-semibold'
+                      : 'hover:bg-slate-100 dark:hover:bg-muted font-normal'
                   }`}
                 >
                   <Checkbox

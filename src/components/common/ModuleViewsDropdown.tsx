@@ -414,7 +414,7 @@ export function ModuleViewsDropdown({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`text-xs truncate ${
-                              isSelected ? 'font-bold text-foreground' : 'font-medium text-foreground'
+                              isSelected ? 'font-semibold text-primary' : 'font-medium text-foreground'
                             }`}
                           >
                             {view.name}
