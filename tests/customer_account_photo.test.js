@@ -183,3 +183,4 @@ describe('Photo Field Support for Customers and Accounts', () => {
     expect(patchRes.body.data.account_name).toBe('ICICI Main Branch Vault');
   });
 });
+

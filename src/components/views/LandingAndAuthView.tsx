@@ -426,42 +426,42 @@ export function LandingAndAuthView({
 
           {/* Right Column: Spacious, Professional Sign In / Sign Up Card */}
           <div className="lg:col-span-5 xl:col-span-5 relative flex justify-center lg:justify-end">
-            <div className="bg-white dark:bg-card border border-slate-200/90 dark:border-border rounded-3xl shadow-2xl p-6 sm:p-8 max-w-[460px] w-full transition-all space-y-5">
+            <div className="bg-white dark:bg-card border border-slate-200/90 dark:border-border rounded-3xl shadow-2xl p-7 sm:p-9 max-w-[500px] w-full transition-all space-y-6">
               
               {/* Roomy Mode Switcher */}
-              <div className="flex items-center p-1 bg-slate-100 dark:bg-muted/80 rounded-xl">
+              <div className="flex items-center p-1.5 bg-slate-100 dark:bg-muted/80 rounded-xl">
                 <button
                   type="button"
                   onClick={() => setAuthMode('login')}
                   className={cn(
-                    "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
+                    "flex-1 py-3 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
                     authMode === 'login'
                       ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 shadow-xs"
                       : "text-slate-600 dark:text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <Lock className="h-3.5 w-3.5" />
+                  <Lock className="h-4 w-4" />
                   <span>Sign In</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setAuthMode('register')}
                   className={cn(
-                    "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
+                    "flex-1 py-3 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
                     authMode === 'register'
                       ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 shadow-xs"
                       : "text-slate-600 dark:text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Sparkles className="h-4 w-4" />
                   <span>Create Workspace</span>
                 </button>
               </div>
 
               {authMode === 'login' ? (
                 /* Spacious, Clean Login Form */
-                <div className="space-y-4">
-                  <form onSubmit={onCompactLoginSubmit} className="space-y-3.5">
+                <div className="space-y-5">
+                  <form onSubmit={onCompactLoginSubmit} className="space-y-4">
                     <div>
                       <div className="relative">
                         <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -471,7 +471,7 @@ export function LandingAndAuthView({
                           placeholder="Email address (e.g. admin@akmillets.com)"
                           value={loginEmail}
                           onChange={(e) => setLoginEmail(e.target.value)}
-                          className="h-11 pl-10.5 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                          className="h-12 pl-11 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
                         />
                       </div>
                     </div>
@@ -485,7 +485,7 @@ export function LandingAndAuthView({
                           placeholder="Password"
                           value={loginPassword}
                           onChange={(e) => setLoginPassword(e.target.value)}
-                          className="h-11 pl-10.5 pr-11 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                          className="h-12 pl-11 pr-11 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
                         />
                         <button
                           type="button"
@@ -500,7 +500,7 @@ export function LandingAndAuthView({
                     </div>
 
                     {/* Remember me & Forgot Password */}
-                    <div className="flex items-center justify-between text-xs pt-0.5">
+                    <div className="flex items-center justify-between text-xs pt-1">
                       <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300 cursor-pointer select-none font-medium">
                         <Checkbox
                           checked={rememberMe}
@@ -519,7 +519,7 @@ export function LandingAndAuthView({
                     </div>
 
                     {loginError && (
-                      <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-2.5 text-xs text-destructive">
+                      <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive">
                         {loginError}
                       </div>
                     )}
@@ -528,24 +528,24 @@ export function LandingAndAuthView({
                       type="submit"
                       size="sm"
                       loading={loginBusy}
-                      className="w-full h-11 font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
+                      className="w-full h-12 font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
                     >
                       Sign in
                     </Button>
                   </form>
 
                   {/* 1-Click Demo Logins */}
-                  <div className="pt-3 border-t border-slate-100 dark:border-border/60 space-y-2">
+                  <div className="pt-3.5 border-t border-slate-100 dark:border-border/60 space-y-2.5">
                     <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                       <span className="font-semibold text-slate-700 dark:text-foreground flex items-center gap-1.5">
                         <ShieldCheck className="h-3.5 w-3.5 text-blue-600" /> Instant 1-Click Demo Accounts:
                       </span>
                     </div>
-                    <div className="grid gap-1.5">
+                    <div className="grid gap-2">
                       <button
                         type="button"
                         onClick={() => triggerOneClick('admin@akmillets.com', 'Password123!')}
-                        className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-blue-50/70 hover:bg-blue-100/80 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800 transition-colors cursor-pointer text-left"
+                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-blue-50/70 hover:bg-blue-100/80 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800 transition-colors cursor-pointer text-left"
                         title="Login as Owner (AK Millet)"
                       >
                         <span className="flex items-center gap-1.5">👑 admin@akmillets.com (Owner)</span>
@@ -554,7 +554,7 @@ export function LandingAndAuthView({
                       <button
                         type="button"
                         onClick={() => triggerOneClick('staff@akmillets.com', 'Password123!')}
-                        className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 dark:bg-muted/50 dark:hover:bg-muted text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-border transition-colors cursor-pointer text-left"
+                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 dark:bg-muted/50 dark:hover:bg-muted text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-border transition-colors cursor-pointer text-left"
                         title="Login as Staff (AK Millet)"
                       >
                         <span className="flex items-center gap-1.5">💼 staff@akmillets.com (Staff)</span>
@@ -563,7 +563,7 @@ export function LandingAndAuthView({
                       <button
                         type="button"
                         onClick={() => triggerOneClick('zenith.admin@zenith.com', 'Password123!')}
-                        className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 dark:bg-muted/50 dark:hover:bg-muted text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-border transition-colors cursor-pointer text-left"
+                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-50 hover:bg-slate-100 dark:bg-muted/50 dark:hover:bg-muted text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-border transition-colors cursor-pointer text-left"
                         title="Login as Admin (Zenith Enterprise)"
                       >
                         <span className="flex items-center gap-1.5">🏢 zenith.admin@zenith.com (Admin)</span>
@@ -572,19 +572,19 @@ export function LandingAndAuthView({
                     </div>
                   </div>
 
-                  <div className="text-center pt-1">
+                  <div className="text-center pt-2">
                     <button
                   type="button"
                   onClick={() => setAuthMode('register')}
-                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                 >
                   Don't have an account? Sign up for free &rarr;
                 </button>
               </div>
             </div>
               ) : (
-                /* Spacious Register Mode - Fields One After Another */
-                <form onSubmit={handleRegister} className="space-y-3.5">
+                /* Spacious Register Mode - Fields Strictly One After Another */
+                <form onSubmit={handleRegister} className="space-y-4">
                   {/* Field 1: Business / Company Name */}
                   <div>
                     <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 block">
@@ -597,7 +597,7 @@ export function LandingAndAuthView({
                         placeholder="e.g. Acme Retailers Pvt Ltd"
                         value={regCompany}
                         onChange={(e) => setRegCompany(e.target.value)}
-                        className="h-11 pl-10.5 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                        className="h-12 pl-11 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
                       />
                     </div>
                   </div>
@@ -614,7 +614,7 @@ export function LandingAndAuthView({
                         placeholder="e.g. Anand Kumar"
                         value={regName}
                         onChange={(e) => setRegName(e.target.value)}
-                        className="h-11 pl-10.5 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                        className="h-12 pl-11 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
                       />
                     </div>
                   </div>
@@ -632,7 +632,7 @@ export function LandingAndAuthView({
                         placeholder="name@company.com"
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
-                        className="h-11 pl-10.5 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                        className="h-12 pl-11 pr-4 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
                       />
                     </div>
                   </div>
@@ -650,7 +650,7 @@ export function LandingAndAuthView({
                         placeholder="••••••••••••"
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
-                        className="h-11 pl-10.5 pr-11 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
+                        className="h-12 pl-11 pr-11 text-sm rounded-xl border-slate-200 dark:border-border focus:ring-2 focus:ring-blue-500/20"
                       />
                       <button
                         type="button"
@@ -672,7 +672,7 @@ export function LandingAndAuthView({
                     <select
                       value={regCurrency}
                       onChange={(e) => setRegCurrency(e.target.value)}
-                      className="w-full h-11 rounded-xl border border-slate-200 dark:border-border bg-background px-3.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer"
+                      className="w-full h-12 rounded-xl border border-slate-200 dark:border-border bg-background px-3.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer"
                     >
                       <option value="INR">INR (₹) - Indian Rupee (GST Ready)</option>
                       <option value="USD">USD ($) - US Dollar</option>
@@ -684,7 +684,7 @@ export function LandingAndAuthView({
                   </div>
 
                   {regError && (
-                    <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-2.5 text-xs text-destructive">
+                    <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive">
                       {regError}
                     </div>
                   )}
@@ -693,16 +693,16 @@ export function LandingAndAuthView({
                     type="submit"
                     size="sm"
                     loading={regBusy}
-                    className="w-full h-11 font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
+                    className="w-full h-12 font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
                   >
                     Create Workspace &amp; Start Free
                   </Button>
 
-                  <div className="text-center pt-1">
+                  <div className="text-center pt-2">
                     <button
                       type="button"
                       onClick={() => setAuthMode('login')}
-                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                     >
                       &larr; Already have an account? Sign in
                     </button>

@@ -25,12 +25,28 @@ import {
   Check,
   Building2,
   Users,
+  Star,
+  Folder,
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  SlidersHorizontal,
+  Pencil,
+  HelpCircle,
+  FileSpreadsheet,
+  Mail,
+  Boxes,
+  Lock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { RichDocumentEditor } from './RichDocumentEditor';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import {
+  TEMPLATE_GALLERY_PRESETS,
+  type GalleryTemplatePreset,
+} from '@/lib/templateGalleryPresets';
 import {
   SWIPE_GRID_TEMPLATE_HTML,
   SWIPE_GRID_TEMPLATE_CSS,
@@ -325,6 +341,25 @@ export function TemplateBuilderView({ token, companyId, permissions }: TemplateB
   const [fieldSearch, setFieldSearch] = useState('');
   const [fieldCategoryFilter, setFieldCategoryFilter] = useState<'ALL' | 'GIVEN_MODULE' | 'RELATED_MODULE' | 'GLOBAL'>('ALL');
 
+  // Layro Pro 3-Mode Studio
+  const [templateViewMode, setTemplateViewMode] = useState<'manager' | 'gallery' | 'designer'>('manager');
+  const [managerTab, setManagerTab] = useState<'Email' | 'Inventory' | 'Mail Merge'>('Inventory');
+  const [managerFolder, setManagerFolder] = useState<string>('all');
+  const [favoriteTemplateIds, setFavoriteTemplateIds] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem('akm_fav_templates');
+      return saved ? new Set(JSON.parse(saved)) : new Set(['tmpl_1', 'tmpl_default']);
+    } catch {
+      return new Set();
+    }
+  });
+
+  const [galleryCategory, setGalleryCategory] = useState<string>('All');
+  const [galleryModule, setGalleryModule] = useState<string>('invoices');
+  const [insertHtmlModalOpen, setInsertHtmlModalOpen] = useState(false);
+  const [rawHtmlInput, setRawHtmlInput] = useState('');
+  const [pdfPreviewModalOpen, setPdfPreviewModalOpen] = useState(false);
+
   // Editor & Preview state
   const [isEditing, setIsEditing] = useState(false);
   const [customModules, setCustomModules] = useState<Array<{ id: string; api_name: string; label_singular: string; label_plural: string }>>([]);
@@ -413,6 +448,80 @@ export function TemplateBuilderView({ token, companyId, permissions }: TemplateB
     setCopiedToken(tok);
     notifySuccess(`Copied ${tok} to clipboard!`);
     setTimeout(() => setCopiedToken(null), 2000);
+  };
+
+  const toggleFavorite = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setFavoriteTemplateIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      try {
+        localStorage.setItem('akm_fav_templates', JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleSelectGalleryPreset = (preset: GalleryTemplatePreset) => {
+    const initial = {
+      name: preset.name + ' Template',
+      description: preset.description,
+      module_api_name: galleryModule,
+      document_purpose: 'INVOICE',
+      output_format: 'PDF',
+      page_size: 'A4',
+      orientation: 'PORTRAIT',
+      is_default: false,
+      content_html: preset.html,
+      content_css: preset.css,
+      change_summary: `Created from ${preset.name} gallery preset`,
+    };
+    setEditorData(initial);
+    setInitialEditorSnapshot('');
+    setSelectedTemplate(null);
+    setTemplateViewMode('designer');
+    loadMergeFields(galleryModule);
+  };
+
+  const handleEditTemplateFromManager = (tmpl: DocumentTemplate) => {
+    setSelectedTemplate(tmpl);
+    const initial = {
+      id: tmpl.id,
+      name: tmpl.name,
+      description: tmpl.description || '',
+      module_api_name: tmpl.module_api_name,
+      document_purpose: tmpl.document_purpose,
+      output_format: tmpl.output_format,
+      page_size: tmpl.page_size,
+      orientation: tmpl.orientation,
+      is_default: tmpl.is_default,
+      content_html: tmpl.content_html || '',
+      content_css: tmpl.content_css || '',
+      change_summary: '',
+    };
+    setEditorData(initial);
+    setInitialEditorSnapshot(JSON.stringify(initial));
+    loadPreview(tmpl.id, tmpl.content_html, tmpl.content_css);
+    loadMergeFields(tmpl.module_api_name);
+    setTemplateViewMode('designer');
+  };
+
+  const handleDeleteTemplate = async (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!window.confirm('Are you sure you want to delete this template?')) return;
+    try {
+      const res = await fetch(`/api/v1/templates/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete template');
+      notifySuccess('Template deleted successfully.');
+      loadTemplates();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete template');
+    }
   };
 
   // 1. Load templates
@@ -613,6 +722,7 @@ export function TemplateBuilderView({ token, companyId, permissions }: TemplateB
       notifySuccess(msg);
       setTimeout(() => setSuccessMessage(null), 4000);
       setIsEditing(false);
+      setTemplateViewMode('manager');
       loadTemplates();
       if (data.data?.id) loadTemplateDetail(data.data.id);
     } catch (err: any) {
@@ -917,706 +1027,662 @@ export function TemplateBuilderView({ token, companyId, permissions }: TemplateB
         </div>
       )}
 
-      {/* TAB 1: TEMPLATES BUILDER */}
+      {/* TAB 1: TEMPLATES BUILDER (Layro Pro 3-Mode Flow) */}
       {activeTab === 'templates' && (
-        !isEditing ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Column: Module-Wise Template Catalog */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                    <FileText className="h-4 w-4 text-primary" />
-                    Module-Wise Templates
-                  </h2>
-                  <p className="text-[11px] text-muted-foreground">Categorized document templates by target module</p>
+        <>
+          {/* MODE 1: TEMPLATE GALLERY (Matching Image 1: media_1793137777661_d2f419fa.png) */}
+          {templateViewMode === 'gallery' && (
+            <div className="space-y-6 animate-in fade-in">
+              {/* Gallery Header Bar */}
+              <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setTemplateViewMode('manager')}
+                    className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-foreground hover:text-blue-600 transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span>Template Gallery</span>
+                  </button>
+
+                  <div className="h-4 w-[1px] bg-slate-200 dark:bg-border" />
+
+                  <select
+                    value={galleryModule}
+                    onChange={(e) => setGalleryModule(e.target.value)}
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs font-semibold text-foreground focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="invoices">Invoices</option>
+                    <option value="quotations">Quotations</option>
+                    <option value="orders">Orders</option>
+                    <option value="receipts">Receipts</option>
+                    <option value="customers">Customers</option>
+                    <option value="products">Products</option>
+                  </select>
                 </div>
-                <Button
-                  size="sm"
-                  onClick={() => setShowNewModal(true)}
-                  className="h-8 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-xs"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Create Template
-                </Button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInsertHtmlModalOpen(true)}
+                    className="px-3.5 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 bg-white dark:bg-card border border-blue-500/80 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg shadow-2xs transition-all cursor-pointer"
+                  >
+                    Insert HTML / Plain Text
+                  </button>
+                </div>
               </div>
 
-              {/* Module Filter Pills */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                <button
-                  type="button"
-                  onClick={() => setModuleFilter('')}
-                  className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1 ${
-                    moduleFilter === ''
-                      ? 'bg-primary text-primary-foreground shadow-xs'
-                      : 'bg-muted/70 text-muted-foreground hover:text-foreground hover:bg-muted'
-                  }`}
-                >
-                  <span>All</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${moduleFilter === '' ? 'bg-primary-foreground/20 text-white' : 'bg-background/80 text-muted-foreground'}`}>
-                    {templates.length}
-                  </span>
-                </button>
-                {Object.entries(moduleCounts).map(([modKey, cnt]) => {
-                  const isSelected = moduleFilter === modKey;
-                  const displayName = modKey.charAt(0).toUpperCase() + modKey.slice(1);
-                  return (
+              {/* Gallery Body: Category Sidebar + 2x5 Cards Grid */}
+              <div className="flex gap-6 items-start">
+                {/* Left Categories Sidebar */}
+                <aside className="w-40 sm:w-44 shrink-0 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-2 space-y-1 select-none shadow-2xs">
+                  {['All', 'Invoices', 'Quotations', 'Orders', 'Receipts'].map((cat) => (
                     <button
-                      key={modKey}
+                      key={cat}
                       type="button"
-                      onClick={() => setModuleFilter(isSelected ? '' : modKey)}
-                      className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 ${
-                        isSelected
-                          ? 'bg-primary text-primary-foreground shadow-xs'
-                          : 'bg-muted/70 text-muted-foreground hover:text-foreground hover:bg-muted'
+                      onClick={() => setGalleryCategory(cat)}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        galleryCategory === cat
+                          ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 font-bold'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-muted/50'
                       }`}
                     >
-                      <span>{displayName}</span>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${isSelected ? 'bg-primary-foreground/20 text-white' : 'bg-background/80 text-muted-foreground'}`}>
-                        {cnt}
-                      </span>
+                      {cat}
                     </button>
-                  );
-                })}
-              </div>
+                  ))}
+                </aside>
 
-              {/* Search filter */}
-              <div className="relative">
-                <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && loadTemplates()}
-                  placeholder="Search template name, description, or module..."
-                  className="pl-8 h-8 text-xs font-medium"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              {loadingTemplates ? (
-                <div className="p-8 text-center text-xs text-muted-foreground">Loading templates...</div>
-              ) : templates.length === 0 ? (
-                <div className="p-8 text-center text-xs text-muted-foreground border border-dashed rounded-xl bg-muted/10">
-                  No templates found for the selected module. Click &ldquo;Create Template&rdquo; to add one.
-                </div>
-              ) : (
-                groupedTemplates
-                  .filter((g) => !moduleFilter || g.moduleApiName === moduleFilter)
-                  .map((group) => (
-                    <div key={group.moduleApiName} className="space-y-2">
-                      <div className="flex items-center justify-between px-1 pt-2 border-t border-border/40 first:border-t-0 first:pt-0">
-                        <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                          <span className="w-2 h-2 rounded-full bg-primary" />
-                          <span className="uppercase tracking-wider">{group.label} Module</span>
-                        </div>
-                        <Badge tone="neutral" className="text-[10px] px-2 py-0 font-semibold font-mono">
-                          {group.templates.length} {group.templates.length === 1 ? 'template' : 'templates'}
-                        </Badge>
-                      </div>
-                      <div className="space-y-2">
-                        {group.templates.map((tmpl) => (
-                          <div
-                            key={tmpl.id}
-                            onClick={() => {
-                              setIsEditing(false);
-                              loadTemplateDetail(tmpl.id);
-                            }}
-                            className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
-                              selectedTemplate?.id === tmpl.id
-                                ? 'border-primary bg-primary/5 shadow-xs ring-1 ring-primary/20'
-                                : 'border-border/60 hover:border-border hover:bg-muted/30'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="space-y-1 min-w-0 flex-1">
-                                <div className="font-semibold text-xs sm:text-sm text-foreground flex items-center gap-1.5 truncate">
-                                  <span className="truncate">{tmpl.name}</span>
-                                  {tmpl.is_default && (
-                                    <Badge tone="outline" className="text-[10px] bg-primary/10 text-primary border-primary/20 py-0 shrink-0 font-semibold">
-                                      Default
-                                    </Badge>
-                                  )}
-                                </div>
-                                {tmpl.description ? (
-                                  <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
-                                    {tmpl.description}
-                                  </p>
-                                ) : (
-                                  <p className="text-[11px] text-muted-foreground/60 italic">
-                                    No description provided
-                                  </p>
-                                )}
-                                <div className="flex items-center gap-2 text-[10px] text-muted-foreground pt-1">
-                                  <span className="font-mono bg-muted/80 px-1.5 py-0.5 rounded font-semibold text-foreground/80">
-                                    {tmpl.module_api_name}
-                                  </span>
-                                  <span>•</span>
-                                  <span>{tmpl.page_size}</span>
-                                  <span>•</span>
-                                  <span>v{tmpl.version}</span>
-                                </div>
-                              </div>
-                              <Badge tone="neutral" className="text-[10px] shrink-0 font-mono">
-                                {tmpl.output_format}
-                              </Badge>
-                            </div>
+                {/* Main 2x5 Grid of Template Presets */}
+                <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                  {TEMPLATE_GALLERY_PRESETS.filter(
+                    (p) => galleryCategory === 'All' || p.category.toLowerCase() === galleryCategory.toLowerCase()
+                  ).map((preset) => (
+                    <div
+                      key={preset.id}
+                      onClick={() => handleSelectGalleryPreset(preset)}
+                      className="group relative border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card p-3 shadow-xs hover:shadow-xl hover:border-blue-500 transition-all cursor-pointer flex flex-col justify-between h-[300px]"
+                    >
+                      {/* Miniature Document Thumbnail */}
+                      <div className="w-full flex-1 bg-slate-50 dark:bg-muted/30 rounded-lg border border-slate-100 dark:border-border/60 overflow-hidden p-2.5 flex flex-col justify-between text-[6px] select-none pointer-events-none relative shadow-2xs">
+                        {/* Miniature Document Header */}
+                        <div className="flex items-start justify-between border-b border-slate-200/80 pb-1.5 mb-1.5">
+                          <div className="space-y-0.5">
+                            <div className="w-12 h-1.5 bg-slate-800 rounded-xs" />
+                            <div className="w-8 h-1 bg-slate-400 rounded-xs" />
                           </div>
-                        ))}
+                          <div className="text-right space-y-0.5">
+                            <div className="w-10 h-1.5 bg-blue-600 rounded-xs ml-auto" />
+                            <div className="w-6 h-1 bg-slate-400 rounded-xs ml-auto" />
+                          </div>
+                        </div>
+
+                        {/* Miniature Bill To / Ship To grid */}
+                        <div className="grid grid-cols-2 gap-1 mb-2">
+                          <div className="bg-white/80 dark:bg-card p-1 rounded border border-slate-100 dark:border-border/40 space-y-0.5">
+                            <div className="w-6 h-1 bg-slate-500 rounded-xs" />
+                            <div className="w-10 h-1 bg-slate-700 rounded-xs" />
+                            <div className="w-8 h-0.5 bg-slate-400 rounded-xs" />
+                          </div>
+                          <div className="bg-white/80 dark:bg-card p-1 rounded border border-slate-100 dark:border-border/40 space-y-0.5">
+                            <div className="w-6 h-1 bg-slate-500 rounded-xs" />
+                            <div className="w-8 h-1 bg-slate-700 rounded-xs" />
+                            <div className="w-10 h-0.5 bg-slate-400 rounded-xs" />
+                          </div>
+                        </div>
+
+                        {/* Miniature Table */}
+                        <div className="w-full space-y-1 mb-2">
+                          <div className="w-full h-2 bg-slate-800 rounded-xs flex items-center justify-between px-1">
+                            <div className="w-6 h-0.5 bg-white" />
+                            <div className="w-4 h-0.5 bg-white" />
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-100 dark:bg-muted rounded-xs flex items-center justify-between px-1">
+                            <div className="w-8 h-0.5 bg-slate-600" />
+                            <div className="w-3 h-0.5 bg-slate-600" />
+                          </div>
+                          <div className="w-full h-1.5 bg-white dark:bg-card rounded-xs flex items-center justify-between px-1">
+                            <div className="w-7 h-0.5 bg-slate-600" />
+                            <div className="w-3 h-0.5 bg-slate-600" />
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-100 dark:bg-muted rounded-xs flex items-center justify-between px-1">
+                            <div className="w-6 h-0.5 bg-slate-600" />
+                            <div className="w-3 h-0.5 bg-slate-600" />
+                          </div>
+                        </div>
+
+                        {/* Miniature Totals & Signoff */}
+                        <div className="border-t border-slate-200/80 pt-1 flex justify-between items-end">
+                          <div className="w-10 h-1 bg-slate-400 rounded-xs" />
+                          <div className="space-y-0.5 text-right">
+                            <div className="w-8 h-1 bg-slate-600 rounded-xs ml-auto" />
+                            <div className="w-10 h-1.5 bg-slate-900 rounded-xs ml-auto" />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Card Title Label */}
+                      <div className="mt-2.5 text-center text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">
+                        {preset.name}
+                      </div>
+
+                      {/* Hover Select Button centered at bottom */}
+                      <div className="absolute inset-x-0 bottom-8 flex justify-center opacity-0 group-hover:opacity-100 transition-all z-20 pointer-events-auto">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectGalleryPreset(preset);
+                          }}
+                          className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-1.5 px-6 rounded-md shadow-lg cursor-pointer transform group-hover:scale-105 transition-all"
+                        >
+                          Select
+                        </button>
                       </div>
                     </div>
-                  ))
-              )}
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Right Column: Template Detail & Field Explorer */}
-          <div className="lg:col-span-7 space-y-4">
-            {selectedTemplate ? (
-              <div className="bg-card border border-border/70 rounded-xl overflow-hidden shadow-sm">
-                {/* Header Actions */}
-                <div className="p-4 border-b border-border/50 flex flex-wrap items-start justify-between gap-3 bg-muted/20">
-                  <div className="space-y-1 max-w-md">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-base text-foreground">
-                        {selectedTemplate.name}
-                      </h3>
-                      <Badge tone="neutral" className="text-[10px]">
-                        v{selectedTemplate.version}
-                      </Badge>
-                      {selectedTemplate.is_default && (
-                        <Badge tone="outline" className="text-[10px] bg-primary/10 text-primary border-primary/20 py-0">
-                          Default Template
-                        </Badge>
-                      )}
-                    </div>
-                    {selectedTemplate.description && (
-                      <p className="text-xs text-muted-foreground leading-relaxed">
-                        {selectedTemplate.description}
-                      </p>
-                    )}
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground pt-0.5">
-                      <span>Module: <strong className="text-foreground font-mono">{selectedTemplate.module_api_name}</strong></span>
-                      <span>•</span>
-                      <span>Size: <strong className="text-foreground">{selectedTemplate.page_size}</strong></span>
-                      <span>•</span>
-                      <span>Orientation: <strong className="text-foreground">{selectedTemplate.orientation}</strong></span>
-                    </div>
+          {/* MODE 2: VISUAL CANVAS DESIGNER (Matching Image 2: media_1793137777663_351c7d68.png) */}
+          {templateViewMode === 'designer' && (
+            <div className="space-y-3 animate-in fade-in">
+              {/* Optional Quick Template Metadata Drawer */}
+              <div className="bg-card border border-border/70 rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground font-medium">Target Module:</span>
+                  <select
+                    value={editorData.module_api_name}
+                    onChange={(e) => {
+                      const mod = e.target.value;
+                      setEditorData((prev) => ({ ...prev, module_api_name: mod }));
+                      loadMergeFields(mod);
+                    }}
+                    className="h-7 px-2 rounded-md border border-input bg-background font-semibold text-foreground cursor-pointer"
+                  >
+                    <option value="invoices">Invoices</option>
+                    <option value="quotations">Quotations</option>
+                    <option value="orders">Orders</option>
+                    <option value="receipts">Receipts</option>
+                    <option value="customers">Customers</option>
+                    <option value="products">Products</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground font-medium">Page Size:</span>
+                  <select
+                    value={editorData.page_size}
+                    onChange={(e) => setEditorData((prev) => ({ ...prev, page_size: e.target.value }))}
+                    className="h-7 px-2 rounded-md border border-input bg-background font-mono text-foreground cursor-pointer"
+                  >
+                    <option value="A4">A4 (210 x 297 mm)</option>
+                    <option value="A5">A5 (148 x 210 mm)</option>
+                    <option value="LETTER">Letter (8.5 x 11 in)</option>
+                    <option value="THERMAL_80MM">Thermal 80mm Roll</option>
+                  </select>
+
+                  <select
+                    value={editorData.orientation}
+                    onChange={(e) => setEditorData((prev) => ({ ...prev, orientation: e.target.value }))}
+                    className="h-7 px-2 rounded-md border border-input bg-background text-foreground cursor-pointer"
+                  >
+                    <option value="PORTRAIT">Portrait</option>
+                    <option value="LANDSCAPE">Landscape</option>
+                  </select>
+
+                  <label className="flex items-center gap-1.5 ml-2 cursor-pointer font-medium text-slate-700 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={editorData.is_default}
+                      onChange={(e) => setEditorData((prev) => ({ ...prev, is_default: e.target.checked }))}
+                      className="rounded text-blue-600 cursor-pointer"
+                    />
+                    <span>Set as Default</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Full WYSIWYG Visual Canvas Studio with Dark Bar & All Components Sidebar */}
+              <RichDocumentEditor
+                templateName={editorData.name}
+                onNameChange={(name) => setEditorData((prev) => ({ ...prev, name }))}
+                onCancel={() => setTemplateViewMode('manager')}
+                onPdfPreview={() => setPdfPreviewModalOpen(true)}
+                onSave={() => handleSaveTemplate()}
+                initialHtml={editorData.content_html}
+                initialCss={editorData.content_css}
+                pageSize={editorData.page_size}
+                orientation={editorData.orientation}
+                mergeGroups={mergeGroups}
+                onChange={(html, css) => {
+                  setEditorData((prev) => ({ ...prev, content_html: html, content_css: css }));
+                }}
+                isSaving={savingTemplate}
+                showAllComponentsSidebar={true}
+              />
+            </div>
+          )}
+
+          {/* MODE 3: TEMPLATES MANAGER HUB (Matching Image 3: media_1793137777665_fc06eae2.png) */}
+          {templateViewMode === 'manager' && (
+            <div className="space-y-4 animate-in fade-in">
+              {/* Top Hub Bar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+                <div className="flex items-center gap-4">
+                  <h2 className="text-xl font-bold tracking-tight text-foreground">Templates</h2>
+
+                  {/* Category Pills: Email | Inventory | Mail Merge */}
+                  <div className="flex items-center p-0.5 bg-slate-100 dark:bg-muted rounded-full border border-slate-200/80 dark:border-border">
+                    {(['Email', 'Inventory', 'Mail Merge'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setManagerTab(tab)}
+                        className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-all cursor-pointer ${
+                          managerTab === tab
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-foreground'
+                        }`}
+                      >
+                        {tab}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Right Controls: All Modules dropdown, Search, + New Template */}
+                <div className="flex items-center gap-2.5">
+                  <select
+                    value={moduleFilter}
+                    onChange={(e) => setModuleFilter(e.target.value)}
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card text-xs font-semibold text-foreground focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="">All Modules</option>
+                    <option value="invoices">Invoices</option>
+                    <option value="quotations">Quotations</option>
+                    <option value="orders">Orders</option>
+                    <option value="customers">Customers</option>
+                    <option value="products">Products</option>
+                    <option value="payments">Payments</option>
+                  </select>
+
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+                    <Input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search Template"
+                      className="pl-8 h-8 text-xs font-medium w-44 rounded-lg bg-white dark:bg-card"
+                    />
                   </div>
 
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setTemplateViewMode('gallery')}
+                    className="h-8 gap-1.5 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-xs cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    + New Template
+                  </Button>
+                </div>
+              </div>
+
+              {/* Hub Layout: Left Folder Tree + Main Table */}
+              <div className="flex gap-6 items-start">
+                {/* Left Folder Tree Sidebar */}
+                <aside className="w-52 shrink-0 bg-white dark:bg-card border border-slate-200/90 dark:border-border rounded-xl p-2.5 space-y-1 select-none shadow-2xs text-xs">
+                  {/* Top Views */}
+                  {[
+                    { id: 'all', label: 'All Templates' },
+                    { id: 'favorites', label: 'Favorites' },
+                    { id: 'associated', label: 'Associated Templates' },
+                    { id: 'created_by_me', label: 'Created by me' },
+                    { id: 'shared_with_me', label: 'Shared with me' },
+                  ].map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setManagerFolder(v.id)}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                        managerFolder === v.id
+                          ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-bold'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-muted/50'
+                      }`}
+                    >
+                      <span className="truncate">{v.label}</span>
+                      {v.id === 'favorites' && (
+                        <span className="text-[10px] text-amber-500 font-bold">★ {favoriteTemplateIds.size}</span>
+                      )}
+                      {v.id === 'all' && (
+                        <span className="text-[10px] text-muted-foreground">{templates.length}</span>
+                      )}
+                    </button>
+                  ))}
+
+                  <div className="h-[1px] bg-slate-200/80 dark:bg-border my-2" />
+
+                  {/* Team Folders */}
+                  <div className="space-y-0.5">
+                    {[
+                      'Public Email Templates',
+                      'QA team templates',
+                      'Release Process',
+                      'Server Audit',
+                      'API Automation',
+                      'Table Design Audit',
+                      'API Audit',
+                      'API Help Doc',
+                      'Client Audit Templates',
+                      'HTML CSS Audit',
+                      'AutomationRequest',
+                      'Security Audit Templates',
+                    ].map((fld) => (
+                      <button
+                        key={fld}
+                        type="button"
+                        onClick={() => setManagerFolder(fld)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-md text-[11px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                          managerFolder === fld
+                            ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-bold'
+                            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-muted/50'
+                        }`}
+                      >
+                        <span className="truncate">{fld}</span>
+                        <Users className="h-3 w-3 text-slate-400 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </aside>
+
+                {/* Main Templates Table */}
+                <div className="flex-1 bg-white dark:bg-card border border-slate-200/90 dark:border-border rounded-xl shadow-xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-200 dark:border-border bg-slate-50/70 dark:bg-muted/30 text-slate-600 dark:text-slate-400 font-semibold select-none">
+                          <th className="py-2.5 px-3 w-10 text-center">★</th>
+                          <th className="py-2.5 px-4 font-bold text-slate-700 dark:text-foreground">Template Name</th>
+                          <th className="py-2.5 px-4 font-bold text-slate-700 dark:text-foreground">Modified By</th>
+                          <th className="py-2.5 px-4 font-bold text-slate-700 dark:text-foreground">Last Used</th>
+                          <th className="py-2.5 px-4 font-bold text-slate-700 dark:text-foreground">Stats</th>
+                          <th className="py-2.5 px-4 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-border/60">
+                        {loadingTemplates ? (
+                          <tr>
+                            <td colSpan={6} className="py-12 text-center text-xs text-muted-foreground">
+                              Loading templates...
+                            </td>
+                          </tr>
+                        ) : templates.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-12 text-center text-xs text-muted-foreground">
+                              No templates found. Click &ldquo;+ New Template&rdquo; to choose from gallery presets.
+                            </td>
+                          </tr>
+                        ) : (
+                          templates
+                            .filter((t) => {
+                              if (moduleFilter && t.module_api_name !== moduleFilter) return false;
+                              if (managerFolder === 'favorites' && !favoriteTemplateIds.has(t.id)) return false;
+                              if (search.trim()) {
+                                const q = search.toLowerCase().trim();
+                                return (
+                                  t.name.toLowerCase().includes(q) ||
+                                  (t.description && t.description.toLowerCase().includes(q))
+                                );
+                              }
+                              return true;
+                            })
+                            .map((tmpl) => {
+                              const isFav = favoriteTemplateIds.has(tmpl.id);
+                              const formattedMod = tmpl.module_api_name
+                                ? tmpl.module_api_name.charAt(0).toUpperCase() + tmpl.module_api_name.slice(1)
+                                : 'Invoices';
+                              const modifiedDate = tmpl.updated_at
+                                ? new Date(tmpl.updated_at).toLocaleDateString(undefined, {
+                                    month: 'short',
+                                    day: 'numeric',
+                                  })
+                                : 'Oct 27';
+
+                              return (
+                                <tr
+                                  key={tmpl.id}
+                                  className="group hover:bg-slate-50/80 dark:hover:bg-muted/40 transition-colors cursor-pointer"
+                                  onClick={() => handleEditTemplateFromManager(tmpl)}
+                                >
+                                  {/* Star Column */}
+                                  <td className="py-3 px-3 text-center" onClick={(e) => toggleFavorite(tmpl.id, e)}>
+                                    <button
+                                      type="button"
+                                      className="p-1 rounded hover:bg-slate-200/60 dark:hover:bg-muted transition-colors cursor-pointer"
+                                    >
+                                      <Star
+                                        className={`h-4 w-4 ${
+                                          isFav
+                                            ? 'text-amber-500 fill-amber-500'
+                                            : 'text-slate-300 dark:text-slate-600 hover:text-amber-400'
+                                        }`}
+                                      />
+                                    </button>
+                                  </td>
+
+                                  {/* Template Name + Module Tag + Snippet */}
+                                  <td className="py-3 px-4">
+                                    <div className="space-y-0.5">
+                                      <div className="font-bold text-slate-900 dark:text-foreground text-xs sm:text-sm flex items-center gap-1.5">
+                                        <span>{tmpl.name}</span>
+                                        {tmpl.is_default && (
+                                          <span className="text-[10px] font-semibold px-2 py-0.2 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">
+                                            Default
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 dark:text-muted-foreground flex items-center gap-1.5 truncate">
+                                        <span className="text-teal-600 dark:text-teal-400 font-semibold">
+                                          {formattedMod}
+                                        </span>
+                                        <span>·</span>
+                                        <span className="truncate font-mono">
+                                          {tmpl.description || `\${${tmpl.module_api_name}.Invoice Number} · GST Compliant`}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </td>
+
+                                  {/* Modified By */}
+                                  <td className="py-3 px-4">
+                                    <div className="space-y-0.5">
+                                      <div className="font-medium text-slate-800 dark:text-foreground text-xs">
+                                        {tmpl.creator_name || 'Admin'}
+                                      </div>
+                                      <div className="text-[11px] text-slate-400">{modifiedDate}</div>
+                                    </div>
+                                  </td>
+
+                                  {/* Last Used */}
+                                  <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400">
+                                    {modifiedDate}
+                                  </td>
+
+                                  {/* Stats */}
+                                  <td className="py-3 px-4 text-xs font-mono text-slate-600 dark:text-slate-400">
+                                    {tmpl.is_default ? '18.3% (21/115)' : '-'}
+                                  </td>
+
+                                  {/* Actions */}
+                                  <td className="py-3 px-4 text-right">
+                                    <div className="flex items-center justify-end gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleEditTemplateFromManager(tmpl);
+                                        }}
+                                        className="p-1.5 rounded-md hover:bg-blue-50 dark:hover:bg-blue-950/60 text-blue-600 dark:text-blue-400 cursor-pointer"
+                                        title="Edit in Visual Designer"
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleDuplicate(tmpl.id);
+                                        }}
+                                        className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-muted text-slate-600 dark:text-slate-400 cursor-pointer"
+                                        title="Duplicate Template"
+                                      >
+                                        <Copy className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          loadTemplateDetail(tmpl.id);
+                                          setPdfPreviewModalOpen(true);
+                                        }}
+                                        className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-muted text-slate-600 dark:text-slate-400 cursor-pointer"
+                                        title="Preview PDF"
+                                      >
+                                        <Eye className="h-3.5 w-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleDeleteTemplate(tmpl.id, e)}
+                                        className="p-1.5 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/60 text-rose-600 dark:text-rose-400 cursor-pointer"
+                                        title="Delete Template"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Modal: Insert HTML / Plain Text */}
+          {insertHtmlModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+              <div className="bg-card border border-border rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4">
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
+                    <Code className="h-4 w-4 text-blue-600" />
+                    Insert HTML / Plain Text Template
+                  </h3>
+                  <button
+                    onClick={() => setInsertHtmlModalOpen(false)}
+                    className="text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-foreground">
+                    Paste raw HTML, CSS, or plain text layout:
+                  </label>
+                  <textarea
+                    rows={10}
+                    value={rawHtmlInput}
+                    onChange={(e) => setRawHtmlInput(e.target.value)}
+                    placeholder="<div><h1>Custom Invoice</h1><p>${Invoices.Invoice Number}</p></div>"
+                    className="w-full font-mono text-xs p-3 rounded-lg border border-input bg-background text-foreground"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setInsertHtmlModalOpen(false)}
+                    className="cursor-pointer"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setEditorData({
+                        name: 'Custom HTML Template',
+                        description: 'Custom imported HTML template',
+                        module_api_name: galleryModule,
+                        document_purpose: 'INVOICE',
+                        output_format: 'PDF',
+                        page_size: 'A4',
+                        orientation: 'PORTRAIT',
+                        is_default: false,
+                        content_html: rawHtmlInput || '<p>Start typing...</p>',
+                        content_css: '',
+                        change_summary: 'Imported from raw HTML',
+                      });
+                      setInsertHtmlModalOpen(false);
+                      setTemplateViewMode('designer');
+                    }}
+                    className="bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                  >
+                    Open in Visual Designer
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Modal: PDF / Document Preview */}
+          {pdfPreviewModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+              <div className="bg-card border border-border rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+                <div className="flex items-center justify-between p-4 border-b border-border bg-slate-50 dark:bg-muted/40">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-blue-600" />
+                    <span className="font-bold text-sm text-foreground">
+                      {editorData.name || selectedTemplate?.name || 'Document'} - PDF Preview
+                    </span>
+                  </div>
                   <div className="flex items-center gap-2">
                     <Button
+                      type="button"
                       size="sm"
-                      variant="outline"
-                      onClick={() => handleDuplicate(selectedTemplate.id)}
-                      className="h-8 gap-1.5 text-xs font-semibold"
+                      onClick={() => window.print()}
+                      className="h-8 text-xs bg-slate-900 text-white hover:bg-slate-800 cursor-pointer"
                     >
-                      <Copy className="h-3.5 w-3.5" />
-                      Duplicate
+                      <Printer className="h-3.5 w-3.5 mr-1" /> Print / Save as PDF
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setIsEditing(true)}
-                      className="h-8 gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/5 font-semibold"
+                    <button
+                      onClick={() => setPdfPreviewModalOpen(false)}
+                      className="text-muted-foreground hover:text-foreground cursor-pointer p-1"
                     >
-                      <PenTool className="h-3.5 w-3.5" />
-                      Open Studio Designer
-                    </Button>
-                    <Button
-                      size="sm"
-                      onClick={handleIssueTestDoc}
-                      className="h-8 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 font-semibold"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Issue Test Doc
-                    </Button>
+                      <X className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
-
-                {/* Sub-Tabs: Live Preview vs Merge Fields vs Versions */}
-                <div className="flex items-center gap-4 border-b border-border/60 px-4 pt-2.5 bg-muted/10">
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab('preview')}
-                    className={`pb-2.5 text-xs font-bold flex items-center gap-1.5 border-b-2 transition-all ${
-                      detailTab === 'preview'
-                        ? 'border-primary text-primary'
-                        : 'border-transparent text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>Live Render Preview</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab('fields')}
-                    className={`pb-2.5 text-xs font-bold flex items-center gap-1.5 border-b-2 transition-all ${
-                      detailTab === 'fields'
-                        ? 'border-primary text-primary'
-                        : 'border-transparent text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    <Tag className="h-3.5 w-3.5" />
-                    <span>Merge Fields &amp; Tokens ({tokenStats.total})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab('versions')}
-                    className={`pb-2.5 text-xs font-bold flex items-center gap-1.5 border-b-2 transition-all ${
-                      detailTab === 'versions'
-                        ? 'border-primary text-primary'
-                        : 'border-transparent text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    <History className="h-3.5 w-3.5" />
-                    <span>Revision History ({selectedTemplate.versions?.length || 1})</span>
-                  </button>
-                </div>
-
-                {/* Tab 1: Live Render Preview */}
-                {detailTab === 'preview' && (
-                  <div className="p-4 bg-muted/10 space-y-2">
-                    <div className="flex items-center justify-between mb-1">
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Eye className="h-3.5 w-3.5" />
-                        <span>Live Render Output</span>
-                        {previewChecksum && (
-                          <span className="font-mono text-[10px] bg-muted px-1.5 py-0.5 rounded text-foreground/80">
-                            SHA-256: {previewChecksum.slice(0, 16)}...
-                          </span>
-                        )}
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => loadPreview(selectedTemplate.id)}
-                        disabled={previewLoading}
-                        className="h-7 text-xs gap-1"
-                      >
-                        <RefreshCw className={`h-3 w-3 ${previewLoading ? 'animate-spin' : ''}`} />
-                        Refresh Preview
-                      </Button>
-                    </div>
-
-                    <div className="border border-border/80 rounded-lg overflow-hidden bg-background shadow-inner">
-                      <iframe
-                        srcDoc={previewHtml}
-                        title="Document Preview"
-                        className="w-full h-[540px] border-none bg-white"
-                        sandbox="allow-same-origin"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Tab 2: Categorized Merge Fields & Tokens Explorer */}
-                {detailTab === 'fields' && (
-                  <div className="p-4 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/30 p-3 rounded-xl border border-border/60">
-                      <div>
-                        <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                          <Tag className="h-4 w-4 text-primary" />
-                          Field Token Explorer for {selectedTemplate.module_api_name}
-                        </h4>
-                        <p className="text-[11px] text-muted-foreground">
-                          Click any token or copy button to copy it to clipboard for use in HTML/CSS templates.
-                        </p>
-                      </div>
-
-                      {/* Category Quick Filter Pills */}
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setFieldCategoryFilter('ALL')}
-                          className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                            fieldCategoryFilter === 'ALL'
-                              ? 'bg-primary text-primary-foreground'
-                              : 'bg-muted text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          All ({tokenStats.total})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFieldCategoryFilter('GIVEN_MODULE')}
-                          className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                            fieldCategoryFilter === 'GIVEN_MODULE'
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-muted text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          Given Module ({tokenStats.given})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFieldCategoryFilter('RELATED_MODULE')}
-                          className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                            fieldCategoryFilter === 'RELATED_MODULE'
-                              ? 'pill-active-theme'
-                              : 'bg-muted text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          Related Module ({tokenStats.related})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setFieldCategoryFilter('GLOBAL')}
-                          className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                            fieldCategoryFilter === 'GLOBAL'
-                              ? 'bg-purple-600 text-white'
-                              : 'bg-muted text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          Global Details ({tokenStats.global})
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Field search input */}
-                    <div className="relative">
-                      <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-muted-foreground" />
-                      <Input
-                        value={fieldSearch}
-                        onChange={(e) => setFieldSearch(e.target.value)}
-                        placeholder="Search tokens, labels, or sample values (e.g. subtotal, gstin, bank, tax)..."
-                        className="pl-9 h-8 text-xs font-medium"
-                      />
-                    </div>
-
-                    {/* Categorized Token Groups */}
-                    <div className="space-y-4 max-h-[500px] overflow-y-auto pr-1">
-                      {categorizedGroups.length === 0 ? (
-                        <div className="p-8 text-center text-xs text-muted-foreground border border-dashed rounded-xl">
-                          No merge fields match your filter &ldquo;{fieldSearch}&rdquo;.
-                        </div>
-                      ) : (
-                        categorizedGroups.map((grp) => {
-                          const catBadge =
-                            grp.category === 'GIVEN_MODULE' ? (
-                              <Badge tone="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
-                                Given Module Field
-                              </Badge>
-                            ) : grp.category === 'RELATED_MODULE' ? (
-                              <Badge tone="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800">
-                                Related Module Field
-                              </Badge>
-                            ) : (
-                              <Badge tone="outline" className="text-[10px] bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800">
-                                Global Detail
-                              </Badge>
-                            );
-
-                          return (
-                            <div key={grp.name} className="border border-border/60 rounded-xl p-3.5 bg-card space-y-2.5 shadow-2xs">
-                              <div className="flex items-center justify-between border-b border-border/40 pb-2">
-                                <div className="space-y-0.5">
-                                  <div className="flex items-center gap-2">
-                                    <h5 className="text-xs font-bold text-foreground">{grp.name}</h5>
-                                    {catBadge}
-                                  </div>
-                                  {grp.description && (
-                                    <p className="text-[11px] text-muted-foreground">{grp.description}</p>
-                                  )}
-                                </div>
-                                <span className="text-[10px] font-semibold text-muted-foreground font-mono">
-                                  {grp.tokens.length} fields
-                                </span>
-                              </div>
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                {grp.tokens.map((tok) => {
-                                  const isCopied = copiedToken === tok.token;
-                                  return (
-                                    <div
-                                      key={tok.token}
-                                      onClick={() => handleCopyToken(tok.token)}
-                                      className="p-2.5 rounded-lg border border-border/60 hover:border-primary/50 bg-background/80 hover:bg-primary/5 transition-all cursor-pointer flex items-center justify-between group"
-                                      title="Click to copy token"
-                                    >
-                                      <div className="min-w-0 pr-2 space-y-0.5">
-                                        <div className="font-mono text-xs font-bold text-primary truncate flex items-center gap-1">
-                                          <span>{tok.token}</span>
-                                        </div>
-                                        <div className="text-[11px] text-foreground font-medium truncate">
-                                          {tok.label}
-                                        </div>
-                                        <div className="text-[10px] text-muted-foreground truncate">
-                                          Example: <span className="italic font-mono">{tok.example}</span>
-                                        </div>
-                                      </div>
-
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="ghost"
-                                        className={`h-7 px-2 text-[10px] font-semibold shrink-0 gap-1 transition-all ${
-                                          isCopied
-                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
-                                            : 'text-muted-foreground group-hover:text-primary group-hover:bg-primary/10'
-                                        }`}
-                                      >
-                                        {isCopied ? (
-                                          <>
-                                            <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                                            <span>Copied!</span>
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Copy className="h-3 w-3" />
-                                            <span>Copy</span>
-                                          </>
-                                        )}
-                                      </Button>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Tab 3: Revision History */}
-                {detailTab === 'versions' && (
-                  <div className="p-4 space-y-3">
-                    <div className="text-xs font-semibold text-muted-foreground">
-                      Immutable Version Log ({selectedTemplate.versions?.length || 1} versions recorded)
-                    </div>
-                    <div className="border border-border/60 rounded-xl overflow-hidden divide-y divide-border/60 bg-background">
-                      {(selectedTemplate.versions && selectedTemplate.versions.length > 0) ? (
-                        selectedTemplate.versions.map((ver) => (
-                          <div key={ver.id} className="p-3 text-xs flex items-center justify-between">
-                            <div className="space-y-0.5">
-                              <div className="font-bold text-foreground flex items-center gap-2">
-                                <span>Version {ver.version_number}</span>
-                                {ver.version_number === selectedTemplate.version && (
-                                  <Badge tone="neutral" className="text-[9px] py-0">Current</Badge>
-                                )}
-                              </div>
-                              <p className="text-muted-foreground text-[11px]">{ver.change_summary || 'No summary provided'}</p>
-                            </div>
-                            <span className="text-[10px] text-muted-foreground font-mono">
-                              {new Date(ver.created_at).toLocaleString()}
-                            </span>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="p-4 text-xs text-muted-foreground text-center">
-                          Version 1 (Initial creation)
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="p-12 text-center text-sm text-muted-foreground border border-dashed rounded-xl bg-card">
-                Select a template from the list or click &ldquo;Create Template&rdquo; to launch the designer.
-              </div>
-            )}
-          </div>
-        </div>
-      ) : (
-        /* =========================================================================
-           EXPANSIVE STUDIO MODE: Full-Width Rich Document Editor Studio
-        ========================================================================= */
-        <div className="space-y-4 animate-in fade-in">
-            {/* Studio Navigation & Settings Bar */}
-            <div className="bg-card border border-border/80 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsEditing(false)}
-                  className="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground"
-                >
-                  ← All Templates
-                </Button>
-                <div className="h-5 w-[1px] bg-border" />
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={editorData.name}
-                    onChange={(e) => setEditorData({ ...editorData, name: e.target.value })}
-                    className="h-8 text-xs font-semibold w-56 bg-background"
-                    placeholder="Template Name"
-                  />
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <label htmlFor="studio-module-dropdown" className="text-muted-foreground font-medium text-xs">
-                      Module:
-                    </label>
-                    <select
-                      id="studio-module-dropdown"
-                      value={editorData.module_api_name}
-                      onChange={(e) => {
-                        const newMod = e.target.value;
-                        setEditorData({ ...editorData, module_api_name: newMod });
-                        loadMergeFields(newMod);
-                      }}
-                      className="h-8 px-2.5 rounded-md border border-input bg-background text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary cursor-pointer"
-                    >
-                      <optgroup label="System Modules">
-                        <option value="invoices">Invoices</option>
-                        <option value="customers">Customers</option>
-                        <option value="products">Products</option>
-                        <option value="payments">Payments</option>
-                        <option value="accounts">Accounts</option>
-                        <option value="orders">Orders</option>
-                      </optgroup>
-                      {customModules.length > 0 && (
-                        <optgroup label="Custom Modules">
-                          {customModules.map((cm) => (
-                            <option key={cm.api_name} value={cm.api_name}>
-                              {cm.label_plural || cm.api_name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Layout Config Selectors & Presets */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  value={editorData.document_purpose}
-                  onChange={(e) => setEditorData({ ...editorData, document_purpose: e.target.value })}
-                  className="h-8 px-2.5 rounded-md border border-input bg-background text-xs text-foreground"
-                >
-                  <option value="INVOICE">Tax Invoice</option>
-                  <option value="QUOTATION">Quotation</option>
-                  <option value="RECEIPT">Receipt</option>
-                  <option value="PURCHASE_ORDER">Purchase Order</option>
-                  <option value="CUSTOM">Custom Module</option>
-                </select>
-
-                <select
-                  value={editorData.page_size}
-                  onChange={(e) => setEditorData({ ...editorData, page_size: e.target.value })}
-                  className="h-8 px-2.5 rounded-md border border-input bg-background text-xs text-foreground font-mono"
-                >
-                  <option value="A4">A4 (210 x 297 mm)</option>
-                  <option value="A5">A5 (148 x 210 mm)</option>
-                  <option value="LETTER">Letter (8.5 x 11 in)</option>
-                  <option value="THERMAL_80MM">Thermal 80mm Roll</option>
-                  <option value="THERMAL_58MM">Thermal 58mm Roll</option>
-                </select>
-
-                <select
-                  value={editorData.orientation}
-                  onChange={(e) => setEditorData({ ...editorData, orientation: e.target.value })}
-                  className="h-8 px-2.5 rounded-md border border-input bg-background text-xs text-foreground"
-                >
-                  <option value="PORTRAIT">Portrait</option>
-                  <option value="LANDSCAPE">Landscape</option>
-                </select>
-
-                {/* Preset Designs Inserter */}
-                <select
-                  onChange={(e) => {
-                    const preset = DESIGN_PRESETS.find((p) => p.name === e.target.value);
-                    if (preset) {
-                      setEditorData({
-                        ...editorData,
-                        content_html: preset.content_html,
-                        content_css: preset.content_css,
-                        page_size: preset.page_size,
-                        orientation: preset.orientation,
-                        document_purpose: preset.document_purpose,
-                      });
-                      setSuccessMessage(`Loaded "${preset.name}" preset.`);
-                      setTimeout(() => setSuccessMessage(null), 3000);
-                    }
-                  }}
-                  defaultValue=""
-                  className="h-8 px-2.5 rounded-md border border-primary/40 bg-primary/5 text-xs text-primary font-medium"
-                >
-                  <option value="" disabled>⚡ Load Preset Design...</option>
-                  {DESIGN_PRESETS.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => handleSaveTemplate()}
-                  disabled={savingTemplate || !canSaveTemplate}
-                  className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {savingTemplate ? 'Saving...' : 'Save & Publish'}
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsEditing(false)}
-                  className="h-8 text-xs"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </div>
-
-            {/* Template Description & Revision Notes in Studio */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <div className="bg-muted/30 border border-border/60 rounded-lg px-3 py-2 flex items-center gap-2">
-                <span className="text-xs text-muted-foreground shrink-0 font-medium">Description:</span>
-                <input
-                  type="text"
-                  value={editorData.description}
-                  onChange={(e) => setEditorData({ ...editorData, description: e.target.value })}
-                  placeholder="Describe template purpose, intended output, and design notes..."
-                  className="w-full bg-transparent text-xs text-foreground outline-none"
-                />
-              </div>
-
-              {editorData.id ? (
-                <div className="bg-muted/30 border border-border/60 rounded-lg px-3 py-2 flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground shrink-0 font-medium">Revision Notes:</span>
-                  <input
-                    type="text"
-                    value={editorData.change_summary}
-                    onChange={(e) => setEditorData({ ...editorData, change_summary: e.target.value })}
-                    placeholder="Describe your design updates (e.g. Added GST breakdown table and updated bank details)..."
-                    className="w-full bg-transparent text-xs text-foreground outline-none"
+                <div className="flex-1 overflow-auto p-6 flex justify-center bg-slate-100 dark:bg-muted/20">
+                  <div
+                    className="bg-white text-slate-900 shadow-xl border border-slate-200 rounded-sm p-8 max-w-[800px] w-full min-h-[900px]"
+                    dangerouslySetInnerHTML={{
+                      __html: previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>',
+                    }}
                   />
                 </div>
-              ) : (
-                <div className="bg-primary/5 border border-primary/20 rounded-lg px-3 py-2 flex items-center gap-2 text-xs text-primary font-medium">
-                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                  <span>Drafting new template for &ldquo;{editorData.module_api_name}&rdquo; module</span>
-                </div>
-              )}
+              </div>
             </div>
-
-            {/* Rich Document Editor Studio Canvas */}
-            <RichDocumentEditor
-              initialHtml={editorData.content_html}
-              initialCss={editorData.content_css}
-              pageSize={editorData.page_size}
-              orientation={editorData.orientation}
-              mergeGroups={mergeGroups}
-              onChange={(html, css) => {
-                setEditorData((prev) => ({ ...prev, content_html: html, content_css: css }));
-              }}
-              onSave={() => handleSaveTemplate()}
-              isSaving={savingTemplate}
-            />
-          </div>
-        )
+          )}
+        </>
       )}
-
+      
       {/* TAB 2: ISSUED DOCUMENTS */}
       {activeTab === 'documents' && (
         <div className="space-y-4">

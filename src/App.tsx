@@ -1661,6 +1661,18 @@ export default function App() {
           </SidebarItem>
 
           <SidebarItem
+            icon={<FileText className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
+            active={currentTab === 'template-builder'}
+            href={buildPermalink('template-builder')}
+            onClick={(e?: React.MouseEvent) => {
+              e?.preventDefault();
+              navigateToTab('template-builder');
+            }}
+          >
+            Templates
+          </SidebarItem>
+
+          <SidebarItem
             icon={<CreditCard className="h-4 w-4 text-violet-600 dark:text-violet-400" />}
             active={currentTab === 'payments'}
             href={buildPermalink('payments')}

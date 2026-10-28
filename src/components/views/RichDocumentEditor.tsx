@@ -50,6 +50,13 @@ import {
   CreditCard,
   Landmark,
   ShoppingBag,
+  Columns,
+  MoveHorizontal,
+  FileSpreadsheet,
+  HelpCircle,
+  Scissors,
+  FilePlus,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -65,6 +72,11 @@ interface RichDocumentEditorProps {
   onChange: (html: string, css: string) => void;
   onSave?: () => void;
   isSaving?: boolean;
+  templateName?: string;
+  onNameChange?: (name: string) => void;
+  onCancel?: () => void;
+  onPdfPreview?: () => void;
+  showAllComponentsSidebar?: boolean;
 }
 
 export function RichDocumentEditor({
@@ -76,6 +88,11 @@ export function RichDocumentEditor({
   onChange,
   onSave,
   isSaving = false,
+  templateName,
+  onNameChange,
+  onCancel,
+  onPdfPreview,
+  showAllComponentsSidebar = true,
 }: RichDocumentEditorProps) {
   const [htmlContent, setHtmlContent] = useState<string>(initialHtml || '');
   const [cssContent, setCssContent] = useState<string>(initialCss || '');
@@ -630,6 +647,62 @@ export function RichDocumentEditor({
     setTableModalOpen(false);
   };
 
+  // Insert Component from "All Components" sidebar (Matching Image 2)
+  const handleInsertComponentTile = (type: 'TEXT' | 'IMAGE' | 'SPACER' | 'COLUMNS' | 'TABLE' | 'BACKGROUND' | 'PAGE_BREAK') => {
+    switch (type) {
+      case 'TEXT':
+        insertHtmlAtCursor('<p style="font-size: 13px; color: #334155; line-height: 1.6; margin: 8px 0;">New text section. Double-click or type to edit...</p>');
+        break;
+      case 'IMAGE':
+        setImageModalOpen(true);
+        break;
+      case 'SPACER':
+        insertHtmlAtCursor('<div style="height: 24px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>');
+        break;
+      case 'COLUMNS':
+        insertHtmlAtCursor(
+          '<div style="display: flex; gap: 20px; margin: 16px 0;">' +
+            '<div style="flex: 1; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">' +
+              '<strong style="font-size: 12px; color: #0f172a;">Left Column</strong>' +
+              '<p style="margin: 4px 0 0; font-size: 12px; color: #64748b;">Add content here...</p>' +
+            '</div>' +
+            '<div style="flex: 1; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">' +
+              '<strong style="font-size: 12px; color: #0f172a;">Right Column</strong>' +
+              '<p style="margin: 4px 0 0; font-size: 12px; color: #64748b;">Add content here...</p>' +
+            '</div>' +
+          '</div>'
+        );
+        break;
+      case 'TABLE':
+        setTableModalOpen(true);
+        break;
+      case 'BACKGROUND':
+        setColorPickerOpen(true);
+        break;
+      case 'PAGE_BREAK':
+        insertHtmlAtCursor(
+          '<div style="page-break-after: always; height: 1px; border-top: 2px dashed #94a3b8; margin: 32px 0; text-align: center;">' +
+            '<span style="background: #ffffff; padding: 2px 8px; font-size: 10px; color: #94a3b8; font-weight: bold; text-transform: uppercase;">PAGE BREAK</span>' +
+          '</div>'
+        );
+        break;
+    }
+  };
+
+  const triggerHashMention = () => {
+    setInlineMention({
+      active: true,
+      x: 240,
+      y: 200,
+      query: '',
+      selectedModule: null,
+      selectedIndex: 0,
+      hashNode: null,
+      hashOffset: 0,
+      caretOffset: 0,
+    });
+  };
+
   // 2. Customized Image Inserter with Properties
   const handleInsertCustomImage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1012,6 +1085,65 @@ export function RichDocumentEditor({
         isFullscreen ? 'fixed inset-0 z-50 rounded-none bg-background' : 'relative min-h-[750px] shadow-sm'
       }`}
     >
+      {/* =========================================================================
+          TOP NAVY HEADER BAR (Zoho / Layro Pro Visual Template Designer - Image 2)
+      ========================================================================= */}
+      {(templateName !== undefined || onCancel || onPdfPreview || onSave) && (
+        <div className="bg-[#1e2640] text-white px-4 py-2 flex items-center justify-between gap-3 border-b border-[#2d3858] select-none">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded bg-[#2a3556] border border-[#3b4770] flex items-center justify-center text-slate-300 shrink-0">
+              <FileSpreadsheet className="h-4 w-4 text-blue-400" />
+            </div>
+            <input
+              type="text"
+              value={templateName || ''}
+              onChange={(e) => onNameChange?.(e.target.value)}
+              placeholder="Enter a template name"
+              className="bg-[#2a3556] border border-[#3b4770] text-white placeholder:text-slate-400 px-3 py-1.5 rounded text-xs font-semibold w-56 sm:w-72 focus:outline-none focus:ring-1 focus:ring-blue-400 focus:border-blue-400 transition-all cursor-text"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {onCancel && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onCancel}
+                className="h-8 px-3 text-xs font-medium bg-transparent hover:bg-white/10 text-white border-white/20 cursor-pointer"
+              >
+                Cancel
+              </Button>
+            )}
+
+            {onPdfPreview && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onPdfPreview}
+                className="h-8 px-3 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-900 border-white cursor-pointer"
+              >
+                PDF Preview
+              </Button>
+            )}
+
+            {onSave && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onSave}
+                loading={isSaving}
+                className="h-8 px-4 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs gap-1 cursor-pointer"
+              >
+                <span>Save</span>
+                <ChevronDown className="h-3 w-3 opacity-80" />
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* =========================================================================
           TOOLBAR ROW 1: Character Formatting, Fonts, Sizes, Colors & Text Case
       ========================================================================= */}
@@ -1557,78 +1689,211 @@ export function RichDocumentEditor({
       </div>
 
       {/* =========================================================================
-          EDITOR CANVAS: Responsive Paper Surface with zero cursor jumping
+          EDITOR WORKSPACE: "All Components" Sidebar + Responsive Paper Surface
       ========================================================================= */}
-      <div className="flex-1 overflow-auto p-4 sm:p-8 flex justify-center bg-slate-100/70 dark:bg-muted/20 relative">
-        {viewMode === 'visual' ? (
-          <div
-            className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text"
-            style={{
-              width: `${canvasWidthPx}px`,
-              minHeight: `${canvasMinHeightPx}px`,
-              maxWidth: '100%',
-              transformOrigin: 'top center',
-              padding: isThermalRoll ? '16px' : '48px',
-              fontFamily: currentFont,
-              lineHeight: 1.5,
-            }}
-          >
-            {/* Scalloped paper tear styling for thermal rolls */}
-            {isThermalRoll && (
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
-            )}
-
-            {/* Injected custom CSS scoped to editable canvas */}
-            <style>{cssContent}</style>
-
-            {/* 
-              THE WYSIWYG EDITABLE ROOT
-              Notice: We do NOT use dangerouslySetInnerHTML here!
-              The innerHTML is initialized via ref on mount and synchronized
-              only on external template loads, completely preventing React from
-              re-creating DOM nodes and keeping cursor position 100% stable.
-            */}
-            <div
-              ref={editableRef}
-              contentEditable
-              suppressContentEditableWarning
-              onInput={handleInput}
-              onKeyDown={handleKeyDown}
-              onKeyUp={handleKeyUp}
-              onClick={saveSelection}
-              onFocus={saveSelection}
-              className="outline-none min-h-[500px]"
-            />
-
-            {/* Bottom tear indicator for thermal */}
-            {isThermalRoll && (
-              <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
-            )}
-          </div>
-        ) : (
-          /* Raw HTML Code Editor Mode */
-          <div className="w-full max-w-4xl bg-card border border-border/80 rounded-xl overflow-hidden shadow-xl p-4 space-y-4">
-            <div className="flex items-center justify-between border-b pb-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                <Code className="h-4 w-4 text-primary" />
-                Raw HTML Template Structure
+      <div className="flex-1 flex overflow-hidden">
+        {/* Left Sidebar: All Components (Matching Image 2) */}
+        {showAllComponentsSidebar && (
+          <aside className="w-44 sm:w-48 shrink-0 bg-slate-50/80 dark:bg-card/60 border-r border-border/80 flex flex-col justify-between p-3 select-none overflow-y-auto">
+            <div>
+              <div className="text-xs font-bold text-foreground mb-3 px-1">
+                All Components
               </div>
-              <span className="text-xs text-muted-foreground">Tokens like {'${document.document_number}'} are evaluated safely.</span>
+
+              {/* Stacked Component Cards */}
+              <div className="space-y-2">
+                {/* 1. TEXT */}
+                <button
+                  type="button"
+                  onClick={() => handleInsertComponentTile('TEXT')}
+                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                  title="Insert Text Paragraph"
+                >
+                  <Type className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
+                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">TEXT</span>
+                </button>
+
+                {/* 2. IMAGE */}
+                <button
+                  type="button"
+                  onClick={() => handleInsertComponentTile('IMAGE')}
+                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                  title="Insert Image / Logo"
+                >
+                  <ImageIcon className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
+                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">IMAGE</span>
+                </button>
+
+                {/* 3. SPACER */}
+                <button
+                  type="button"
+                  onClick={() => handleInsertComponentTile('SPACER')}
+                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                  title="Insert Horizontal Divider / Spacer"
+                >
+                  <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
+                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">SPACER</span>
+                </button>
+
+                {/* 4. COLUMNS */}
+                <button
+                  type="button"
+                  onClick={() => handleInsertComponentTile('COLUMNS')}
+                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                  title="Insert 2-Column Split Section"
+                >
+                  <Columns className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
+                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">COLUMNS</span>
+                </button>
+
+                {/* 5. TABLE */}
+                <button
+                  type="button"
+                  onClick={() => handleInsertComponentTile('TABLE')}
+                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                  title="Insert Itemized Table"
+                >
+                  <Table className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
+                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">TABLE</span>
+                </button>
+
+                {/* 6. BACKGROUND */}
+                <button
+                  type="button"
+                  onClick={() => handleInsertComponentTile('BACKGROUND')}
+                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                  title="Change Document Background Color"
+                >
+                  <PaintBucket className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
+                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">BACKGROUND</span>
+                </button>
+
+                {/* 7. PAGE BREAK */}
+                <button
+                  type="button"
+                  onClick={() => handleInsertComponentTile('PAGE_BREAK')}
+                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                  title="Insert Printable Page Break"
+                >
+                  <Scissors className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
+                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">PAGE BREAK</span>
+                </button>
+              </div>
             </div>
-            <textarea
-              value={htmlContent}
-              onChange={(e) => {
-                const val = e.target.value;
-                setHtmlContent(val);
-                if (editableRef.current) editableRef.current.innerHTML = val;
-                lastLoadedHtmlRef.current = val;
-                debouncedOnChange(val, cssContent);
-              }}
-              rows={22}
-              className="w-full font-mono text-xs p-4 rounded-lg border border-input bg-background text-foreground focus:ring-1 focus:ring-primary leading-relaxed"
-            />
-          </div>
+
+            {/* Bottom Merge Field Hint & Action Icons */}
+            <div className="pt-4 mt-4 border-t border-slate-200 dark:border-border/60 space-y-3">
+              <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                <span className="font-bold text-slate-800 dark:text-foreground block mb-0.5">HINT:</span>
+                Type <code className="bg-slate-200/70 dark:bg-muted px-1 py-0.5 rounded text-blue-600 dark:text-blue-400 font-mono font-bold">#</code> to insert merge field.{' '}
+                <button
+                  type="button"
+                  onClick={triggerHashMention}
+                  className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                >
+                  More
+                </button>
+              </div>
+
+              {/* Bottom control icons */}
+              <div className="flex items-center justify-around pt-2 border-t border-slate-200/60 dark:border-border/40 text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => alert('Layro Pro Visual Designer: Click any component on the left to insert it, or type # anywhere in the document to search merge tokens.')}
+                  className="hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded cursor-pointer"
+                  title="Designer Help"
+                >
+                  <HelpCircle className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode(viewMode === 'split' ? 'visual' : 'split')}
+                  className="hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded cursor-pointer"
+                  title="Toggle Split View"
+                >
+                  <Columns className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen(!isFullscreen)}
+                  className="hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded cursor-pointer"
+                  title="Toggle Fullscreen"
+                >
+                  <Maximize2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </aside>
         )}
+
+        {/* Center: Responsive Paper Canvas */}
+        <div className="flex-1 overflow-auto p-4 sm:p-8 flex justify-center bg-slate-100/70 dark:bg-muted/20 relative">
+          {viewMode === 'visual' ? (
+            <div
+              className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text"
+              style={{
+                width: `${canvasWidthPx}px`,
+                minHeight: `${canvasMinHeightPx}px`,
+                maxWidth: '100%',
+                transformOrigin: 'top center',
+                padding: isThermalRoll ? '16px' : '48px',
+                fontFamily: currentFont,
+                lineHeight: 1.5,
+              }}
+            >
+              {/* Scalloped paper tear styling for thermal rolls */}
+              {isThermalRoll && (
+                <div className="absolute top-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
+              )}
+
+              {/* Injected custom CSS scoped to editable canvas */}
+              <style>{cssContent}</style>
+
+              {/* 
+                THE WYSIWYG EDITABLE ROOT
+              */}
+              <div
+                ref={editableRef}
+                contentEditable
+                suppressContentEditableWarning
+                onInput={handleInput}
+                onKeyDown={handleKeyDown}
+                onKeyUp={handleKeyUp}
+                onClick={saveSelection}
+                onFocus={saveSelection}
+                className="outline-none min-h-[500px]"
+              />
+
+              {/* Bottom tear indicator for thermal */}
+              {isThermalRoll && (
+                <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
+              )}
+            </div>
+          ) : (
+            /* Raw HTML Code Editor Mode */
+            <div className="w-full max-w-4xl bg-card border border-border/80 rounded-xl overflow-hidden shadow-xl p-4 space-y-4">
+              <div className="flex items-center justify-between border-b pb-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <Code className="h-4 w-4 text-primary" />
+                  Raw HTML Template Structure
+                </div>
+                <span className="text-xs text-muted-foreground">Tokens like {'${document.document_number}'} are evaluated safely.</span>
+              </div>
+              <textarea
+                value={htmlContent}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setHtmlContent(val);
+                  if (editableRef.current) editableRef.current.innerHTML = val;
+                  lastLoadedHtmlRef.current = val;
+                  debouncedOnChange(val, cssContent);
+                }}
+                rows={22}
+                className="w-full font-mono text-xs p-4 rounded-lg border border-input bg-background text-foreground focus:ring-1 focus:ring-primary leading-relaxed"
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       {/* =========================================================================
