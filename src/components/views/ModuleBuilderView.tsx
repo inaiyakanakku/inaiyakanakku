@@ -599,8 +599,19 @@ export function ModuleBuilderView({
 
   // Field Popover & Inline Editing State
   const [fieldActionMenuId, setFieldActionMenuId] = useState<string | null>(null);
+  const [rowActionMenuId, setRowActionMenuId] = useState<string | null>(null);
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
   const [editFieldLabel, setEditFieldLabel] = useState('');
+
+  // Close open action menus when clicking outside
+  useEffect(() => {
+    const handleDocumentClick = () => {
+      setRowActionMenuId(null);
+      setFieldActionMenuId(null);
+    };
+    document.addEventListener('click', handleDocumentClick);
+    return () => document.removeEventListener('click', handleDocumentClick);
+  }, []);
 
   // Default seed custom blueprints for commercial enterprise billing
   const defaultCustomModules: CustomModule[] = useMemo(
@@ -838,7 +849,7 @@ export function ModuleBuilderView({
   const handleToggleModuleStatus = async (mod: CustomModule, e: React.MouseEvent) => {
     e.stopPropagation();
     if (mod.is_system) {
-      notifyError('System Core modules are permanently active and protected.');
+      notifyError('System modules are permanently active and protected.');
       return;
     }
     const newStatus = mod.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
@@ -1688,8 +1699,7 @@ export function ModuleBuilderView({
                   <th className="py-2.5 px-4">Type</th>
                   <th className="py-2.5 px-4">Fields</th>
                   <th className="py-2.5 px-4">Shared To</th>
-                  <th className="py-2.5 px-4 text-center">Status</th>
-                  <th className="py-2.5 px-5 text-right">Actions</th>
+                  <th className="py-2.5 px-5 text-right">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50 text-xs">
@@ -1711,10 +1721,61 @@ export function ModuleBuilderView({
                         >
                           {renderModuleIcon(mod.icon)}
                         </div>
-                        <div>
-                          <span className="font-semibold text-foreground text-sm block">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-semibold text-foreground text-sm block truncate">
                             {mod.label_plural}
                           </span>
+
+                          {/* Three-dot Action Menu after name */}
+                          <div className="relative inline-flex items-center" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setRowActionMenuId(rowActionMenuId === mod.id ? null : mod.id)}
+                              className="p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                              title="Module options"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
+
+                            {rowActionMenuId === mod.id && (
+                              <div className="absolute left-0 top-full mt-1 w-44 bg-card border border-border rounded-xl shadow-xl py-1 z-50 text-xs animate-in fade-in zoom-in-95">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRowActionMenuId(null);
+                                    handleOpenStudio(mod);
+                                  }}
+                                  className="w-full text-left px-3 py-2 hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer font-medium"
+                                >
+                                  <Pencil className="h-3.5 w-3.5 text-primary" />
+                                  <span>Edit / Customize</span>
+                                </button>
+
+                                <div className="px-3 py-1.5 border-t border-border/50 text-[10.5px] font-mono text-muted-foreground flex items-center gap-1.5 bg-muted/20">
+                                  <Info className="h-3 w-3 shrink-0 text-muted-foreground" />
+                                  <span className="truncate">api: {mod.api_name}</span>
+                                </div>
+
+                                {!mod.is_system && (
+                                  <>
+                                    <div className="border-t border-border/60 my-0.5" />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRowActionMenuId(null);
+                                        setDeleteError(null);
+                                        setModuleToDelete(mod);
+                                      }}
+                                      className="w-full text-left px-3 py-2 hover:bg-destructive/10 text-destructive flex items-center gap-2 cursor-pointer font-medium"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                      <span>Delete Module</span>
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -1724,7 +1785,7 @@ export function ModuleBuilderView({
                       {mod.is_system ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                           <Lock className="h-3 w-3" />
-                          <span>System Core</span>
+                          <span>System</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-primary/10 text-primary border border-primary/20">
@@ -1747,11 +1808,11 @@ export function ModuleBuilderView({
                     </td>
 
                     {/* Status Toggle Switch */}
-                    <td className="py-2 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                    <td className="py-2 px-5 text-right" onClick={(e) => e.stopPropagation()}>
                       {mod.is_system ? (
                         <span
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
-                          title="System core modules are permanently active"
+                          title="System modules are permanently active"
                         >
                           <Check className="h-3 w-3" />
                           <span>Active</span>
@@ -1771,50 +1832,6 @@ export function ModuleBuilderView({
                           />
                         </button>
                       )}
-                    </td>
-
-                    {/* Controls: Info + Edit / Customize + Delete */}
-                    <td className="py-2 px-5 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-2">
-                        <span
-                          className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-help inline-flex items-center border border-border/40"
-                          title={`API Identifier: ${mod.api_name}`}
-                        >
-                          <Info className="h-3.5 w-3.5" />
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() => handleOpenStudio(mod)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10 rounded-lg border border-primary/30 transition-colors cursor-pointer"
-                          title="Customize fields, sections and views"
-                        >
-                          <Pencil className="h-3 w-3" />
-                          <span>Edit / Customize</span>
-                        </button>
-
-                        {mod.is_system ? (
-                          <span
-                            className="inline-flex items-center px-2 py-1.5 text-xs text-muted-foreground/40 cursor-not-allowed"
-                            title="System core modules cannot be deleted"
-                          >
-                            <Lock className="h-3.5 w-3.5" />
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeleteError(null);
-                              setModuleToDelete(mod);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10 rounded-lg border border-destructive/20 transition-colors cursor-pointer"
-                            title="Delete custom module"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">Delete</span>
-                          </button>
-                        )}
-                      </div>
                     </td>
                   </tr>
                 ))}
@@ -2051,7 +2068,7 @@ export function ModuleBuilderView({
               api: {selectedModule.api_name}
             </span>
             {selectedModule.is_system ? (
-              <Badge tone="primary" size="sm" dot>System Core</Badge>
+              <Badge tone="primary" size="sm" dot>System</Badge>
             ) : (
               <Badge tone="success" size="sm" dot>Custom</Badge>
             )}
