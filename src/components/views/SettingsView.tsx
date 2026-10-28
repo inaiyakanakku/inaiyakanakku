@@ -1189,16 +1189,16 @@ export function SettingsView({
 
                         const activeNavClass =
                           effectiveStyle === 'left-curve-gradient'
-                            ? 'border-primary bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold [&_svg]:!text-primary'
+                            ? '!border-primary bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold [&_svg]:!text-primary'
                             : effectiveStyle === 'gradient-curved-bar'
                             ? 'border-transparent pl-3.5 bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold [&_svg]:!text-primary before:content-[\'\'] before:absolute before:left-0.5 before:top-1 before:bottom-1 before:w-1.5 before:rounded-full before:bg-primary'
                             : effectiveStyle === 'border-bar'
-                            ? 'border-primary bg-primary/10 text-primary font-semibold [&_svg]:!text-primary'
+                            ? '!border-primary bg-primary/10 text-primary font-semibold [&_svg]:!text-primary'
                             : effectiveStyle === 'soft-pill'
                             ? 'border-transparent bg-primary/10 text-primary font-semibold [&_svg]:!text-primary'
                             : effectiveStyle === 'solid-pill'
                             ? 'border-transparent bg-primary text-primary-foreground font-semibold shadow-xs [&_svg]:!text-primary-foreground'
-                            : 'border-primary bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold [&_svg]:!text-primary';
+                            : '!border-primary bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold [&_svg]:!text-primary';
 
                         const hoverNavClass =
                           effectiveHover === 'left-curve-gradient'
@@ -1218,10 +1218,10 @@ export function SettingsView({
                             key={item.id}
                             type="button"
                             onClick={() => selectSection(item.id)}
-                            className={`w-full group/nav relative flex h-8.5 items-center justify-between px-2.5 rounded-[9px] text-[13px] font-medium border-l-[3.5px] border-transparent transition-all cursor-pointer text-left ${
+                            className={`w-full group/nav relative flex h-8.5 items-center justify-between px-2.5 rounded-[9px] text-[13px] font-medium border-l-[3.5px] transition-all cursor-pointer text-left ${
                               isActive
                                 ? activeNavClass
-                                : `text-foreground/75 ${hoverNavClass}`
+                                : `border-transparent text-foreground/75 ${hoverNavClass}`
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">

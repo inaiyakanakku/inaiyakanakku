@@ -448,7 +448,7 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
 
   const activeClasses =
     activeStyle === 'left-curve-gradient'
-      ? "border-l-[3.5px] border-transparent aria-[current=page]:border-primary aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/22 aria-[current=page]:via-primary/10 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:!text-primary"
+      ? "border-l-[3.5px] border-transparent aria-[current=page]:!border-primary aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/22 aria-[current=page]:via-primary/10 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:!text-primary"
       : activeStyle === 'gradient-curved-bar'
       ? "relative pl-3.5 pr-2.5 aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/22 aria-[current=page]:via-primary/10 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:!text-primary aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-0.5 aria-[current=page]:before:top-1 aria-[current=page]:before:bottom-1 aria-[current=page]:before:w-1.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
       : activeStyle === 'solid-pill'
