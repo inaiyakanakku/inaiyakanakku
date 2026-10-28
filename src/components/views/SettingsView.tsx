@@ -34,6 +34,7 @@ import {
   Boxes,
   FileText,
   ArrowLeft,
+  PenTool,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -218,6 +219,86 @@ export function SettingsView({
   const [companyName, setCompanyName] = useState<string>(
     activeCompany?.legalName || gstProfile?.legal_name || 'AK MILLET SNACKS'
   );
+
+  // Signatures State & Actions
+  const [signaturesList, setSignaturesList] = useState<any[]>([]);
+  const [loadingSignatures, setLoadingSignatures] = useState(false);
+  const [showAddSigModal, setShowAddSigModal] = useState(false);
+  const [newSignatureData, setNewSignatureData] = useState({
+    title: '',
+    signerName: '',
+    signerDesignation: 'Authorized Representative',
+    imageData: '',
+    isDefault: false,
+  });
+
+  const loadSignatures = async () => {
+    if (!token) return;
+    setLoadingSignatures(true);
+    try {
+      const res = await fetch('/api/v1/signatures', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok && data.data) {
+        setSignaturesList(data.data);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingSignatures(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentSection === 'signatures') {
+      loadSignatures();
+    }
+  }, [currentSection, token]);
+
+  const handleCreateSignatureAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    try {
+      const res = await fetch('/api/v1/signatures', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(newSignatureData),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to save signature');
+      showToast('Signature asset registered successfully!');
+      setShowAddSigModal(false);
+      setNewSignatureData({
+        title: '',
+        signerName: '',
+        signerDesignation: 'Authorized Representative',
+        imageData: '',
+        isDefault: false,
+      });
+      loadSignatures();
+    } catch (err: any) {
+      showToast(err.message || 'Failed to save signature', true);
+    }
+  };
+
+  const handleDeleteSignatureAsset = async (id: string) => {
+    if (!window.confirm('Delete this signature asset?')) return;
+    try {
+      const res = await fetch(`/api/v1/signatures/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Failed to delete signature asset');
+      showToast('Signature asset deleted.');
+      loadSignatures();
+    } catch (err: any) {
+      showToast(err.message, true);
+    }
+  };
 
   const contentContainerRef = React.useRef<HTMLDivElement>(null);
 
@@ -427,6 +508,12 @@ export function SettingsView({
           icon: User,
           keywords: 'user profile credentials password email display name admin security',
         },
+        {
+          id: 'signatures',
+          label: 'Signatures & Sign-offs',
+          icon: PenTool,
+          keywords: 'signature sign digital sign-off authorized signatory stamp legal signoff commercial',
+        },
       ],
     },
     {
@@ -610,6 +697,40 @@ export function SettingsView({
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>Save Profile</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'signatures':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-lg">
+                    <PenTool className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Signatures &amp; Sign-offs</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200/60 dark:border-amber-800/40">
+                    Legal Compliance
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Manage registered authorized signatures used in commercial documents and invoices.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setShowAddSigModal(true)}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                >
+                  <PenTool className="h-3.5 w-3.5" />
+                  <span>+ Add Signature Asset</span>
                 </Button>
               </div>
             </div>
@@ -1464,6 +1585,99 @@ export function SettingsView({
             </div>
           )}
 
+          {/* TAB 3B: SIGNATURES & SIGN-OFFS */}
+          {currentSection === 'signatures' && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+                  <div>
+                    <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
+                      <PenTool className="h-4 w-4 text-primary" />
+                      Authorized Commercial Signatures ({signaturesList.length})
+                    </h3>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Registered digital signature assets embedded into invoices, receipts, and challans.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setShowAddSigModal(true)}
+                    className="btn-save h-8 text-xs font-semibold shadow-2xs gap-1.5 cursor-pointer"
+                  >
+                    <PenTool className="h-3.5 w-3.5" />
+                    <span>+ Add Signature Asset</span>
+                  </Button>
+                </div>
+
+                {loadingSignatures ? (
+                  <div className="py-12 text-center text-xs text-muted-foreground">
+                    Loading signatures...
+                  </div>
+                ) : signaturesList.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-muted-foreground space-y-3">
+                    <p>No signature assets registered yet for this organization.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowAddSigModal(true)}
+                      className="h-8 text-xs cursor-pointer"
+                    >
+                      + Register Your First Signature
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
+                    {signaturesList.map((sig) => (
+                      <div
+                        key={sig.id}
+                        className="bg-card border border-border rounded-xl p-4 space-y-3 shadow-2xs relative group hover:border-primary/50 transition-colors"
+                      >
+                        {sig.is_default && (
+                          <Badge className="absolute top-3 right-3 text-[10px] bg-primary/10 text-primary border-primary/20">
+                            Default Signatory
+                          </Badge>
+                        )}
+                        <div>
+                          <h4 className="font-bold text-xs text-foreground">{sig.title}</h4>
+                          <p className="text-[11px] text-muted-foreground">
+                            {sig.signer_name} • {sig.signer_designation}
+                          </p>
+                        </div>
+
+                        <div className="h-24 bg-muted/20 border border-border/60 rounded-lg flex items-center justify-center p-2">
+                          <img
+                            src={sig.image_data}
+                            alt="Signature stamp"
+                            className="max-h-20 max-w-full object-contain"
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/50">
+                          <span>
+                            {new Date(sig.created_at).toLocaleDateString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSignatureAsset(sig.id)}
+                            className="text-destructive hover:underline p-1 text-xs cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* TAB 4: PREFERENCES */}
           {currentSection === 'preferences' && (
             <div className="space-y-6 animate-in fade-in duration-200">
@@ -2072,6 +2286,110 @@ export function SettingsView({
           )}
         </div>
       </div>
+    </div>
+  )}
+
+  {/* ADD SIGNATURE ASSET MODAL */}
+  {showAddSigModal && (
+    <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+      <form
+        onSubmit={handleCreateSignatureAsset}
+        className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
+      >
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
+            <PenTool className="h-4 w-4 text-primary" />
+            Register Signature Asset
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowAddSigModal(false)}
+            className="text-muted-foreground hover:text-foreground cursor-pointer p-1"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-foreground">Signatory Title</label>
+            <Input
+              value={newSignatureData.title}
+              onChange={(e) => setNewSignatureData({ ...newSignatureData, title: e.target.value })}
+              placeholder="e.g. Managing Director Stamp"
+              required
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-foreground">Signer Full Name</label>
+            <Input
+              value={newSignatureData.signerName}
+              onChange={(e) => setNewSignatureData({ ...newSignatureData, signerName: e.target.value })}
+              placeholder="e.g. Sundar Pichappa"
+              required
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-foreground">Designation</label>
+            <Input
+              value={newSignatureData.signerDesignation}
+              onChange={(e) => setNewSignatureData({ ...newSignatureData, signerDesignation: e.target.value })}
+              placeholder="e.g. Managing Director"
+              required
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-semibold text-foreground">Image Data (SVG or Data URL)</label>
+            <textarea
+              value={newSignatureData.imageData}
+              onChange={(e) => setNewSignatureData({ ...newSignatureData, imageData: e.target.value })}
+              placeholder="data:image/svg+xml;utf8,<svg>...</svg>"
+              rows={4}
+              className="w-full text-xs font-mono p-2.5 border rounded-lg bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
+              required
+            />
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <input
+              type="checkbox"
+              id="settingsDefaultSig"
+              checked={newSignatureData.isDefault}
+              onChange={(e) => setNewSignatureData({ ...newSignatureData, isDefault: e.target.checked })}
+              className="rounded text-primary cursor-pointer"
+            />
+            <label htmlFor="settingsDefaultSig" className="text-xs text-foreground cursor-pointer font-medium">
+              Set as default signature for documents
+            </label>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowAddSigModal(false)}
+            className="cursor-pointer"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!newSignatureData.signerName.trim() || !newSignatureData.title.trim() || !newSignatureData.imageData.trim()}
+            className="btn-save font-semibold cursor-pointer"
+          >
+            Save Signature Asset
+          </Button>
+        </div>
+      </form>
     </div>
   )}
 </div>

@@ -655,4 +655,182 @@ export const TEMPLATE_GALLERY_PRESETS: GalleryTemplatePreset[] = [
 </div>`,
     css: `body { font-family: 'Courier New', monospace; }`,
   },
+  {
+    id: 'delivery-challan-standard',
+    name: 'Delivery Challan (GST Compliant)',
+    module: 'delivery_challans',
+    category: 'Inventory',
+    description: 'Official material dispatch note with transporter name, vehicle number, E-way bill reference, and consignee sign-off.',
+    badge: 'Logistics',
+    html: `<div style="font-family: Arial, sans-serif; color: #0f172a; padding: 24px; font-size: 12px; line-height: 1.4;">
+  <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 14px;">
+    <div>
+      <h1 style="font-size: 22px; font-weight: 800; color: #0f172a; margin: 0;">DELIVERY CHALLAN</h1>
+      <p style="font-size: 11px; color: #475569; margin: 2px 0 0;">(Rule 55 of CGST Rules — Delivery of goods without invoice)</p>
+      <p style="font-size: 13px; font-weight: bold; margin: 4px 0 0;">Challan #: \${Invoices.Invoice Number}</p>
+      <p style="font-size: 11px; margin: 2px 0 0;">Date: \${Invoices.Invoice Date}</p>
+    </div>
+    <div style="text-align: right;">
+      <h2 style="font-size: 16px; font-weight: 700; margin: 0;">\${Organization.Organization Name}</h2>
+      <p style="font-size: 11px; color: #475569; margin: 2px 0 0;">\${Organization.Street}, \${Organization.City}</p>
+      <p style="font-size: 11px; margin: 2px 0 0;"><strong>GSTIN:</strong> \${Organization.Tax ID}</p>
+    </div>
+  </div>
+
+  <div style="display: flex; justify-content: space-between; margin: 16px 0; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px; border-radius: 6px;">
+    <div style="width: 48%;">
+      <strong style="text-transform: uppercase; font-size: 10px; color: #64748b;">Consignee / Deliver To:</strong>
+      <div style="font-weight: bold; font-size: 13px; margin-top: 2px;">\${Invoices.Contact Name}</div>
+      <div>\${Invoices.Billing Street}, \${Invoices.Billing City}</div>
+      <div>GSTIN: \${Invoices.GSTIN}</div>
+    </div>
+    <div style="width: 48%;">
+      <strong style="text-transform: uppercase; font-size: 10px; color: #64748b;">Transport & Dispatch Details:</strong>
+      <div>Mode of Transport: <strong>Road</strong></div>
+      <div>Vehicle No: <strong>TN-09-CB-4491</strong></div>
+      <div>E-Way Bill No: <strong>331094829104</strong></div>
+      <div>Place of Dispatch: <strong>\${Organization.City}</strong></div>
+    </div>
+  </div>
+
+  <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+    <thead>
+      <tr style="background: #0f172a; color: #ffffff;">
+        <th style="padding: 8px 10px; text-align: left; width: 6%;">#</th>
+        <th style="padding: 8px 10px; text-align: left; width: 44%;">Description of Goods</th>
+        <th style="padding: 8px 10px; text-align: left; width: 14%;">HSN Code</th>
+        <th style="padding: 8px 10px; text-align: right; width: 12%;">Qty</th>
+        <th style="padding: 8px 10px; text-align: right; width: 12%;">Units</th>
+        <th style="padding: 8px 10px; text-align: right; width: 12%;">Taxable Val</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid #e2e8f0;">
+        <td style="padding: 8px 10px;">1</td>
+        <td style="padding: 8px 10px; font-weight: 600;">\${Invoiced Items.Product Name}</td>
+        <td style="padding: 8px 10px;">19041090</td>
+        <td style="padding: 8px 10px; text-align: right; font-weight: bold;">\${Invoiced Items.Quantity}</td>
+        <td style="padding: 8px 10px; text-align: right;">Boxes</td>
+        <td style="padding: 8px 10px; text-align: right;">\${Invoiced Items.Amount}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div style="display: flex; justify-content: space-between; border-top: 1px solid #e2e8f0; padding-top: 20px; margin-top: 30px;">
+    <div style="text-align: center; width: 40%; font-size: 11px;">
+      <div style="height: 40px;"></div>
+      <div style="border-top: 1px dashed #94a3b8; padding-top: 4px;">Receiver's Signature &amp; Stamp</div>
+    </div>
+    <div style="text-align: center; width: 40%; font-size: 11px;">
+      <div style="height: 40px;"></div>
+      <div style="border-top: 1px dashed #94a3b8; padding-top: 4px;">For \${Organization.Organization Name}</div>
+    </div>
+  </div>
+</div>`,
+    css: `body { font-family: Arial, sans-serif; background: #ffffff; }`,
+  },
+  {
+    id: 'email-invoice-dispatch',
+    name: 'Invoice Dispatch Notification (Email)',
+    module: 'email_templates',
+    category: 'Email',
+    description: 'Polite client invoice email notification with download link token and account summary.',
+    badge: 'Notification',
+    html: `<div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px; color: #1e293b;">
+  <div style="border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 20px;">
+    <h2 style="margin: 0; color: #0f172a; font-size: 20px;">\${Organization.Organization Name}</h2>
+    <p style="margin: 4px 0 0; color: #64748b; font-size: 13px;">Official Billing &amp; Invoicing Dispatch</p>
+  </div>
+
+  <p style="font-size: 14px; margin: 0 0 16px;">Dear <strong>\${Invoices.Contact Name}</strong>,</p>
+  <p style="font-size: 13px; line-height: 1.6; color: #334155;">
+    Please find attached your invoice <strong>#\${Invoices.Invoice Number}</strong> dated <strong>\${Invoices.Invoice Date}</strong> for a total amount of <strong>\${Invoices.Grand Total}</strong>.
+  </p>
+
+  <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 16px; margin: 20px 0;">
+    <table style="width: 100%; font-size: 13px;">
+      <tr><td style="padding: 4px 0; color: #64748b;">Invoice Number:</td><td style="font-weight: bold; text-align: right;">\${Invoices.Invoice Number}</td></tr>
+      <tr><td style="padding: 4px 0; color: #64748b;">Due Date:</td><td style="font-weight: bold; text-align: right;">\${Invoices.Due Date}</td></tr>
+      <tr><td style="padding: 4px 0; color: #64748b;">Total Amount Due:</td><td style="font-weight: bold; font-size: 15px; color: #2563eb; text-align: right;">\${Invoices.Grand Total}</td></tr>
+    </table>
+  </div>
+
+  <div style="text-align: center; margin: 24px 0;">
+    <a href="https://billing.akmillets.com/invoice-download" style="background: #2563eb; color: #ffffff; padding: 10px 24px; text-decoration: none; border-radius: 6px; font-size: 13px; font-weight: bold; display: inline-block;">
+      View &amp; Download Invoice PDF
+    </a>
+  </div>
+
+  <p style="font-size: 12px; color: #64748b; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 16px;">
+    If you have any questions regarding this invoice, please reach us at \${Organization.Email} or \${Organization.Phone}.
+  </p>
+</div>`,
+    css: `body { font-family: Arial, sans-serif; background: #ffffff; }`,
+  },
+  {
+    id: 'sales-order-confirmation',
+    name: 'Sales Order Confirmation',
+    module: 'orders',
+    category: 'Orders',
+    description: 'Formal commercial order acknowledgement with delivery terms and item schedule.',
+    badge: 'Commercial',
+    html: `<div style="font-family: Arial, sans-serif; color: #0f172a; padding: 24px; font-size: 12px;">
+  <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0284c7; padding-bottom: 16px;">
+    <div>
+      <h1 style="font-size: 22px; font-weight: bold; color: #0284c7; margin: 0;">SALES ORDER CONFIRMATION</h1>
+      <p style="font-size: 13px; font-weight: bold; margin: 4px 0 0;">Order #: \${Invoices.Invoice Number}</p>
+    </div>
+    <div style="text-align: right;">
+      <h2 style="font-size: 16px; font-weight: bold; margin: 0;">\${Organization.Organization Name}</h2>
+      <p style="font-size: 11px; color: #64748b;">\${Organization.City}, \${Organization.State}</p>
+    </div>
+  </div>
+  <table style="width: 100%; border-collapse: collapse; margin-top: 20px;">
+    <thead>
+      <tr style="background: #0284c7; color: #fff;">
+        <th style="padding: 8px 10px; text-align: left;">Item Description</th>
+        <th style="padding: 8px 10px; text-align: right;">Qty</th>
+        <th style="padding: 8px 10px; text-align: right;">Rate</th>
+        <th style="padding: 8px 10px; text-align: right;">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-bottom: 1px solid #e0f2fe;">
+        <td style="padding: 8px 10px;">\${Invoiced Items.Product Name}</td>
+        <td style="padding: 8px 10px; text-align: right;">\${Invoiced Items.Quantity}</td>
+        <td style="padding: 8px 10px; text-align: right;">\${Invoiced Items.List Price}</td>
+        <td style="padding: 8px 10px; text-align: right; font-weight: bold;">\${Invoiced Items.Amount}</td>
+      </tr>
+    </tbody>
+  </table>
+</div>`,
+    css: `body { font-family: Arial, sans-serif; }`,
+  },
+  {
+    id: 'payment-receipt-voucher',
+    name: 'Official Money Receipt',
+    module: 'payments',
+    category: 'Payments',
+    description: 'Official acknowledgement receipt for customer payments received with transaction details.',
+    badge: 'Accounts',
+    html: `<div style="font-family: Arial, sans-serif; padding: 24px; color: #0f172a; border: 1px solid #e2e8f0; border-radius: 8px;">
+  <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #16a34a; padding-bottom: 14px;">
+    <div>
+      <h1 style="font-size: 20px; font-weight: 800; color: #16a34a; margin: 0;">PAYMENT RECEIPT</h1>
+      <p style="font-size: 12px; margin: 4px 0 0;">Receipt #: REC-\${Invoices.Invoice Number}</p>
+    </div>
+    <div style="text-align: right;">
+      <h2 style="font-size: 16px; font-weight: bold; margin: 0;">\${Organization.Organization Name}</h2>
+    </div>
+  </div>
+  <div style="margin: 20px 0; font-size: 13px; line-height: 1.8;">
+    Received with thanks from <strong>\${Invoices.Contact Name}</strong> the sum of <strong>\${Invoices.Grand Total}</strong> towards settlement of invoice #\${Invoices.Invoice Number}.
+  </div>
+  <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 12px; border-radius: 6px; font-size: 12px; display: flex; justify-content: space-between;">
+    <span>Payment Mode: <strong>UPI / Bank Transfer</strong></span>
+    <span>Status: <strong style="color: #16a34a;">CLEARED &amp; CREDITED</strong></span>
+  </div>
+</div>`,
+    css: `body { font-family: Arial, sans-serif; }`,
+  },
 ];

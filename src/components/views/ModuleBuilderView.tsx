@@ -1642,3 +1642,4 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
     </div>
   );
 }
+

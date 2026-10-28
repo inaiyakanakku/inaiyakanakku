@@ -77,6 +77,7 @@ interface RichDocumentEditorProps {
   onCancel?: () => void;
   onPdfPreview?: () => void;
   showAllComponentsSidebar?: boolean;
+  hideTopBar?: boolean;
 }
 
 export function RichDocumentEditor({
@@ -93,6 +94,7 @@ export function RichDocumentEditor({
   onCancel,
   onPdfPreview,
   showAllComponentsSidebar = true,
+  hideTopBar = false,
 }: RichDocumentEditorProps) {
   const [htmlContent, setHtmlContent] = useState<string>(initialHtml || '');
   const [cssContent, setCssContent] = useState<string>(initialCss || '');
@@ -1086,20 +1088,20 @@ export function RichDocumentEditor({
       }`}
     >
       {/* =========================================================================
-          TOP NAVY HEADER BAR (Zoho / Layro Pro Visual Template Designer - Image 2)
+          TOP HEADER BAR (Visual Template Designer)
       ========================================================================= */}
-      {(templateName !== undefined || onCancel || onPdfPreview || onSave) && (
-        <div className="bg-[#1e2640] text-white px-4 py-2 flex items-center justify-between gap-3 border-b border-[#2d3858] select-none">
+      {!hideTopBar && (templateName !== undefined || onCancel || onPdfPreview || onSave) && (
+        <div className="bg-card text-foreground px-4 py-2 flex items-center justify-between gap-3 border-b border-border select-none shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded bg-[#2a3556] border border-[#3b4770] flex items-center justify-center text-slate-300 shrink-0">
-              <FileSpreadsheet className="h-4 w-4 text-blue-400" />
+            <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+              <FileSpreadsheet className="h-4 w-4" />
             </div>
             <input
               type="text"
               value={templateName || ''}
               onChange={(e) => onNameChange?.(e.target.value)}
               placeholder="Enter a template name"
-              className="bg-[#2a3556] border border-[#3b4770] text-white placeholder:text-slate-400 px-3 py-1.5 rounded text-xs font-semibold w-56 sm:w-72 focus:outline-none focus:ring-1 focus:ring-blue-400 focus:border-blue-400 transition-all cursor-text"
+              className="bg-background border border-border text-foreground placeholder:text-muted-foreground px-3 py-1.5 rounded-lg text-xs font-semibold w-56 sm:w-72 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-all cursor-text"
             />
           </div>
 
@@ -1110,7 +1112,7 @@ export function RichDocumentEditor({
                 variant="outline"
                 size="sm"
                 onClick={onCancel}
-                className="h-8 px-3 text-xs font-medium bg-transparent hover:bg-white/10 text-white border-white/20 cursor-pointer"
+                className="h-8 px-3 text-xs font-medium cursor-pointer"
               >
                 Cancel
               </Button>
@@ -1122,23 +1124,22 @@ export function RichDocumentEditor({
                 variant="outline"
                 size="sm"
                 onClick={onPdfPreview}
-                className="h-8 px-3 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-900 border-white cursor-pointer"
+                className="h-8 px-3 text-xs font-semibold cursor-pointer"
               >
                 PDF Preview
               </Button>
             )}
 
             {onSave && (
-              <Button
+              <button
                 type="button"
-                size="sm"
                 onClick={onSave}
-                loading={isSaving}
-                className="h-8 px-4 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-xs gap-1 cursor-pointer"
+                disabled={isSaving}
+                className="btn-save h-8 px-4 text-xs font-semibold rounded-lg shadow-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <span>Save</span>
                 <ChevronDown className="h-3 w-3 opacity-80" />
-              </Button>
+              </button>
             )}
           </div>
         </div>
@@ -1827,7 +1828,7 @@ export function RichDocumentEditor({
         )}
 
         {/* Center: Responsive Paper Canvas */}
-        <div className="flex-1 overflow-auto p-4 sm:p-8 flex justify-center bg-slate-100/70 dark:bg-muted/20 relative">
+        <div className="flex-1 overflow-auto p-2 sm:p-4 flex justify-center bg-slate-100/70 dark:bg-muted/20 relative">
           {viewMode === 'visual' ? (
             <div
               className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text"
