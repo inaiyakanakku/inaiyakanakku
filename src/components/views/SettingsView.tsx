@@ -1184,15 +1184,37 @@ export function SettingsView({
                       {group.items.map((item) => {
                         const Icon = item.icon;
                         const isActive = currentSection === item.id;
+                        const activeNavClass =
+                          sidebarActiveStyle === 'left-curve-gradient'
+                            ? 'border-l-[3.5px] border-primary bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold'
+                            : sidebarActiveStyle === 'border-bar'
+                            ? 'border-l-[3.5px] border-primary bg-primary/10 text-primary font-semibold'
+                            : sidebarActiveStyle === 'soft-pill'
+                            ? 'bg-primary/10 text-primary font-semibold'
+                            : sidebarActiveStyle === 'gradient-glow'
+                            ? 'pl-3.5 bg-gradient-to-r from-primary/20 via-primary/10 to-transparent text-primary font-semibold before:content-[\'\'] before:absolute before:left-1 before:top-1.5 before:bottom-1.5 before:w-1.5 before:rounded-full before:bg-primary'
+                            : 'pl-3.5 bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold before:content-[\'\'] before:absolute before:left-0.5 before:top-1 before:bottom-1 before:w-1.5 before:rounded-full before:bg-primary';
+
+                        const hoverNavClass =
+                          sidebarHoverStyle === 'left-curve-gradient'
+                            ? 'hover:border-l-[3.5px] hover:border-primary hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:text-primary'
+                            : sidebarHoverStyle === 'bordered'
+                            ? 'hover:border-l-[3.5px] hover:border-primary hover:bg-primary/10 hover:text-primary'
+                            : sidebarHoverStyle === 'subtle'
+                            ? 'hover:bg-slate-500/10 hover:text-foreground'
+                            : sidebarHoverStyle === 'theme'
+                            ? 'hover:bg-primary/10 hover:text-primary'
+                            : 'hover:text-primary hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:before:content-[\'\'] hover:before:absolute hover:before:left-0.5 hover:before:top-1 hover:before:bottom-1 hover:before:w-1.5 hover:before:rounded-full hover:before:bg-primary';
+
                         return (
                           <button
                             key={item.id}
                             type="button"
                             onClick={() => selectSection(item.id)}
-                            className={`w-full group/nav relative flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer text-left ${
+                            className={`w-full group/nav relative flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium border-l-[3.5px] border-transparent transition-all cursor-pointer text-left ${
                               isActive
-                                ? 'pl-3.5 bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold before:content-[\'\'] before:absolute before:left-0.5 before:top-1 before:bottom-1 before:w-1.5 before:rounded-full before:bg-primary'
-                                : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:before:content-[\'\'] hover:before:absolute hover:before:left-0.5 hover:before:top-1 hover:before:bottom-1 hover:before:w-1.5 hover:before:rounded-full hover:before:bg-primary'
+                                ? activeNavClass
+                                : `text-muted-foreground ${hoverNavClass}`
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
@@ -2621,8 +2643,10 @@ export function SettingsView({
                     <label className="text-xs font-semibold text-foreground block">Active Module Highlight Style</label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
+                        { id: 'left-curve-gradient', name: 'Left Curve Highlight in Gradient Mode' },
                         { id: 'gradient-curved-bar', name: 'Theme Gradient Bar with Curved edge bar' },
                         { id: 'gradient-glow', name: 'Theme Gradient Bar (Default)' },
+                        { id: 'border-bar', name: 'Left Bar (Curved Edge)' },
                         { id: 'soft-pill', name: 'Soft Rounded Pill' },
                         { id: 'outline', name: 'Subtle Bordered' },
                         { id: 'bold-glow', name: 'Bold Brand Glow' },
@@ -2653,6 +2677,7 @@ export function SettingsView({
                     <label className="text-xs font-semibold text-foreground block">Module &amp; Settings Hover Style</label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
+                        { id: 'left-curve-gradient', name: 'Left Curve Highlight in Gradient Mode' },
                         { id: 'gradient-curved-bar', name: 'Theme Gradient Bar with Curved edge bar' },
                         { id: 'theme', name: 'Theme Matched (Default)' },
                         { id: 'subtle', name: 'Subtle Neutral' },

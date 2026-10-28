@@ -99,6 +99,23 @@ describe('Module Theme Uniformity Registry', () => {
     expect(hoverCurved?.name).toBe('Theme Gradient Bar with Curved edge bar');
   });
 
+  it('provides "Left Curve Highlight in Gradient Mode" in active highlight and hover styles', () => {
+    const activeLeftCurveGradient = SIDEBAR_ACTIVE_STYLE_OPTIONS.find(
+      (opt) => opt.id === 'left-curve-gradient'
+    );
+    expect(activeLeftCurveGradient).toBeDefined();
+    expect(activeLeftCurveGradient?.name).toBe('Left Curve Highlight in Gradient Mode');
+    expect(activeLeftCurveGradient?.preview).toContain('border-l-[3.5px]');
+    expect(activeLeftCurveGradient?.preview).toContain('border-primary');
+    expect(activeLeftCurveGradient?.preview).toContain('bg-gradient-to-r');
+
+    const hoverLeftCurveGradient = SIDEBAR_HOVER_STYLE_OPTIONS.find(
+      (opt) => opt.id === 'left-curve-gradient'
+    );
+    expect(hoverLeftCurveGradient).toBeDefined();
+    expect(hoverLeftCurveGradient?.name).toBe('Left Curve Highlight in Gradient Mode');
+  });
+
   it('verifies selected option highlights across filter and segmented pills use unified theme class', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
