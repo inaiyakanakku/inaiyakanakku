@@ -1218,7 +1218,7 @@ export function ModuleBuilderView({
   const handleFieldCardDragOver = (e: React.DragEvent, fieldId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    e.dataTransfer.dropEffect = 'move';
+    e.dataTransfer.dropEffect = 'copy';
 
     const rect = e.currentTarget.getBoundingClientRect();
     const relY = e.clientY - rect.top;
@@ -1234,8 +1234,9 @@ export function ModuleBuilderView({
       if (fromIndex === -1) return prev;
       const copy = [...prev];
       const [moved] = copy.splice(fromIndex, 1);
-      const finalIndex = fromIndex < targetIndex ? targetIndex - 1 : targetIndex;
-      copy.splice(Math.max(0, Math.min(copy.length, finalIndex)), 0, moved);
+      const insertionIndex = fromIndex < targetIndex ? targetIndex - 1 : targetIndex;
+      const safeIndex = Math.max(0, Math.min(copy.length, insertionIndex));
+      copy.splice(safeIndex, 0, moved);
       return copy.map((f, i) => ({ ...f, display_order: i + 1 }));
     };
 
@@ -1251,11 +1252,15 @@ export function ModuleBuilderView({
     notifySuccess('Field reordered successfully');
   };
 
-  const handleDropOnFieldCard = (e: React.DragEvent, targetFieldId: string) => {
+  const handleDropOnFieldCard = (
+    e: React.DragEvent,
+    targetFieldId: string,
+    forcedPlacement?: 'before' | 'after'
+  ) => {
     e.preventDefault();
     e.stopPropagation();
 
-    const placement = dropPlacement || 'after';
+    const placement = forcedPlacement || dropPlacement || 'after';
 
     setDragOverFieldId(null);
     setDragOverSectionId(null);
@@ -1279,19 +1284,24 @@ export function ModuleBuilderView({
       const cardIdx = activeList.findIndex((f) => f.id === targetFieldId);
       if (cardIdx === -1) return;
 
+      const targetField = activeList[cardIdx];
       const targetIdx = placement === 'after' ? cardIdx + 1 : cardIdx;
 
       if (data.source === 'PALETTE' && data.item) {
-        handleAddPaletteFieldToActiveView(data.item, undefined, targetIdx);
+        handleAddPaletteFieldToActiveView(data.item, targetField.section, targetIdx);
         return;
       }
 
       if (data.source === 'AVAILABLE_FIELD' && data.field) {
-        handleAddAvailableFieldToActiveView(data.field, targetIdx);
+        const fieldWithSec = targetField.section
+          ? { ...data.field, section: targetField.section }
+          : data.field;
+        handleAddAvailableFieldToActiveView(fieldWithSec, targetIdx);
         return;
       }
 
-      if (data.source === 'CANVAS_REORDER' && data.fieldId && data.fieldId !== targetFieldId) {
+      if (data.source === 'CANVAS_REORDER' && data.fieldId) {
+        if (data.fieldId === targetFieldId) return;
         moveFieldToIndex(data.fieldId, targetIdx);
       }
     } catch (err) {
@@ -1301,10 +1311,21 @@ export function ModuleBuilderView({
 
   const handleDropOnSection = (e: React.DragEvent, sectionId: string) => {
     e.preventDefault();
+    e.stopPropagation();
+
+    // If a field card or placeholder was being targeted when dropped, delegate to handleDropOnFieldCard!
+    const targetFieldId = dragOverFieldId;
+    const placement = dropPlacement || 'after';
+
     setDragOverSectionId(null);
     setDragOverFieldId(null);
     setDropPlacement(null);
     setDraggingFieldId(null);
+
+    if (targetFieldId) {
+      handleDropOnFieldCard(e, targetFieldId, placement);
+      return;
+    }
 
     try {
       const dataStr = e.dataTransfer.getData('application/json');
@@ -1314,7 +1335,8 @@ export function ModuleBuilderView({
       if (data.source === 'PALETTE' && data.item) {
         handleAddPaletteFieldToActiveView(data.item, sectionId);
       } else if (data.source === 'AVAILABLE_FIELD' && data.field) {
-        handleAddAvailableFieldToActiveView(data.field);
+        const fieldWithSec = { ...data.field, section: sectionId };
+        handleAddAvailableFieldToActiveView(fieldWithSec);
       } else if (data.source === 'CANVAS_REORDER' && data.fieldId) {
         const activeList =
           viewMode === 'create'
@@ -1664,9 +1686,7 @@ export function ModuleBuilderView({
                 <tr className="border-b border-border text-xs font-semibold text-muted-foreground bg-muted/30">
                   <th className="py-2.5 px-5">Module Name</th>
                   <th className="py-2.5 px-4">Type</th>
-                  <th className="py-2.5 px-4">API Identifier</th>
                   <th className="py-2.5 px-4">Fields</th>
-                  <th className="py-2.5 px-4">Customizable Views</th>
                   <th className="py-2.5 px-4">Shared To</th>
                   <th className="py-2.5 px-4 text-center">Status</th>
                   <th className="py-2.5 px-5 text-right">Actions</th>
@@ -1714,29 +1734,11 @@ export function ModuleBuilderView({
                       )}
                     </td>
 
-                    {/* API Identifier */}
-                    <td className="py-2 px-4">
-                      <span className="font-mono text-[11px] text-muted-foreground px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
-                        {mod.api_name}
-                      </span>
-                    </td>
-
                     {/* Fields Count */}
                     <td className="py-2 px-4">
                       <Badge tone="neutral" size="sm">
                         {mod.fields?.length || mod.field_count || 8} fields
                       </Badge>
-                    </td>
-
-                    {/* Views Available */}
-                    <td className="py-2 px-4">
-                      <div className="flex items-center gap-1">
-                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Create</span>
-                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Quick</span>
-                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Detail</span>
-                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Peek</span>
-                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Canvas</span>
-                      </div>
                     </td>
 
                     {/* Shared To */}
@@ -1771,9 +1773,16 @@ export function ModuleBuilderView({
                       )}
                     </td>
 
-                    {/* Controls: Edit / Customize + Delete */}
+                    {/* Controls: Info + Edit / Customize + Delete */}
                     <td className="py-2 px-5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-2">
+                        <span
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors cursor-help inline-flex items-center border border-border/40"
+                          title={`API Identifier: ${mod.api_name}`}
+                        >
+                          <Info className="h-3.5 w-3.5" />
+                        </span>
+
                         <button
                           type="button"
                           onClick={() => handleOpenStudio(mod)}
@@ -2453,9 +2462,21 @@ export function ModuleBuilderView({
                               {/* Drop placeholder before card */}
                               {isDragTarget && dropPlacement === 'before' && (
                                 <div
-                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all`}
+                                  onDragOver={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.dataTransfer.dropEffect = 'copy';
+                                    setDragOverFieldId(field.id);
+                                    setDropPlacement('before');
+                                  }}
+                                  onDrop={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleDropOnFieldCard(e, field.id, 'before');
+                                  }}
+                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all cursor-pointer`}
                                 >
-                                  ↳ Insert field above &quot;{field.label}&quot;
+                                  ↳ Drop here to insert above &quot;{field.label}&quot;
                                 </div>
                               )}
 
@@ -2604,9 +2625,21 @@ export function ModuleBuilderView({
                               {/* Drop placeholder after card */}
                               {isDragTarget && dropPlacement === 'after' && (
                                 <div
-                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all`}
+                                  onDragOver={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.dataTransfer.dropEffect = 'copy';
+                                    setDragOverFieldId(field.id);
+                                    setDropPlacement('after');
+                                  }}
+                                  onDrop={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleDropOnFieldCard(e, field.id, 'after');
+                                  }}
+                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all cursor-pointer`}
                                 >
-                                  ↳ Insert field below &quot;{field.label}&quot;
+                                  ↳ Drop here to insert below &quot;{field.label}&quot;
                                 </div>
                               )}
                             </React.Fragment>
@@ -2618,9 +2651,15 @@ export function ModuleBuilderView({
                       <div
                         onDragOver={(e) => {
                           e.preventDefault();
+                          e.stopPropagation();
                           e.dataTransfer.dropEffect = 'copy';
+                          setDragOverSectionId(sec.id);
                         }}
-                        onDrop={(e) => handleDropOnSection(e, sec.id)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleDropOnSection(e, sec.id);
+                        }}
                         className="py-2.5 border border-dashed border-border/80 rounded-md text-center text-[10.5px] text-muted-foreground/70 hover:text-primary hover:border-primary/50 transition-colors cursor-pointer"
                       >
                         Drop field here from Available or New Fields to place at end of section
@@ -2706,9 +2745,14 @@ export function ModuleBuilderView({
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
+                    e.stopPropagation();
                     e.dataTransfer.dropEffect = 'copy';
                   }}
-                  onDrop={(e) => handleDropOnSection(e, 'quick-create')}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleDropOnSection(e, 'quick-create');
+                  }}
                   className="bg-muted/15 border border-border rounded-lg p-3 space-y-3"
                 >
                   <div className="flex items-center justify-between text-xs">
@@ -2729,41 +2773,87 @@ export function ModuleBuilderView({
                         : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
                     }`}
                   >
-                    {quickCreateFields.map((field) => (
-                      <div
-                        key={field.id}
-                        draggable={true}
-                        onDragStart={(e) => handleDragStartFromCanvasField(e, field.id)}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setDragOverFieldId(field.id);
-                        }}
-                        onDrop={(e) => handleDropOnFieldCard(e, field.id)}
-                        className="bg-card border border-border rounded-md px-2.5 py-1.5 flex items-center justify-between text-xs shadow-2xs"
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 cursor-grab shrink-0" />
-                          <span className="font-medium truncate">{field.label}</span>
-                          {field.is_required && <span className="text-red-500">*</span>}
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleMandatory(field.id)}
-                            className="text-[10px] text-muted-foreground hover:text-foreground px-1"
+                    {quickCreateFields.map((field) => {
+                      const isDragTarget = dragOverFieldId === field.id;
+                      const isBeingDragged = draggingFieldId === field.id;
+
+                      return (
+                        <React.Fragment key={field.id}>
+                          {isDragTarget && dropPlacement === 'before' && (
+                            <div
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                e.dataTransfer.dropEffect = 'copy';
+                                setDragOverFieldId(field.id);
+                                setDropPlacement('before');
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleDropOnFieldCard(e, field.id, 'before');
+                              }}
+                              className="col-span-full border-2 border-dashed border-primary bg-primary/10 rounded-md py-2 px-3 flex items-center justify-center text-[10.5px] font-semibold text-primary animate-pulse transition-all cursor-pointer"
+                            >
+                              ↳ Drop here to insert above &quot;{field.label}&quot;
+                            </div>
+                          )}
+
+                          <div
+                            draggable={true}
+                            onDragStart={(e) => handleDragStartFromCanvasField(e, field.id)}
+                            onDragEnd={handleDragEnd}
+                            onDragOver={(e) => handleFieldCardDragOver(e, field.id)}
+                            onDrop={(e) => handleDropOnFieldCard(e, field.id)}
+                            className={`bg-card border border-border rounded-md px-2.5 py-1.5 flex items-center justify-between text-xs shadow-2xs transition-all ${
+                              isBeingDragged ? 'opacity-30 scale-95' : ''
+                            } ${isDragTarget ? 'ring-2 ring-primary border-primary bg-primary/5' : ''}`}
                           >
-                            {field.is_required ? 'Req' : 'Opt'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteFieldFromActiveView(field.id)}
-                            className="text-destructive hover:bg-destructive/10 p-0.5 rounded cursor-pointer"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                            <div className="flex items-center gap-2 truncate">
+                              <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 cursor-grab shrink-0" />
+                              <span className="font-medium truncate">{field.label}</span>
+                              {field.is_required && <span className="text-red-500">*</span>}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleMandatory(field.id)}
+                                className="text-[10px] text-muted-foreground hover:text-foreground px-1"
+                              >
+                                {field.is_required ? 'Req' : 'Opt'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteFieldFromActiveView(field.id)}
+                                className="text-destructive hover:bg-destructive/10 p-0.5 rounded cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isDragTarget && dropPlacement === 'after' && (
+                            <div
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                e.dataTransfer.dropEffect = 'copy';
+                                setDragOverFieldId(field.id);
+                                setDropPlacement('after');
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleDropOnFieldCard(e, field.id, 'after');
+                              }}
+                              className="col-span-full border-2 border-dashed border-primary bg-primary/10 rounded-md py-2 px-3 flex items-center justify-center text-[10.5px] font-semibold text-primary animate-pulse transition-all cursor-pointer"
+                            >
+                              ↳ Drop here to insert below &quot;{field.label}&quot;
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </div>
 
                   <div className="py-2 border border-dashed border-border rounded-md text-center text-[10px] text-muted-foreground/70">
@@ -2855,9 +2945,21 @@ export function ModuleBuilderView({
                               {/* Drop placeholder before card */}
                               {isDragTarget && dropPlacement === 'before' && (
                                 <div
-                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all`}
+                                  onDragOver={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.dataTransfer.dropEffect = 'copy';
+                                    setDragOverFieldId(field.id);
+                                    setDropPlacement('before');
+                                  }}
+                                  onDrop={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleDropOnFieldCard(e, field.id, 'before');
+                                  }}
+                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all cursor-pointer`}
                                 >
-                                  ↳ Insert field above &quot;{field.label}&quot;
+                                  ↳ Drop here to insert above &quot;{field.label}&quot;
                                 </div>
                               )}
 
@@ -2932,9 +3034,21 @@ export function ModuleBuilderView({
                               {/* Drop placeholder after card */}
                               {isDragTarget && dropPlacement === 'after' && (
                                 <div
-                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all`}
+                                  onDragOver={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.dataTransfer.dropEffect = 'copy';
+                                    setDragOverFieldId(field.id);
+                                    setDropPlacement('after');
+                                  }}
+                                  onDrop={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleDropOnFieldCard(e, field.id, 'after');
+                                  }}
+                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all cursor-pointer`}
                                 >
-                                  ↳ Insert field below &quot;{field.label}&quot;
+                                  ↳ Drop here to insert below &quot;{field.label}&quot;
                                 </div>
                               )}
                             </React.Fragment>
@@ -2945,9 +3059,15 @@ export function ModuleBuilderView({
                       <div
                         onDragOver={(e) => {
                           e.preventDefault();
+                          e.stopPropagation();
                           e.dataTransfer.dropEffect = 'copy';
+                          setDragOverSectionId(sec.id);
                         }}
-                        onDrop={(e) => handleDropOnSection(e, sec.id)}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleDropOnSection(e, sec.id);
+                        }}
                         className="py-2.5 border border-dashed border-border/80 rounded-md text-center text-[10.5px] text-muted-foreground/70 hover:text-primary hover:border-primary/50 transition-colors cursor-pointer"
                       >
                         Drop fields here from Available or New Fields to add into this section
@@ -2975,9 +3095,14 @@ export function ModuleBuilderView({
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
+                    e.stopPropagation();
                     e.dataTransfer.dropEffect = 'copy';
                   }}
-                  onDrop={(e) => handleDropOnSection(e, 'quick-view')}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleDropOnSection(e, 'quick-view');
+                  }}
                   className="max-w-md mx-auto bg-card border border-border rounded-xl p-4 shadow-lg space-y-3"
                 >
                   <div className="flex items-center gap-2.5 border-b border-border pb-2.5">
@@ -2993,37 +3118,95 @@ export function ModuleBuilderView({
                   </div>
 
                   <div className="divide-y divide-border text-xs">
-                    {quickViewFields.map((f) => (
-                      <div
-                        key={f.id}
-                        draggable={true}
-                        onDragStart={(e) => handleDragStartFromCanvasField(e, f.id)}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          setDragOverFieldId(f.id);
-                        }}
-                        onDrop={(e) => handleDropOnFieldCard(e, f.id)}
-                        className="py-1.5 flex items-center justify-between group"
-                      >
-                        <div className="flex items-center gap-1.5 truncate">
-                          <GripVertical className="h-3 w-3 text-muted-foreground/40 cursor-grab" />
-                          <span className="text-muted-foreground">{f.label}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-foreground">Sample Entry</span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteFieldFromActiveView(f.id)}
-                            className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 cursor-pointer"
+                    {quickViewFields.map((f) => {
+                      const isDragTarget = dragOverFieldId === f.id;
+                      const isBeingDragged = draggingFieldId === f.id;
+
+                      return (
+                        <React.Fragment key={f.id}>
+                          {isDragTarget && dropPlacement === 'before' && (
+                            <div
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                e.dataTransfer.dropEffect = 'copy';
+                                setDragOverFieldId(f.id);
+                                setDropPlacement('before');
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleDropOnFieldCard(e, f.id, 'before');
+                              }}
+                              className="border-2 border-dashed border-primary bg-primary/10 rounded-md py-1.5 px-3 flex items-center justify-center text-[10.5px] font-semibold text-primary animate-pulse transition-all cursor-pointer"
+                            >
+                              ↳ Drop here to insert above &quot;{f.label}&quot;
+                            </div>
+                          )}
+
+                          <div
+                            draggable={true}
+                            onDragStart={(e) => handleDragStartFromCanvasField(e, f.id)}
+                            onDragEnd={handleDragEnd}
+                            onDragOver={(e) => handleFieldCardDragOver(e, f.id)}
+                            onDrop={(e) => handleDropOnFieldCard(e, f.id)}
+                            className={`py-1.5 flex items-center justify-between group transition-all ${
+                              isBeingDragged ? 'opacity-30' : ''
+                            } ${isDragTarget ? 'bg-primary/5 rounded px-1' : ''}`}
                           >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                            <div className="flex items-center gap-1.5 truncate">
+                              <GripVertical className="h-3 w-3 text-muted-foreground/40 cursor-grab" />
+                              <span className="text-muted-foreground">{f.label}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-foreground">Sample Entry</span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteFieldFromActiveView(f.id)}
+                                className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 cursor-pointer"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isDragTarget && dropPlacement === 'after' && (
+                            <div
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                e.dataTransfer.dropEffect = 'copy';
+                                setDragOverFieldId(f.id);
+                                setDropPlacement('after');
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleDropOnFieldCard(e, f.id, 'after');
+                              }}
+                              className="border-2 border-dashed border-primary bg-primary/10 rounded-md py-1.5 px-3 flex items-center justify-center text-[10.5px] font-semibold text-primary animate-pulse transition-all cursor-pointer"
+                            >
+                              ↳ Drop here to insert below &quot;{f.label}&quot;
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </div>
 
-                  <div className="py-2 border border-dashed border-border rounded-md text-center text-[10px] text-muted-foreground/60">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'copy';
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleDropOnSection(e, 'quick-view');
+                    }}
+                    className="py-2 border border-dashed border-border rounded-md text-center text-[10px] text-muted-foreground/60 hover:text-primary hover:border-primary/50 transition-colors cursor-pointer"
+                  >
                     Drop fields from palette to add to peek card
                   </div>
                 </div>
