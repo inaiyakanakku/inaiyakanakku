@@ -78,6 +78,7 @@ describe('Default Swipe Clean Grid Invoice Template', () => {
     // Default template should be first or have is_default === true
     const defaultTemplate = res.body.data.find((t) => t.is_default);
     expect(defaultTemplate).toBeDefined();
+    expect(defaultTemplate.name).toBe('Default Invoice for orders');
     expect(defaultTemplate.is_default).toBe(true);
     expect(defaultTemplate.output_format).toBe('PDF');
     expect(defaultTemplate.page_size).toBe('A4');
@@ -95,18 +96,25 @@ describe('Default Swipe Clean Grid Invoice Template', () => {
     const html = tmplRow.rows[0].content_html;
     const css = tmplRow.rows[0].content_css;
 
-    // Verify key template sections matching screenshot
-    expect(html).toContain('SWIPE');
+    // Verify key template sections matching screenshot (watermark removed)
+    expect(html).not.toContain('SWIPE');
     expect(html).toContain('INVOICE');
     expect(html).toContain('${document.copy_title}');
     expect(html).toContain('Customer Details:');
     expect(html).toContain('Bill To:');
     expect(html).toContain('Bank Details:');
-    expect(html).toContain('Amount Paid');
-    expect(html).toContain('Authorized Signatory');
+    expect(html).toContain('Amount Payable');
     expect(html).toContain('{{#lines}}');
     expect(css).toContain('.swipe-invoice-sheet');
-    expect(css).toContain('.watermark-overlay');
+    expect(css).not.toContain('.watermark-overlay');
+
+    // Verify other pre-populated templates were purged
+    const allTemplates = await db.query(
+      `SELECT id, name FROM document_templates WHERE company_id = $1 AND deleted_at IS NULL`,
+      [companyId]
+    );
+    expect(allTemplates.rows.find((t) => t.name === 'AKM Standard GST Tax Invoice (A4)')).toBeUndefined();
+    expect(allTemplates.rows.find((t) => t.name.includes('Thermal'))).toBeUndefined();
   });
 
   // 2. numberToWords unit conversion
@@ -121,7 +129,7 @@ describe('Default Swipe Clean Grid Invoice Template', () => {
   // 3. Compiles template HTML with live invoice context
   it('3. compileTemplateHtml renders dynamic invoice data, items, and bank details', async () => {
     const tmplRow = await db.query(
-      `SELECT content_html, content_css FROM document_templates WHERE is_default = true AND module_api_name = 'invoices' LIMIT 1`
+      `SELECT content_html, content_css FROM document_templates WHERE is_default = true AND module_api_name IN ('orders', 'invoices') LIMIT 1`
     );
     const templateHtml = tmplRow.rows[0].content_html;
     const templateCss = tmplRow.rows[0].content_css;
@@ -176,7 +184,7 @@ describe('Default Swipe Clean Grid Invoice Template', () => {
     expect(compiled).toContain('Karunakaran Srinivasan');
     expect(compiled).toContain('Seven Hundred And Forty-Four Rupees Only');
     expect(compiled).toContain('ORIGINAL FOR RECIPIENT');
-    expect(compiled).toContain('SWIPE');
+    expect(compiled).not.toContain('SWIPE');
   });
 
   // 4. Default document generation uses this default template without needing templateId
@@ -219,7 +227,7 @@ describe('Default Swipe Clean Grid Invoice Template', () => {
     );
     const snapHtml = docRow.rows[0].content_snapshot_html;
     expect(snapHtml).toContain('swipe-invoice-sheet');
-    expect(snapHtml).toContain('SWIPE');
+    expect(snapHtml).not.toContain('SWIPE');
     expect(snapHtml).toContain('Swayam Organic');
     expect(snapHtml).toContain('kozhukattai White');
     expect(snapHtml).toContain('Bank Details:');

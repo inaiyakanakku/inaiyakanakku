@@ -1,5 +1,9 @@
 // src/lib/templateGalleryPresets.ts
 // Professional pre-built template presets for the Layro Pro Template Gallery
+import {
+  SWIPE_GRID_TEMPLATE_HTML,
+  SWIPE_GRID_TEMPLATE_CSS,
+} from './defaultInvoiceTemplate';
 
 export interface GalleryTemplatePreset {
   id: string;
@@ -343,85 +347,13 @@ export const TEMPLATE_GALLERY_PRESETS: GalleryTemplatePreset[] = [
   },
   {
     id: 'swipe-clean-grid',
-    name: 'Swipe Clean Grid (GST Ready)',
-    module: 'invoices',
-    category: 'Invoices',
-    description: 'Official GST tax invoice format with instant UPI QR, CGST/SGST breakdown, and authorized signature.',
+    name: 'Default Invoice for orders',
+    module: 'orders',
+    category: 'Orders',
+    description: 'Clean grid invoice format with 3-column header, itemized order rows, discount, round off, bank transfer details, and authorized signature.',
     badge: 'Recommended',
-    html: `<div style="font-family: Arial, sans-serif; color: #1e293b; padding: 24px; font-size: 12px;">
-  <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 20px;">
-    <div>
-      <h1 style="font-size: 22px; font-weight: bold; color: #2563eb; margin: 0;">TAX INVOICE</h1>
-      <p style="margin: 4px 0 0; font-size: 11px; color: #64748b;">Original for Recipient</p>
-      <p style="margin: 2px 0 0; font-weight: bold;"># \${Invoices.Invoice Number}</p>
-    </div>
-    <div style="text-align: right;">
-      <h2 style="font-size: 18px; font-weight: bold; margin: 0; color: #0f172a;">\${Organization.Organization Name}</h2>
-      <p style="margin: 2px 0 0; color: #64748b; font-size: 11px;">\${Organization.Street}, \${Organization.City} - \${Organization.Zip Code}</p>
-      <p style="margin: 1px 0 0; font-size: 11px;">GSTIN: <strong>\${Organization.Tax ID}</strong></p>
-    </div>
-  </div>
-
-  <div style="display: flex; justify-content: space-between; margin-bottom: 20px;">
-    <div style="width: 48%; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; background: #f8fafc;">
-      <strong style="color: #2563eb; font-size: 11px; text-transform: uppercase;">Customer Details</strong>
-      <div style="font-weight: bold; font-size: 13px; margin-top: 4px;">\${Invoices.Contact Name}</div>
-      <div>\${Invoices.Billing Street}, \${Invoices.Billing City}</div>
-      <div style="margin-top: 2px;">GSTIN: \${Invoices.GSTIN}</div>
-    </div>
-    <div style="width: 48%; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; background: #f8fafc;">
-      <strong style="color: #2563eb; font-size: 11px; text-transform: uppercase;">Invoice Meta</strong>
-      <div style="margin-top: 4px;">Date: <strong>\${Invoices.Invoice Date}</strong></div>
-      <div>Due: <strong>\${Invoices.Due Date}</strong></div>
-      <div>State / Place of Supply: <strong>\${Invoices.Place of Supply}</strong></div>
-    </div>
-  </div>
-
-  <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-    <thead>
-      <tr style="background: #2563eb; color: #ffffff;">
-        <th style="padding: 8px 10px; text-align: left;">Item Description</th>
-        <th style="padding: 8px 10px; text-align: center;">HSN</th>
-        <th style="padding: 8px 10px; text-align: right;">Qty</th>
-        <th style="padding: 8px 10px; text-align: right;">Rate (₹)</th>
-        <th style="padding: 8px 10px; text-align: right;">GST</th>
-        <th style="padding: 8px 10px; text-align: right;">Amount (₹)</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr style="border-bottom: 1px solid #e2e8f0;">
-        <td style="padding: 10px;">\${Invoiced Items.Product Name}</td>
-        <td style="padding: 10px; text-align: center;">\${Invoiced Items.HSN Code}</td>
-        <td style="padding: 10px; text-align: right;">\${Invoiced Items.Quantity}</td>
-        <td style="padding: 10px; text-align: right;">\${Invoiced Items.List Price}</td>
-        <td style="padding: 10px; text-align: right;">\${Invoiced Items.Tax Rate}%</td>
-        <td style="padding: 10px; text-align: right; font-weight: bold;">\${Invoiced Items.Amount}</td>
-      </tr>
-    </tbody>
-  </table>
-
-  <div style="display: flex; justify-content: space-between; align-items: center;">
-    <div style="border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; font-size: 11px; background: #f8fafc;">
-      <strong>Scan to Pay via UPI:</strong>
-      <div style="margin-top: 4px; font-family: monospace; color: #2563eb;">upi://pay?pa=akmillets@icici&amp;am=\${Invoices.Grand Total}</div>
-    </div>
-    <div style="width: 250px;">
-      <div style="display: flex; justify-content: space-between; padding: 4px 0;">
-        <span>Subtotal:</span>
-        <span>\${Invoices.Sub Total}</span>
-      </div>
-      <div style="display: flex; justify-content: space-between; padding: 4px 0;">
-        <span>CGST + SGST:</span>
-        <span>\${Invoices.Tax}</span>
-      </div>
-      <div style="display: flex; justify-content: space-between; padding: 8px 0; font-size: 15px; font-weight: bold; color: #2563eb; border-top: 2px solid #2563eb;">
-        <span>Grand Total:</span>
-        <span>\${Invoices.Grand Total}</span>
-      </div>
-    </div>
-  </div>
-</div>`,
-    css: `body { font-family: Arial, sans-serif; background: #ffffff; }`,
+    html: SWIPE_GRID_TEMPLATE_HTML,
+    css: SWIPE_GRID_TEMPLATE_CSS,
   },
   {
     id: 'quotation-standard',

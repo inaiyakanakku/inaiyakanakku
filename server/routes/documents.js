@@ -118,7 +118,13 @@ export function createDocumentsRouter(db, authenticate) {
       if (!template) {
         const defRes = await db.query(
           `SELECT * FROM document_templates
-           WHERE company_id = $1 AND (module_api_name = $2 OR LOWER(module_api_name) = LOWER($2)) AND deleted_at IS NULL
+           WHERE company_id = $1 
+             AND (
+               module_api_name = $2 
+               OR LOWER(module_api_name) = LOWER($2)
+               OR (LOWER($2) IN ('orders', 'invoices') AND LOWER(module_api_name) IN ('orders', 'invoices'))
+             ) 
+             AND deleted_at IS NULL
            ORDER BY is_default DESC, updated_at DESC LIMIT 1`,
           [companyId, moduleApiName]
         );

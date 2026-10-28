@@ -8,7 +8,7 @@ let app;
 let ownerToken;
 let zenithToken;
 const akmCompanyId = '11111111-1111-1111-1111-111111111111'; // AK Millet Snacks
-const a4TemplateId = 'a1111111-1111-1111-1111-111111111111';
+const a4TemplateId = 'a3333333-3333-3333-3333-333333333333';
 const thermalTemplateId = 'a2222222-2222-2222-2222-222222222222';
 const signatureAssetId = '90909090-9090-9090-9090-909090909001';
 
@@ -72,18 +72,17 @@ describe('Phase 6 — Template Builder, PDF Engine, File Snapshots and Digital S
   });
 
   // 1. List Seeded Templates
-  it('1. Templates: Lists seeded templates for AK Millets (A4 Tax Invoice & Thermal 80mm)', async () => {
+  it('1. Templates: Lists seeded templates for AK Millets (Default Invoice for orders)', async () => {
     const res = await request(app, 'GET', '/api/v1/templates', {
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
 
     expect(res.status).toBe(200);
     expect(res.body.data).toBeDefined();
-    expect(res.body.data.length).toBeGreaterThanOrEqual(2);
+    expect(res.body.data.length).toBeGreaterThanOrEqual(1);
 
     const names = res.body.data.map((t) => t.name);
-    expect(names).toContain('AKM Standard GST Tax Invoice (A4)');
-    expect(names).toContain('AKM Express Counter Receipt (Thermal 80mm)');
+    expect(names).toContain('Default Invoice for orders');
 
     const a4 = res.body.data.find((t) => t.id === a4TemplateId);
     expect(a4.output_format).toBe('PDF');

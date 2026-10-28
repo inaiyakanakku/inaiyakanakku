@@ -149,3 +149,4 @@ describe('User Image Upload and Profile Management', () => {
     expect(userRow.rows[0].image_url).toBe(updatedPhoto);
   });
 });
+

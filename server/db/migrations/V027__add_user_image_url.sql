@@ -2,3 +2,4 @@
 -- Add image_url column to users table for storing profile pictures, avatars, and user images
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS image_url text;
+

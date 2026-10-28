@@ -491,7 +491,13 @@ export function TemplateBuilderView({
         if (isOther) return false;
       }
 
-      if (moduleFilter && t.module_api_name !== moduleFilter) return false;
+      if (moduleFilter) {
+        if (['orders', 'invoices'].includes(moduleFilter)) {
+          if (!['orders', 'invoices'].includes(t.module_api_name)) return false;
+        } else if (t.module_api_name !== moduleFilter) {
+          return false;
+        }
+      }
 
       if (search.trim()) {
         const q = search.toLowerCase().trim();
@@ -507,7 +513,11 @@ export function TemplateBuilderView({
 
   // Gallery presets filtered strictly by selected module for creation
   const moduleGalleryPresets = useMemo(() => {
-    const directMatches = TEMPLATE_GALLERY_PRESETS.filter((p) => p.module === galleryModule);
+    const directMatches = TEMPLATE_GALLERY_PRESETS.filter((p) => {
+      if (p.module === galleryModule) return true;
+      if (['orders', 'invoices'].includes(galleryModule) && ['orders', 'invoices'].includes(p.module)) return true;
+      return false;
+    });
     if (directMatches.length > 0) return directMatches;
 
     // If no direct module presets exist (e.g. custom modules), provide versatile base presets

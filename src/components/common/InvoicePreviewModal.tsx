@@ -232,7 +232,7 @@ export function InvoicePreviewModal({
         const sub = copySubtitleMap[copyName] || copySubtitleMap['Customer'];
         return `
         <div class="sheet" style="${cIdx > 0 ? 'page-break-before: always; margin-top: 20px;' : ''}">
-          <div class="watermark">SWIPE</div>
+          ${docSettings?.branding?.showWatermark && docSettings?.branding?.watermarkText ? `<div class="watermark">${docSettings.branding.watermarkText}</div>` : ''}
           <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 12px;">
             <div>
               <h2 style="margin: 0 0 4px 0; color: #0f172a; font-size: 18px;">${companyName}</h2>
@@ -838,13 +838,13 @@ export function InvoicePreviewModal({
               className="relative w-full max-w-[780px] bg-white text-slate-900 rounded-sm shadow-2xl p-6 sm:p-8 transition-transform duration-100 overflow-hidden"
             >
               {/* Semi-transparent Diagonal Watermark (Controlled by Document Layout Settings) */}
-              {docSettings.branding.showWatermark && (
+              {docSettings.branding.showWatermark && !!docSettings.branding.watermarkText && (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden">
                   <span
                     style={{ transform: 'rotate(-35deg)' }}
                     className="text-[120px] font-black text-slate-300/35 tracking-widest font-mono uppercase"
                   >
-                    {docSettings.branding.watermarkText || 'SWIPE'}
+                    {docSettings.branding.watermarkText}
                   </span>
                 </div>
               )}

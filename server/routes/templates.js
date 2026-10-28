@@ -15,8 +15,8 @@ export function createTemplatesRouter(db, authenticate) {
   router.get('/', requirePermission('templates:view'), async (req, res, next) => {
     try {
       const companyId = req.company.id;
+      const rawModule = req.query.moduleApiName || req.query.module;
       const {
-        moduleApiName,
         purpose,
         format,
         search,
@@ -37,9 +37,16 @@ export function createTemplatesRouter(db, authenticate) {
       const params = [companyId];
       let pIdx = 2;
 
-      if (moduleApiName) {
-        query += ` AND t.module_api_name = $${pIdx++}`;
-        params.push(moduleApiName);
+      if (rawModule) {
+        const mod = rawModule.trim().toLowerCase();
+        if (mod === 'orders') {
+          query += ` AND (LOWER(t.module_api_name) = 'orders' OR (LOWER(t.module_api_name) = 'invoices' AND t.is_default = true))`;
+        } else if (mod === 'invoices') {
+          query += ` AND LOWER(t.module_api_name) = 'invoices'`;
+        } else {
+          query += ` AND LOWER(t.module_api_name) = $${pIdx++}`;
+          params.push(mod);
+        }
       }
 
       if (purpose) {
