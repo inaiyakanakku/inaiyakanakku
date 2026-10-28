@@ -99,6 +99,15 @@ export type SidebarActiveStyle =
 export type SidebarHoverStyle =
   | 'left-curve-gradient'
   | 'gradient-curved-bar'
+  | 'soft-pill'
+  | 'solid-pill'
+  | 'border-bar'
+  | 'floating-bar'
+  | 'gradient-glow'
+  | 'accent-dot'
+  | 'elevated-card'
+  | 'outline'
+  | 'capsule-full'
   | 'theme'
   | 'subtle'
   | 'bordered'
@@ -208,8 +217,8 @@ interface SidebarCustomizationContextType {
 }
 
 const CustomizationContext = React.createContext<SidebarCustomizationContextType>({
-  activeStyle: 'gradient-glow',
-  hoverStyle: 'theme',
+  activeStyle: 'left-curve-gradient',
+  hoverStyle: 'left-curve-gradient',
   iconStyle: 'themed',
   showGroupLabels: true,
   headerStyle: 'line',
@@ -433,8 +442,8 @@ export interface SidebarItemProps {
 export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActiveStyle, hoverStyle: itemHoverStyle, iconStyle: itemIconStyle, badge, disabled, render, children }: SidebarItemProps) {
   const collapsed = React.useContext(CollapsedContext);
   const context = React.useContext(CustomizationContext);
-  const activeStyle = itemActiveStyle || context.activeStyle || 'gradient-glow';
-  const hoverStyle = itemHoverStyle || context.hoverStyle || 'theme';
+  const activeStyle = itemActiveStyle || context.activeStyle || 'left-curve-gradient';
+  const effectiveHoverStyle = itemHoverStyle || (context.hoverStyle && context.hoverStyle !== 'theme' ? context.hoverStyle : activeStyle);
   const iconStyle = itemIconStyle || context.iconStyle || 'themed';
 
   const activeClasses =
@@ -459,17 +468,33 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
       : "relative pl-3.5 pr-2.5 aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/18 aria-[current=page]:via-primary/8 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:!text-primary aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-1 aria-[current=page]:before:top-1.5 aria-[current=page]:before:bottom-1.5 aria-[current=page]:before:w-1.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary";
 
   const hoverClasses =
-    hoverStyle === 'left-curve-gradient'
+    effectiveHoverStyle === 'left-curve-gradient'
       ? "border-l-[3.5px] border-transparent hover:border-primary hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary"
-      : hoverStyle === 'gradient-curved-bar'
-      ? "hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary hover:before:content-[''] hover:before:absolute hover:before:left-0.5 hover:before:top-1 hover:before:bottom-1 hover:before:w-1.5 hover:before:rounded-full hover:before:bg-primary"
-      : hoverStyle === 'subtle'
+      : effectiveHoverStyle === 'gradient-curved-bar'
+      ? "relative pl-3.5 pr-2.5 hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary hover:before:content-[''] hover:before:absolute hover:before:left-0.5 hover:before:top-1 hover:before:bottom-1 hover:before:w-1.5 hover:before:rounded-full hover:before:bg-primary"
+      : effectiveHoverStyle === 'border-bar'
+      ? "border-l-[3.5px] border-transparent hover:border-primary hover:bg-primary/10 hover:text-primary hover:[&_svg]:!text-primary"
+      : effectiveHoverStyle === 'soft-pill'
+      ? "hover:bg-primary/10 hover:text-primary hover:[&_svg]:!text-primary"
+      : effectiveHoverStyle === 'solid-pill'
+      ? "hover:bg-primary/80 hover:text-primary-foreground hover:[&_svg]:!text-primary-foreground"
+      : effectiveHoverStyle === 'floating-bar'
+      ? "relative pl-4.5 pr-2.5 hover:bg-primary/10 hover:text-primary hover:[&_svg]:!text-primary hover:before:content-[''] hover:before:absolute hover:before:left-1.5 hover:before:top-2 hover:before:bottom-2 hover:before:w-1 hover:before:rounded-full hover:before:bg-primary"
+      : effectiveHoverStyle === 'accent-dot'
+      ? "relative pl-4.5 pr-2.5 hover:bg-primary/10 hover:text-primary hover:[&_svg]:!text-primary hover:before:content-[''] hover:before:absolute hover:before:left-2 hover:before:top-1/2 hover:before:-translate-y-1/2 hover:before:size-1.5 hover:before:rounded-full hover:before:bg-primary"
+      : effectiveHoverStyle === 'elevated-card'
+      ? "border border-transparent hover:bg-background dark:hover:bg-card hover:text-foreground hover:shadow-xs hover:border-border/80 hover:ring-1 hover:ring-primary/25"
+      : effectiveHoverStyle === 'outline'
+      ? "border border-transparent hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+      : effectiveHoverStyle === 'capsule-full'
+      ? "rounded-full hover:bg-primary/12 hover:text-primary px-3"
+      : effectiveHoverStyle === 'subtle'
       ? "hover:bg-slate-500/10 hover:text-foreground hover:[&_svg]:text-foreground"
-      : hoverStyle === 'bordered'
+      : effectiveHoverStyle === 'bordered'
       ? "border-l-[3.5px] border-transparent hover:border-primary hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary"
-      : hoverStyle === 'glow'
+      : effectiveHoverStyle === 'glow'
       ? "hover:bg-gradient-to-r hover:from-primary/15 hover:via-primary/6 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary hover:shadow-xs"
-      : "hover:bg-gradient-to-r hover:from-primary/12 hover:via-primary/5 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary hover:before:content-[''] hover:before:absolute hover:before:left-1 hover:before:top-2 hover:before:bottom-2 hover:before:w-1 hover:before:rounded-full hover:before:bg-primary/70";
+      : "border-l-[3.5px] border-transparent hover:border-primary hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary";
 
   const iconClasses =
     iconStyle === 'monochrome'

@@ -511,7 +511,7 @@ export default function App() {
   const [sidebarActiveStyle, setSidebarActiveStyle] = useState<SidebarActiveStyle>(() => {
     const saved = localStorage.getItem('app-sidebar-active-style') as SidebarActiveStyle;
     if (saved && saved !== 'soft-pill') return saved;
-    return 'gradient-glow';
+    return 'left-curve-gradient';
   });
   const [sidebarIconStyle, setSidebarIconStyle] = useState<SidebarIconStyle>(() => {
     return (localStorage.getItem('app-sidebar-icon-style') as SidebarIconStyle) || 'themed';
@@ -526,13 +526,25 @@ export default function App() {
     return (localStorage.getItem('app-sidebar-header-style') as SidebarHeaderStyle) || 'line';
   });
   const [sidebarHoverStyle, setSidebarHoverStyle] = useState<SidebarHoverStyle>(() => {
-    return (localStorage.getItem('app-sidebar-hover-style') as SidebarHoverStyle) || 'theme';
+    return (localStorage.getItem('app-sidebar-hover-style') as SidebarHoverStyle) || 'left-curve-gradient';
   });
   const [sidebarHoverColor, setSidebarHoverColor] = useState<string>(() => {
     return localStorage.getItem('app-sidebar-hover-color') || '#4f46e5';
   });
   const [showSidebarCustomizer, setShowSidebarCustomizer] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
+
+  // Sync hover style with active style whenever active style is updated
+  const handleSidebarActiveStyleChange = (style: SidebarActiveStyle) => {
+    setSidebarActiveStyle(style);
+    setSidebarHoverStyle(style);
+    try {
+      localStorage.setItem('app-sidebar-active-style', style);
+      localStorage.setItem('app-sidebar-hover-style', style);
+    } catch {
+      // ignore
+    }
+  };
   const [initializing, setInitializing] = useState<boolean>(!!localStorage.getItem('auth_token'));
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -2474,7 +2486,7 @@ export default function App() {
                 sidebarStyle={sidebarStyle}
                 setSidebarStyle={setSidebarStyle}
                 sidebarActiveStyle={sidebarActiveStyle}
-                setSidebarActiveStyle={setSidebarActiveStyle}
+                setSidebarActiveStyle={handleSidebarActiveStyleChange}
                 sidebarHoverStyle={sidebarHoverStyle}
                 setSidebarHoverStyle={setSidebarHoverStyle}
                 sidebarIconStyle={sidebarIconStyle}
@@ -3023,7 +3035,7 @@ export default function App() {
         sidebarStyle={sidebarStyle}
         setSidebarStyle={setSidebarStyle}
         sidebarActiveStyle={sidebarActiveStyle}
-        setSidebarActiveStyle={setSidebarActiveStyle}
+        setSidebarActiveStyle={handleSidebarActiveStyleChange}
         sidebarHoverStyle={sidebarHoverStyle}
         setSidebarHoverStyle={setSidebarHoverStyle}
         sidebarHoverColor={sidebarHoverColor}

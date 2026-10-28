@@ -193,7 +193,10 @@ export function SidebarCustomizerModal({
               return (
                 <div
                   key={a.id}
-                  onClick={() => setSidebarActiveStyle(a.id)}
+                  onClick={() => {
+                    setSidebarActiveStyle(a.id);
+                    setSidebarHoverStyle && setSidebarHoverStyle(a.id);
+                  }}
                   className={`p-2.5 border rounded-xl cursor-pointer text-left transition-all ${
                     isSelected
                       ? 'border-primary ring-1 ring-primary bg-primary/5'
