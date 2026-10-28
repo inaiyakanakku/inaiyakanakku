@@ -498,8 +498,8 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
       {/* Hidden processing canvas */}
       <canvas ref={canvasRef} className="hidden" />
 
-      {/* Main Header with Actions: Strictly Save First, Cancel Next */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
+      {/* Main Header with Actions: Strictly Save First, Cancel Next (Fixed & Sticky) */}
+      <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-md pt-2 pb-4 border-b border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 -mt-2">
         <div>
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-primary/10 text-primary rounded-xl">

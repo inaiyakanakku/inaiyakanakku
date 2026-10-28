@@ -31,7 +31,6 @@ import {
   SlidersHorizontal,
   Search,
   X,
-  Tag,
   Boxes,
 } from 'lucide-react';
 import { Button } from '../ui/button';
@@ -210,20 +209,6 @@ export function SettingsView({
   const [companyName, setCompanyName] = useState<string>(
     activeCompany?.legalName || gstProfile?.legal_name || 'AK MILLET SNACKS'
   );
-
-  // User Customizable Search Keywords (stored per company in localStorage)
-  const KEYWORDS_STORAGE_KEY = `kanakku_custom_search_keywords_${activeCompany?.id || 'default'}`;
-  const [customKeywords, setCustomKeywords] = useState<Record<string, string>>(() => {
-    try {
-      const saved = localStorage.getItem(KEYWORDS_STORAGE_KEY);
-      return saved ? JSON.parse(saved) : {};
-    } catch (e) {
-      return {};
-    }
-  });
-  const [showKeywordModal, setShowKeywordModal] = useState(false);
-  const [draftKeywords, setDraftKeywords] = useState<Record<string, string>>({});
-  const [keywordModalSearch, setKeywordModalSearch] = useState('');
 
   const contentContainerRef = React.useRef<HTMLDivElement>(null);
 
@@ -430,53 +415,318 @@ export function SettingsView({
     },
   ];
 
-  // Enhanced Search Filtering: substring contains check across label (feature name),
-  // category name, default keywords, and user-configured custom keywords
+  // Search Filtering
   const filteredGroups = useMemo(() => {
-    const rawQ = searchQuery.trim().toLowerCase();
-    if (!rawQ) return ALL_IMPLEMENTED_GROUPS;
-
-    const terms = rawQ.split(/\s+/).filter(Boolean);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return ALL_IMPLEMENTED_GROUPS;
 
     return ALL_IMPLEMENTED_GROUPS.map((group) => {
-      const matchingItems = group.items
-        .filter((item) => {
-          const userCustom = (customKeywords[item.id] || '').toLowerCase();
-          const defaultKeywords = item.keywords.toLowerCase();
-          const label = item.label.toLowerCase();
-          const id = item.id.toLowerCase();
-          const groupName = group.group.toLowerCase();
-
-          // Full text of all metadata associated with this feature
-          const searchable = `${label} ${groupName} ${id} ${defaultKeywords} ${userCustom}`;
-
-          // Check if every search term is contained in this feature's metadata, or exact phrase matches
-          const matchesAllTerms = terms.every((term) => searchable.includes(term));
-          const matchesPhrase = searchable.includes(rawQ);
-
-          return matchesAllTerms || matchesPhrase;
-        })
-        .map((item) => {
-          // If query matched a user-defined custom keyword, highlight it
-          const userCustom = (customKeywords[item.id] || '').toLowerCase();
-          const matchedTag = userCustom && terms.find((t) => userCustom.includes(t));
-          return {
-            ...item,
-            matchedCustomKeyword: matchedTag || null,
-          };
-        });
-
+      const matchingItems = group.items.filter(
+        (item) =>
+          item.label.toLowerCase().includes(q) ||
+          item.id.toLowerCase().includes(q) ||
+          item.keywords.toLowerCase().includes(q)
+      );
       return { ...group, items: matchingItems };
     }).filter((group) => group.items.length > 0);
-  }, [searchQuery, customKeywords]);
+  }, [searchQuery]);
 
   const totalMatches = useMemo(() => {
     return filteredGroups.reduce((acc, g) => acc + g.items.length, 0);
   }, [filteredGroups]);
 
-  const activeCustomKeywordCount = useMemo(() => {
-    return Object.values(customKeywords).filter((v) => v && v.trim()).length;
-  }, [customKeywords]);
+  // FIXED HEADER BAR: Rendered statically at the top of the settings content area
+  // so the header title, badge, description, and save/action buttons remain permanently pinned
+  // while the form cards and settings content scroll independently underneath.
+  const renderFixedHeader = () => {
+    switch (currentSection) {
+      case 'company_details':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-lg">
+                    <Building2 className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Company Details</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200/60 dark:border-blue-800/40">
+                    Master Profile
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Manage your brand identity, business registration, GST compliance, and billing address.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {isCompanyDetailsDirty && (
+                  <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                    Unsaved changes
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveAllCompanyDetails}
+                  disabled={savingSettings}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{savingSettings ? 'Saving...' : 'Save Changes'}</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'user_profile':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-lg">
+                    <User className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">User Profile</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200/60 dark:border-indigo-800/40">
+                    Account Security
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Manage your personal account credentials, display name, and password.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => showToast('Profile details updated!')}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Profile</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'preferences':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
+                    <Sliders className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Preferences</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
+                    Billing Behavior
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Configure default cashier customer pre-selection and counter billing behavior.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveCustomerSetting}
+                  loading={savingCustomerSetting}
+                  disabled={savingCustomerSetting || defaultCustomerMode === initialCustomerMode}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Preferences</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'sequences':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-purple-500/10 text-purple-600 dark:text-purple-400 rounded-lg">
+                    <Hash className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Document Sequences</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400 border-purple-200/60 dark:border-purple-800/40">
+                    Atomic Numbering
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Configure prefixes, padding widths, and atomic numbering locks for invoices, quotations, and orders.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={(e) => handleSaveSequence(e as any)}
+                  loading={savingSettings}
+                  disabled={savingSettings || JSON.stringify(seqForm) === initialSeqSnapshot || !seqForm.prefix?.trim()}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Sequence Settings</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'users':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-sky-500/10 text-sky-600 dark:text-sky-400 rounded-lg">
+                    <Users className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">All Users &amp; Roles</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200/60 dark:border-sky-800/40">
+                    Access Control
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Team memberships, role assignments, and access control for {activeCompany?.displayName}.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <Button
+                  size="sm"
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                  onClick={() => setShowInviteModal(true)}
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Invite Member</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'appearance':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-pink-500/10 text-pink-600 dark:text-pink-400 rounded-lg">
+                    <Palette className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Application Appearance &amp; Themes</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-pink-50 dark:bg-pink-950/40 text-pink-700 dark:text-pink-400 border-pink-200/60 dark:border-pink-800/40">
+                    UI Design
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Customize visual theme palettes, dark/light modes, corner rounding, and typography across the entire platform.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (setTheme) setTheme('light');
+                    if (setThemePreset) setThemePreset('indigo');
+                    if (setCustomPrimary) setCustomPrimary('#4f46e5');
+                    if (setRadiusPreset) setRadiusPreset('lg');
+                    if (setFontPreset) setFontPreset('inter');
+                    if (setSidebarStyle) setSidebarStyle('tint');
+                    showToast('Theme reset to default (Light mode with Cyber Indigo).');
+                  }}
+                  className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer h-8"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reset to Defaults</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'health':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
+                    <Activity className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">API &amp; System Health</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
+                    Live Probes
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Live system probes and database telemetry.
+                </p>
+              </div>
+
+              {onRefreshHealth && (
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <Button size="sm" variant="outline" onClick={onRefreshHealth} className="cursor-pointer h-8 text-xs gap-1.5">
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Probe Now</span>
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
+      case 'audit':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-violet-500/10 text-violet-600 dark:text-violet-400 rounded-lg">
+                    <ShieldCheck className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Security Audit Trail</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200/60 dark:border-violet-800/40">
+                    System Logs
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Immutable event log persisted in PostgreSQL for {activeCompany?.displayName}.
+                </p>
+              </div>
+
+              {onRefreshAudit && (
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <Button size="sm" variant="outline" onClick={onRefreshAudit} className="cursor-pointer h-8 text-xs gap-1.5">
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Refresh Log</span>
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
+      default:
+        return null;
+    }
+  };
 
   return (
     <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden bg-background">
@@ -503,55 +753,30 @@ export function SettingsView({
           aria-label="Settings navigation"
           className="w-full lg:w-64 xl:w-72 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden"
         >
-          {/* Search box integrated directly in settings left panel with keyword customization */}
-          <div className="p-3 border-b border-border/80 shrink-0 bg-card space-y-2">
-            <div className="flex items-center gap-1.5">
-              <div className="relative flex-1">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search settings..."
-                  className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
-                    title="Clear search"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-
-              {/* Customizable search keywords button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setDraftKeywords({ ...customKeywords });
-                  setKeywordModalSearch('');
-                  setShowKeywordModal(true);
-                }}
-                className={`h-8 px-2 flex items-center gap-1 rounded-lg border text-xs transition-colors cursor-pointer shrink-0 ${
-                  activeCustomKeywordCount > 0
-                    ? 'border-primary/40 bg-primary/10 text-primary font-medium'
-                    : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/60'
-                }`}
-                title={`Configure Search Keywords (${activeCustomKeywordCount} active)`}
-              >
-                <Tag className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline text-[11px]">Keywords</span>
-                {activeCustomKeywordCount > 0 && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                )}
-              </button>
+          {/* Search box integrated directly in settings left panel */}
+          <div className="p-3 border-b border-border/80 shrink-0 bg-card">
+            <div className="relative w-full">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search settings..."
+                className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
+                  title="Clear search"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </div>
-
             {searchQuery && (
-              <div className="px-0.5 flex items-center justify-between text-[11px] text-muted-foreground">
+              <div className="mt-1.5 px-0.5 flex items-center justify-between text-[11px] text-muted-foreground">
                 <span>{totalMatches} {totalMatches === 1 ? 'match' : 'matches'}</span>
                 <button
                   type="button"
@@ -563,34 +788,18 @@ export function SettingsView({
               </div>
             )}
           </div>
-
           <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 select-none">
             {filteredGroups.length === 0 ? (
-              <div className="p-4 text-center space-y-2.5">
+              <div className="p-4 text-center space-y-2">
                 <p className="text-xs text-muted-foreground">No settings match "{searchQuery}"</p>
-                <div className="flex items-center justify-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSearchQuery('')}
-                    className="text-xs h-7 cursor-pointer"
-                  >
-                    Clear Search
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setDraftKeywords({ ...customKeywords });
-                      setKeywordModalSearch(searchQuery);
-                      setShowKeywordModal(true);
-                    }}
-                    className="text-xs h-7 cursor-pointer text-primary gap-1"
-                  >
-                    <Tag className="h-3 w-3" />
-                    <span>Add as Keyword</span>
-                  </Button>
-                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSearchQuery('')}
+                  className="text-xs h-7 cursor-pointer"
+                >
+                  Clear Search
+                </Button>
               </div>
             ) : (
               filteredGroups.map((group) => (
@@ -602,7 +811,6 @@ export function SettingsView({
                     {group.items.map((item) => {
                       const Icon = item.icon;
                       const isActive = currentSection === item.id;
-                      const matchedTag = (item as any).matchedCustomKeyword;
                       return (
                         <button
                           key={item.id}
@@ -614,20 +822,13 @@ export function SettingsView({
                               : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="flex items-center gap-2.5 min-w-0">
                             <Icon
                               className={`h-4 w-4 shrink-0 ${
                                 isActive ? 'text-primary' : 'text-muted-foreground/70'
                               }`}
                             />
-                            <div className="min-w-0 flex-1">
-                              <span className="truncate block">{item.label}</span>
-                              {matchedTag && (
-                                <span className="text-[10px] text-primary/80 font-normal truncate block">
-                                  Matched tag: "{matchedTag}"
-                                </span>
-                              )}
-                            </div>
+                            <span className="truncate">{item.label}</span>
                           </div>
                         </button>
                       );
@@ -645,52 +846,21 @@ export function SettingsView({
           </div>
         </nav>
 
-        {/* RIGHT CONTENT PANEL: Fixed full height, independent scroll container */}
-        <div
-          ref={contentContainerRef}
-          className="flex-1 min-w-0 h-full overflow-y-auto bg-background"
-        >
-          <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
-            {/* TAB 1: COMPANY DETAILS */}
-            {currentSection === 'company_details' && (
-              <div className="space-y-6 animate-in fade-in duration-200">
-                {/* Header (Workflow-style open layout) */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <div className="p-2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-lg">
-                        <Building2 className="h-5 w-5" />
-                      </div>
-                      <h1 className="text-xl font-bold tracking-tight text-foreground">Company Details</h1>
-                      <Badge tone="outline" className="font-mono text-xs bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200/60 dark:border-blue-800/40">
-                        Master Profile
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Manage your brand identity, business registration, GST compliance, and billing address.
-                    </p>
-                  </div>
+        {/* RIGHT CONTENT PANEL: Fixed full height flex column */}
+        <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
+          {/* FIXED HEADER: Permanently pinned at top for all setting pages */}
+          {renderFixedHeader()}
 
-                  <div className="flex items-center gap-2 w-full sm:w-auto">
-                    {isCompanyDetailsDirty && (
-                      <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
-                        Unsaved changes
-                      </span>
-                    )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={handleSaveAllCompanyDetails}
-                      disabled={savingSettings}
-                      className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      <span>{savingSettings ? 'Saving...' : 'Save Changes'}</span>
-                    </Button>
-                  </div>
-                </div>
-
-              <form onSubmit={handleSaveAllCompanyDetails} className="space-y-6">
+          {/* INDEPENDENT SCROLLABLE BODY */}
+          <div
+            ref={contentContainerRef}
+            className="flex-1 min-w-0 overflow-y-auto bg-background"
+          >
+            <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
+              {/* TAB 1: COMPANY DETAILS */}
+              {currentSection === 'company_details' && (
+                <div className="space-y-6 animate-in fade-in duration-200">
+                  <form onSubmit={handleSaveAllCompanyDetails} className="space-y-6">
                 {/* 1. BUSINESS SECTION */}
                 <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
                   <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center gap-2">
@@ -1086,23 +1256,6 @@ export function SettingsView({
           {/* TAB 3: USER PROFILE */}
           {currentSection === 'user_profile' && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-lg">
-                      <User className="h-5 w-5" />
-                    </div>
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">User Profile</h1>
-                    <Badge tone="outline" className="font-mono text-xs bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200/60 dark:border-indigo-800/40">
-                      Account Security
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Manage your personal account credentials, display name, and password.
-                  </p>
-                </div>
-              </div>
-
               <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-5">
                 <div className="flex items-center gap-4">
                   <div className="w-14 h-14 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-bold text-lg">
@@ -1142,36 +1295,6 @@ export function SettingsView({
           {/* TAB 4: PREFERENCES */}
           {currentSection === 'preferences' && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
-                      <Sliders className="h-5 w-5" />
-                    </div>
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">Preferences</h1>
-                    <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
-                      Billing Behavior
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Configure default cashier customer pre-selection and counter billing behavior.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={handleSaveCustomerSetting}
-                    loading={savingCustomerSetting}
-                    disabled={savingCustomerSetting || defaultCustomerMode === initialCustomerMode}
-                    className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>Save Preferences</span>
-                  </Button>
-                </div>
-              </div>
-
               <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
                 <div className="bg-muted/50 border-b border-border px-4 py-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -1250,23 +1373,6 @@ export function SettingsView({
           {/* TAB 5: DOCUMENT SEQUENCES */}
           {currentSection === 'sequences' && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-purple-500/10 text-purple-600 dark:text-purple-400 rounded-lg">
-                      <Hash className="h-5 w-5" />
-                    </div>
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">Document Sequences</h1>
-                    <Badge tone="outline" className="font-mono text-xs bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400 border-purple-200/60 dark:border-purple-800/40">
-                      Atomic Numbering
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Configure prefixes, padding widths, and atomic numbering locks for invoices, quotations, and orders.
-                  </p>
-                </div>
-              </div>
-
               <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
                 <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center gap-2">
                   <Hash className="h-4 w-4 text-muted-foreground" />
@@ -1359,29 +1465,6 @@ export function SettingsView({
           {/* TAB 7: ALL USERS & ROLES */}
           {currentSection === 'users' && activeCompany && token && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-sky-500/10 text-sky-600 dark:text-sky-400 rounded-lg">
-                      <Users className="h-5 w-5" />
-                    </div>
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">All Users &amp; Roles</h1>
-                    <Badge tone="outline" className="font-mono text-xs bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200/60 dark:border-sky-800/40">
-                      Access Control
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Team memberships, role assignments, and access control for {activeCompany.displayName}.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <Button size="sm" className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer" onClick={() => setShowInviteModal(true)}>
-                    <UserPlus className="h-3.5 w-3.5" />
-                    <span>Invite Member</span>
-                  </Button>
-                </div>
-              </div>
-
               {/* Members Table */}
               <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
                 <table className="w-full text-left text-xs border-collapse">
@@ -1545,43 +1628,6 @@ export function SettingsView({
           {/* TAB 9: APPEARANCE & THEMES */}
           {currentSection === 'appearance' && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-pink-500/10 text-pink-600 dark:text-pink-400 rounded-lg">
-                      <Palette className="h-5 w-5" />
-                    </div>
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">Application Appearance &amp; Themes</h1>
-                    <Badge tone="outline" className="font-mono text-xs bg-pink-50 dark:bg-pink-950/40 text-pink-700 dark:text-pink-400 border-pink-200/60 dark:border-pink-800/40">
-                      UI Design
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Customize visual theme palettes, dark/light modes, corner rounding, and typography across the entire platform.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      if (setTheme) setTheme('light');
-                      if (setThemePreset) setThemePreset('indigo');
-                      if (setCustomPrimary) setCustomPrimary('#4f46e5');
-                      if (setRadiusPreset) setRadiusPreset('lg');
-                      if (setFontPreset) setFontPreset('inter');
-                      if (setSidebarStyle) setSidebarStyle('tint');
-                      showToast('Theme reset to default (Light mode with Cyber Indigo).');
-                    }}
-                    className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer h-8"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Reset to Defaults</span>
-                  </Button>
-                </div>
-              </div>
-
               {/* Light vs Dark Mode */}
               <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
                 <div>
@@ -1779,31 +1825,6 @@ export function SettingsView({
           {/* TAB 10: SYSTEM HEALTH */}
           {currentSection === 'health' && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
-                      <Activity className="h-5 w-5" />
-                    </div>
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">API &amp; System Health</h1>
-                    <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
-                      Live Probes
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Live system probes and database telemetry.
-                  </p>
-                </div>
-                {onRefreshHealth && (
-                  <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <Button size="sm" variant="outline" onClick={onRefreshHealth} className="cursor-pointer h-8 text-xs gap-1.5">
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Probe Now</span>
-                    </Button>
-                  </div>
-                )}
-              </div>
-
               <div className="grid sm:grid-cols-3 gap-4">
                 <div className="bg-card border border-border rounded-xl shadow-2xs p-5 space-y-1">
                   <span className="text-xs text-muted-foreground">Database Engine</span>
@@ -1839,31 +1860,6 @@ export function SettingsView({
           {/* TAB 11: AUDIT TRAIL */}
           {currentSection === 'audit' && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-violet-500/10 text-violet-600 dark:text-violet-400 rounded-lg">
-                      <ShieldCheck className="h-5 w-5" />
-                    </div>
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">Security Audit Trail</h1>
-                    <Badge tone="outline" className="font-mono text-xs bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200/60 dark:border-violet-800/40">
-                      System Logs
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Immutable event log persisted in PostgreSQL for {activeCompany?.displayName}.
-                  </p>
-                </div>
-                {onRefreshAudit && (
-                  <div className="flex items-center gap-2 w-full sm:w-auto">
-                    <Button size="sm" variant="outline" onClick={onRefreshAudit} className="cursor-pointer h-8 text-xs gap-1.5">
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Refresh Log</span>
-                    </Button>
-                  </div>
-                )}
-              </div>
-
               <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
@@ -1911,176 +1907,8 @@ export function SettingsView({
           )}
         </div>
       </div>
-
-      {/* MODAL: CUSTOMIZE SEARCH KEYWORDS */}
-      {showKeywordModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between gap-3 bg-muted/30">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-primary/10 text-primary rounded-xl">
-                  <Tag className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-foreground">Customize Search Keywords</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Add custom keywords, tags, or aliases. Searching any term will match and list that feature.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowKeywordModal(false)}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Modal Filter */}
-            <div className="px-5 py-2.5 border-b border-border/80 bg-background/50">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                <input
-                  type="text"
-                  placeholder="Filter settings list..."
-                  value={keywordModalSearch}
-                  onChange={(e) => setKeywordModalSearch(e.target.value)}
-                  className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-background focus:outline-none focus:ring-1 focus:ring-primary"
-                />
-              </div>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-              {ALL_IMPLEMENTED_GROUPS.map((group) => {
-                const filteredItems = group.items.filter((item) => {
-                  if (!keywordModalSearch.trim()) return true;
-                  const q = keywordModalSearch.toLowerCase();
-                  return (
-                    item.label.toLowerCase().includes(q) ||
-                    group.group.toLowerCase().includes(q) ||
-                    item.keywords.toLowerCase().includes(q) ||
-                    (draftKeywords[item.id] || '').toLowerCase().includes(q)
-                  );
-                });
-
-                if (filteredItems.length === 0) return null;
-
-                return (
-                  <div key={group.group} className="space-y-3">
-                    <h5 className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                      {group.group}
-                    </h5>
-
-                    <div className="space-y-3">
-                      {filteredItems.map((item) => {
-                        const Icon = item.icon;
-                        const currentVal = draftKeywords[item.id] ?? (customKeywords[item.id] || '');
-                        return (
-                          <div
-                            key={item.id}
-                            className="p-3.5 rounded-xl border border-border bg-card/60 hover:bg-card space-y-2.5 transition-colors"
-                          >
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <Icon className="h-4 w-4 text-primary" />
-                                <span className="text-xs font-bold text-foreground">{item.label}</span>
-                              </div>
-                              <span className="text-[10px] text-muted-foreground font-mono bg-muted/60 px-2 py-0.5 rounded">
-                                id: {item.id}
-                              </span>
-                            </div>
-
-                            {/* Built-in default keywords */}
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[10px] font-semibold text-muted-foreground/80 uppercase">
-                                Default tags:
-                              </span>
-                              {item.keywords.split(' ').map((kw) => (
-                                <span
-                                  key={kw}
-                                  className="text-[10.5px] px-1.5 py-0.5 rounded bg-muted/50 text-muted-foreground font-mono"
-                                >
-                                  {kw}
-                                </span>
-                              ))}
-                            </div>
-
-                            {/* Custom keyword input */}
-                            <div>
-                              <label className="text-[11px] font-medium text-foreground block mb-1">
-                                Custom Search Keywords (comma or space separated):
-                              </label>
-                              <Input
-                                value={currentVal}
-                                onChange={(e) =>
-                                  setDraftKeywords((prev) => ({
-                                    ...prev,
-                                    [item.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="e.g. tin, vat, trade license, challan..."
-                                className="h-8.5 text-xs rounded-lg"
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="p-4 sm:p-5 border-t border-border flex items-center justify-between gap-3 bg-muted/30">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setDraftKeywords({});
-                  setCustomKeywords({});
-                  localStorage.removeItem(KEYWORDS_STORAGE_KEY);
-                  showToast('Custom search keywords reset to defaults.');
-                }}
-                className="text-xs h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200 cursor-pointer"
-              >
-                Reset All to Defaults
-              </Button>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowKeywordModal(false)}
-                  className="text-xs h-8 cursor-pointer"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    setCustomKeywords(draftKeywords);
-                    localStorage.setItem(KEYWORDS_STORAGE_KEY, JSON.stringify(draftKeywords));
-                    setShowKeywordModal(false);
-                    showToast('Search keywords updated! Search will now match your custom terms.');
-                  }}
-                  className="btn-save text-xs h-8 font-semibold shadow-xs gap-1.5 cursor-pointer"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  <span>Save Keywords</span>
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   </div>
+</div>
 );
 }

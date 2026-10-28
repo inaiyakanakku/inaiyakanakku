@@ -308,8 +308,8 @@ export const SalesPersonsSettingsView: React.FC<SalesPersonsSettingsViewProps> =
 
   return (
     <div className="rounded-xl border border-border bg-card p-6 shadow-xs space-y-6 animate-in fade-in duration-200">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/70 pb-4">
+      {/* Header (Fixed & Sticky) */}
+      <div className="sticky top-0 z-20 bg-card/95 backdrop-blur-md pt-2 pb-4 border-b border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4 -mt-2">
         <div>
           <h3 className="text-base font-bold text-foreground flex items-center gap-2">
             <Users className="h-5 w-5 text-primary" /> Sales Persons &amp; Commercial Reps
