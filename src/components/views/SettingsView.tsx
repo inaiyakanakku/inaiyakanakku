@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   Check,
   CheckCircle2,
+  Save,
   Upload,
   Image as ImageIcon,
   UserPlus,
@@ -547,28 +548,52 @@ export function SettingsView({
         {/* RIGHT CONTENT PANEL: Fixed full height, independent scroll container */}
         <div
           ref={contentContainerRef}
-          className="flex-1 min-w-0 h-full overflow-y-auto bg-muted/20"
+          className="flex-1 min-w-0 h-full overflow-y-auto bg-background"
         >
-          <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
+          <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
             {/* TAB 1: COMPANY DETAILS */}
             {currentSection === 'company_details' && (
-              <div className="space-y-6 animate-in fade-in duration-100">
-                <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-6 animate-in fade-in duration-200">
+                {/* Header (Workflow-style open layout) */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
                   <div>
-                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-                      <Building2 className="h-6 w-6 text-primary" />
-                      Company Details
-                    </h1>
-                    <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-lg">
+                        <Building2 className="h-5 w-5" />
+                      </div>
+                      <h1 className="text-xl font-bold tracking-tight text-foreground">Company Details</h1>
+                      <Badge tone="outline" className="font-mono text-xs bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200/60 dark:border-blue-800/40">
+                        Master Profile
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
                       Manage your brand identity, business registration, GST compliance, and billing address.
                     </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    {isCompanyDetailsDirty && (
+                      <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                        Unsaved changes
+                      </span>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleSaveAllCompanyDetails}
+                      disabled={savingSettings}
+                      className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>{savingSettings ? 'Saving...' : 'Save Changes'}</span>
+                    </Button>
                   </div>
                 </div>
 
               <form onSubmit={handleSaveAllCompanyDetails} className="space-y-6">
                 {/* 1. BUSINESS SECTION */}
-                <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
-                  <div className="bg-muted/60 dark:bg-muted/30 px-4 py-2.5 flex items-center gap-2 border-b border-border/50">
+                <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                  <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center gap-2">
                     <Building2 className="h-4 w-4 text-muted-foreground" />
                     <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
                       Business
@@ -583,21 +608,21 @@ export function SettingsView({
                         <div className="flex flex-col items-center">
                           <div
                             onClick={() => selectSection('logo')}
-                            className="w-24 h-24 rounded-2xl border-2 border-dashed border-border hover:border-primary/60 bg-muted/20 hover:bg-muted/40 p-1.5 flex flex-col items-center justify-center text-center cursor-pointer transition-all shadow-2xs group relative"
+                            className="w-20 h-20 rounded-xl border-2 border-dashed border-border hover:border-primary/60 bg-muted/20 hover:bg-muted/40 p-1 flex flex-col items-center justify-center text-center cursor-pointer transition-all shadow-2xs group relative"
                           >
                             {companyProfile?.logo_file_id ? (
                               <img
                                 src={companyProfile.logo_file_id}
                                 alt="Company Logo"
-                                className="w-full h-full object-contain rounded-xl"
+                                className="w-full h-full object-contain rounded-lg"
                               />
                             ) : (
                               <div className="flex flex-col items-center justify-center text-muted-foreground">
-                                <Building2 className="h-7 w-7 text-primary/70 mb-1" />
+                                <Building2 className="h-6 w-6 text-primary/70 mb-1" />
                                 <span className="text-[10px] font-semibold text-primary">AK MILLET</span>
                               </div>
                             )}
-                            <div className="absolute inset-0 bg-black/40 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[11px] font-medium transition-opacity">
+                            <div className="absolute inset-0 bg-black/40 rounded-lg opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[11px] font-medium transition-opacity">
                               Edit Logo
                             </div>
                           </div>
@@ -612,7 +637,7 @@ export function SettingsView({
                             variant="outline"
                             size="sm"
                             onClick={() => selectSection('logo')}
-                            className="text-xs cursor-pointer gap-1.5"
+                            className="text-xs cursor-pointer gap-1.5 h-8"
                           >
                             <Upload className="h-3.5 w-3.5" />
                             <span>Change Logo</span>
@@ -637,7 +662,7 @@ export function SettingsView({
                             setGstForm((prev: any) => ({ ...prev, tradeName: e.target.value }));
                           }}
                           placeholder="e.g. AK MILLET SNACKS"
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                           required
                         />
                       </div>
@@ -656,7 +681,7 @@ export function SettingsView({
                             setGstForm((prev: any) => ({ ...prev, legalName: e.target.value }));
                           }}
                           placeholder="e.g. AK MILLET SNACKS PRIVATE LIMITED"
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                           required
                         />
                       </div>
@@ -669,7 +694,7 @@ export function SettingsView({
                         <select
                           value={businessType}
                           onChange={(e) => setBusinessType(e.target.value)}
-                          className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+                          className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
                         >
                           <option value="Food/Beverages">Food/Beverages</option>
                           <option value="Retail & Supermarket">Retail &amp; Supermarket</option>
@@ -686,8 +711,8 @@ export function SettingsView({
                 </div>
 
                 {/* 2. TAX SECTION */}
-                <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
-                  <div className="bg-muted/60 dark:bg-muted/30 px-4 py-2.5 flex items-center gap-2 border-b border-border/50">
+                <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                  <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center gap-2">
                     <Receipt className="h-4 w-4 text-muted-foreground" />
                     <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
                       Tax
@@ -705,7 +730,7 @@ export function SettingsView({
                             setGstForm({ ...gstForm, gstin: e.target.value.toUpperCase() })
                           }
                           placeholder="NA or 15-character GSTIN (e.g. 33AAACA1234A1Z5)"
-                          className="h-10 text-xs font-mono uppercase"
+                          className="h-9 text-xs font-mono uppercase rounded-lg"
                           maxLength={15}
                         />
                         <Button
@@ -713,7 +738,7 @@ export function SettingsView({
                           variant="outline"
                           onClick={handleFetchGSTDetails}
                           loading={gstFetchLoading}
-                          className="h-10 text-xs shrink-0 cursor-pointer px-4 font-semibold text-primary hover:bg-primary/10 border-primary/30"
+                          className="h-9 text-xs shrink-0 cursor-pointer px-4 font-semibold text-primary hover:bg-primary/10 border-primary/30 rounded-lg"
                         >
                           Fetch Details
                         </Button>
@@ -721,7 +746,7 @@ export function SettingsView({
                     </div>
 
                     {gstSuccessNotice && (
-                      <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
+                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
                         <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                         <span>{gstSuccessNotice}</span>
                       </div>
@@ -742,7 +767,7 @@ export function SettingsView({
                             setGstForm({ ...gstForm, pan: e.target.value.toUpperCase() })
                           }
                           placeholder="e.g. AAACA1234A"
-                          className="h-10 text-xs font-mono uppercase"
+                          className="h-9 text-xs font-mono uppercase rounded-lg"
                           maxLength={10}
                         />
                       </div>
@@ -757,7 +782,7 @@ export function SettingsView({
                           onChange={(e) =>
                             setGstForm({ ...gstForm, registrationType: e.target.value })
                           }
-                          className="h-10 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+                          className="h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
                         >
                           <option value="REGULAR">Regular Taxpayer (CGST + SGST / IGST)</option>
                           <option value="COMPOSITION">Composition Scheme (Flat Rate)</option>
@@ -772,7 +797,7 @@ export function SettingsView({
                               : 'Tamil Nadu (Code 33)')
                           }
                           readOnly
-                          className="h-10 text-xs bg-muted/40 font-medium"
+                          className="h-9 text-xs bg-muted/40 font-medium rounded-lg"
                           title="Auto-resolved jurisdiction from GSTIN prefix"
                         />
                       </div>
@@ -781,8 +806,8 @@ export function SettingsView({
                 </div>
 
                 {/* 3. ADDRESS & CONTACT SECTION */}
-                <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
-                  <div className="bg-muted/60 dark:bg-muted/30 px-4 py-2.5 flex items-center gap-2 border-b border-border/50">
+                <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                  <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center gap-2">
                     <MapPin className="h-4 w-4 text-muted-foreground" />
                     <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
                       Address &amp; Contact
@@ -801,7 +826,7 @@ export function SettingsView({
                           onChange={(e) =>
                             setProfileForm({ ...profileForm, addressLine1: e.target.value })
                           }
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                         />
                       </div>
                       <div>
@@ -814,7 +839,7 @@ export function SettingsView({
                           onChange={(e) =>
                             setProfileForm({ ...profileForm, addressLine2: e.target.value })
                           }
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                         />
                       </div>
                     </div>
@@ -828,7 +853,7 @@ export function SettingsView({
                           onChange={(e) =>
                             setProfileForm({ ...profileForm, city: e.target.value })
                           }
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                         />
                       </div>
                       <div>
@@ -841,7 +866,7 @@ export function SettingsView({
                           onChange={(e) =>
                             setProfileForm({ ...profileForm, stateRegion: e.target.value })
                           }
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                         />
                       </div>
                       <div className="col-span-2 sm:col-span-1">
@@ -854,7 +879,7 @@ export function SettingsView({
                           onChange={(e) =>
                             setProfileForm({ ...profileForm, postalCode: e.target.value })
                           }
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                         />
                       </div>
                     </div>
@@ -870,7 +895,7 @@ export function SettingsView({
                           onChange={(e) =>
                             setProfileForm({ ...profileForm, contactPhone: e.target.value })
                           }
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                         />
                       </div>
                       <div>
@@ -884,7 +909,7 @@ export function SettingsView({
                           onChange={(e) =>
                             setProfileForm({ ...profileForm, contactEmail: e.target.value })
                           }
-                          className="h-10 text-xs"
+                          className="h-9 text-xs rounded-lg"
                         />
                       </div>
                       <div>
@@ -899,7 +924,7 @@ export function SettingsView({
                               financialYearStartMonth: parseInt(e.target.value, 10),
                             })
                           }
-                          className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+                          className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
                         >
                           <option value={4}>April (Standard India FY: Apr - Mar)</option>
                           <option value={1}>January (Calendar Year: Jan - Dec)</option>
@@ -913,20 +938,20 @@ export function SettingsView({
 
                 {/* BOTTOM PRIMARY BUTTON */}
                 <div className="pt-2 flex items-center justify-between">
-                  <button
+                  <Button
                     type="submit"
                     disabled={savingSettings}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-xl shadow-xs transition-all cursor-pointer text-sm flex items-center gap-2 disabled:opacity-50"
+                    className="btn-save h-9 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
                   >
                     {savingSettings ? (
                       <span>Saving...</span>
                     ) : (
                       <>
-                        <Check className="h-4 w-4" />
+                        <Save className="h-4 w-4" />
                         <span>Save &amp; Update</span>
                       </>
                     )}
-                  </button>
+                  </Button>
 
                   {isCompanyDetailsDirty && (
                     <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse">
@@ -940,56 +965,47 @@ export function SettingsView({
 
           {/* TAB 2: COMPANY LOGO & BRANDING STUDIO */}
           {currentSection === 'logo' && activeCompany && token && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-                    <ImageIcon className="h-6 w-6 text-primary" />
-                    Company Logo &amp; Branding Studio
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-                    Upload, crop, adjust contrast, and preview your company logo across bills, thermal prints, and receipts.
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
-                <CompanyLogoSettingsView
-                  activeCompany={activeCompany}
-                  token={token}
-                  companyProfile={companyProfile}
-                  onLogoUpdated={(newLogoUrl) => {
-                    if (setCompanyProfile) {
-                      setCompanyProfile((prev: any) =>
-                        prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
-                      );
-                    }
-                    if (onLogoUpdated) onLogoUpdated(newLogoUrl);
-                  }}
-                  onCancel={() => selectSection('company_details')}
-                />
-              </div>
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <CompanyLogoSettingsView
+                activeCompany={activeCompany}
+                token={token}
+                companyProfile={companyProfile}
+                onLogoUpdated={(newLogoUrl) => {
+                  if (setCompanyProfile) {
+                    setCompanyProfile((prev: any) =>
+                      prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
+                    );
+                  }
+                  if (onLogoUpdated) onLogoUpdated(newLogoUrl);
+                }}
+                onCancel={() => selectSection('company_details')}
+              />
             </div>
           )}
 
           {/* TAB 3: USER PROFILE */}
           {currentSection === 'user_profile' && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-                    <User className="h-6 w-6 text-primary" />
-                    User Profile
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-lg">
+                      <User className="h-5 w-5" />
+                    </div>
+                    <h1 className="text-xl font-bold tracking-tight text-foreground">User Profile</h1>
+                    <Badge tone="outline" className="font-mono text-xs bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200/60 dark:border-indigo-800/40">
+                      Account Security
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Manage your personal account credentials, display name, and password.
                   </p>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-5">
                 <div className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-bold text-xl">
+                  <div className="w-14 h-14 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-bold text-lg">
                     {currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : 'U'}
                   </div>
                   <div>
@@ -1006,16 +1022,16 @@ export function SettingsView({
                 <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-border/50">
                   <div>
                     <label className="text-xs font-medium text-foreground block mb-1">Display Name</label>
-                    <Input defaultValue={currentUser?.displayName || 'Administrator'} className="h-10 text-xs" />
+                    <Input defaultValue={currentUser?.displayName || 'Administrator'} className="h-9 text-xs rounded-lg" />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-foreground block mb-1">Email Address</label>
-                    <Input defaultValue={currentUser?.email || 'admin@akmillets.com'} className="h-10 text-xs" readOnly />
+                    <Input defaultValue={currentUser?.email || 'admin@akmillets.com'} className="h-9 text-xs rounded-lg" readOnly />
                   </div>
                 </div>
 
                 <div className="pt-2">
-                  <Button size="sm" onClick={() => showToast('Profile details updated!')}>
+                  <Button size="sm" onClick={() => showToast('Profile details updated!')} className="btn-save h-8 text-xs font-semibold shadow-xs">
                     Update Profile
                   </Button>
                 </div>
@@ -1025,94 +1041,107 @@ export function SettingsView({
 
           {/* TAB 4: PREFERENCES */}
           {currentSection === 'preferences' && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-                    <Sliders className="h-6 w-6 text-primary" />
-                    Preferences
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-                    Configure default cashier customer pre-selection and billing behavior.
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
+                      <Sliders className="h-5 w-5" />
+                    </div>
+                    <h1 className="text-xl font-bold tracking-tight text-foreground">Preferences</h1>
+                    <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
+                      Billing Behavior
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Configure default cashier customer pre-selection and counter billing behavior.
                   </p>
                 </div>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="border-b border-border/60 pb-3 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                      <Users className="h-4 w-4 text-primary" /> Invoice Default Customer Configuration
-                    </h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Configure whether newly opened invoice forms start with an empty customer field or automatically pre-select the active counter cashier.
-                    </p>
-                  </div>
-                  <Badge tone="primary" size="sm">Configurable</Badge>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-3 pt-1">
-                  <div
-                    onClick={() => setDefaultCustomerMode && setDefaultCustomerMode('EMPTY')}
-                    className={`p-3.5 border rounded-xl cursor-pointer text-left transition-all ${
-                      defaultCustomerMode === 'EMPTY'
-                        ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                        : 'border-border/70 hover:border-border hover:bg-muted/30'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-                        <span>Empty (No Default Customer)</span>
-                      </div>
-                      {defaultCustomerMode === 'EMPTY' && <Check className="h-4 w-4 text-primary" />}
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Customer field starts blank on every new bill. Billing operator searches or creates a customer. (Default &amp; Recommended)
-                    </p>
-                  </div>
-
-                  <div
-                    onClick={() => setDefaultCustomerMode && setDefaultCustomerMode('COUNTER_LOGIN')}
-                    className={`p-3.5 border rounded-xl cursor-pointer text-left transition-all ${
-                      defaultCustomerMode === 'COUNTER_LOGIN'
-                        ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                        : 'border-border/70 hover:border-border hover:bg-muted/30'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                        <span>Current Counter Login Person</span>
-                      </div>
-                      {defaultCustomerMode === 'COUNTER_LOGIN' && <Check className="h-4 w-4 text-primary" />}
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Automatically sets the active cashier or logged-in counter user as the customer on invoice creation.
-                    </p>
-                  </div>
-                </div>
-
-                {customerSettingSavedNotice && (
-                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-2">
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                    <span>Default customer setting saved to backend successfully!</span>
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between pt-2 border-t border-border/40">
-                  <span className="text-xs text-muted-foreground">
-                    Active backend setting: <strong className="text-foreground">{defaultCustomerMode === 'EMPTY' ? 'Empty (Blank)' : 'Current Counter Login Person'}</strong>
-                  </span>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
                   <Button
                     type="button"
                     size="sm"
                     onClick={handleSaveCustomerSetting}
                     loading={savingCustomerSetting}
                     disabled={savingCustomerSetting || defaultCustomerMode === initialCustomerMode}
+                    className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
                   >
-                    Save Customer Preference
+                    <Save className="h-3.5 w-3.5" />
+                    <span>Save Preferences</span>
                   </Button>
+                </div>
+              </div>
+
+              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                <div className="bg-muted/50 border-b border-border px-4 py-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-muted-foreground" />
+                    <h3 className="text-xs font-semibold text-foreground uppercase tracking-wide">
+                      Invoice Default Customer Configuration
+                    </h3>
+                  </div>
+                  <Badge tone="primary" size="sm">Configurable</Badge>
+                </div>
+
+                <div className="p-5 sm:p-6 space-y-4">
+                  <p className="text-xs text-muted-foreground">
+                    Configure whether newly opened invoice forms start with an empty customer field or automatically pre-select the active counter cashier.
+                  </p>
+
+                  <div className="grid sm:grid-cols-2 gap-3 pt-1">
+                    <div
+                      onClick={() => setDefaultCustomerMode && setDefaultCustomerMode('EMPTY')}
+                      className={`p-3.5 border rounded-xl cursor-pointer text-left transition-all ${
+                        defaultCustomerMode === 'EMPTY'
+                          ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                          : 'border-border/70 hover:border-border hover:bg-muted/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
+                          <span>Empty (No Default Customer)</span>
+                        </div>
+                        {defaultCustomerMode === 'EMPTY' && <Check className="h-4 w-4 text-primary" />}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Customer field starts blank on every new bill. Billing operator searches or creates a customer. (Default &amp; Recommended)
+                      </p>
+                    </div>
+
+                    <div
+                      onClick={() => setDefaultCustomerMode && setDefaultCustomerMode('COUNTER_LOGIN')}
+                      className={`p-3.5 border rounded-xl cursor-pointer text-left transition-all ${
+                        defaultCustomerMode === 'COUNTER_LOGIN'
+                          ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                          : 'border-border/70 hover:border-border hover:bg-muted/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                          <span>Current Counter Login Person</span>
+                        </div>
+                        {defaultCustomerMode === 'COUNTER_LOGIN' && <Check className="h-4 w-4 text-primary" />}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Automatically sets the active cashier or logged-in counter user as the customer on invoice creation.
+                      </p>
+                    </div>
+                  </div>
+
+                  {customerSettingSavedNotice && (
+                    <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Default customer setting saved to backend successfully!</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2 border-t border-border/40 text-xs">
+                    <span className="text-muted-foreground">
+                      Active backend setting: <strong className="text-foreground">{defaultCustomerMode === 'EMPTY' ? 'Empty (Blank)' : 'Current Counter Login Person'}</strong>
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1120,79 +1149,95 @@ export function SettingsView({
 
           {/* TAB 5: DOCUMENT SEQUENCES */}
           {currentSection === 'sequences' && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-                    <Hash className="h-6 w-6 text-primary" />
-                    Document Sequences
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-purple-500/10 text-purple-600 dark:text-purple-400 rounded-lg">
+                      <Hash className="h-5 w-5" />
+                    </div>
+                    <h1 className="text-xl font-bold tracking-tight text-foreground">Document Sequences</h1>
+                    <Badge tone="outline" className="font-mono text-xs bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-400 border-purple-200/60 dark:border-purple-800/40">
+                      Atomic Numbering
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Configure prefixes, padding widths, and atomic numbering locks for invoices, quotations, and orders.
                   </p>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
-                <form onSubmit={handleSaveSequence} className="space-y-4">
-                  <div className="grid sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-xs font-medium text-foreground block mb-1">Document Type</label>
-                      <select
-                        value={seqForm.documentType}
-                        onChange={(e) => setSeqForm({ ...seqForm, documentType: e.target.value })}
-                        className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center gap-2">
+                  <Hash className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
+                    Sequence Rules
+                  </span>
+                </div>
+
+                <div className="p-5 sm:p-6 space-y-5">
+                  <form onSubmit={handleSaveSequence} className="space-y-4">
+                    <div className="grid sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">Document Type</label>
+                        <select
+                          value={seqForm.documentType}
+                          onChange={(e) => setSeqForm({ ...seqForm, documentType: e.target.value })}
+                          className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+                        >
+                          <option value="INVOICE">Sales Invoice</option>
+                          <option value="QUOTATION">Quotation / Estimate</option>
+                          <option value="ORDER">Sales Order</option>
+                          <option value="RECEIPT">Payment Receipt</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">Prefix</label>
+                        <Input
+                          placeholder="e.g. AKM-"
+                          value={seqForm.prefix}
+                          onChange={(e) => setSeqForm({ ...seqForm, prefix: e.target.value })}
+                          className="h-9 text-xs font-mono rounded-lg"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">Padding Width (Digits)</label>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={10}
+                          value={seqForm.paddingWidth}
+                          onChange={(e) => setSeqForm({ ...seqForm, paddingWidth: parseInt(e.target.value, 10) || 4 })}
+                          className="h-9 text-xs font-mono rounded-lg"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-muted/40 p-4 border border-border/60 flex items-center justify-between">
+                      <div>
+                        <span className="text-xs text-muted-foreground block">Live Document Number Preview:</span>
+                        <span className="text-lg font-mono font-bold text-primary">
+                          {seqForm.prefix}{'0'.repeat(Math.max(0, seqForm.paddingWidth - String(seqForm.nextNumber).length))}{seqForm.nextNumber}
+                        </span>
+                      </div>
+                      <span className="text-xs text-muted-foreground">Reference format for counter bills</span>
+                    </div>
+
+                    <div className="pt-2 flex justify-end gap-2">
+                      <Button
+                        type="submit"
+                        loading={savingSettings}
+                        disabled={savingSettings || JSON.stringify(seqForm) === initialSeqSnapshot || !seqForm.prefix?.trim()}
+                        className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
                       >
-                        <option value="INVOICE">Sales Invoice</option>
-                        <option value="QUOTATION">Quotation / Estimate</option>
-                        <option value="ORDER">Sales Order</option>
-                        <option value="RECEIPT">Payment Receipt</option>
-                      </select>
+                        <Save className="h-3.5 w-3.5" />
+                        <span>Save Sequence Settings</span>
+                      </Button>
                     </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-foreground block mb-1">Prefix</label>
-                      <Input
-                        placeholder="e.g. AKM-"
-                        value={seqForm.prefix}
-                        onChange={(e) => setSeqForm({ ...seqForm, prefix: e.target.value })}
-                        className="h-10 text-xs font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-foreground block mb-1">Padding Width (Digits)</label>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={10}
-                        value={seqForm.paddingWidth}
-                        onChange={(e) => setSeqForm({ ...seqForm, paddingWidth: parseInt(e.target.value, 10) || 4 })}
-                        className="h-10 text-xs font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl bg-muted/40 p-4 border border-border/60 flex items-center justify-between">
-                    <div>
-                      <span className="text-xs text-muted-foreground block">Live Document Number Preview:</span>
-                      <span className="text-lg font-mono font-bold text-primary">
-                        {seqForm.prefix}{'0'.repeat(Math.max(0, seqForm.paddingWidth - String(seqForm.nextNumber).length))}{seqForm.nextNumber}
-                      </span>
-                    </div>
-                    <span className="text-xs text-muted-foreground">Reference format for counter bills</span>
-                  </div>
-
-                  <div className="pt-2 flex justify-end gap-2">
-                    <Button
-                      type="submit"
-                      loading={savingSettings}
-                      disabled={savingSettings || JSON.stringify(seqForm) === initialSeqSnapshot || !seqForm.prefix?.trim()}
-                    >
-                      Save Sequence Settings
-                    </Button>
-                  </div>
-                </form>
+                  </form>
+                </div>
               </div>
             </div>
           )}
@@ -1206,28 +1251,35 @@ export function SettingsView({
 
           {/* TAB 7: ALL USERS & ROLES */}
           {currentSection === 'users' && activeCompany && token && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-                    <Users className="h-6 w-6 text-primary" />
-                    All Users &amp; Roles
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-sky-500/10 text-sky-600 dark:text-sky-400 rounded-lg">
+                      <Users className="h-5 w-5" />
+                    </div>
+                    <h1 className="text-xl font-bold tracking-tight text-foreground">All Users &amp; Roles</h1>
+                    <Badge tone="outline" className="font-mono text-xs bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border-sky-200/60 dark:border-sky-800/40">
+                      Access Control
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Team memberships, role assignments, and access control for {activeCompany.displayName}.
                   </p>
                 </div>
-                <Button size="sm" className="gap-1.5 cursor-pointer" onClick={() => setShowInviteModal(true)}>
-                  <UserPlus className="h-3.5 w-3.5" />
-                  <span>Invite Member</span>
-                </Button>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <Button size="sm" className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer" onClick={() => setShowInviteModal(true)}>
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>Invite Member</span>
+                  </Button>
+                </div>
               </div>
 
               {/* Members Table */}
-              <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="border-b border-border bg-muted/30 text-muted-foreground">
+                    <tr className="border-b border-border bg-muted/50 text-muted-foreground font-semibold">
                       <th className="py-3 px-4 font-medium">User</th>
                       <th className="py-3 px-4 font-medium">Role</th>
                       <th className="py-3 px-4 font-medium">Status</th>
@@ -1385,38 +1437,46 @@ export function SettingsView({
 
           {/* TAB 9: APPEARANCE & THEMES */}
           {currentSection === 'appearance' && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                    <Palette className="h-6 w-6 text-primary" /> Application Appearance &amp; Themes
-                  </h1>
-                  <p className="text-xs text-muted-foreground mt-1">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-pink-500/10 text-pink-600 dark:text-pink-400 rounded-lg">
+                      <Palette className="h-5 w-5" />
+                    </div>
+                    <h1 className="text-xl font-bold tracking-tight text-foreground">Application Appearance &amp; Themes</h1>
+                    <Badge tone="outline" className="font-mono text-xs bg-pink-50 dark:bg-pink-950/40 text-pink-700 dark:text-pink-400 border-pink-200/60 dark:border-pink-800/40">
+                      UI Design
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Customize visual theme palettes, dark/light modes, corner rounding, and typography across the entire platform.
                   </p>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    if (setTheme) setTheme('light');
-                    if (setThemePreset) setThemePreset('indigo');
-                    if (setCustomPrimary) setCustomPrimary('#4f46e5');
-                    if (setRadiusPreset) setRadiusPreset('lg');
-                    if (setFontPreset) setFontPreset('inter');
-                    if (setSidebarStyle) setSidebarStyle('tint');
-                    showToast('Theme reset to default (Light mode with Cyber Indigo).');
-                  }}
-                  className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset to Defaults
-                </Button>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      if (setTheme) setTheme('light');
+                      if (setThemePreset) setThemePreset('indigo');
+                      if (setCustomPrimary) setCustomPrimary('#4f46e5');
+                      if (setRadiusPreset) setRadiusPreset('lg');
+                      if (setFontPreset) setFontPreset('inter');
+                      if (setSidebarStyle) setSidebarStyle('tint');
+                      showToast('Theme reset to default (Light mode with Cyber Indigo).');
+                    }}
+                    className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer h-8"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Reset to Defaults</span>
+                  </Button>
+                </div>
               </div>
 
               {/* Light vs Dark Mode */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
                 <div>
                   <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
                     <Sun className="h-4 w-4 text-primary" /> Display Mode
@@ -1491,7 +1551,7 @@ export function SettingsView({
               </div>
 
               {/* Theme Presets */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -1552,7 +1612,7 @@ export function SettingsView({
               </div>
 
               {/* Button Cohesion Studio */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
                 <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
                   <SlidersHorizontal className="h-4 w-4 text-primary" /> Action Buttons Cohesion
                 </h4>
@@ -1611,26 +1671,34 @@ export function SettingsView({
 
           {/* TAB 10: SYSTEM HEALTH */}
           {currentSection === 'health' && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-                    <Activity className="h-6 w-6 text-primary" />
-                    API &amp; System Health
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
+                      <Activity className="h-5 w-5" />
+                    </div>
+                    <h1 className="text-xl font-bold tracking-tight text-foreground">API &amp; System Health</h1>
+                    <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
+                      Live Probes
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Live system probes and database telemetry.
                   </p>
                 </div>
                 {onRefreshHealth && (
-                  <Button size="sm" variant="outline" onClick={onRefreshHealth} className="cursor-pointer">
-                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Probe Now
-                  </Button>
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <Button size="sm" variant="outline" onClick={onRefreshHealth} className="cursor-pointer h-8 text-xs gap-1.5">
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Probe Now</span>
+                    </Button>
+                  </div>
                 )}
               </div>
 
               <div className="grid sm:grid-cols-3 gap-4">
-                <div className="rounded-2xl border border-border bg-card p-5 space-y-1 shadow-xs">
+                <div className="bg-card border border-border rounded-xl shadow-2xs p-5 space-y-1">
                   <span className="text-xs text-muted-foreground">Database Engine</span>
                   <div className="text-base font-semibold text-foreground flex items-center gap-1.5 pt-1">
                     <Database className="h-4 w-4 text-emerald-500" />
@@ -1639,7 +1707,7 @@ export function SettingsView({
                   <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block pt-1">System of Record active</span>
                 </div>
 
-                <div className="rounded-2xl border border-border bg-card p-5 space-y-1 shadow-xs">
+                <div className="bg-card border border-border rounded-xl shadow-2xs p-5 space-y-1">
                   <span className="text-xs text-muted-foreground">Round-Trip Latency</span>
                   <div className="text-base font-semibold text-foreground pt-1">
                     {healthLatency !== null ? `${healthLatency} ms` : 'Active (< 5ms)'}
@@ -1647,7 +1715,7 @@ export function SettingsView({
                   <span className="text-[11px] text-muted-foreground block pt-1">Local in-process query</span>
                 </div>
 
-                <div className="rounded-2xl border border-border bg-card p-5 space-y-1 shadow-xs">
+                <div className="bg-card border border-border rounded-xl shadow-2xs p-5 space-y-1">
                   <span className="text-xs text-muted-foreground">API Specifications</span>
                   <div className="text-base font-semibold text-primary flex items-center gap-1 pt-1">
                     <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:underline">
@@ -1663,33 +1731,41 @@ export function SettingsView({
 
           {/* TAB 11: AUDIT TRAIL */}
           {currentSection === 'audit' && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-                    <ShieldCheck className="h-6 w-6 text-primary" />
-                    Security Audit Trail
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-violet-500/10 text-violet-600 dark:text-violet-400 rounded-lg">
+                      <ShieldCheck className="h-5 w-5" />
+                    </div>
+                    <h1 className="text-xl font-bold tracking-tight text-foreground">Security Audit Trail</h1>
+                    <Badge tone="outline" className="font-mono text-xs bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200/60 dark:border-violet-800/40">
+                      System Logs
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     Immutable event log persisted in PostgreSQL for {activeCompany?.displayName}.
                   </p>
                 </div>
                 {onRefreshAudit && (
-                  <Button size="sm" variant="outline" onClick={onRefreshAudit} className="cursor-pointer">
-                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Refresh Log
-                  </Button>
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <Button size="sm" variant="outline" onClick={onRefreshAudit} className="cursor-pointer h-8 text-xs gap-1.5">
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Refresh Log</span>
+                    </Button>
+                  </div>
                 )}
               </div>
 
-              <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="border-b border-border bg-muted/30 text-muted-foreground">
-                      <th className="py-2.5 px-4 font-medium">Timestamp</th>
-                      <th className="py-2.5 px-4 font-medium">Action</th>
-                      <th className="py-2.5 px-4 font-medium">Actor</th>
-                      <th className="py-2.5 px-4 font-medium">Target</th>
-                      <th className="py-2.5 px-4 font-medium">Details</th>
+                    <tr className="border-b border-border bg-muted/50 text-muted-foreground font-semibold">
+                      <th className="py-2.5 px-4">Timestamp</th>
+                      <th className="py-2.5 px-4">Action</th>
+                      <th className="py-2.5 px-4">Actor</th>
+                      <th className="py-2.5 px-4">Target</th>
+                      <th className="py-2.5 px-4">Details</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/40">
