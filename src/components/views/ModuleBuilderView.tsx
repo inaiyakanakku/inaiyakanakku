@@ -92,6 +92,7 @@ export interface CustomField {
   field_type: string;
   is_required: boolean;
   is_unique?: boolean;
+  is_custom?: boolean;
   default_value?: string;
   help_text?: string;
   display_order: number;
@@ -117,16 +118,20 @@ export interface SubformBlock {
 
 export interface CanvasSlot {
   id: string;
-  widget: 'STAT_CARD' | 'KEY_VALUE' | 'ITEMS_TABLE' | 'BADGE' | 'CARD_PANEL' | 'TEXTAREA_BLOCK';
+  widget: 'STAT_CARD' | 'KEY_VALUE' | 'ITEMS_TABLE' | 'BADGE' | 'CARD_PANEL' | 'TEXTAREA_BLOCK' | 'FIELD';
   title?: string;
   fieldKey?: string;
+  fieldId?: string;
+  fieldLabel?: string;
+  fieldType?: string;
   colSpan?: number;
+  widthPercent?: number;
 }
 
 export interface CanvasRow {
   id: string;
   title: string;
-  layout: '1-col' | '2-col' | '3-col' | 'asymmetric';
+  layout: '1-col' | '2-col' | '3-col' | 'asymmetric' | 'custom';
   slots: CanvasSlot[];
 }
 
@@ -412,20 +417,34 @@ export function ModuleBuilderView({
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [isLivePreview, setIsLivePreview] = useState(false);
 
-  // Field Palette filter inside Studio
+  // Field Palette filter & Available Fields inside Studio
+  const [leftSidebarTab, setLeftSidebarTab] = useState<'available' | 'palette'>('available');
   const [paletteSearch, setPaletteSearch] = useState('');
+  const [availableSearch, setAvailableSearch] = useState('');
+
+  // Master list of all fields defined for this module
+  const [allModuleFields, setAllModuleFields] = useState<CustomField[]>([]);
 
   // Drag and Drop active states
   const [draggingFieldId, setDraggingFieldId] = useState<string | null>(null);
   const [dragOverFieldId, setDragOverFieldId] = useState<string | null>(null);
   const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null);
+  const [dropPlacement, setDropPlacement] = useState<'before' | 'after' | null>(null);
 
   // Unsaved changes alert when switching between views
   const [pendingViewTarget, setPendingViewTarget] = useState<ModuleViewMode | null>(null);
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
 
-  // Active module title
+  // Active module Singular & Plural configuration
+  const [activeSingularName, setActiveSingularName] = useState('Record');
+  const [activePluralName, setActivePluralName] = useState('Records');
   const [activeTitle, setActiveTitle] = useState('Untitled');
+
+  // New Custom Module Modal state
+  const [showNewModuleModal, setShowNewModuleModal] = useState(false);
+  const [newModSingular, setNewModSingular] = useState('');
+  const [newModPlural, setNewModPlural] = useState('');
+  const [newModApiName, setNewModApiName] = useState('');
 
   // Separate customizable states for EACH VIEW
   const [createSections, setCreateSections] = useState<CustomSection[]>([
@@ -455,9 +474,9 @@ export function ModuleBuilderView({
       title: 'Top Performance KPIs',
       layout: '3-col',
       slots: [
-        { id: 'slot-1', widget: 'STAT_CARD', title: 'Active Volume', fieldKey: 'active_count' },
-        { id: 'slot-2', widget: 'STAT_CARD', title: 'Compliance Rate', fieldKey: 'sla_pct' },
-        { id: 'slot-3', widget: 'BADGE', title: 'Lifecycle Phase', fieldKey: 'status' },
+        { id: 'slot-1', widget: 'STAT_CARD', title: 'Active Volume', fieldKey: 'active_count', widthPercent: 33 },
+        { id: 'slot-2', widget: 'STAT_CARD', title: 'Compliance Rate', fieldKey: 'sla_pct', widthPercent: 33 },
+        { id: 'slot-3', widget: 'BADGE', title: 'Lifecycle Phase', fieldKey: 'status', widthPercent: 34 },
       ],
     },
     {
@@ -465,11 +484,38 @@ export function ModuleBuilderView({
       title: 'Core Record Attributes',
       layout: '2-col',
       slots: [
-        { id: 'slot-4', widget: 'KEY_VALUE', title: 'Standard Information', colSpan: 1 },
-        { id: 'slot-5', widget: 'TEXTAREA_BLOCK', title: 'Memos & Audit Trail', colSpan: 1 },
+        { id: 'slot-4', widget: 'KEY_VALUE', title: 'Standard Information', colSpan: 1, widthPercent: 50 },
+        { id: 'slot-5', widget: 'TEXTAREA_BLOCK', title: 'Memos & Audit Trail', colSpan: 1, widthPercent: 50 },
       ],
     },
   ]);
+
+  // Active fields for current view
+  const activeFieldsForView = useMemo(() => {
+    if (viewMode === 'create') return createFields;
+    if (viewMode === 'quick-create') return quickCreateFields;
+    if (viewMode === 'detail-view') return detailFields;
+    if (viewMode === 'quick-view') return quickViewFields;
+    return [];
+  }, [viewMode, createFields, quickCreateFields, detailFields, quickViewFields]);
+
+  const activeFieldIds = useMemo(() => {
+    if (viewMode === 'canvas-free-flow') {
+      const ids = new Set<string>();
+      canvasRows.forEach((r) => r.slots.forEach((s) => s.fieldId && ids.add(s.fieldId)));
+      return ids;
+    }
+    return new Set(activeFieldsForView.map((f) => f.id));
+  }, [viewMode, activeFieldsForView, canvasRows]);
+
+  const availableModuleFields = useMemo(() => {
+    return allModuleFields.filter((f) => {
+      if (activeFieldIds.has(f.id)) return false;
+      if (!availableSearch.trim()) return true;
+      const q = availableSearch.toLowerCase();
+      return f.label.toLowerCase().includes(q) || f.api_name.toLowerCase().includes(q);
+    });
+  }, [allModuleFields, activeFieldIds, availableSearch]);
 
   // Snapshots for each view mode for dirty tracking
   const [initialSnapshots, setInitialSnapshots] = useState<Record<ModuleViewMode, string>>({
@@ -486,6 +532,8 @@ export function ModuleBuilderView({
       case 'create':
         return JSON.stringify({
           title: activeTitle,
+          singularName: activeSingularName,
+          pluralName: activePluralName,
           hasImage: hasImageUpload,
           sections: createSections,
           fields: createFields,
@@ -515,6 +563,8 @@ export function ModuleBuilderView({
   }, [
     viewMode,
     activeTitle,
+    activeSingularName,
+    activePluralName,
     hasImageUpload,
     createSections,
     createFields,
@@ -650,15 +700,18 @@ export function ModuleBuilderView({
   // Open Studio for a specific module
   const handleOpenStudio = (mod: CustomModule) => {
     setSelectedModule(mod);
-    const targetTitle = mod.label_singular || mod.label_plural || 'Module';
-    setActiveTitle(targetTitle);
+    const singTitle = mod.label_singular || mod.label_plural || 'Record';
+    const plurTitle = mod.label_plural || `${singTitle}s`;
+    setActiveSingularName(singTitle);
+    setActivePluralName(plurTitle);
+    setActiveTitle(plurTitle);
     setViewMode('create');
 
     const baseFields: CustomField[] = (mod.fields && mod.fields.length > 0)
       ? mod.fields
       : [
-          { id: 'f-1', api_name: `${mod.api_name}_name`, label: `${targetTitle} Title`, field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
-          { id: 'f-2', api_name: `${mod.api_name}_owner`, label: `${targetTitle} Owner`, field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
+          { id: 'f-1', api_name: `${mod.api_name}_name`, label: `${singTitle} Title`, field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
+          { id: 'f-2', api_name: `${mod.api_name}_owner`, label: `${singTitle} Owner`, field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
           { id: 'f-3', api_name: 'contact_email', label: 'Contact Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
           { id: 'f-4', api_name: 'effective_date', label: 'Effective Date', field_type: 'DATE', is_required: false, display_order: 4, colSpan: 1 },
           { id: 'f-5', api_name: 'total_amount', label: 'Commercial Value', field_type: 'CURRENCY', is_required: false, display_order: 5, colSpan: 1 },
@@ -666,10 +719,13 @@ export function ModuleBuilderView({
           { id: 'f-7', api_name: 'is_verified', label: 'Status Verified', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
         ];
 
+    // Master fields list
+    setAllModuleFields(baseFields);
+
     // Populate Create View
     setCreateFields(baseFields);
     const initialCreateSections: CustomSection[] = [
-      { id: 'sec-main', title: `${targetTitle} Information`, columns: 3 },
+      { id: 'sec-main', title: `${singTitle} Information`, columns: 3 },
     ];
     setCreateSections(initialCreateSections);
 
@@ -681,7 +737,7 @@ export function ModuleBuilderView({
     // Populate Detail View (structured sections)
     setDetailFields(baseFields);
     const initialDetailSections: CustomSection[] = [
-      { id: 'sec-detail-overview', title: `${targetTitle} Overview & Status`, columns: 3 },
+      { id: 'sec-detail-overview', title: `${singTitle} Overview & Status`, columns: 3 },
       { id: 'sec-detail-specs', title: 'Technical & Commercial Specifications', columns: 3 },
     ];
     setDetailSections(initialDetailSections);
@@ -692,7 +748,9 @@ export function ModuleBuilderView({
     // Initialize Snapshots for each view
     setInitialSnapshots({
       create: JSON.stringify({
-        title: targetTitle,
+        title: plurTitle,
+        singularName: singTitle,
+        pluralName: plurTitle,
         hasImage: hasImageUpload,
         sections: initialCreateSections,
         fields: baseFields,
@@ -715,15 +773,28 @@ export function ModuleBuilderView({
     });
   };
 
-  // Create New Custom Module
-  const handleCreateNewModule = () => {
-    const idNum = Math.floor(Math.random() * 900 + 100);
+  // Open New Custom Module Modal
+  const handleOpenCreateModuleModal = () => {
+    setNewModPlural('');
+    setNewModSingular('');
+    setNewModApiName('');
+    setShowNewModuleModal(true);
+  };
+
+  // Confirm Create Custom Module
+  const handleConfirmCreateNewModule = async () => {
+    const plural = newModPlural.trim();
+    const singular = newModSingular.trim() || plural;
+    if (!plural) {
+      notifyError('Please enter a plural module name.');
+      return;
+    }
+    const slug = (newModApiName.trim() || plural.toLowerCase().replace(/[^a-z0-9]/g, '_')).replace(/_+/g, '_');
     const newMod: CustomModule = {
       id: `mod-${Date.now()}`,
-      api_name: `custom_entity_${idNum}`,
-      label_singular: 'New Business Record',
-      label_plural: 'New Business Records',
-      description: 'Custom entity configured in Layro Pro schema studio.',
+      api_name: slug,
+      label_singular: singular,
+      label_plural: plural,
       icon: 'FolderKanban',
       status: 'ACTIVE',
       version: 1,
@@ -731,9 +802,37 @@ export function ModuleBuilderView({
       module_type: 'CUSTOM',
       shared_to: 'All Profiles',
       last_modified: 'Just now',
+      field_count: 7,
     };
+
+    setModules((prev) => [newMod, ...prev]);
+    setShowNewModuleModal(false);
     handleOpenStudio(newMod);
+    notifySuccess(`Created custom module '${plural}'`);
+
+    if (token) {
+      try {
+        await fetch('/api/v1/custom-modules', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            api_name: slug,
+            label_singular: singular,
+            label_plural: plural,
+            icon: 'FolderKanban',
+          }),
+        });
+      } catch (e) {
+        console.error('Failed to persist custom module to backend:', e);
+      }
+    }
   };
+
+  // Deprecated legacy handler for backwards compat
+  const handleCreateNewModule = handleOpenCreateModuleModal;
 
   // Toggle Module Status (for custom modules only)
   const handleToggleModuleStatus = async (mod: CustomModule, e: React.MouseEvent) => {
@@ -912,20 +1011,37 @@ export function ModuleBuilderView({
         }),
       });
 
-      // 2. If Custom Module and in Create view, sync custom fields definition
-      if (!selectedModule?.is_system && viewMode === 'create') {
-        await fetch(`/api/v1/custom-modules/${selectedModule?.api_name}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            label_singular: activeTitle,
-            fields: createFields,
-            sections: createSections,
-          }),
-        });
+      // 2. If Custom Module, sync custom fields definition & singular/plural configuration
+      if (!selectedModule?.is_system) {
+        try {
+          await fetch(`/api/v1/custom-modules/${selectedModule?.api_name}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              label_singular: activeSingularName,
+              label_plural: activePluralName,
+              fields: allModuleFields,
+              sections: createSections,
+            }),
+          });
+        } catch (e) {
+          console.error('Failed to sync custom module:', e);
+        }
+
+        setSelectedModule((prev) => (prev ? {
+          ...prev,
+          label_singular: activeSingularName,
+          label_plural: activePluralName,
+        } : null));
+
+        setModules((prev) => prev.map((m) => (m.id === selectedModule?.id ? {
+          ...m,
+          label_singular: activeSingularName,
+          label_plural: activePluralName,
+        } : m)));
       }
 
       // Update snapshot for this specific view
@@ -943,12 +1059,12 @@ export function ModuleBuilderView({
   };
 
   // -------------------------------------------------------------
-  // DRAG & DROP HANDLERS (Palette -> Canvas & Reorder in Canvas)
+  // DRAG & DROP HANDLERS (Palette / Available -> Canvas & Reorder in Canvas)
   // -------------------------------------------------------------
-  const handleAddPaletteFieldToActiveView = (
+  const createFieldFromPalette = (
     paletteItem: (typeof ALL_PALETTE_FIELDS)[number],
     targetSectionId?: string
-  ) => {
+  ): CustomField => {
     const newFieldId = `f-${Date.now()}-${Math.floor(Math.random() * 100)}`;
     const newApiSlug = paletteItem.label.toLowerCase().replace(/[^a-z0-9]/g, '_');
     const newField: CustomField = {
@@ -961,21 +1077,46 @@ export function ModuleBuilderView({
       colSpan: 1,
       section: targetSectionId,
     };
+    // Keep master module fields in sync
+    setAllModuleFields((prev) => [...prev, newField]);
+    return newField;
+  };
+
+  const insertFieldAtIndex = (field: CustomField, targetIndex?: number) => {
+    const updateList = (prev: CustomField[]) => {
+      // If already in list, do not duplicate
+      if (prev.some((f) => f.id === field.id)) return prev;
+      const copy = [...prev];
+      const idx = targetIndex !== undefined && targetIndex >= 0 && targetIndex <= copy.length
+        ? targetIndex
+        : copy.length;
+      copy.splice(idx, 0, field);
+      return copy.map((f, i) => ({ ...f, display_order: i + 1 }));
+    };
 
     if (viewMode === 'create') {
-      setCreateFields((prev) => [...prev, newField]);
-      notifySuccess(`Added '${newField.label}' to Create Form`);
+      setCreateFields(updateList);
+      notifySuccess(`Added '${field.label}' to Create Form`);
     } else if (viewMode === 'quick-create') {
-      setQuickCreateFields((prev) => [...prev, newField]);
-      notifySuccess(`Added '${newField.label}' to Quick Create Drawer`);
+      setQuickCreateFields(updateList);
+      notifySuccess(`Added '${field.label}' to Quick Create Drawer`);
     } else if (viewMode === 'detail-view') {
-      setDetailFields((prev) => [...prev, newField]);
-      notifySuccess(`Added '${newField.label}' to Detail View 360°`);
+      setDetailFields(updateList);
+      notifySuccess(`Added '${field.label}' to Detail View`);
     } else if (viewMode === 'quick-view') {
-      setQuickViewFields((prev) => [...prev, newField]);
-      notifySuccess(`Added '${newField.label}' to Quick View Peek Card`);
-    } else if (viewMode === 'canvas-free-flow') {
-      // Add as widget slot to first row
+      setQuickViewFields(updateList);
+      notifySuccess(`Added '${field.label}' to Quick View Peek Card`);
+    }
+  };
+
+  const handleAddPaletteFieldToActiveView = (
+    paletteItem: (typeof ALL_PALETTE_FIELDS)[number],
+    targetSectionId?: string,
+    targetIndex?: number
+  ) => {
+    const newField = createFieldFromPalette(paletteItem, targetSectionId);
+    if (viewMode === 'canvas-free-flow') {
+      // Add as widget slot to first row with default 25% width
       setCanvasRows((prev) => {
         if (prev.length === 0) return prev;
         const copy = [...prev];
@@ -983,12 +1124,52 @@ export function ModuleBuilderView({
           ...copy[0],
           slots: [
             ...copy[0].slots,
-            { id: `slot-${Date.now()}`, widget: 'KEY_VALUE', title: newField.label, fieldKey: newField.api_name },
+            {
+              id: `slot-${Date.now()}`,
+              widget: 'FIELD',
+              title: newField.label,
+              fieldKey: newField.api_name,
+              fieldId: newField.id,
+              fieldLabel: newField.label,
+              fieldType: newField.field_type,
+              widthPercent: 25,
+            },
           ],
         };
         return copy;
       });
       notifySuccess(`Added '${newField.label}' to Canvas Row`);
+    } else {
+      insertFieldAtIndex(newField, targetIndex);
+    }
+  };
+
+  const handleAddAvailableFieldToActiveView = (field: CustomField, targetIndex?: number) => {
+    if (viewMode === 'canvas-free-flow') {
+      setCanvasRows((prev) => {
+        if (prev.length === 0) return prev;
+        const copy = [...prev];
+        copy[0] = {
+          ...copy[0],
+          slots: [
+            ...copy[0].slots,
+            {
+              id: `slot-${Date.now()}`,
+              widget: 'FIELD',
+              title: field.label,
+              fieldKey: field.api_name,
+              fieldId: field.id,
+              fieldLabel: field.label,
+              fieldType: field.field_type,
+              widthPercent: 25,
+            },
+          ],
+        };
+        return copy;
+      });
+      notifySuccess(`Added '${field.label}' to Canvas Row`);
+    } else {
+      insertFieldAtIndex(field, targetIndex);
     }
   };
 
@@ -998,6 +1179,17 @@ export function ModuleBuilderView({
       JSON.stringify({
         source: 'PALETTE',
         item,
+      })
+    );
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+
+  const handleDragStartFromAvailable = (e: React.DragEvent, field: CustomField) => {
+    e.dataTransfer.setData(
+      'application/json',
+      JSON.stringify({
+        source: 'AVAILABLE_FIELD',
+        field,
       })
     );
     e.dataTransfer.effectAllowed = 'copy';
@@ -1016,10 +1208,103 @@ export function ModuleBuilderView({
     setDraggingFieldId(fieldId);
   };
 
+  const handleDragEnd = () => {
+    setDraggingFieldId(null);
+    setDragOverFieldId(null);
+    setDragOverSectionId(null);
+    setDropPlacement(null);
+  };
+
+  const handleFieldCardDragOver = (e: React.DragEvent, fieldId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relY = e.clientY - rect.top;
+    const isAfter = relY > rect.height / 2;
+
+    setDragOverFieldId(fieldId);
+    setDropPlacement(isAfter ? 'after' : 'before');
+  };
+
+  const moveFieldToIndex = (fieldId: string, targetIndex: number) => {
+    const updateList = (prev: CustomField[]) => {
+      const fromIndex = prev.findIndex((f) => f.id === fieldId);
+      if (fromIndex === -1) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIndex, 1);
+      const finalIndex = fromIndex < targetIndex ? targetIndex - 1 : targetIndex;
+      copy.splice(Math.max(0, Math.min(copy.length, finalIndex)), 0, moved);
+      return copy.map((f, i) => ({ ...f, display_order: i + 1 }));
+    };
+
+    if (viewMode === 'create') {
+      setCreateFields(updateList);
+    } else if (viewMode === 'quick-create') {
+      setQuickCreateFields(updateList);
+    } else if (viewMode === 'detail-view') {
+      setDetailFields(updateList);
+    } else if (viewMode === 'quick-view') {
+      setQuickViewFields(updateList);
+    }
+    notifySuccess('Field reordered successfully');
+  };
+
+  const handleDropOnFieldCard = (e: React.DragEvent, targetFieldId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const placement = dropPlacement || 'after';
+
+    setDragOverFieldId(null);
+    setDragOverSectionId(null);
+    setDropPlacement(null);
+    setDraggingFieldId(null);
+
+    try {
+      const dataStr = e.dataTransfer.getData('application/json');
+      if (!dataStr) return;
+      const data = JSON.parse(dataStr);
+
+      const activeList =
+        viewMode === 'create'
+          ? createFields
+          : viewMode === 'quick-create'
+          ? quickCreateFields
+          : viewMode === 'detail-view'
+          ? detailFields
+          : quickViewFields;
+
+      const cardIdx = activeList.findIndex((f) => f.id === targetFieldId);
+      if (cardIdx === -1) return;
+
+      const targetIdx = placement === 'after' ? cardIdx + 1 : cardIdx;
+
+      if (data.source === 'PALETTE' && data.item) {
+        handleAddPaletteFieldToActiveView(data.item, undefined, targetIdx);
+        return;
+      }
+
+      if (data.source === 'AVAILABLE_FIELD' && data.field) {
+        handleAddAvailableFieldToActiveView(data.field, targetIdx);
+        return;
+      }
+
+      if (data.source === 'CANVAS_REORDER' && data.fieldId && data.fieldId !== targetFieldId) {
+        moveFieldToIndex(data.fieldId, targetIdx);
+      }
+    } catch (err) {
+      console.error('Reorder drop error:', err);
+    }
+  };
+
   const handleDropOnSection = (e: React.DragEvent, sectionId: string) => {
     e.preventDefault();
     setDragOverSectionId(null);
     setDragOverFieldId(null);
+    setDropPlacement(null);
+    setDraggingFieldId(null);
 
     try {
       const dataStr = e.dataTransfer.getData('application/json');
@@ -1028,53 +1313,84 @@ export function ModuleBuilderView({
 
       if (data.source === 'PALETTE' && data.item) {
         handleAddPaletteFieldToActiveView(data.item, sectionId);
+      } else if (data.source === 'AVAILABLE_FIELD' && data.field) {
+        handleAddAvailableFieldToActiveView(data.field);
+      } else if (data.source === 'CANVAS_REORDER' && data.fieldId) {
+        const activeList =
+          viewMode === 'create'
+            ? createFields
+            : viewMode === 'quick-create'
+            ? quickCreateFields
+            : viewMode === 'detail-view'
+            ? detailFields
+            : quickViewFields;
+        moveFieldToIndex(data.fieldId, activeList.length);
       }
     } catch (err) {
       console.error('Drop error:', err);
     }
   };
 
-  const handleDropOnFieldCard = (e: React.DragEvent, targetFieldId: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDragOverFieldId(null);
-    setDragOverSectionId(null);
+  // Row-wise column change: 1 = 1/3 (3 fields/row), 2 = 1/2 (2 fields/row), 3 = Full (1 field/row)
+  const handleChangeFieldWidth = (fieldId: string, span: 1 | 2 | 3) => {
+    const updateCol = (f: CustomField) => {
+      if (f.id !== fieldId) return f;
+      return { ...f, colSpan: span };
+    };
 
-    try {
-      const dataStr = e.dataTransfer.getData('application/json');
-      if (!dataStr) return;
-      const data = JSON.parse(dataStr);
+    if (viewMode === 'create') setCreateFields((prev) => prev.map(updateCol));
+    else if (viewMode === 'quick-create') setQuickCreateFields((prev) => prev.map(updateCol));
+    else if (viewMode === 'detail-view') setDetailFields((prev) => prev.map(updateCol));
+    else if (viewMode === 'quick-view') setQuickViewFields((prev) => prev.map(updateCol));
+  };
 
-      if (data.source === 'PALETTE' && data.item) {
-        handleAddPaletteFieldToActiveView(data.item);
-        return;
-      }
-
-      if (data.source === 'CANVAS_REORDER' && data.fieldId && data.fieldId !== targetFieldId) {
-        const reorderInList = (list: CustomField[]) => {
-          const fromIndex = list.findIndex((f) => f.id === data.fieldId);
-          const toIndex = list.findIndex((f) => f.id === targetFieldId);
-          if (fromIndex === -1 || toIndex === -1) return list;
-          const updated = [...list];
-          const [moved] = updated.splice(fromIndex, 1);
-          updated.splice(toIndex, 0, moved);
-          return updated;
+  // Canvas View Custom Slot Width and Item Handlers
+  const handleSetSlotWidth = (rowId: string, slotId: string, widthPercent: number) => {
+    const clamped = Math.min(100, Math.max(5, widthPercent));
+    setCanvasRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        return {
+          ...r,
+          slots: r.slots.map((s) => (s.id === slotId ? { ...s, widthPercent: clamped } : s)),
         };
+      })
+    );
+  };
 
-        if (viewMode === 'create') {
-          setCreateFields((prev) => reorderInList(prev));
-        } else if (viewMode === 'quick-create') {
-          setQuickCreateFields((prev) => reorderInList(prev));
-        } else if (viewMode === 'detail-view') {
-          setDetailFields((prev) => reorderInList(prev));
-        } else if (viewMode === 'quick-view') {
-          setQuickViewFields((prev) => reorderInList(prev));
-        }
-        notifySuccess('Field reordered successfully');
-      }
-    } catch (err) {
-      console.error('Reorder drop error:', err);
-    }
+  const handleAddFieldToCanvasRow = (rowId: string, field: CustomField) => {
+    setCanvasRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const newSlot: CanvasSlot = {
+          id: `slot-${Date.now()}-${Math.floor(Math.random() * 100)}`,
+          widget: 'FIELD',
+          title: field.label,
+          fieldKey: field.api_name,
+          fieldId: field.id,
+          fieldLabel: field.label,
+          fieldType: field.field_type,
+          widthPercent: 25,
+        };
+        return {
+          ...r,
+          slots: [...r.slots, newSlot],
+        };
+      })
+    );
+    notifySuccess(`Added '${field.label}' to Canvas Row`);
+  };
+
+  const handleDeleteSlotFromCanvasRow = (rowId: string, slotId: string) => {
+    setCanvasRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        return {
+          ...r,
+          slots: r.slots.filter((s) => s.id !== slotId),
+        };
+      })
+    );
   };
 
   // -------------------------------------------------------------
@@ -1379,8 +1695,8 @@ export function ModuleBuilderView({
                           <span className="font-semibold text-foreground text-sm block">
                             {mod.label_plural}
                           </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {mod.description || `Singular: ${mod.label_singular}`}
+                          <span className="text-[11px] font-mono text-muted-foreground">
+                            Singular: {mod.label_singular}
                           </span>
                         </div>
                       </div>
@@ -1550,7 +1866,18 @@ export function ModuleBuilderView({
                 )}
               </div>
 
+              {/* Action Buttons: Delete first, Cancel next */}
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleDeleteModule}
+                  disabled={isDeleting}
+                  className="bg-destructive hover:bg-destructive/90 text-destructive-foreground font-semibold cursor-pointer shadow-xs gap-1.5"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{isDeleting ? 'Deleting...' : 'Delete Module'}</span>
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
@@ -1561,15 +1888,111 @@ export function ModuleBuilderView({
                 >
                   Cancel
                 </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL: CREATE NEW CUSTOM MODULE (SINGULAR & PLURAL CONFIG) */}
+        {showNewModuleModal && (
+          <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+            <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <Boxes className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-foreground">
+                      Create Custom Module
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground">
+                      Configure singular and plural entity names for the module.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowNewModuleModal(false)}
+                  className="text-muted-foreground hover:text-foreground p-1 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3.5">
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">
+                    Plural Module Name <span className="text-red-500">*</span>
+                  </label>
+                  <Input
+                    type="text"
+                    value={newModPlural}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewModPlural(val);
+                      if (!newModSingular || newModSingular === newModPlural.slice(0, -1)) {
+                        setNewModSingular(val.endsWith('s') ? val.slice(0, -1) : val);
+                      }
+                      if (!newModApiName) {
+                        setNewModApiName(val.toLowerCase().replace(/[^a-z0-9]/g, '_'));
+                      }
+                    }}
+                    placeholder="e.g. Delivery Notes, Vendor Contracts, Assets"
+                    className="text-xs"
+                    autoFocus
+                  />
+                  <p className="text-[10.5px] text-muted-foreground mt-1">Used for tab menus, table views, and directory listings.</p>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">
+                    Singular Module Name <span className="text-red-500">*</span>
+                  </label>
+                  <Input
+                    type="text"
+                    value={newModSingular}
+                    onChange={(e) => setNewModSingular(e.target.value)}
+                    placeholder="e.g. Delivery Note, Vendor Contract, Asset"
+                    className="text-xs"
+                  />
+                  <p className="text-[10.5px] text-muted-foreground mt-1">Used for record creation headers, detail views, and singular actions.</p>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">
+                    API Identifier (Slug)
+                  </label>
+                  <Input
+                    type="text"
+                    value={newModApiName}
+                    onChange={(e) => setNewModApiName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
+                    placeholder="e.g. delivery_notes"
+                    className="text-xs font-mono"
+                  />
+                  <p className="text-[10.5px] text-muted-foreground mt-1">Immutable system schema slug used for database queries and API routing.</p>
+                </div>
+              </div>
+
+              {/* ACTION BUTTONS: SAVE FIRST, CANCEL NEXT */}
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
                 <Button
                   type="button"
                   size="sm"
-                  onClick={handleDeleteModule}
-                  disabled={isDeleting}
-                  className="bg-destructive hover:bg-destructive/90 text-destructive-foreground font-semibold cursor-pointer shadow-xs gap-1.5"
+                  onClick={handleConfirmCreateNewModule}
+                  className="btn-save h-8 px-4 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>{isDeleting ? 'Deleting...' : 'Delete Module'}</span>
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Create Module</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowNewModuleModal(false)}
+                  className="h-8 px-3 text-xs cursor-pointer"
+                >
+                  Cancel
                 </Button>
               </div>
             </div>
@@ -1586,7 +2009,7 @@ export function ModuleBuilderView({
     <div className="flex flex-col h-full bg-background overflow-hidden text-foreground">
       {/* Studio Header Bar: NO Save and Close, Clean per-view save with dirty indicator */}
       <header className="h-14 bg-card text-foreground px-4 sm:px-5 flex items-center justify-between shrink-0 border-b border-border shadow-2xs select-none z-20">
-        {/* Left: Back button + Title + System/Custom indicator */}
+        {/* Left: Back button + Plural/Singular Configuration + System/Custom indicator */}
         <div className="flex items-center gap-3">
           <button
             onClick={() => setSelectedModule(null)}
@@ -1599,18 +2022,31 @@ export function ModuleBuilderView({
           <div className="h-4 w-px bg-border" />
 
           <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={activeTitle}
-              onChange={(e) => setActiveTitle(e.target.value)}
-              disabled={selectedModule.is_system}
-              className={`text-sm font-bold bg-transparent border-b border-transparent text-foreground px-1 py-0.5 rounded-sm transition-all ${
-                selectedModule.is_system
-                  ? 'cursor-default font-extrabold'
-                  : 'hover:border-border focus:border-primary focus:outline-hidden'
-              }`}
-              placeholder="Module Name"
-            />
+            <div className="flex items-center gap-1 bg-muted/50 border border-border px-2 py-1 rounded-md text-xs">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase">Plural:</span>
+              <input
+                type="text"
+                value={activePluralName}
+                onChange={(e) => {
+                  setActivePluralName(e.target.value);
+                  setActiveTitle(e.target.value);
+                }}
+                disabled={selectedModule.is_system}
+                className="text-xs font-bold bg-transparent border-0 text-foreground w-24 sm:w-28 focus:outline-hidden"
+                placeholder="Plural Name"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-muted/50 border border-border px-2 py-1 rounded-md text-xs">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase">Singular:</span>
+              <input
+                type="text"
+                value={activeSingularName}
+                onChange={(e) => setActiveSingularName(e.target.value)}
+                disabled={selectedModule.is_system}
+                className="text-xs font-bold bg-transparent border-0 text-foreground w-20 sm:w-24 focus:outline-hidden"
+                placeholder="Singular"
+              />
+            </div>
             <span className="font-mono text-[10px] text-muted-foreground px-1.5 py-0.5 rounded-sm bg-muted/60 border border-border/60">
               api: {selectedModule.api_name}
             </span>
@@ -1648,8 +2084,28 @@ export function ModuleBuilderView({
           })}
         </div>
 
-        {/* Right: Live Preview, Cancel, and View Save */}
+        {/* Right: SAVE FIRST, CANCEL NEXT, then Preview */}
         <div className="flex items-center gap-2">
+          {/* Save button specific to the active view - ALWAYS FIRST */}
+          <button
+            onClick={handleSaveCurrentView}
+            disabled={saving || !isCurrentViewDirty}
+            className="btn-save flex items-center justify-center min-w-[105px] gap-1.5 px-3.5 py-1.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            title={isCurrentViewDirty ? `Save ${getViewModeLabel(viewMode)} layout` : 'No unsaved modifications in current view'}
+          >
+            {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
+            <span>Save View</span>
+          </button>
+
+          {/* Cancel button - ALWAYS NEXT */}
+          <button
+            onClick={() => setSelectedModule(null)}
+            className="px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted border border-border rounded-lg transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+
+          {/* Live Preview Toggle */}
           <button
             onClick={() => setIsLivePreview(!isLivePreview)}
             title={isLivePreview ? 'Back to Editor Canvas' : 'Preview Interactive Form'}
@@ -1661,99 +2117,177 @@ export function ModuleBuilderView({
           >
             <Eye className="h-4 w-4" />
           </button>
-
-          <button
-            onClick={() => setSelectedModule(null)}
-            className="px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted border border-border rounded-lg transition-colors cursor-pointer"
-          >
-            Cancel
-          </button>
-
-          {/* Save button specific to the active view */}
-          <button
-            onClick={handleSaveCurrentView}
-            disabled={saving || !isCurrentViewDirty}
-            className="btn-save flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            title={isCurrentViewDirty ? `Save ${getViewModeLabel(viewMode)} layout` : 'No unsaved modifications in current view'}
-          >
-            {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
-            <span>Save {viewMode === 'create' ? 'Create' : viewMode === 'quick-create' ? 'Quick Create' : viewMode === 'detail-view' ? 'Detail View' : viewMode === 'quick-view' ? 'Quick View' : 'Canvas'}</span>
-          </button>
         </div>
       </header>
 
       {/* Main Studio Body: Left Field Palette + Center Canvas */}
       <div className="flex flex-1 overflow-hidden bg-background">
-        {/* Left Palette: Draggable Field Types & Studio Action Blocks */}
-        <aside className="w-64 bg-card text-foreground border-r border-border flex flex-col shrink-0 overflow-y-auto select-none p-3 space-y-3">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
-                Field Palette
+        {/* Left Palette & Available Fields: Draggable Items & Studio Action Blocks */}
+        <aside className="w-68 bg-card text-foreground border-r border-border flex flex-col shrink-0 overflow-hidden select-none p-3 space-y-3">
+          {/* Segmented Tab: Available Fields vs New Field Types */}
+          <div className="flex items-center bg-muted/60 p-0.5 rounded-lg border border-border">
+            <button
+              type="button"
+              onClick={() => setLeftSidebarTab('available')}
+              className={`flex-1 py-1 px-2 rounded-md text-[11px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                leftSidebarTab === 'available'
+                  ? 'pill-active-theme shadow-xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <span>Available</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-primary/20 text-primary font-mono">
+                {availableModuleFields.length}
               </span>
-              <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
-                Drag or Click
-              </span>
-            </div>
-
-            {/* Search Filter for Field Types */}
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
-              <input
-                type="text"
-                value={paletteSearch}
-                onChange={(e) => setPaletteSearch(e.target.value)}
-                placeholder="Search 23 field types..."
-                className="w-full pl-8 pr-2.5 py-1 text-[11px] bg-background border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
-              />
-            </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeftSidebarTab('palette')}
+              className={`flex-1 py-1 px-2 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                leftSidebarTab === 'palette'
+                  ? 'pill-active-theme shadow-xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              New Fields
+            </button>
           </div>
 
-          {/* Categorized Field Types Grid (Draggable) */}
-          <div className="space-y-3 overflow-y-auto pr-1">
-            {PALETTE_CATEGORIES.map((cat, cIdx) => {
-              const visibleItems = cat.items.filter((item) =>
-                paletteSearch.trim() === ''
-                  ? true
-                  : item.label.toLowerCase().includes(paletteSearch.toLowerCase()) ||
-                    item.defaultLabel.toLowerCase().includes(paletteSearch.toLowerCase())
-              );
+          {/* TAB 1: AVAILABLE MODULE FIELDS (Defined for this module, not yet added to active view) */}
+          {leftSidebarTab === 'available' && (
+            <div className="flex-1 flex flex-col min-h-0 space-y-2">
+              <div className="relative shrink-0">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={availableSearch}
+                  onChange={(e) => setAvailableSearch(e.target.value)}
+                  placeholder="Search available fields..."
+                  className="w-full pl-8 pr-2.5 py-1 text-[11px] bg-background border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
+                />
+              </div>
 
-              if (visibleItems.length === 0) return null;
-
-              return (
-                <div key={cIdx} className="space-y-1.5">
-                  <span className="text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider block px-0.5">
-                    {cat.name}
-                  </span>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {visibleItems.map((field) => {
-                      const IconComp = field.icon;
-                      return (
-                        <button
-                          key={field.type}
-                          draggable={true}
-                          onDragStart={(e) => handleDragStartFromPalette(e, field)}
-                          onClick={() => handleAddPaletteFieldToActiveView(field)}
-                          className="flex items-center gap-1.5 p-1.5 rounded-lg bg-background hover:bg-muted/70 hover:border-primary/40 border border-border/80 text-left text-xs font-medium text-foreground transition-all cursor-grab active:cursor-grabbing group shadow-2xs hover:shadow-xs"
-                          title="Drag into canvas or click to add"
-                        >
-                          <div className="h-5.5 w-5.5 rounded-md bg-muted/60 flex items-center justify-center shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
-                            <IconComp className="h-3 w-3 text-muted-foreground group-hover:text-primary" />
+              <div className="flex-1 overflow-y-auto pr-1 space-y-1.5">
+                {availableModuleFields
+                  .filter((f) =>
+                    availableSearch.trim() === ''
+                      ? true
+                      : f.label.toLowerCase().includes(availableSearch.toLowerCase()) ||
+                        f.api_name.toLowerCase().includes(availableSearch.toLowerCase())
+                  )
+                  .map((field) => (
+                    <div
+                      key={field.id}
+                      draggable={true}
+                      onDragStart={(e) => handleDragStartFromAvailable(e, field)}
+                      className="flex items-center justify-between p-2 rounded-lg bg-background hover:bg-muted/70 hover:border-primary/40 border border-border/80 text-left text-xs font-medium text-foreground transition-all cursor-grab active:cursor-grabbing group shadow-2xs hover:shadow-xs"
+                      title="Drag into layout or click + Add"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <GripVertical className="h-3 w-3 text-muted-foreground/50 group-hover:text-muted-foreground shrink-0" />
+                        <div className="shrink-0">{renderFieldIcon(field.field_type)}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[11px] font-semibold text-foreground">
+                            {field.label}
                           </div>
-                          <span className="truncate text-[11px]">{field.label}</span>
-                        </button>
-                      );
-                    })}
+                          <div className="text-[9.5px] font-mono text-muted-foreground truncate">
+                            {field.field_type.toLowerCase()}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleAddAvailableFieldToActiveView(field)}
+                        className="shrink-0 px-2 py-0.5 text-[10px] font-semibold rounded-md bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer"
+                        title="Add to active view"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  ))}
+
+                {availableModuleFields.length === 0 && (
+                  <div className="py-8 px-3 text-center border border-dashed border-border rounded-lg bg-muted/20">
+                    <Check className="h-5 w-5 text-emerald-500 mx-auto mb-1.5" />
+                    <p className="text-xs font-semibold text-foreground">All Fields Placed</p>
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      All {allModuleFields.length} defined fields for {activeTitle} are placed in this view.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setLeftSidebarTab('palette')}
+                      className="mt-3 text-[10.5px] font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Browse New Field Types &rarr;
+                    </button>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: PALETTE (NEW FIELD TYPES) */}
+          {leftSidebarTab === 'palette' && (
+            <div className="flex-1 flex flex-col min-h-0 space-y-2">
+              <div className="relative shrink-0">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={paletteSearch}
+                  onChange={(e) => setPaletteSearch(e.target.value)}
+                  placeholder="Search 23 field types..."
+                  className="w-full pl-8 pr-2.5 py-1 text-[11px] bg-background border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
+                />
+              </div>
+
+              {/* Categorized Field Types Grid (Draggable) */}
+              <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+                {PALETTE_CATEGORIES.map((cat, cIdx) => {
+                  const visibleItems = cat.items.filter((item) =>
+                    paletteSearch.trim() === ''
+                      ? true
+                      : item.label.toLowerCase().includes(paletteSearch.toLowerCase()) ||
+                        item.defaultLabel.toLowerCase().includes(paletteSearch.toLowerCase())
+                  );
+
+                  if (visibleItems.length === 0) return null;
+
+                  return (
+                    <div key={cIdx} className="space-y-1.5">
+                      <span className="text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider block px-0.5">
+                        {cat.name}
+                      </span>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {visibleItems.map((field) => {
+                          const IconComp = field.icon;
+                          return (
+                            <button
+                              key={field.type}
+                              draggable={true}
+                              onDragStart={(e) => handleDragStartFromPalette(e, field)}
+                              onClick={() => handleAddPaletteFieldToActiveView(field)}
+                              className="flex items-center gap-1.5 p-1.5 rounded-lg bg-background hover:bg-muted/70 hover:border-primary/40 border border-border/80 text-left text-xs font-medium text-foreground transition-all cursor-grab active:cursor-grabbing group shadow-2xs hover:shadow-xs"
+                              title="Drag into canvas or click to add"
+                            >
+                              <div className="h-5.5 w-5.5 rounded-md bg-muted/60 flex items-center justify-center shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                                <IconComp className="h-3 w-3 text-muted-foreground group-hover:text-primary" />
+                              </div>
+                              <span className="truncate text-[11px]">{field.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Studio Canvas Action Blocks */}
-          <div className="space-y-1.5 pt-2.5 border-t border-border">
+          <div className="space-y-1.5 pt-2.5 border-t border-border shrink-0">
             <button
               onClick={handleAddSubform}
               className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-background hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer shadow-2xs"
@@ -1772,7 +2306,7 @@ export function ModuleBuilderView({
           </div>
 
           {/* Quota Progress Meter */}
-          <div className="mt-auto pt-2.5 border-t border-border space-y-1">
+          <div className="pt-2 border-t border-border space-y-1 shrink-0">
             <div className="flex items-center justify-between text-[10.5px] font-medium text-muted-foreground">
               <span>View Field Count</span>
               <span className="font-semibold text-foreground">
@@ -1803,7 +2337,7 @@ export function ModuleBuilderView({
         </aside>
 
         {/* Center Canvas Area: High Density & Drag Drop Support */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5 flex justify-center bg-muted/20">
+        <main className="flex-1 overflow-y-scroll p-3 sm:p-4 lg:p-5 flex justify-center bg-muted/20">
           <div className="w-full max-w-5xl space-y-3">
             {/* ------------------------------------------------------------- */}
             {/* VIEW MODE 1: CREATE FORM BUILDER (3-COL LAYOUT SUPPORT) */}
@@ -1913,148 +2447,192 @@ export function ModuleBuilderView({
                         </div>
                       </div>
 
-                      {/* Responsive Grid Supporting 1, 2, or 3 Fields Layout */}
-                      <div
-                        className={`grid gap-2 ${
-                          sectionCols === 1
-                            ? 'grid-cols-1'
-                            : sectionCols === 2
-                            ? 'grid-cols-1 md:grid-cols-2'
-                            : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
-                        }`}
-                      >
+                      {/* Responsive 12-Column Grid Supporting Row-wise 1/3, 1/2, or Full Row Width */}
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
                         {createFields.map((field) => {
                           const isMandatory = field.is_required;
                           const span = field.colSpan || 1;
                           const isDragTarget = dragOverFieldId === field.id;
                           const isBeingDragged = draggingFieldId === field.id;
-
-                          // Compute column span classes based on section columns
-                          let spanClass = '';
-                          if (sectionCols === 3) {
-                            spanClass = span === 3 ? 'lg:col-span-3' : span === 2 ? 'lg:col-span-2' : '';
-                          } else if (sectionCols === 2) {
-                            spanClass = span >= 2 ? 'md:col-span-2' : '';
-                          }
+                          const spanClass =
+                            span === 3 ? 'md:col-span-12' : span === 2 ? 'md:col-span-6' : 'md:col-span-4';
 
                           return (
-                            <div
-                              key={field.id}
-                              draggable={true}
-                              onDragStart={(e) => handleDragStartFromCanvasField(e, field.id)}
-                              onDragEnd={() => {
-                                setDraggingFieldId(null);
-                                setDragOverFieldId(null);
-                              }}
-                              onDragOver={(e) => {
-                                e.preventDefault();
-                                e.dataTransfer.dropEffect = 'move';
-                                setDragOverFieldId(field.id);
-                              }}
-                              onDrop={(e) => handleDropOnFieldCard(e, field.id)}
-                              className={`relative bg-card hover:bg-muted/40 border rounded-md px-2.5 py-1.5 sm:py-2 flex items-center justify-between transition-all group shadow-2xs ${spanClass} ${
-                                isBeingDragged ? 'opacity-40 scale-95' : ''
-                              } ${
-                                isDragTarget ? 'ring-2 ring-primary border-primary bg-primary/10' : ''
-                              } ${
-                                isMandatory
-                                  ? 'border-border border-l-[3px] border-l-red-500'
-                                  : 'border-border'
-                              }`}
-                            >
-                              {/* Drag Handle & Field Icon & Label */}
-                              <div className="flex items-center gap-2 flex-1 min-w-0">
-                                <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-muted-foreground cursor-grab shrink-0" />
-                                <div className="shrink-0">{renderFieldIcon(field.field_type)}</div>
-
-                                {editingFieldId === field.id ? (
-                                  <input
-                                    type="text"
-                                    value={editFieldLabel}
-                                    onChange={(e) => setEditFieldLabel(e.target.value)}
-                                    onBlur={() => handleSaveRename(field.id)}
-                                    onKeyDown={(e) => e.key === 'Enter' && handleSaveRename(field.id)}
-                                    autoFocus
-                                    className="text-xs font-medium text-foreground bg-muted px-2 py-0.5 rounded-sm border border-primary focus:outline-hidden"
-                                  />
-                                ) : (
-                                  <div className="flex items-center gap-1.5 truncate">
-                                    <span className="text-xs font-medium text-foreground truncate">
-                                      {field.label}
-                                    </span>
-                                    {isMandatory && (
-                                      <span className="text-red-500 text-xs font-bold leading-none">*</span>
-                                    )}
-                                    <span className="text-[10px] font-mono text-muted-foreground/70 ml-0.5">
-                                      ({field.field_type.toLowerCase()})
-                                    </span>
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Options Button (...) */}
-                              <div className="relative">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setFieldActionMenuId(fieldActionMenuId === field.id ? null : field.id)
-                                  }
-                                  className="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
+                            <React.Fragment key={field.id}>
+                              {/* Drop placeholder before card */}
+                              {isDragTarget && dropPlacement === 'before' && (
+                                <div
+                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all`}
                                 >
-                                  <MoreHorizontal className="h-3.5 w-3.5" />
-                                </button>
+                                  ↳ Insert field above &quot;{field.label}&quot;
+                                </div>
+                              )}
 
-                                {/* Dropdown Menu */}
-                                {fieldActionMenuId === field.id && (
-                                  <div className="absolute right-0 top-full mt-1 w-48 bg-card border border-border rounded-lg shadow-lg py-1 z-30 text-xs animate-in fade-in">
-                                    <button
-                                      onClick={() => handleToggleMandatory(field.id)}
-                                      className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between text-foreground cursor-pointer"
-                                    >
-                                      <span>{isMandatory ? 'Make Optional' : 'Mark Mandatory'}</span>
-                                      {isMandatory && <Check className="h-3.5 w-3.5 text-red-500" />}
-                                    </button>
+                              <div
+                                draggable={true}
+                                onDragStart={(e) => handleDragStartFromCanvasField(e, field.id)}
+                                onDragEnd={handleDragEnd}
+                                onDragOver={(e) => handleFieldCardDragOver(e, field.id)}
+                                onDrop={(e) => handleDropOnFieldCard(e, field.id)}
+                                className={`relative bg-card hover:bg-muted/40 border rounded-md px-2.5 py-1.5 sm:py-2 flex items-center justify-between transition-all group shadow-2xs ${spanClass} ${
+                                  isBeingDragged ? 'opacity-30 scale-95' : ''
+                                } ${
+                                  isDragTarget ? 'ring-2 ring-primary border-primary bg-primary/5' : ''
+                                } ${
+                                  isMandatory
+                                    ? 'border-border border-l-[3px] border-l-red-500'
+                                    : 'border-border'
+                                }`}
+                              >
+                                {/* Drag Handle & Field Icon & Label */}
+                                <div className="flex items-center gap-2 flex-1 min-w-0">
+                                  <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-muted-foreground cursor-grab active:cursor-grabbing shrink-0" />
+                                  <div className="shrink-0">{renderFieldIcon(field.field_type)}</div>
 
-                                    <button
-                                      onClick={() => handleToggleColSpan(field.id, sectionCols)}
-                                      className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground cursor-pointer"
-                                    >
-                                      <span>
-                                        {sectionCols === 3
-                                          ? `Width: ${span === 1 ? '1/3' : span === 2 ? '2/3' : 'Full (3/3)'} (Click to cycle)`
-                                          : `Width: ${span === 1 ? 'Half (1 Col)' : 'Full (2 Col)'}`}
+                                  {editingFieldId === field.id ? (
+                                    <input
+                                      type="text"
+                                      value={editFieldLabel}
+                                      onChange={(e) => setEditFieldLabel(e.target.value)}
+                                      onBlur={() => handleSaveRename(field.id)}
+                                      onKeyDown={(e) => e.key === 'Enter' && handleSaveRename(field.id)}
+                                      autoFocus
+                                      className="text-xs font-medium text-foreground bg-muted px-2 py-0.5 rounded-sm border border-primary focus:outline-hidden"
+                                    />
+                                  ) : (
+                                    <div className="flex items-center gap-1.5 truncate">
+                                      <span className="text-xs font-medium text-foreground truncate">
+                                        {field.label}
                                       </span>
-                                    </button>
+                                      {isMandatory && (
+                                        <span className="text-red-500 text-xs font-bold leading-none">*</span>
+                                      )}
+                                      <span className="text-[10px] font-mono text-muted-foreground/70 ml-0.5">
+                                        ({field.field_type.toLowerCase()})
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
 
+                                {/* Row-wise Column Width Buttons & Menu */}
+                                <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                                  {/* Quick Row Width Selector: 1/3, 1/2, Full */}
+                                  <div className="hidden sm:flex items-center bg-muted/60 p-0.5 rounded-md border border-border text-[9.5px]">
                                     <button
-                                      onClick={() => handleStartRename(field)}
-                                      className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground cursor-pointer"
+                                      type="button"
+                                      onClick={() => handleChangeFieldWidth(field.id, 1)}
+                                      className={`px-1.5 py-0.5 rounded font-semibold transition-all cursor-pointer ${
+                                        span === 1
+                                          ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                                          : 'text-muted-foreground hover:text-foreground'
+                                      }`}
+                                      title="1/3 Row (3 fields per row)"
                                     >
-                                      <span>Rename Field</span>
+                                      1/3
                                     </button>
-
-                                    <div className="border-t border-border my-1" />
-
                                     <button
-                                      onClick={() => handleDeleteFieldFromActiveView(field.id)}
-                                      className="w-full text-left px-3 py-1.5 hover:bg-destructive/10 text-destructive flex items-center gap-1.5 cursor-pointer"
+                                      type="button"
+                                      onClick={() => handleChangeFieldWidth(field.id, 2)}
+                                      className={`px-1.5 py-0.5 rounded font-semibold transition-all cursor-pointer ${
+                                        span === 2
+                                          ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                                          : 'text-muted-foreground hover:text-foreground'
+                                      }`}
+                                      title="1/2 Row (2 fields per row)"
                                     >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                      <span>Remove Field</span>
+                                      1/2
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleChangeFieldWidth(field.id, 3)}
+                                      className={`px-1.5 py-0.5 rounded font-semibold transition-all cursor-pointer ${
+                                        span === 3
+                                          ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                                          : 'text-muted-foreground hover:text-foreground'
+                                      }`}
+                                      title="Full Row (1 field per row)"
+                                    >
+                                      Full
                                     </button>
                                   </div>
-                                )}
+
+                                  {/* Options Button (...) */}
+                                  <div className="relative">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setFieldActionMenuId(fieldActionMenuId === field.id ? null : field.id)
+                                      }
+                                      className="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
+                                    >
+                                      <MoreHorizontal className="h-3.5 w-3.5" />
+                                    </button>
+
+                                    {/* Dropdown Menu */}
+                                    {fieldActionMenuId === field.id && (
+                                      <div className="absolute right-0 top-full mt-1 w-48 bg-card border border-border rounded-lg shadow-lg py-1 z-30 text-xs animate-in fade-in">
+                                        <button
+                                          onClick={() => handleToggleMandatory(field.id)}
+                                          className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between text-foreground cursor-pointer"
+                                        >
+                                          <span>{isMandatory ? 'Make Optional' : 'Mark Mandatory'}</span>
+                                          {isMandatory && <Check className="h-3.5 w-3.5 text-red-500" />}
+                                        </button>
+
+                                        <button
+                                          onClick={() => handleToggleColSpan(field.id, 3)}
+                                          className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground cursor-pointer"
+                                        >
+                                          <span>
+                                            Width: {span === 1 ? '1/3' : span === 2 ? '1/2' : 'Full (Row)'} (Cycle)
+                                          </span>
+                                        </button>
+
+                                        <button
+                                          onClick={() => handleStartRename(field)}
+                                          className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground cursor-pointer"
+                                        >
+                                          <span>Rename Field</span>
+                                        </button>
+
+                                        <div className="border-t border-border my-1" />
+
+                                        <button
+                                          onClick={() => handleDeleteFieldFromActiveView(field.id)}
+                                          className="w-full text-left px-3 py-1.5 hover:bg-destructive/10 text-destructive flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                          <span>Remove Field</span>
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
                               </div>
-                            </div>
+
+                              {/* Drop placeholder after card */}
+                              {isDragTarget && dropPlacement === 'after' && (
+                                <div
+                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all`}
+                                >
+                                  ↳ Insert field below &quot;{field.label}&quot;
+                                </div>
+                              )}
+                            </React.Fragment>
                           );
                         })}
                       </div>
 
                       {/* Drop Zone Placeholder */}
                       <div
-                        className="py-2 border border-dashed border-border/80 rounded-md text-center text-[10px] text-muted-foreground/60 hover:text-muted-foreground hover:border-primary/40 transition-colors"
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'copy';
+                        }}
+                        onDrop={(e) => handleDropOnSection(e, sec.id)}
+                        className="py-2.5 border border-dashed border-border/80 rounded-md text-center text-[10.5px] text-muted-foreground/70 hover:text-primary hover:border-primary/50 transition-colors cursor-pointer"
                       >
-                        Drop field types here from palette or reorder fields
+                        Drop field here from Available or New Fields to place at end of section
                       </div>
                     </div>
                   );
@@ -2272,49 +2850,116 @@ export function ModuleBuilderView({
                         </div>
                       </div>
 
-                      {/* 3-Column Responsive Detail Grid */}
-                      <div
-                        className={`grid gap-2.5 ${
-                          secCols === 1
-                            ? 'grid-cols-1'
-                            : secCols === 2
-                            ? 'grid-cols-1 sm:grid-cols-2'
-                            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-                        }`}
-                      >
-                        {detailFields.map((field) => (
-                          <div
-                            key={field.id}
-                            draggable={true}
-                            onDragStart={(e) => handleDragStartFromCanvasField(e, field.id)}
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              setDragOverFieldId(field.id);
-                            }}
-                            onDrop={(e) => handleDropOnFieldCard(e, field.id)}
-                            className="bg-card border border-border rounded-lg p-2.5 space-y-1 shadow-2xs"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider truncate">
-                                {field.label}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteFieldFromActiveView(field.id)}
-                                className="text-muted-foreground hover:text-destructive cursor-pointer p-0.5"
+                      {/* 12-Column Responsive Detail Grid Supporting 1/3, 1/2, Full Row Width */}
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                        {detailFields.map((field) => {
+                          const span = field.colSpan || 1;
+                          const isDragTarget = dragOverFieldId === field.id;
+                          const isBeingDragged = draggingFieldId === field.id;
+                          const spanClass =
+                            span === 3 ? 'md:col-span-12' : span === 2 ? 'md:col-span-6' : 'md:col-span-4';
+
+                          return (
+                            <React.Fragment key={field.id}>
+                              {/* Drop placeholder before card */}
+                              {isDragTarget && dropPlacement === 'before' && (
+                                <div
+                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all`}
+                                >
+                                  ↳ Insert field above &quot;{field.label}&quot;
+                                </div>
+                              )}
+
+                              <div
+                                draggable={true}
+                                onDragStart={(e) => handleDragStartFromCanvasField(e, field.id)}
+                                onDragEnd={handleDragEnd}
+                                onDragOver={(e) => handleFieldCardDragOver(e, field.id)}
+                                onDrop={(e) => handleDropOnFieldCard(e, field.id)}
+                                className={`bg-card border border-border rounded-lg p-2.5 space-y-1.5 shadow-2xs transition-all ${spanClass} ${
+                                  isBeingDragged ? 'opacity-30 scale-95' : ''
+                                } ${isDragTarget ? 'ring-2 ring-primary border-primary bg-primary/5' : ''}`}
                               >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </div>
-                            <div className="text-xs font-semibold text-foreground truncate">
-                              Sample Value
-                            </div>
-                          </div>
-                        ))}
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <GripVertical className="h-3 w-3 text-muted-foreground/40 cursor-grab shrink-0" />
+                                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider truncate">
+                                      {field.label}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {/* Quick Width Selector */}
+                                    <div className="flex items-center bg-muted/60 p-0.5 rounded border border-border text-[9px]">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleChangeFieldWidth(field.id, 1)}
+                                        className={`px-1 py-0.2 rounded font-semibold cursor-pointer ${
+                                          span === 1 ? 'bg-primary text-primary-foreground font-bold' : 'text-muted-foreground'
+                                        }`}
+                                        title="1/3 Row"
+                                      >
+                                        1/3
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleChangeFieldWidth(field.id, 2)}
+                                        className={`px-1 py-0.2 rounded font-semibold cursor-pointer ${
+                                          span === 2 ? 'bg-primary text-primary-foreground font-bold' : 'text-muted-foreground'
+                                        }`}
+                                        title="1/2 Row"
+                                      >
+                                        1/2
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleChangeFieldWidth(field.id, 3)}
+                                        className={`px-1 py-0.2 rounded font-semibold cursor-pointer ${
+                                          span === 3 ? 'bg-primary text-primary-foreground font-bold' : 'text-muted-foreground'
+                                        }`}
+                                        title="Full Row"
+                                      >
+                                        Full
+                                      </button>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteFieldFromActiveView(field.id)}
+                                      className="text-muted-foreground hover:text-destructive cursor-pointer p-0.5"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="text-xs font-semibold text-foreground truncate bg-muted/30 px-2 py-1 rounded border border-border/40">
+                                  Sample Value ({field.field_type.toLowerCase()})
+                                </div>
+                              </div>
+
+                              {/* Drop placeholder after card */}
+                              {isDragTarget && dropPlacement === 'after' && (
+                                <div
+                                  className={`${spanClass} border-2 border-dashed border-primary bg-primary/10 rounded-md py-3 px-3 flex items-center justify-center text-[11px] font-semibold text-primary animate-pulse transition-all`}
+                                >
+                                  ↳ Insert field below &quot;{field.label}&quot;
+                                </div>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
                       </div>
 
-                      <div className="py-2 border border-dashed border-border/80 rounded-md text-center text-[10px] text-muted-foreground/60">
-                        Drop fields here from palette to add into this detail view section
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'copy';
+                        }}
+                        onDrop={(e) => handleDropOnSection(e, sec.id)}
+                        className="py-2.5 border border-dashed border-border/80 rounded-md text-center text-[10.5px] text-muted-foreground/70 hover:text-primary hover:border-primary/50 transition-colors cursor-pointer"
+                      >
+                        Drop fields here from Available or New Fields to add into this section
                       </div>
                     </div>
                   );
@@ -2405,7 +3050,7 @@ export function ModuleBuilderView({
                       Canvas Free Flow Visual Grid Designer
                     </h2>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Freely compose modular rows, multi-column slots, stat cards, and dynamic widgets.
+                      Freely compose modular rows, multi-column slots, stat cards, and dynamic widgets with custom % widths (e.g. 10%, 30%, 20%, 40%).
                     </p>
                   </div>
 
@@ -2415,17 +3060,17 @@ export function ModuleBuilderView({
                         const newRow: CanvasRow = {
                           id: `row-${Date.now()}`,
                           title: `Row ${canvasRows.length + 1}`,
-                          layout: '3-col',
+                          layout: 'custom',
                           slots: [
-                            { id: `s-${Date.now()}-1`, widget: 'STAT_CARD', title: 'New Metric 1' },
-                            { id: `s-${Date.now()}-2`, widget: 'STAT_CARD', title: 'New Metric 2' },
-                            { id: `s-${Date.now()}-3`, widget: 'KEY_VALUE', title: 'Key Highlights' },
+                            { id: `s-${Date.now()}-1`, widget: 'STAT_CARD', title: 'Metric 1', widthPercent: 25 },
+                            { id: `s-${Date.now()}-2`, widget: 'STAT_CARD', title: 'Metric 2', widthPercent: 25 },
+                            { id: `s-${Date.now()}-3`, widget: 'KEY_VALUE', title: 'Key Highlights', widthPercent: 50 },
                           ],
                         };
                         setCanvasRows((prev) => [...prev, newRow]);
                         notifySuccess('Added new canvas row');
                       }}
-                      className="btn-save flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer shadow-xs"
+                      className="btn-save flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer shadow-xs"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>Add Row</span>
@@ -2434,79 +3079,185 @@ export function ModuleBuilderView({
                 </div>
 
                 {/* Canvas Rows */}
-                <div className="space-y-3">
-                  {canvasRows.map((row, rIdx) => (
-                    <div
-                      key={row.id}
-                      className="border border-border rounded-lg p-3 bg-muted/20 space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-foreground">
-                          Row {rIdx + 1}: {row.title} ({row.layout})
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={row.layout}
-                            onChange={(e) => {
-                              const newLayout = e.target.value as any;
-                              setCanvasRows((prev) =>
-                                prev.map((r) => (r.id === row.id ? { ...r, layout: newLayout } : r))
-                              );
-                            }}
-                            className="text-xs bg-card border border-border rounded-md px-2 py-0.5 text-foreground"
-                          >
-                            <option value="1-col">1 Column (Full Width)</option>
-                            <option value="2-col">2 Columns (50/50)</option>
-                            <option value="3-col">3 Columns (33/33/33)</option>
-                            <option value="asymmetric">Asymmetric (66/33)</option>
-                          </select>
-                          <button
-                            onClick={() =>
-                              setCanvasRows((prev) => prev.filter((r) => r.id !== row.id))
+                <div className="space-y-4">
+                  {canvasRows.map((row, rIdx) => {
+                    const totalWidth = row.slots.reduce((sum, s) => sum + (s.widthPercent || 25), 0);
+                    return (
+                      <div
+                        key={row.id}
+                        className="border border-border rounded-xl p-3.5 bg-muted/20 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs border-b border-border/70 pb-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-foreground">
+                              Row {rIdx + 1}: {row.title}
+                            </span>
+                            <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-mono font-semibold">
+                              {row.slots.length} slots • Total: {totalWidth}%
+                            </span>
+                            {totalWidth > 100 && (
+                              <span className="text-[10px] text-amber-500 font-medium">
+                                (wraps to next line)
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newSlot: CanvasSlot = {
+                                  id: `s-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                                  widget: 'STAT_CARD',
+                                  title: `Slot ${row.slots.length + 1}`,
+                                  widthPercent: 25,
+                                };
+                                setCanvasRows((prev) =>
+                                  prev.map((r) => (r.id === row.id ? { ...r, slots: [...r.slots, newSlot] } : r))
+                                );
+                              }}
+                              className="px-2 py-1 text-[11px] font-semibold rounded-md border border-border bg-background hover:bg-muted text-foreground cursor-pointer flex items-center gap-1"
+                            >
+                              <Plus className="h-3 w-3 text-primary" />
+                              <span>Add Slot</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setCanvasRows((prev) => prev.filter((r) => r.id !== row.id))}
+                              className="text-destructive hover:bg-destructive/10 p-1 rounded cursor-pointer"
+                              title="Delete Row"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Flex-wrap Slots Container with Drag & Drop */}
+                        <div
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'copy';
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            try {
+                              const dataStr = e.dataTransfer.getData('application/json');
+                              if (!dataStr) return;
+                              const data = JSON.parse(dataStr);
+                              if (data.source === 'AVAILABLE_FIELD' && data.field) {
+                                handleAddFieldToCanvasRow(row.id, data.field);
+                              } else if (data.source === 'PALETTE' && data.item) {
+                                const dummyField: CustomField = {
+                                  id: `f-${Date.now()}`,
+                                  api_name: data.item.defaultLabel.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+                                  label: data.item.label,
+                                  field_type: data.item.type,
+                                  is_required: false,
+                                  is_custom: true,
+                                  display_order: 1,
+                                };
+                                handleAddFieldToCanvasRow(row.id, dummyField);
+                              }
+                            } catch (err) {
+                              console.error(err);
                             }
-                            className="text-destructive hover:opacity-80 p-1 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          }}
+                          className="flex flex-wrap gap-2.5 items-stretch min-h-[110px] p-2 border border-dashed border-border/80 rounded-lg bg-card/60"
+                        >
+                          {row.slots.map((slot) => {
+                            const widthPct = slot.widthPercent || 25;
+                            return (
+                              <div
+                                key={slot.id}
+                                style={{ flex: `0 0 calc(${widthPct}% - 10px)`, minWidth: '140px' }}
+                                className="bg-card border border-border rounded-lg p-2.5 flex flex-col justify-between shadow-2xs space-y-2 group hover:border-primary/50 transition-all"
+                              >
+                                <div className="flex items-center justify-between pb-1.5 border-b border-border/60 text-xs">
+                                  <div className="flex items-center gap-1.5 truncate">
+                                    {slot.fieldType && renderFieldIcon(slot.fieldType)}
+                                    <span className="font-bold text-foreground truncate text-[11px]">
+                                      {slot.title || slot.fieldLabel || slot.widget}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <Badge tone="primary" size="sm" className="text-[9px]">
+                                      {widthPct}%
+                                    </Badge>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteSlotFromCanvasRow(row.id, slot.id)}
+                                      className="text-muted-foreground hover:text-destructive p-0.5 cursor-pointer"
+                                    >
+                                      <X className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="py-2 px-1 text-center text-[11px] text-muted-foreground bg-muted/20 rounded border border-border/40">
+                                  {slot.widget === 'FIELD' ? (
+                                    <div className="space-y-0.5">
+                                      <span className="font-semibold text-foreground text-xs block truncate">
+                                        {slot.fieldLabel || slot.title}
+                                      </span>
+                                      <span className="text-[10px] text-muted-foreground font-mono">
+                                        Type: {slot.fieldType || 'custom'}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span>Widget: {slot.widget}</span>
+                                  )}
+                                </div>
+
+                                {/* Custom Width Configuration: % Input + Quick Presets */}
+                                <div className="pt-1.5 border-t border-border/60 space-y-1">
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="font-medium text-muted-foreground">Width:</span>
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        type="number"
+                                        min={5}
+                                        max={100}
+                                        value={widthPct}
+                                        onChange={(e) =>
+                                          handleSetSlotWidth(row.id, slot.id, parseInt(e.target.value) || 10)
+                                        }
+                                        className="w-12 px-1 py-0.5 text-center text-[10.5px] font-bold bg-background border border-border rounded font-mono"
+                                      />
+                                      <span className="font-mono text-muted-foreground">%</span>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                                    {[10, 20, 25, 30, 40, 50, 100].map((preset) => (
+                                      <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => handleSetSlotWidth(row.id, slot.id, preset)}
+                                        className={`px-1 py-0.2 text-[9px] rounded font-semibold cursor-pointer transition-all ${
+                                          widthPct === preset
+                                            ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                                            : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground'
+                                        }`}
+                                      >
+                                        {preset}%
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {row.slots.length === 0 && (
+                            <div className="w-full py-4 text-center text-xs text-muted-foreground border border-dashed border-border rounded-md">
+                              Drag fields here from Available/Palette or click &quot;+ Add Slot&quot; above
+                            </div>
+                          )}
                         </div>
                       </div>
-
-                      {/* Slots */}
-                      <div
-                        className={`grid gap-2.5 ${
-                          row.layout === '1-col'
-                            ? 'grid-cols-1'
-                            : row.layout === '3-col'
-                            ? 'grid-cols-1 md:grid-cols-3'
-                            : row.layout === 'asymmetric'
-                            ? 'grid-cols-1 md:grid-cols-3'
-                            : 'grid-cols-1 md:grid-cols-2'
-                        }`}
-                      >
-                        {row.slots.map((slot, sIdx) => {
-                          const isAsymWide = row.layout === 'asymmetric' && sIdx === 0;
-                          return (
-                            <div
-                              key={slot.id}
-                              className={`bg-card border border-border rounded-lg p-3 flex flex-col justify-between shadow-2xs ${
-                                isAsymWide ? 'md:col-span-2' : ''
-                              }`}
-                            >
-                              <div className="flex items-center justify-between pb-1.5 border-b border-border text-xs">
-                                <span className="font-semibold text-foreground">
-                                  {slot.title || slot.widget}
-                                </span>
-                                <Badge tone="neutral" size="sm">{slot.widget}</Badge>
-                              </div>
-                              <div className="py-3 text-center text-xs text-muted-foreground">
-                                Widget Content Drop Area
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -2547,15 +3298,16 @@ export function ModuleBuilderView({
               <strong className="text-foreground">{getViewModeLabel(pendingViewTarget)}</strong>?
             </p>
 
+            {/* ACTION BUTTONS: SAVE FIRST, DISCARD NEXT, STAY HERE/CANCEL LAST */}
             <div className="flex flex-col sm:flex-row items-center justify-end gap-2 pt-3 border-t border-border">
               <Button
                 type="button"
-                variant="outline"
                 size="sm"
-                onClick={handleCancelSwitch}
-                className="w-full sm:w-auto cursor-pointer"
+                onClick={handleSaveAndSwitch}
+                className="w-full sm:w-auto btn-save font-semibold cursor-pointer shadow-xs gap-1.5"
               >
-                Stay Here
+                <Check className="h-3.5 w-3.5" />
+                <span>Save & Continue</span>
               </Button>
               <Button
                 type="button"
@@ -2568,12 +3320,12 @@ export function ModuleBuilderView({
               </Button>
               <Button
                 type="button"
+                variant="outline"
                 size="sm"
-                onClick={handleSaveAndSwitch}
-                className="w-full sm:w-auto btn-save font-semibold cursor-pointer shadow-xs gap-1.5"
+                onClick={handleCancelSwitch}
+                className="w-full sm:w-auto cursor-pointer"
               >
-                <Check className="h-3.5 w-3.5" />
-                <span>Save & Continue</span>
+                Stay Here
               </Button>
             </div>
           </div>
