@@ -2194,7 +2194,12 @@ export default function App() {
 
 
         {/* Workspace Body */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 bg-background text-foreground">
+        <main
+          className={cn(
+            "flex-1 overflow-y-auto bg-background text-foreground",
+            currentTab === 'settings' ? "p-3 md:p-4" : "p-4 md:p-6"
+          )}
+        >
           <ErrorBoundary>
             {/* TAB: BILLING + CRM OVERVIEW DASHBOARD */}
             {currentTab === 'overview' && (

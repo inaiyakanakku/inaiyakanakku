@@ -313,13 +313,13 @@ export function SettingsView({
   ];
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto min-h-[calc(100vh-80px)] flex flex-col space-y-5 px-3 sm:px-6 py-4 animate-in fade-in duration-150">
+    <div className="w-full flex flex-col space-y-3 animate-in fade-in duration-150">
       {/* 1. TOP BAR: Back to Home button */}
       <div className="flex items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBackToHome}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1.5 px-2.5 rounded-xl hover:bg-muted/60 w-fit border border-transparent hover:border-border/60"
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1 px-2 rounded-lg hover:bg-muted/60 w-fit"
         >
           <ChevronLeft className="h-4 w-4" />
           <span>Back to Home</span>
@@ -327,11 +327,11 @@ export function SettingsView({
       </div>
 
       {/* 2. MAIN TWO-COLUMN CONTAINER */}
-      <div className="flex flex-col lg:flex-row items-start gap-6 pt-2">
+      <div className="flex flex-col lg:flex-row items-start gap-4 lg:gap-5 w-full">
         {/* LEFT NAVIGATION PANEL */}
         <nav
           aria-label="Settings categories"
-          className="w-full lg:w-64 shrink-0 bg-card rounded-2xl border border-border/70 p-4 shadow-xs space-y-5 lg:sticky lg:top-4 select-none"
+          className="w-full lg:w-60 xl:w-64 shrink-0 bg-card rounded-2xl border border-border/70 p-3.5 shadow-xs space-y-4 lg:sticky lg:top-2 select-none"
         >
           {NAV_GROUPS.map((group) => (
             <div key={group.group} className="space-y-1">
