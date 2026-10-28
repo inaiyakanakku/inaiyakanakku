@@ -451,7 +451,7 @@ export function createCompaniesRouter(db, authenticate) {
   router.get('/:companyId/users', authenticate, ensureCompanyAccess, requirePermission('users:view'), async (req, res) => {
     try {
       const result = await db.query(
-        `SELECT u.id, u.email_normalized, u.display_name, u.status AS user_status,
+        `SELECT u.id, u.email_normalized, u.display_name, u.image_url, u.status AS user_status,
                 cm.status AS membership_status, cm.joined_at,
                 r.id AS role_id, r.role_name, r.is_system
          FROM company_memberships cm
@@ -468,6 +468,7 @@ export function createCompaniesRouter(db, authenticate) {
           id: r.id,
           email: r.email_normalized,
           displayName: r.display_name,
+          imageUrl: r.image_url || null,
           userStatus: r.user_status,
           membershipStatus: r.membership_status,
           joinedAt: r.joined_at,
@@ -486,7 +487,8 @@ export function createCompaniesRouter(db, authenticate) {
 
   // 10. POST /api/v1/companies/:companyId/users (Invite/Add User to Company)
   router.post('/:companyId/users', authenticate, ensureCompanyAccess, requirePermission('users:manage'), async (req, res) => {
-    const { email, displayName, roleId } = req.body || {};
+    const { email, displayName, roleId, imageUrl, image_url } = req.body || {};
+    const targetImage = imageUrl !== undefined ? imageUrl : image_url || null;
 
     if (!email || !displayName || !roleId) {
       return res.status(400).json({
@@ -501,17 +503,21 @@ export function createCompaniesRouter(db, authenticate) {
 
       // 1. Find or create user
       let user = null;
-      const existingUser = await db.query(`SELECT id, email_normalized, display_name FROM users WHERE email_normalized = $1;`, [emailNormalized]);
+      const existingUser = await db.query(`SELECT id, email_normalized, display_name, image_url FROM users WHERE email_normalized = $1;`, [emailNormalized]);
 
       if (existingUser.rows.length > 0) {
         user = existingUser.rows[0];
+        if (targetImage) {
+          await db.query(`UPDATE users SET image_url = $1 WHERE id = $2;`, [targetImage, user.id]);
+          user.image_url = targetImage;
+        }
       } else {
         const tempHash = await bcrypt.hash('TempPassword123!', 10);
         const newUser = await db.query(
-          `INSERT INTO users (email_normalized, display_name, password_hash, status)
-           VALUES ($1, $2, $3, 'ACTIVE')
-           RETURNING id, email_normalized, display_name;`,
-          [emailNormalized, displayName.trim(), tempHash]
+          `INSERT INTO users (email_normalized, display_name, password_hash, image_url, status)
+           VALUES ($1, $2, $3, $4, 'ACTIVE')
+           RETURNING id, email_normalized, display_name, image_url;`,
+          [emailNormalized, displayName.trim(), tempHash, targetImage]
         );
         user = newUser.rows[0];
       }
@@ -562,6 +568,7 @@ export function createCompaniesRouter(db, authenticate) {
           id: user.id,
           email: user.email_normalized,
           displayName: user.display_name,
+          imageUrl: user.image_url || null,
           membershipStatus: 'ACTIVE',
           roleId
         }
@@ -576,7 +583,7 @@ export function createCompaniesRouter(db, authenticate) {
   // 11. PATCH /api/v1/companies/:companyId/users/:userId (Update Role or Status with Lockout Prevention)
   router.patch('/:companyId/users/:userId', authenticate, ensureCompanyAccess, requirePermission('users:manage'), async (req, res) => {
     const { companyId, userId } = req.params;
-    const { roleId, status } = req.body || {};
+    const { roleId, status, imageUrl, image_url, displayName } = req.body || {};
 
     try {
       // Security Check: Lockout Prevention
@@ -636,6 +643,15 @@ export function createCompaniesRouter(db, authenticate) {
           `INSERT INTO user_role_assignments (company_id, user_id, role_id) VALUES ($1, $2, $3);`,
           [companyId, userId, roleId]
         );
+      }
+
+      // Update user details if supplied
+      if (imageUrl !== undefined || image_url !== undefined) {
+        const targetImage = imageUrl !== undefined ? imageUrl : image_url;
+        await db.query(`UPDATE users SET image_url = $1, updated_at = now() WHERE id = $2;`, [targetImage || null, userId]);
+      }
+      if (displayName && displayName.trim().length >= 2) {
+        await db.query(`UPDATE users SET display_name = $1, updated_at = now() WHERE id = $2;`, [displayName.trim(), userId]);
       }
 
       await db.exec('COMMIT;');

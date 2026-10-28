@@ -130,6 +130,8 @@ interface User {
   email: string;
   displayName: string;
   status: string;
+  imageUrl?: string | null;
+  image_url?: string | null;
 }
 
 interface Company {
@@ -2169,9 +2171,17 @@ export default function App() {
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
                 className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-muted transition-colors cursor-pointer"
               >
-                <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-bold text-xs flex items-center justify-center border border-blue-200 dark:border-blue-800/40">
-                  {user?.displayName ? user.displayName.slice(0, 1).toUpperCase() : 'S'}
-                </div>
+                {user?.imageUrl || (user as any)?.image_url ? (
+                  <img
+                    src={user.imageUrl || (user as any).image_url}
+                    alt={user.displayName || 'User'}
+                    className="w-8 h-8 rounded-full object-cover border border-blue-200 dark:border-blue-800/40 shadow-2xs shrink-0"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-bold text-xs flex items-center justify-center border border-blue-200 dark:border-blue-800/40 shrink-0">
+                    {user?.displayName ? user.displayName.slice(0, 1).toUpperCase() : 'S'}
+                  </div>
+                )}
                 <div className="text-left hidden md:block">
                   <div className="text-xs font-bold text-slate-900 dark:text-foreground leading-tight">
                     {user?.displayName || 'Sundharesan'}
@@ -2187,9 +2197,22 @@ export default function App() {
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
                   <div className="absolute right-0 top-11 w-56 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="px-3 py-2 border-b border-slate-100 dark:border-border">
-                      <div className="text-xs font-bold text-slate-900 dark:text-foreground truncate">{user?.displayName}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>
+                    <div className="px-3 py-2 border-b border-slate-100 dark:border-border flex items-center gap-2.5">
+                      {user?.imageUrl || (user as any)?.image_url ? (
+                        <img
+                          src={user.imageUrl || (user as any).image_url}
+                          alt={user.displayName || 'User'}
+                          className="w-9 h-9 rounded-full object-cover border border-border shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
+                          {user?.displayName ? user.displayName.slice(0, 1).toUpperCase() : 'U'}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 dark:text-foreground truncate">{user?.displayName}</div>
+                        <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>
+                      </div>
                     </div>
                     <button
                       type="button"
@@ -2402,9 +2425,12 @@ export default function App() {
                 initialSeqSnapshot={initialSeqSnapshot}
                 token={token}
                 currentUser={user}
+                onUpdateUser={(updated: Partial<User>) => {
+                  setUser((prev) => (prev ? { ...prev, ...updated } : null));
+                }}
                 members={members}
                 availableRoles={availableRoles}
-                onInviteUser={async (name, email, roleId) => {
+                onInviteUser={async (name, email, roleId, imageUrl?: string | null) => {
                   if (!token || !activeCompany) return;
                   const res = await fetch(`/api/v1/companies/${activeCompany.id}/users`, {
                     method: 'POST',
@@ -2412,7 +2438,7 @@ export default function App() {
                       'Content-Type': 'application/json',
                       Authorization: `Bearer ${token}`,
                     },
-                    body: JSON.stringify({ email, displayName: name, roleId }),
+                    body: JSON.stringify({ email, displayName: name, roleId, imageUrl }),
                   });
                   const json = await res.json();
                   if (!res.ok) throw new Error(json.error?.message || 'Failed to invite user');

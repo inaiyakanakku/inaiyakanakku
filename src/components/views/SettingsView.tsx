@@ -38,6 +38,7 @@ import {
   Maximize2,
   Columns,
   Sparkles,
+  Camera,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -77,10 +78,11 @@ export interface SettingsViewProps {
   initialSeqSnapshot?: string;
   token: string | null;
   currentUser?: any;
+  onUpdateUser?: (updated: any) => void;
   // Team & Members
   members?: any[];
   availableRoles?: any[];
-  onInviteUser?: (name: string, email: string, roleId: string) => Promise<void>;
+  onInviteUser?: (name: string, email: string, roleId: string, imageUrl?: string | null) => Promise<void>;
   onToggleMemberStatus?: (memberId: string, currentStatus: string) => Promise<void>;
   onRemoveMember?: (memberId: string) => Promise<void>;
   // Audit & Health
@@ -153,6 +155,7 @@ export function SettingsView({
   initialSeqSnapshot,
   token,
   currentUser,
+  onUpdateUser,
   members = [],
   availableRoles = [],
   onInviteUser,
@@ -218,6 +221,7 @@ export function SettingsView({
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRoleId, setInviteRoleId] = useState(availableRoles[0]?.id || '');
+  const [inviteImageUrl, setInviteImageUrl] = useState<string | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteErrors, setInviteErrors] = useState<Record<string, string>>({});
 
@@ -431,12 +435,76 @@ export function SettingsView({
   // User Profile state & dirty check
   const [profileDisplayName, setProfileDisplayName] = useState(currentUser?.displayName || 'Administrator');
   const [initialProfileDisplayName, setInitialProfileDisplayName] = useState(currentUser?.displayName || 'Administrator');
-  const isUserProfileDirty = profileDisplayName.trim() !== initialProfileDisplayName.trim();
+  const [profileImageUrl, setProfileImageUrl] = useState<string | null>(currentUser?.imageUrl || currentUser?.image_url || null);
+  const [initialProfileImageUrl, setInitialProfileImageUrl] = useState<string | null>(currentUser?.imageUrl || currentUser?.image_url || null);
+  const [savingProfile, setSavingProfile] = useState(false);
 
-  const handleSaveUserProfile = () => {
-    if (!isUserProfileDirty) return;
-    setInitialProfileDisplayName(profileDisplayName.trim());
-    showToast('User profile details updated successfully!');
+  useEffect(() => {
+    if (currentUser?.displayName) {
+      setProfileDisplayName(currentUser.displayName);
+      setInitialProfileDisplayName(currentUser.displayName);
+    }
+    const img = currentUser?.imageUrl || currentUser?.image_url || null;
+    setProfileImageUrl(img);
+    setInitialProfileImageUrl(img);
+  }, [currentUser]);
+
+  const isUserProfileDirty =
+    profileDisplayName.trim() !== initialProfileDisplayName.trim() ||
+    profileImageUrl !== initialProfileImageUrl;
+
+  const handleSaveUserProfile = async () => {
+    if (!isUserProfileDirty || savingProfile) return;
+    setSavingProfile(true);
+    try {
+      if (token) {
+        const res = await fetch('/api/v1/auth/profile', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            displayName: profileDisplayName.trim(),
+            imageUrl: profileImageUrl,
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error?.message || 'Failed to update user profile');
+        }
+      }
+      setInitialProfileDisplayName(profileDisplayName.trim());
+      setInitialProfileImageUrl(profileImageUrl);
+      if (onUpdateUser) {
+        onUpdateUser({
+          displayName: profileDisplayName.trim(),
+          imageUrl: profileImageUrl,
+          image_url: profileImageUrl,
+        });
+      }
+      showToast('User profile & photo updated successfully!');
+    } catch (err: any) {
+      showToast(err.message || 'Error updating user profile', true);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleProfileImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Profile image must be less than 5MB', true);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string;
+      setProfileImageUrl(dataUrl);
+      showToast('New profile photo selected. Click Update Profile to save.');
+    };
+    reader.readAsDataURL(file);
   };
 
   // Theme customizations snapshot & dirty check
@@ -493,11 +561,12 @@ export function SettingsView({
     setInviteErrors({});
     try {
       if (onInviteUser) {
-        await onInviteUser(inviteName, inviteEmail, inviteRoleId || availableRoles[0]?.id || '');
+        await onInviteUser(inviteName, inviteEmail, inviteRoleId || availableRoles[0]?.id || '', inviteImageUrl);
       }
       setShowInviteModal(false);
       setInviteName('');
       setInviteEmail('');
+      setInviteImageUrl(null);
     } catch (err: any) {
       showToast(err.message, true);
     } finally {
@@ -1595,23 +1664,88 @@ export function SettingsView({
           {/* TAB 3: USER PROFILE */}
           {currentSection === 'user_profile' && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-5">
-                <div className="flex items-center gap-4">
-                  <div className="w-14 h-14 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-bold text-lg">
-                    {profileDisplayName ? profileDisplayName.charAt(0).toUpperCase() : 'U'}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-6">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-border/50">
+                  <div className="flex items-center gap-4">
+                    {/* User Image / Avatar */}
+                    <div className="relative group shrink-0">
+                      {profileImageUrl ? (
+                        <img
+                          src={profileImageUrl}
+                          alt={profileDisplayName || 'User'}
+                          className="w-20 h-20 rounded-2xl object-cover border-2 border-primary/30 shadow-sm"
+                        />
+                      ) : (
+                        <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary/15 to-primary/5 border-2 border-primary/20 flex items-center justify-center text-primary font-bold text-2xl shadow-2xs">
+                          {profileDisplayName ? profileDisplayName.charAt(0).toUpperCase() : 'U'}
+                        </div>
+                      )}
+                      <label
+                        htmlFor="user-image-upload-input"
+                        title="Upload Profile Picture"
+                        className="absolute -bottom-1.5 -right-1.5 bg-primary text-primary-foreground p-1.5 rounded-full shadow-md cursor-pointer hover:scale-110 transition-transform"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        <input
+                          id="user-image-upload-input"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          className="sr-only"
+                          onChange={handleProfileImageUpload}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="space-y-1">
+                      <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                        <span>{profileDisplayName || 'Administrator'}</span>
+                      </h3>
+                      <p className="text-xs text-muted-foreground">{currentUser?.email || 'admin@akmillets.com'}</p>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <Badge tone="primary" size="sm">
+                          Account Owner / Super Admin
+                        </Badge>
+                        <span className="text-[11px] text-muted-foreground">ID: {currentUser?.id?.slice(0, 8) || 'active'}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="font-bold text-base text-foreground">
-                      {profileDisplayName || 'Administrator'}
-                    </h3>
-                    <p className="text-xs text-muted-foreground">{currentUser?.email || 'admin@akmillets.com'}</p>
-                    <Badge tone="primary" size="sm" className="mt-1">
-                      Account Owner / Super Admin
-                    </Badge>
+
+                  {/* Image Action Buttons */}
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="user-image-upload-button"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground cursor-pointer transition-all shadow-2xs"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-primary" />
+                      <span>{profileImageUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                      <input
+                        id="user-image-upload-button"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                        className="sr-only"
+                        onChange={handleProfileImageUpload}
+                      />
+                    </label>
+
+                    {profileImageUrl && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setProfileImageUrl(null);
+                          showToast('Profile image removed. Click Update Profile to save.');
+                        }}
+                        className="h-8 text-xs text-destructive hover:bg-destructive/10 border-destructive/30 cursor-pointer gap-1"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Remove</span>
+                      </Button>
+                    )}
                   </div>
                 </div>
 
-                <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-border/50">
+                <div className="grid sm:grid-cols-2 gap-4">
                   <div>
                     <label className="text-xs font-medium text-foreground block mb-1">Display Name</label>
                     <Input
@@ -1622,18 +1756,18 @@ export function SettingsView({
                   </div>
                   <div>
                     <label className="text-xs font-medium text-foreground block mb-1">Email Address</label>
-                    <Input defaultValue={currentUser?.email || 'admin@akmillets.com'} className="h-9 text-xs rounded-lg" readOnly />
+                    <Input defaultValue={currentUser?.email || 'admin@akmillets.com'} className="h-9 text-xs rounded-lg bg-muted/30" readOnly />
                   </div>
                 </div>
 
-                <div className="pt-2 flex items-center justify-between">
+                <div className="pt-2 flex items-center justify-between border-t border-border/50">
                   <Button
                     size="sm"
                     onClick={handleSaveUserProfile}
-                    disabled={!isUserProfileDirty}
+                    disabled={!isUserProfileDirty || savingProfile}
                     className="btn-save h-8 text-xs font-semibold shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Update Profile
+                    {savingProfile ? 'Updating...' : 'Update Profile'}
                   </Button>
                   {isUserProfileDirty && (
                     <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse">
@@ -1914,7 +2048,7 @@ export function SettingsView({
                       <tr key={m.id} className="hover:bg-muted/20 transition-colors">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2.5">
-                            <Avatar seed={m.email} name={m.displayName} size={30} shape="squircle" fallback="initials" />
+                            <Avatar src={m.imageUrl || m.image_url} seed={m.email} name={m.displayName} size={32} shape="squircle" fallback="initials" />
                             <div>
                               <div className="font-semibold text-foreground">{m.displayName}</div>
                               <div className="text-[11px] text-muted-foreground">{m.email}</div>
@@ -1989,6 +2123,53 @@ export function SettingsView({
                     </div>
 
                     <form onSubmit={submitInvite} className="space-y-3.5">
+                      {/* Optional Profile Picture Upload */}
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">User Photo (Optional)</label>
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-xl border border-dashed border-border bg-muted/40 flex items-center justify-center overflow-hidden shrink-0">
+                            {inviteImageUrl ? (
+                              <img src={inviteImageUrl} alt="Preview" className="w-full h-full object-cover" />
+                            ) : (
+                              <User className="h-5 w-5 text-muted-foreground/60" />
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium text-foreground cursor-pointer transition-all shadow-2xs">
+                              <Upload className="h-3.5 w-3.5 text-primary" />
+                              <span>{inviteImageUrl ? 'Change' : 'Upload Image'}</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  if (file.size > 5 * 1024 * 1024) {
+                                    showToast('Image must be less than 5MB', true);
+                                    return;
+                                  }
+                                  const reader = new FileReader();
+                                  reader.onload = (ev) => {
+                                    setInviteImageUrl(ev.target?.result as string);
+                                  };
+                                  reader.readAsDataURL(file);
+                                }}
+                              />
+                            </label>
+                            {inviteImageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setInviteImageUrl(null)}
+                                className="text-xs text-destructive hover:underline cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
                       <div>
                         <label className="text-xs font-medium text-foreground block mb-1">Full Name</label>
                         <Input

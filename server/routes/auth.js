@@ -126,6 +126,7 @@ export function createAuthRouter(db, authenticate) {
             id: user.id,
             email: user.email_normalized,
             displayName: user.display_name,
+            imageUrl: user.image_url || null,
             status: user.status
           },
           activeCompany: defaultCompany ? {
@@ -276,6 +277,7 @@ export function createAuthRouter(db, authenticate) {
             id: newUser.id,
             email: newUser.email_normalized,
             displayName: newUser.display_name,
+            imageUrl: newUser.image_url || null,
             status: newUser.status
           },
           activeCompany: {
@@ -366,6 +368,58 @@ export function createAuthRouter(db, authenticate) {
           code: 'REFRESH_FAILED',
           message: 'Failed to refresh session.'
         }
+      });
+    }
+  });
+
+  // PATCH /api/v1/auth/profile (Update authenticated user's display name and profile image)
+  router.patch('/profile', authenticate, async (req, res) => {
+    const { displayName, imageUrl, image_url } = req.body || {};
+    const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
+    const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
+
+    if (!displayName && !hasImageUpdate) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'At least displayName or imageUrl must be provided.' }
+      });
+    }
+
+    try {
+      const result = await db.query(
+        `UPDATE users
+         SET display_name = CASE WHEN $1::boolean THEN $2 ELSE display_name END,
+             image_url = CASE WHEN $3::boolean THEN $4 ELSE image_url END,
+             updated_at = now()
+         WHERE id = $5
+         RETURNING id, email_normalized, display_name, image_url, status;`,
+        [
+          Boolean(displayName && displayName.trim().length >= 2),
+          displayName ? displayName.trim() : null,
+          hasImageUpdate,
+          targetImageUrl || null,
+          req.user.id
+        ]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'User not found.' } });
+      }
+
+      const updatedUser = result.rows[0];
+
+      return res.status(200).json({
+        data: {
+          id: updatedUser.id,
+          email: updatedUser.email_normalized,
+          displayName: updatedUser.display_name,
+          imageUrl: updatedUser.image_url,
+          status: updatedUser.status
+        }
+      });
+    } catch (err) {
+      console.error('[AuthRoute] Update profile error:', err);
+      return res.status(500).json({
+        error: { code: 'UPDATE_FAILED', message: 'Failed to update user profile.' }
       });
     }
   });

@@ -27,7 +27,7 @@ export function createAuthMiddleware(db) {
       // 1. Validate session and active user in PostgreSQL
       const sessionResult = await db.query(
         `SELECT s.id AS session_id, s.user_id, s.active_company_id, s.expires_at,
-                u.email_normalized, u.display_name, u.status AS user_status
+                u.email_normalized, u.display_name, u.image_url, u.status AS user_status
          FROM sessions s
          JOIN users u ON s.user_id = u.id
          WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now();`,
@@ -58,6 +58,7 @@ export function createAuthMiddleware(db) {
         id: session.user_id,
         email: session.email_normalized,
         displayName: session.display_name,
+        imageUrl: session.image_url || null,
         status: session.user_status,
       };
       req.sessionId = session.session_id;
