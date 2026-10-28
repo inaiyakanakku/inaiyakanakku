@@ -117,7 +117,6 @@ import { InventoryView } from '@/components/views/InventoryView';
 import { WorkflowsView } from '@/components/views/WorkflowsView';
 import { CommunicationsView } from '@/components/views/CommunicationsView';
 import { ReportsView } from '@/components/views/ReportsView';
-import { LayoutCustomizationView } from '@/components/views/LayoutCustomizationView';
 import { LandingAndAuthView } from '@/components/views/LandingAndAuthView';
 import { SalesPersonsSettingsView } from '@/components/views/SalesPersonsSettingsView';
 import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsView';
@@ -2444,6 +2443,8 @@ export default function App() {
                 setCancelButtonTheme={setCancelButtonTheme}
                 sidebarStyle={sidebarStyle}
                 setSidebarStyle={setSidebarStyle}
+                sidebarActiveStyle={sidebarActiveStyle}
+                setSidebarActiveStyle={setSidebarActiveStyle}
                 sidebarIconStyle={sidebarIconStyle}
                 setSidebarIconStyle={setSidebarIconStyle}
                 sidebarWidthPreset={sidebarWidthPreset}

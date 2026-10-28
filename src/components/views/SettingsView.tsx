@@ -35,6 +35,9 @@ import {
   FileText,
   ArrowLeft,
   PenTool,
+  Maximize2,
+  Columns,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -43,7 +46,6 @@ import { Avatar } from '../ui/avatar';
 import { RoleChip, type Role } from '../ui/role-chip';
 import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
-import { LayoutCustomizationView } from './LayoutCustomizationView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
 import { SalesPersonsSettingsView } from './SalesPersonsSettingsView';
@@ -106,6 +108,8 @@ export interface SettingsViewProps {
   setCancelButtonTheme?: (theme: string) => void;
   sidebarStyle?: any;
   setSidebarStyle?: (style: any) => void;
+  sidebarActiveStyle?: any;
+  setSidebarActiveStyle?: (style: any) => void;
   sidebarIconStyle?: any;
   setSidebarIconStyle?: (style: any) => void;
   sidebarWidthPreset?: any;
@@ -177,6 +181,8 @@ export function SettingsView({
   setCancelButtonTheme,
   sidebarStyle = 'lyte-canvas',
   setSidebarStyle,
+  sidebarActiveStyle = 'soft-pill',
+  setSidebarActiveStyle,
   sidebarIconStyle = 'themed',
   setSidebarIconStyle,
   sidebarWidthPreset = 'balanced',
@@ -444,6 +450,7 @@ export function SettingsView({
     saveButtonCustom,
     cancelButtonTheme,
     sidebarStyle,
+    sidebarActiveStyle,
     sidebarIconStyle,
     sidebarWidthPreset,
     sidebarShowGroupLabels,
@@ -457,6 +464,7 @@ export function SettingsView({
     saveButtonCustom,
     cancelButtonTheme,
     sidebarStyle,
+    sidebarActiveStyle,
     sidebarIconStyle,
     sidebarWidthPreset,
     sidebarShowGroupLabels,
@@ -542,12 +550,6 @@ export function SettingsView({
           label: 'Document Sequences',
           icon: Hash,
           keywords: 'document sequences numbering prefix invoice bill quotation order receipt numbering atomic',
-        },
-        {
-          id: 'layouts',
-          label: 'Page & Form Layouts',
-          icon: Layout,
-          keywords: 'layouts forms fields drag drop builder order visibility invoice layout customization',
         },
         {
           id: 'modules',
@@ -1892,13 +1894,6 @@ export function SettingsView({
             </div>
           )}
 
-          {/* TAB 6: PAGE & FORM LAYOUTS */}
-          {currentSection === 'layouts' && activeCompany && token && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <LayoutCustomizationView token={token} companyId={activeCompany.id} activeCompany={activeCompany} />
-            </div>
-          )}
-
           {/* TAB 7: ALL USERS & ROLES */}
           {currentSection === 'users' && activeCompany && token && (
             <div className="space-y-6 animate-in fade-in duration-200">
@@ -2140,7 +2135,7 @@ export function SettingsView({
                 </div>
               </div>
 
-              {/* Theme Presets */}
+              {/* Theme Presets & Custom Primary Accent Color */}
               <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -2198,6 +2193,318 @@ export function SettingsView({
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Custom Primary Color Picker */}
+                <div className="pt-3 border-t border-border/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-semibold text-foreground block">Custom Primary Brand Color</span>
+                    <span className="text-[11px] text-muted-foreground">Fine-tune the primary brand hue to match your corporate identity.</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={customPrimary}
+                      onChange={(e) => setCustomPrimary && setCustomPrimary(e.target.value)}
+                      className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      value={customPrimary}
+                      onChange={(e) => setCustomPrimary && setCustomPrimary(e.target.value)}
+                      placeholder="#4f46e5"
+                      className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Typography & Font Family Studio */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
+                <div>
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Type className="h-4 w-4 text-primary" /> Typography &amp; Font Family
+                  </h4>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Select your organization&apos;s primary font family applied across all tables, charts, invoices, and inputs.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-1">
+                  {[
+                    {
+                      id: 'inter',
+                      name: 'Inter',
+                      category: 'Clean & Neutral (Default)',
+                      sample: 'Clean geometric shapes, optimal x-height for commercial data density.',
+                      fontFamily: "'Inter', sans-serif",
+                    },
+                    {
+                      id: 'plus-jakarta',
+                      name: 'Plus Jakarta Sans',
+                      category: 'Modern Tech & SaaS',
+                      sample: 'Contemporary neo-grotesque design tailored for modern financial apps.',
+                      fontFamily: "'Plus Jakarta Sans', sans-serif",
+                    },
+                    {
+                      id: 'outfit',
+                      name: 'Outfit',
+                      category: 'Soft & Friendly Contemporary',
+                      sample: 'Warm rounded curves, modern aesthetic for luxury retail and studio branding.',
+                      fontFamily: "'Outfit', sans-serif",
+                    },
+                  ].map((fItem) => {
+                    const isSelected = fontPreset === fItem.id;
+                    return (
+                      <div
+                        key={fItem.id}
+                        onClick={() => setFontPreset && setFontPreset(fItem.id)}
+                        className={`p-4 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between gap-3 ${
+                          isSelected
+                            ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                            : 'border-border/70 hover:border-border hover:bg-muted/30'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-sm text-foreground" style={{ fontFamily: fItem.fontFamily }}>
+                              {fItem.name}
+                            </span>
+                            {isSelected && <Check className="h-4 w-4 text-primary" />}
+                          </div>
+                          <span className="text-[10px] text-muted-foreground font-medium block mt-0.5">
+                            {fItem.category}
+                          </span>
+                        </div>
+
+                        <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-xs text-foreground/90 leading-snug" style={{ fontFamily: fItem.fontFamily }}>
+                          The quick brown fox jumps over the lazy dog. 1234567890 (₹)
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Corner Rounding / Border Radius (Size) */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
+                <div>
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Maximize2 className="h-4 w-4 text-primary" /> Corner Rounding &amp; Radius Size
+                  </h4>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Configure the corner curvature of buttons, cards, dialogs, inputs, and tables across the product.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                  {[
+                    { id: 'sm', name: 'Compact', radiusVal: '4px', desc: 'Sharp, technical engineering density' },
+                    { id: 'md', name: 'Balanced', radiusVal: '7px', desc: 'Clean standard software UI' },
+                    { id: 'lg', name: 'Modern (Default)', radiusVal: '10px', desc: 'Smooth, friendly contemporary curvature' },
+                    { id: 'xl', name: 'Spacious', radiusVal: '14px', desc: 'Generous soft pill curves' },
+                  ].map((rItem) => {
+                    const isSelected = radiusPreset === rItem.id;
+                    return (
+                      <div
+                        key={rItem.id}
+                        onClick={() => setRadiusPreset && setRadiusPreset(rItem.id)}
+                        className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all space-y-2.5 ${
+                          isSelected
+                            ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                            : 'border-border/70 hover:border-border hover:bg-muted/30'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-xs text-foreground">{rItem.name}</span>
+                          <span className="text-[10px] font-mono text-muted-foreground">{rItem.radiusVal}</span>
+                        </div>
+
+                        {/* Interactive Radius Visual Component Box */}
+                        <div
+                          className="h-10 bg-primary/10 border-2 border-primary/30 flex items-center justify-center text-[10px] font-bold text-primary transition-all"
+                          style={{
+                            borderRadius:
+                              rItem.id === 'sm' ? '4px' : rItem.id === 'md' ? '7px' : rItem.id === 'lg' ? '10px' : '14px',
+                          }}
+                        >
+                          Radius Preview
+                        </div>
+
+                        <p className="text-[10.5px] text-muted-foreground leading-tight">{rItem.desc}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Left Panel (Sidebar) Selection View & Size Controls */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <Columns className="h-4 w-4 text-primary" /> Left Navigation Panel Customization
+                    </h4>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Tailor the left panel selection view, surface appearance, layout density, and navigation pills.
+                    </p>
+                  </div>
+
+                  {setShowSidebarCustomizer && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowSidebarCustomizer(true)}
+                      className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/10 cursor-pointer"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Open Live Panel Studio</span>
+                    </Button>
+                  )}
+                </div>
+
+                {/* Left Panel Surface Selection View */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-foreground block">Panel Surface Appearance View</label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {[
+                      { id: 'lyte-canvas', name: 'Clean Canvas', desc: 'Matches main workspace background' },
+                      { id: 'lyte-brand', name: 'Brand Tint', desc: 'Soft primary colored tint' },
+                      { id: 'lyte-tint', name: 'Subtle Muted', desc: 'Delicate neutral contrast' },
+                      { id: 'dark', name: 'Dark Obsidian', desc: 'High-contrast dark panel' },
+                    ].map((sStyle) => {
+                      const isSelected = sidebarStyle === sStyle.id;
+                      return (
+                        <div
+                          key={sStyle.id}
+                          onClick={() => setSidebarStyle && setSidebarStyle(sStyle.id)}
+                          className={`p-3 rounded-lg border text-left cursor-pointer transition-all ${
+                            isSelected
+                              ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-2xs'
+                              : 'border-border/70 hover:border-border hover:bg-muted/30'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-foreground">{sStyle.name}</span>
+                            {isSelected && <Check className="h-3 w-3 text-primary" />}
+                          </div>
+                          <p className="text-[10px] text-muted-foreground mt-1 line-clamp-1">{sStyle.desc}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Left Panel Size / Width Density */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-foreground block">Panel Width &amp; Size Density</label>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {[
+                      { id: 'compact', name: 'Compact (220px)', desc: 'High density, maximizes center workspace' },
+                      { id: 'balanced', name: 'Balanced (256px)', desc: 'Optimal icon and label readability (Default)' },
+                      { id: 'spacious', name: 'Spacious (288px)', desc: 'Generous layout with relaxed breathing room' },
+                    ].map((wItem) => {
+                      const isSelected = sidebarWidthPreset === wItem.id;
+                      return (
+                        <div
+                          key={wItem.id}
+                          onClick={() => setSidebarWidthPreset && setSidebarWidthPreset(wItem.id as any)}
+                          className={`p-3 rounded-lg border text-left cursor-pointer transition-all ${
+                            isSelected
+                              ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-2xs'
+                              : 'border-border/70 hover:border-border hover:bg-muted/30'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-foreground">{wItem.name}</span>
+                            {isSelected && <Check className="h-3 w-3 text-primary" />}
+                          </div>
+                          <p className="text-[10.5px] text-muted-foreground mt-1">{wItem.desc}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Active Navigation Pill & Icon Controls */}
+                <div className="grid sm:grid-cols-2 gap-4 pt-1">
+                  {/* Active Item Pill Style */}
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-foreground block">Active Navigation Item Style</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { id: 'soft-pill', name: 'Soft Rounded Pill' },
+                        { id: 'outline', name: 'Subtle Bordered' },
+                        { id: 'bold-glow', name: 'Bold Brand Glow' },
+                        { id: 'minimal-bar', name: 'Minimal Left Bar' },
+                      ].map((aStyle) => {
+                        const isSelected = sidebarActiveStyle === aStyle.id;
+                        return (
+                          <button
+                            key={aStyle.id}
+                            type="button"
+                            onClick={() => setSidebarActiveStyle && setSidebarActiveStyle(aStyle.id)}
+                            className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
+                              isSelected
+                                ? 'border-primary ring-1 ring-primary bg-primary/5'
+                                : 'border-border/70 hover:border-border hover:bg-muted/30'
+                            }`}
+                          >
+                            <span className="text-xs font-medium text-foreground">{aStyle.name}</span>
+                            {isSelected && <Check className="h-3 w-3 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Icon Presentation Style */}
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-foreground block">Sidebar Icons Presentation</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'themed', name: 'Themed Colors' },
+                        { id: 'monochrome', name: 'Monochrome' },
+                        { id: 'subtle', name: 'Subtle Muted' },
+                      ].map((iStyle) => {
+                        const isSelected = sidebarIconStyle === iStyle.id;
+                        return (
+                          <button
+                            key={iStyle.id}
+                            type="button"
+                            onClick={() => setSidebarIconStyle && setSidebarIconStyle(iStyle.id)}
+                            className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
+                              isSelected
+                                ? 'border-primary ring-1 ring-primary bg-primary/5'
+                                : 'border-border/70 hover:border-border hover:bg-muted/30'
+                            }`}
+                          >
+                            <span className="text-xs font-medium text-foreground">{iStyle.name}</span>
+                            {isSelected && <Check className="h-3 w-3 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Show Section Group Headers Toggle */}
+                    <div className="pt-2 flex items-center justify-between">
+                      <span className="text-xs text-muted-foreground font-medium">Show group section headers in panel</span>
+                      <button
+                        type="button"
+                        onClick={() => setSidebarShowGroupLabels && setSidebarShowGroupLabels(!sidebarShowGroupLabels)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                          sidebarShowGroupLabels ? 'bg-primary' : 'bg-muted-foreground/30'
+                        }`}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                            sidebarShowGroupLabels ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
