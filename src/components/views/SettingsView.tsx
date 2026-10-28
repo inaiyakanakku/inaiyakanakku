@@ -551,9 +551,9 @@ export function SettingsView({
         },
         {
           id: 'modules',
-          label: 'Custom Modules & Studio',
+          label: 'Modules',
           icon: Boxes,
-          keywords: 'custom modules studio builder fields layouts schema create detail quick view canvas fields designer',
+          keywords: 'modules system custom studio builder fields layouts schema create detail quick view canvas fields designer invoices customers products payments accounts orders',
         },
         {
           id: 'templates',
@@ -1028,8 +1028,8 @@ export function SettingsView({
           <span className="text-xs font-semibold text-foreground hidden sm:inline">
             {currentSection === 'modules'
               ? moduleStudioMode === 'builder'
-                ? 'Custom Modules / Visual Builder'
-                : 'Custom Modules & Studio'
+                ? 'Modules / Visual Builder'
+                : 'Modules'
               : currentSection === 'templates'
               ? templateStudioMode === 'designer'
                 ? 'Templates Studio / Visual Editor'
@@ -1043,7 +1043,7 @@ export function SettingsView({
 
       {/* 2. MAIN CONTAINER: Fullscreen Studio if isFullScreenSection, else Two-Column Split with compact left panel */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden w-full">
-        {/* COMPACT LEFT NAVIGATION PANEL: Hidden for Custom Modules & Studio and Template features */}
+        {/* COMPACT LEFT NAVIGATION PANEL: Hidden for Modules Visual Builder and Template features */}
         {!isFullScreenSection && (
           <nav
             aria-label="Settings navigation"
