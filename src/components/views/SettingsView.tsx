@@ -428,7 +428,7 @@ export function SettingsView({
 
   return (
     <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden bg-background">
-      {/* 1. TOP BAR: Back to Home + Breadcrumb + Search settings option */}
+      {/* 1. TOP BAR: Back to Home + Breadcrumb */}
       <header className="h-13 sm:h-14 px-4 sm:px-6 border-b border-border bg-card shrink-0 flex items-center justify-between gap-4 z-10">
         <div className="flex items-center gap-3">
           <button
@@ -442,28 +442,6 @@ export function SettingsView({
           <div className="h-4 w-px bg-border hidden sm:block" />
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider hidden sm:inline">Settings</span>
         </div>
-
-        {/* Search settings input */}
-        <div className="relative w-full max-w-xs sm:w-72">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search settings (e.g. tax, logo, theme)..."
-            className="w-full h-8.5 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
-              title="Clear search"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </div>
       </header>
 
       {/* 2. MAIN TWO-COLUMN SPLIT CONTAINER: Fixed full height, separate scroll containers for left & right */}
@@ -473,6 +451,41 @@ export function SettingsView({
           aria-label="Settings navigation"
           className="w-full lg:w-64 xl:w-72 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden"
         >
+          {/* Search box integrated directly in settings left panel */}
+          <div className="p-3 border-b border-border/80 shrink-0 bg-card">
+            <div className="relative w-full">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search settings..."
+                className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
+                  title="Clear search"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+            {searchQuery && (
+              <div className="mt-1.5 px-0.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>{totalMatches} {totalMatches === 1 ? 'match' : 'matches'}</span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-primary hover:underline cursor-pointer text-[11px]"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
           <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 select-none">
             {filteredGroups.length === 0 ? (
               <div className="p-4 text-center space-y-2">
