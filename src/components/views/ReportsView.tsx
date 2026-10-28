@@ -692,10 +692,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 <button
                   type="button"
                   onClick={() => applyPreset('ALL')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === 'ALL'
-                      ? 'bg-white dark:bg-card text-foreground shadow-xs'
-                      : 'text-slate-600 dark:text-muted-foreground'
+                      ? 'pill-active-theme shadow-xs font-bold'
+                      : 'text-slate-600 dark:text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   All Time
@@ -703,10 +703,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 <button
                   type="button"
                   onClick={() => applyPreset('THIS_MONTH')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === 'THIS_MONTH'
-                      ? 'bg-white dark:bg-card text-foreground shadow-xs'
-                      : 'text-slate-600 dark:text-muted-foreground'
+                      ? 'pill-active-theme shadow-xs font-bold'
+                      : 'text-slate-600 dark:text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   This Month
@@ -714,10 +714,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 <button
                   type="button"
                   onClick={() => applyPreset('LAST_30')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === 'LAST_30'
-                      ? 'bg-white dark:bg-card text-foreground shadow-xs'
-                      : 'text-slate-600 dark:text-muted-foreground'
+                      ? 'pill-active-theme shadow-xs font-bold'
+                      : 'text-slate-600 dark:text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Last 30 Days
@@ -725,10 +725,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 <button
                   type="button"
                   onClick={() => applyPreset('CUSTOM')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === 'CUSTOM'
-                      ? 'bg-white dark:bg-card text-foreground shadow-xs'
-                      : 'text-slate-600 dark:text-muted-foreground'
+                      ? 'pill-active-theme shadow-xs font-bold'
+                      : 'text-slate-600 dark:text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Custom

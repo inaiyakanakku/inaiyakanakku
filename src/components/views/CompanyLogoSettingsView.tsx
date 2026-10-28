@@ -962,9 +962,9 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
               <button
                 type="button"
                 onClick={() => setPreviewContext('invoice')}
-                className={`py-1.5 text-xs rounded-lg font-medium transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                className={`py-1.5 text-xs rounded-lg font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
                   previewContext === 'invoice'
-                    ? 'bg-card text-foreground font-semibold shadow-2xs'
+                    ? 'pill-active-theme shadow-xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
@@ -973,9 +973,9 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
               <button
                 type="button"
                 onClick={() => setPreviewContext('header')}
-                className={`py-1.5 text-xs rounded-lg font-medium transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                className={`py-1.5 text-xs rounded-lg font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
                   previewContext === 'header'
-                    ? 'bg-card text-foreground font-semibold shadow-2xs'
+                    ? 'pill-active-theme shadow-xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
@@ -984,9 +984,9 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
               <button
                 type="button"
                 onClick={() => setPreviewContext('thermal')}
-                className={`py-1.5 text-xs rounded-lg font-medium transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                className={`py-1.5 text-xs rounded-lg font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
                   previewContext === 'thermal'
-                    ? 'bg-card text-foreground font-semibold shadow-2xs'
+                    ? 'pill-active-theme shadow-xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
@@ -995,9 +995,9 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
               <button
                 type="button"
                 onClick={() => setPreviewContext('avatar')}
-                className={`py-1.5 text-xs rounded-lg font-medium transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                className={`py-1.5 text-xs rounded-lg font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 ${
                   previewContext === 'avatar'
-                    ? 'bg-card text-foreground font-semibold shadow-2xs'
+                    ? 'pill-active-theme shadow-xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >

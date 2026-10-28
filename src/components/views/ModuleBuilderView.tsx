@@ -1306,10 +1306,10 @@ export function ModuleBuilderView({
                 <button
                   key={t}
                   onClick={() => setModuleTypeFilter(t)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                     moduleTypeFilter === t
-                      ? 'bg-card text-foreground shadow-2xs'
-                      : 'text-muted-foreground hover:text-foreground'
+                      ? 'pill-active-theme shadow-xs font-bold'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                   }`}
                 >
                   {t === 'ALL' ? 'All Modules' : t === 'SYSTEM' ? 'System Modules' : 'Custom Modules'}
@@ -1323,10 +1323,10 @@ export function ModuleBuilderView({
                 <button
                   key={mode}
                   onClick={() => setStatusFilter(mode)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                     statusFilter === mode
-                      ? 'bg-card text-foreground shadow-2xs'
-                      : 'text-muted-foreground hover:text-foreground'
+                      ? 'pill-active-theme shadow-xs font-bold'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                   }`}
                 >
                   {mode === 'ALL' ? 'All Status' : mode === 'ACTIVE' ? 'Active' : 'Inactive'}
@@ -1638,8 +1638,8 @@ export function ModuleBuilderView({
                 onClick={() => handleSelectViewTab(tab.id as ModuleViewMode)}
                 className={`relative px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-gradient-to-r from-primary/18 via-primary/8 to-transparent text-primary border-b-2 border-primary shadow-2xs'
-                    : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/10 hover:to-transparent'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
                 }`}
               >
                 <span>{tab.label}</span>
@@ -1883,10 +1883,10 @@ export function ModuleBuilderView({
                                 key={colVal}
                                 type="button"
                                 onClick={() => handleSetSectionColumns(sec.id, colVal)}
-                                className={`px-2 py-0.5 rounded font-semibold transition-all cursor-pointer ${
+                                className={`px-2.5 py-0.5 rounded font-semibold transition-all cursor-pointer ${
                                   sectionCols === colVal
-                                    ? 'bg-card text-foreground shadow-2xs font-bold'
-                                    : 'text-muted-foreground hover:text-foreground'
+                                    ? 'pill-active-theme shadow-xs font-bold'
+                                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                                 }`}
                                 title={`${colVal} Field${colVal > 1 ? 's' : ''} per row layout`}
                               >
@@ -2119,10 +2119,10 @@ export function ModuleBuilderView({
                           key={colVal}
                           type="button"
                           onClick={() => setQuickCreateColumns(colVal)}
-                          className={`px-2 py-0.5 rounded font-semibold transition-all cursor-pointer ${
+                          className={`px-2.5 py-0.5 rounded font-semibold transition-all cursor-pointer ${
                             quickCreateColumns === colVal
-                              ? 'bg-card text-foreground shadow-2xs font-bold'
-                              : 'text-muted-foreground hover:text-foreground'
+                              ? 'pill-active-theme shadow-xs font-bold'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                           }`}
                         >
                           {colVal} Col
@@ -2260,10 +2260,10 @@ export function ModuleBuilderView({
                               key={cVal}
                               type="button"
                               onClick={() => handleSetSectionColumns(sec.id, cVal)}
-                              className={`px-2 py-0.5 rounded font-semibold transition-all cursor-pointer ${
+                              className={`px-2.5 py-0.5 rounded font-semibold transition-all cursor-pointer ${
                                 secCols === cVal
-                                  ? 'bg-card text-foreground shadow-2xs font-bold'
-                                  : 'text-muted-foreground hover:text-foreground'
+                                  ? 'pill-active-theme shadow-xs font-bold'
+                                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                               }`}
                             >
                               {cVal} Col

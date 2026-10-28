@@ -269,10 +269,10 @@ export function OverviewDashboardView({
                   <button
                     type="button"
                     onClick={() => setChartType('bars')}
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all ${
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
                       chartType === 'bars'
-                        ? 'bg-card text-foreground shadow-2xs'
-                        : 'text-muted-foreground'
+                        ? 'pill-active-theme shadow-xs font-bold'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     Bars
@@ -280,10 +280,10 @@ export function OverviewDashboardView({
                   <button
                     type="button"
                     onClick={() => setChartType('trend')}
-                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all ${
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
                       chartType === 'trend'
-                        ? 'bg-card text-foreground shadow-2xs'
-                        : 'text-muted-foreground'
+                        ? 'pill-active-theme shadow-xs font-bold'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     Trend

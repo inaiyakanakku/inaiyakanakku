@@ -98,4 +98,27 @@ describe('Module Theme Uniformity Registry', () => {
     expect(hoverCurved).toBeDefined();
     expect(hoverCurved?.name).toBe('Theme Gradient Bar with Curved edge bar');
   });
+
+  it('verifies selected option highlights across filter and segmented pills use unified theme class', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    const filesToCheck = [
+      'src/components/views/ModuleBuilderView.tsx',
+      'src/components/views/TemplateBuilderView.tsx',
+      'src/components/views/OverviewDashboardView.tsx',
+      'src/components/views/ReportsView.tsx',
+      'src/components/views/CompanyLogoSettingsView.tsx',
+    ];
+
+    for (const relPath of filesToCheck) {
+      const fullPath = path.resolve(process.cwd(), relPath);
+      const content = fs.readFileSync(fullPath, 'utf8');
+      expect(
+        content.includes('pill-active-theme'),
+        `Expected ${relPath} to use unified pill-active-theme class for selected option highlights`
+      ).toBe(true);
+    }
+  });
 });
+
