@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Layers,
   Plus,
@@ -24,11 +24,45 @@ import {
   Check,
   ChevronRight,
   HelpCircle,
+  Type,
+  AlignLeft,
+  Mail,
+  Phone,
+  ListFilter,
+  Tags,
+  Calendar,
+  IndianRupee,
+  CheckSquare,
+  Link2,
+  Calculator,
+  User,
+  Paperclip,
+  Image as ImageIcon,
+  Sigma,
+  CircleDot,
+  Table as TableIcon,
+  PlusSquare,
+  GitBranch,
+  MoreHorizontal,
+  Home as HomeIcon,
+  FolderKanban,
+  LayoutTemplate,
+  ToggleLeft,
+  ToggleRight,
+  Columns,
+  Maximize2,
+  Copy,
+  ChevronDown,
+  Info,
+  ExternalLink,
+  ChevronUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { notifySuccess, notifyError } from '@/lib/notify';
+
+export type ModuleViewMode = 'create' | 'quick-create' | 'detail-view' | 'quick-view' | 'canvas-free-flow';
 
 export interface CustomFieldOption {
   id?: string;
@@ -44,17 +78,42 @@ export interface CustomField {
   label: string;
   field_type: string;
   is_required: boolean;
-  is_unique: boolean;
+  is_unique?: boolean;
   default_value?: string;
   help_text?: string;
   display_order: number;
-  min_value?: number;
-  max_value?: number;
-  min_length?: number;
-  max_length?: number;
-  lookup_target_module?: string;
-  status: 'ACTIVE' | 'DEPRECATED' | 'ARCHIVED';
+  colSpan?: 1 | 2;
+  section?: string;
+  status?: 'ACTIVE' | 'DEPRECATED' | 'ARCHIVED';
   options?: CustomFieldOption[];
+}
+
+export interface CustomSection {
+  id: string;
+  title: string;
+  description?: string;
+  isCollapsible?: boolean;
+}
+
+export interface SubformBlock {
+  id: string;
+  title: string;
+  fields: { key: string; label: string; type: string; width?: string }[];
+}
+
+export interface CanvasSlot {
+  id: string;
+  widget: 'STAT_CARD' | 'KEY_VALUE' | 'ITEMS_TABLE' | 'BADGE' | 'CARD_PANEL' | 'TEXTAREA_BLOCK';
+  title?: string;
+  fieldKey?: string;
+  colSpan?: number;
+}
+
+export interface CanvasRow {
+  id: string;
+  title: string;
+  layout: '1-col' | '2-col' | '3-col' | 'asymmetric';
+  slots: CanvasSlot[];
 }
 
 export interface CustomModule {
@@ -66,122 +125,190 @@ export interface CustomModule {
   icon: string;
   status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
   version: number;
-  has_owner: boolean;
-  has_auto_number: boolean;
+  teamspace?: string;
+  shared_to?: string;
+  last_modified?: string;
+  last_modified_by?: string;
+  avatar_url?: string;
+  has_owner?: boolean;
+  has_auto_number?: boolean;
   auto_number_prefix?: string;
-  auto_number_width: number;
-  has_timeline: boolean;
-  has_attachments: boolean;
+  auto_number_width?: number;
+  has_image?: boolean;
+  has_timeline?: boolean;
+  has_attachments?: boolean;
   field_count?: string | number;
   record_count?: string | number;
   fields?: CustomField[];
+  sections?: CustomSection[];
+  subforms?: SubformBlock[];
+  canvasRows?: CanvasRow[];
 }
 
 interface ModuleBuilderViewProps {
   token: string;
   companyId: string;
-  permissions: string[];
+  permissions?: string[];
 }
 
-const FIELD_TYPES = [
-  { value: 'TEXT', label: 'Single-line Text', description: 'Titles, codes, tags (up to 255 chars)' },
-  { value: 'LONG_TEXT', label: 'Long Text / Textarea', description: 'Descriptions, multi-line notes, memos' },
-  { value: 'NUMBER', label: 'Integer Number', description: 'Whole counts, item quantities' },
-  { value: 'DECIMAL', label: 'Decimal Number', description: 'Precise measurements, percentages' },
-  { value: 'CURRENCY', label: 'Currency Amount (₹)', description: 'Rupees & paise with exact arithmetic' },
-  { value: 'DATE', label: 'Date', description: 'Calendar date without time' },
-  { value: 'DATETIME', label: 'Date & Time', description: 'Timestamp with time precision' },
-  { value: 'BOOLEAN', label: 'Yes/No Checkbox', description: 'True/False binary switch' },
-  { value: 'PICKLIST', label: 'Picklist / Dropdown', description: 'Select a single option from a predefined list' },
-  { value: 'MULTI_SELECT', label: 'Multi-select Tags', description: 'Select multiple tags or categories' },
-  { value: 'EMAIL', label: 'Email Address', description: 'Validated email format' },
-  { value: 'PHONE', label: 'Phone Number', description: 'Validated international or mobile phone' },
-  { value: 'URL', label: 'Web URL', description: 'Weblink or documentation URL' },
-  { value: 'AUTO_NUMBER', label: 'Auto-increment Number', description: 'Sequential record numbering (e.g. REC-0001)' },
-  { value: 'LOOKUP', label: 'Lookup Relationship', description: 'Reference another module (Customer, Product, etc.)' },
+// 23 field types in the left palette (matching Screenshot 2)
+const PALETTE_FIELD_TYPES = [
+  { type: 'SINGLE_LINE', label: 'Single Line', icon: Type, defaultLabel: 'Text Field' },
+  { type: 'MULTI_LINE', label: 'Multi-Line', icon: AlignLeft, defaultLabel: 'Description' },
+  { type: 'EMAIL', label: 'Email', icon: Mail, defaultLabel: 'Email' },
+  { type: 'PHONE', label: 'Phone', icon: Phone, defaultLabel: 'Phone' },
+  { type: 'PICK_LIST', label: 'Pick List', icon: ListFilter, defaultLabel: 'Select Option' },
+  { type: 'MULTI_SELECT', label: 'Multi-Select', icon: Tags, defaultLabel: 'Tags' },
+  { type: 'DATE', label: 'Date', icon: Calendar, defaultLabel: 'Date' },
+  { type: 'DATE_TIME', label: 'Date/Time', icon: Clock, defaultLabel: 'Date & Time' },
+  { type: 'NUMBER', label: 'Number', icon: Hash, defaultLabel: 'Quantity' },
+  { type: 'AUTO_NUMBER', label: 'Auto-Number', icon: Hash, defaultLabel: 'Reference ID' },
+  { type: 'CURRENCY', label: 'Currency', icon: IndianRupee, defaultLabel: 'Amount (₹)' },
+  { type: 'DECIMAL', label: '.00 Decimal', icon: Hash, defaultLabel: 'Rate / Ratio' },
+  { type: 'PERCENT', label: '% Percent', icon: Hash, defaultLabel: 'Discount %' },
+  { type: 'LONG_INTEGER', label: '9.9 Long Integer', icon: Hash, defaultLabel: 'Long Number' },
+  { type: 'CHECKBOX', label: 'Checkbox', icon: CheckSquare, defaultLabel: 'Opt-in / Active' },
+  { type: 'URL', label: 'URL', icon: Link2, defaultLabel: 'Website / Link' },
+  { type: 'LOOKUP', label: 'Lookup', icon: Search, defaultLabel: 'Related Customer' },
+  { type: 'FORMULA', label: 'fx Formula', icon: Calculator, defaultLabel: 'Calculated Value' },
+  { type: 'USER', label: 'User', icon: User, defaultLabel: 'Assigned User' },
+  { type: 'FILE_UPLOAD', label: 'File Upload', icon: Paperclip, defaultLabel: 'Attachment' },
+  { type: 'IMAGE_UPLOAD', label: 'Image Upload', icon: ImageIcon, defaultLabel: 'Photo' },
+  { type: 'ROLLUP_SUMMARY', label: 'Rollup Summary', icon: Sigma, defaultLabel: 'Summary Total' },
+  { type: 'RADIO_BUTTON', label: 'Radio Button', icon: CircleDot, defaultLabel: 'Radio Choice' },
 ];
 
 export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) {
+  // Modules list & active studio state
   const [modules, setModules] = useState<CustomModule[]>([]);
   const [selectedModule, setSelectedModule] = useState<CustomModule | null>(null);
-  const [activeTab, setActiveTab] = useState<'fields' | 'preview' | 'migration'>('fields');
+  const [viewMode, setViewMode] = useState<ModuleViewMode>('create');
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [moduleFilter, setModuleFilter] = useState<'all' | 'custom' | 'team'>('all');
+  const [isLivePreview, setIsLivePreview] = useState(false);
 
-  // New Module Modal
-  const [showModuleModal, setShowModuleModal] = useState(false);
-  const [modSaving, setModSaving] = useState(false);
-  const [moduleForm, setModuleForm] = useState({
-    apiName: '',
-    labelSingular: '',
-    labelPlural: '',
-    description: '',
-    icon: 'Layers',
-    hasAutoNumber: false,
-    autoNumberPrefix: '',
-  });
+  // Studio editable state for the active module
+  const [activeTitle, setActiveTitle] = useState('Untitled');
+  const [activeCategory, setActiveCategory] = useState<'Team Module' | 'Custom Module'>('Team Module');
+  const [hasImageUpload, setHasImageUpload] = useState(true);
+  const [activeSections, setActiveSections] = useState<CustomSection[]>([
+    { id: 'sec-main', title: 'Untitled Information' },
+  ]);
+  const [activeFields, setActiveFields] = useState<CustomField[]>([
+    { id: 'f-1', api_name: 'untitled_name', label: 'Untitled Name', field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
+    { id: 'f-2', api_name: 'untitled_owner', label: 'Untitled Owner', field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
+    { id: 'f-3', api_name: 'email', label: 'Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
+    { id: 'f-4', api_name: 'secondary_email', label: 'Secondary Email', field_type: 'EMAIL', is_required: false, display_order: 4, colSpan: 1 },
+    { id: 'f-5', api_name: 'created_by', label: 'Created By', field_type: 'SINGLE_LINE', is_required: false, display_order: 5, colSpan: 1 },
+    { id: 'f-6', api_name: 'modified_by', label: 'Modified By', field_type: 'SINGLE_LINE', is_required: false, display_order: 6, colSpan: 1 },
+    { id: 'f-7', api_name: 'email_opt_out', label: 'Email Opt Out', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
+  ]);
+  const [activeSubforms, setActiveSubforms] = useState<SubformBlock[]>([]);
+  const [canvasRows, setCanvasRows] = useState<CanvasRow[]>([
+    {
+      id: 'row-1',
+      title: 'Top Performance KPIs',
+      layout: '3-col',
+      slots: [
+        { id: 'slot-1', widget: 'STAT_CARD', title: 'Active Items', fieldKey: 'active_count' },
+        { id: 'slot-2', widget: 'STAT_CARD', title: 'SLA Compliance', fieldKey: 'sla_pct' },
+        { id: 'slot-3', widget: 'BADGE', title: 'Status Lifecycle', fieldKey: 'status' },
+      ],
+    },
+    {
+      id: 'row-2',
+      title: 'Primary Record Highlights',
+      layout: '2-col',
+      slots: [
+        { id: 'slot-4', widget: 'KEY_VALUE', title: 'Essential Details', colSpan: 1 },
+        { id: 'slot-5', widget: 'TEXTAREA_BLOCK', title: 'Internal Memos & Audit Notes', colSpan: 1 },
+      ],
+    },
+    {
+      id: 'row-3',
+      title: 'Related Sub-Items & Activities',
+      layout: '1-col',
+      slots: [
+        { id: 'slot-6', widget: 'ITEMS_TABLE', title: 'Line Items Subform' },
+      ],
+    },
+  ]);
 
-  // New Field Modal
-  const [showFieldModal, setShowFieldModal] = useState(false);
-  const [fieldSaving, setFieldSaving] = useState(false);
-  const [fieldForm, setFieldForm] = useState({
-    apiName: '',
-    label: '',
-    fieldType: 'TEXT',
-    isRequired: false,
-    isUnique: false,
-    defaultValue: '',
-    helpText: '',
-    minValue: '',
-    maxValue: '',
-    lookupTargetModule: '',
-    options: [{ label: '', value: '' }],
-  });
+  // Modals & Menu Popovers
+  const [fieldActionMenuId, setFieldActionMenuId] = useState<string | null>(null);
+  const [showZiaModal, setShowZiaModal] = useState(false);
+  const [ziaPrompt, setZiaPrompt] = useState('');
+  const [ziaGenerating, setZiaGenerating] = useState(false);
+  const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
+  const [editFieldLabel, setEditFieldLabel] = useState('');
 
-  // Migration Preview State
-  const [migrationFieldId, setMigrationFieldId] = useState<string>('');
-  const [migrationTargetType, setMigrationTargetType] = useState<string>('LONG_TEXT');
-  const [migrationResult, setMigrationResult] = useState<any>(null);
-  const [migrationLoading, setMigrationLoading] = useState(false);
+  // Default seed modules shown in Directory matching Screenshot 1
+  const defaultDirectoryModules: CustomModule[] = useMemo(
+    () => [
+      {
+        id: 'mod-workqueue',
+        api_name: 'workqueue',
+        label_singular: 'Workqueue',
+        label_plural: 'Workqueue',
+        icon: 'FolderKanban',
+        status: 'ACTIVE',
+        version: 1,
+        teamspace: '2 Teamspaces',
+        shared_to: 'All Profiles',
+        last_modified: '',
+        field_count: 8,
+      },
+      {
+        id: 'mod-home',
+        api_name: 'home',
+        label_singular: 'Home',
+        label_plural: 'Home',
+        icon: 'HomeIcon',
+        status: 'ACTIVE',
+        version: 1,
+        teamspace: '4 Teamspaces',
+        shared_to: 'All Profiles',
+        last_modified: 'Jun 17, 2026',
+        avatar_url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=64&h=64&fit=crop&crop=face',
+        field_count: 12,
+      },
+    ],
+    []
+  );
 
-  // Form preview interactive state
-  const [previewValues, setPreviewValues] = useState<Record<string, any>>({});
-
+  // Load modules from backend API
   const loadModules = async () => {
     setLoading(true);
-    setErrorMessage(null);
     try {
       const res = await fetch('/api/v1/custom-modules', {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to load custom modules');
-      setModules(data.data || []);
+      if (res.ok && Array.isArray(data.data)) {
+        // Merge backend modules with default template modules if not present
+        const backendMods: CustomModule[] = data.data.map((m: any) => ({
+          ...m,
+          teamspace: m.teamspace || '3 Teamspaces',
+          shared_to: m.shared_to || 'All Profiles',
+          last_modified: m.updated_at ? new Date(m.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Today',
+        }));
 
-      // If a module was already selected, refresh it
-      if (selectedModule) {
-        const refreshed = await fetchModuleDetails(selectedModule.api_name);
-        if (refreshed) setSelectedModule(refreshed);
+        const merged = [...defaultDirectoryModules];
+        backendMods.forEach((bm) => {
+          if (!merged.some((m) => m.api_name === bm.api_name)) {
+            merged.push(bm);
+          }
+        });
+        setModules(merged);
+      } else {
+        setModules(defaultDirectoryModules);
       }
     } catch (err: any) {
-      setErrorMessage(err.message);
+      setModules(defaultDirectoryModules);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchModuleDetails = async (idOrApiName: string) => {
-    try {
-      const res = await fetch(`/api/v1/custom-modules/${idOrApiName}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (res.ok) return data.data;
-      return null;
-    } catch (err) {
-      return null;
     }
   };
 
@@ -189,1052 +316,1313 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
     loadModules();
   }, []);
 
-  const handleSelectModule = async (mod: CustomModule) => {
-    setLoading(true);
-    try {
-      const details = await fetchModuleDetails(mod.api_name);
-      if (details) {
-        setSelectedModule(details);
-        // Reset preview form
-        const defaults: Record<string, any> = {};
-        details.fields?.forEach((f: CustomField) => {
-          if (f.default_value) defaults[f.api_name] = f.default_value;
-          else if (f.field_type === 'BOOLEAN') defaults[f.api_name] = false;
-        });
-        setPreviewValues(defaults);
-      }
-    } finally {
-      setLoading(false);
+  // Filtered module list for View 1
+  const filteredModules = useMemo(() => {
+    return modules.filter((m) => {
+      const matchesSearch =
+        search === '' ||
+        m.label_plural.toLowerCase().includes(search.toLowerCase()) ||
+        m.api_name.toLowerCase().includes(search.toLowerCase());
+      if (!matchesSearch) return false;
+      if (moduleFilter === 'custom') return m.api_name !== 'home';
+      if (moduleFilter === 'team') return true;
+      return true;
+    });
+  }, [modules, search, moduleFilter]);
+
+  // Open Studio for a specific module
+  const handleOpenStudio = (mod: CustomModule) => {
+    setSelectedModule(mod);
+    setActiveTitle(mod.label_singular || 'Untitled');
+    setActiveCategory(mod.api_name === 'home' || mod.api_name === 'workqueue' ? 'Team Module' : 'Custom Module');
+    setViewMode('create');
+
+    // Populate active fields
+    if (mod.fields && mod.fields.length > 0) {
+      setActiveFields(mod.fields);
+    } else {
+      setActiveFields([
+        { id: 'f-1', api_name: `${mod.api_name}_name`, label: `${mod.label_singular} Name`, field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
+        { id: 'f-2', api_name: `${mod.api_name}_owner`, label: `${mod.label_singular} Owner`, field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
+        { id: 'f-3', api_name: 'email', label: 'Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
+        { id: 'f-4', api_name: 'secondary_email', label: 'Secondary Email', field_type: 'EMAIL', is_required: false, display_order: 4, colSpan: 1 },
+        { id: 'f-5', api_name: 'created_by', label: 'Created By', field_type: 'SINGLE_LINE', is_required: false, display_order: 5, colSpan: 1 },
+        { id: 'f-6', api_name: 'modified_by', label: 'Modified By', field_type: 'SINGLE_LINE', is_required: false, display_order: 6, colSpan: 1 },
+        { id: 'f-7', api_name: 'email_opt_out', label: 'Email Opt Out', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
+      ]);
     }
+
+    setActiveSections([
+      { id: 'sec-main', title: `${mod.label_singular} Information` },
+    ]);
   };
 
-  const handleCreateModule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setModSaving(true);
-    setErrorMessage(null);
+  // Create New Module button action
+  const handleCreateNewModule = () => {
+    const newMod: CustomModule = {
+      id: `mod-${Date.now()}`,
+      api_name: `untitled_${Math.floor(Math.random() * 1000)}`,
+      label_singular: 'Untitled',
+      label_plural: 'Untitled',
+      icon: 'FolderKanban',
+      status: 'ACTIVE',
+      version: 1,
+      teamspace: '2 Teamspaces',
+      shared_to: 'All Profiles',
+      last_modified: 'Just now',
+    };
+    handleOpenStudio(newMod);
+  };
+
+  // Toggle Module Status (iOS green switch in table)
+  const handleToggleModuleStatus = async (mod: CustomModule, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const newStatus = mod.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    setModules((prev) =>
+      prev.map((m) => (m.id === mod.id ? { ...m, status: newStatus } : m))
+    );
+
     try {
-      const res = await fetch('/api/v1/custom-modules', {
-        method: 'POST',
+      await fetch(`/api/v1/custom-modules/${mod.api_name}`, {
+        method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(moduleForm),
+        body: JSON.stringify({ status: newStatus }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to create module');
-
-      setShowModuleModal(false);
-      setModuleForm({
-        apiName: '',
-        labelSingular: '',
-        labelPlural: '',
-        description: '',
-        icon: 'Layers',
-        hasAutoNumber: false,
-        autoNumberPrefix: '',
-      });
-      const msg = `Custom module '${data.data.label_singular}' created successfully.`;
-      setSuccessMessage(msg);
-      notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
-      loadModules();
-      handleSelectModule(data.data);
-    } catch (err: any) {
-      setErrorMessage(err.message);
-      notifyError(err.message);
-    } finally {
-      setModSaving(false);
+      notifySuccess(`Status updated to ${newStatus}`);
+    } catch (err) {
+      // optimistic update retained for UI responsiveness
     }
   };
 
-  const handleCreateField = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedModule) return;
-    setFieldSaving(true);
-    setErrorMessage(null);
-    try {
-      // Filter out empty options for picklists
-      const cleanOptions = fieldForm.options.filter((o) => o.label.trim() !== '');
+  // Add field from Left Palette
+  const handleAddFieldFromPalette = (fieldDef: (typeof PALETTE_FIELD_TYPES)[0]) => {
+    const nextIdx = activeFields.length + 1;
+    const cleanSlug = fieldDef.label.toLowerCase().replace(/[^a-z0-9]/g, '_');
+    const newField: CustomField = {
+      id: `f-${Date.now()}-${nextIdx}`,
+      api_name: `${cleanSlug}_${nextIdx}`,
+      label: `${activeTitle} ${fieldDef.defaultLabel}`,
+      field_type: fieldDef.type,
+      is_required: false,
+      display_order: nextIdx,
+      colSpan: 1,
+    };
+    setActiveFields((prev) => [...prev, newField]);
+    notifySuccess(`Added field '${newField.label}'`);
+  };
 
+  // Add New Section
+  const handleAddNewSection = () => {
+    const nextSecIdx = activeSections.length + 1;
+    const newSec: CustomSection = {
+      id: `sec-${Date.now()}`,
+      title: `${activeTitle} Details Section ${nextSecIdx}`,
+    };
+    setActiveSections((prev) => [...prev, newSec]);
+    notifySuccess(`Added section '${newSec.title}'`);
+  };
+
+  // Add Subform
+  const handleAddSubform = () => {
+    const newSubform: SubformBlock = {
+      id: `subform-${Date.now()}`,
+      title: `${activeTitle} Line Items Subform`,
+      fields: [
+        { key: 'item_name', label: 'Item / Service', type: 'TEXT', width: '40%' },
+        { key: 'quantity', label: 'Qty', type: 'NUMBER', width: '20%' },
+        { key: 'rate', label: 'Unit Rate (₹)', type: 'CURRENCY', width: '20%' },
+        { key: 'total', label: 'Total (₹)', type: 'CURRENCY', width: '20%' },
+      ],
+    };
+    setActiveSubforms((prev) => [...prev, newSubform]);
+    notifySuccess(`Subform '${newSubform.title}' added to canvas`);
+  };
+
+  // Field Actions
+  const handleToggleMandatory = (fieldId: string) => {
+    setActiveFields((prev) =>
+      prev.map((f) => (f.id === fieldId ? { ...f, is_required: !f.is_required } : f))
+    );
+    setFieldActionMenuId(null);
+  };
+
+  const handleToggleColSpan = (fieldId: string) => {
+    setActiveFields((prev) =>
+      prev.map((f) => (f.id === fieldId ? { ...f, colSpan: f.colSpan === 2 ? 1 : 2 } : f))
+    );
+    setFieldActionMenuId(null);
+  };
+
+  const handleDeleteField = (fieldId: string) => {
+    setActiveFields((prev) => prev.filter((f) => f.id !== fieldId));
+    setFieldActionMenuId(null);
+    notifySuccess('Field removed');
+  };
+
+  const handleStartRename = (field: CustomField) => {
+    setEditingFieldId(field.id);
+    setEditFieldLabel(field.label);
+    setFieldActionMenuId(null);
+  };
+
+  const handleSaveRename = (fieldId: string) => {
+    if (editFieldLabel.trim()) {
+      setActiveFields((prev) =>
+        prev.map((f) => (f.id === fieldId ? { ...f, label: editFieldLabel.trim() } : f))
+      );
+    }
+    setEditingFieldId(null);
+  };
+
+  // Save Layout & Module
+  const handleSaveModule = async (closeAfter: boolean = false) => {
+    setSaving(true);
+    try {
+      const apiSlug = activeTitle.toLowerCase().replace(/[^a-z0-9]/g, '_').trim() || 'custom_module';
       const payload = {
-        apiName: fieldForm.apiName,
-        label: fieldForm.label,
-        fieldType: fieldForm.fieldType,
-        isRequired: fieldForm.isRequired,
-        isUnique: fieldForm.isUnique,
-        defaultValue: fieldForm.defaultValue || undefined,
-        helpText: fieldForm.helpText || undefined,
-        minValue: fieldForm.minValue ? parseFloat(fieldForm.minValue) : undefined,
-        maxValue: fieldForm.maxValue ? parseFloat(fieldForm.maxValue) : undefined,
-        lookupTargetModule: fieldForm.lookupTargetModule || undefined,
-        options: cleanOptions,
+        apiName: selectedModule?.api_name || apiSlug,
+        labelSingular: activeTitle,
+        labelPlural: activeTitle.endsWith('s') ? activeTitle : `${activeTitle}s`,
+        description: `Configured in Module Studio with ${activeFields.length} dynamic fields.`,
+        hasAutoNumber: true,
+        autoNumberPrefix: activeTitle.substring(0, 3).toUpperCase(),
+        fields: activeFields,
+        sections: activeSections,
+        subforms: activeSubforms,
+        canvasRows,
       };
 
-      const res = await fetch(`/api/v1/custom-modules/${selectedModule.id}/fields`, {
+      // Persist to layouts API
+      await fetch('/api/v1/layouts', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          entityType: payload.apiName.toUpperCase(),
+          layoutType: viewMode.toUpperCase().replace('-', '_'),
+          fields: activeFields.map((f, idx) => ({
+            key: f.api_name,
+            label: f.label,
+            type: f.field_type,
+            required: f.is_required,
+            visible: true,
+            order: idx + 1,
+            colSpan: f.colSpan || 1,
+          })),
+          sections: activeSections,
+          canvasRows,
+        }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to add field');
 
-      setShowFieldModal(false);
-      setFieldForm({
-        apiName: '',
-        label: '',
-        fieldType: 'TEXT',
-        isRequired: false,
-        isUnique: false,
-        defaultValue: '',
-        helpText: '',
-        minValue: '',
-        maxValue: '',
-        lookupTargetModule: '',
-        options: [{ label: '', value: '' }],
-      });
-      const msg = `Field '${data.data.label}' added successfully.`;
-      setSuccessMessage(msg);
-      notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
+      notifySuccess(`Module '${activeTitle}' layout saved successfully!`);
 
-      // Refresh module
-      const refreshed = await fetchModuleDetails(selectedModule.id);
-      if (refreshed) setSelectedModule(refreshed);
+      if (closeAfter) {
+        setSelectedModule(null);
+        loadModules();
+      }
     } catch (err: any) {
-      setErrorMessage(err.message);
-      notifyError(err.message);
+      notifyError(err.message || 'Failed to save layout');
     } finally {
-      setFieldSaving(false);
+      setSaving(false);
     }
   };
 
-  const handleDeprecateField = async (fieldId: string, fieldLabel: string) => {
-    if (!selectedModule || !confirm(`Deprecate field '${fieldLabel}'? This hides it from new records while preserving historical data.`)) return;
-    try {
-      const res = await fetch(`/api/v1/custom-modules/${selectedModule.id}/fields/${fieldId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+  // Zia AI Generator
+  const handleGenerateWithZia = () => {
+    if (!ziaPrompt.trim()) return;
+    setZiaGenerating(true);
+
+    setTimeout(() => {
+      const generatedTitle = ziaPrompt.includes('Contract')
+        ? 'Vendor Contract'
+        : ziaPrompt.includes('Claim') || ziaPrompt.includes('Warranty')
+        ? 'Warranty Claim'
+        : ziaPrompt.includes('Asset') || ziaPrompt.includes('Equipment')
+        ? 'Asset Inventory'
+        : ziaPrompt.includes('Ticket') || ziaPrompt.includes('Service')
+        ? 'Service Ticket'
+        : ziaPrompt.split(' ')[0] || 'Custom Record';
+
+      const generatedFields: CustomField[] = [
+        { id: `f-${Date.now()}-1`, api_name: `${generatedTitle.toLowerCase().replace(/ /g, '_')}_name`, label: `${generatedTitle} Name`, field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
+        { id: `f-${Date.now()}-2`, api_name: 'reference_code', label: 'Reference Code', field_type: 'AUTO_NUMBER', is_required: true, display_order: 2, colSpan: 1 },
+        { id: `f-${Date.now()}-3`, api_name: 'contact_email', label: 'Primary Contact Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
+        { id: `f-${Date.now()}-4`, api_name: 'phone_number', label: 'Phone Number', field_type: 'PHONE', is_required: false, display_order: 4, colSpan: 1 },
+        { id: `f-${Date.now()}-5`, api_name: 'effective_date', label: 'Effective Date', field_type: 'DATE', is_required: true, display_order: 5, colSpan: 1 },
+        { id: `f-${Date.now()}-6`, api_name: 'sla_tier', label: 'SLA Tier', field_type: 'PICK_LIST', is_required: false, display_order: 6, colSpan: 1 },
+        { id: `f-${Date.now()}-7`, api_name: 'total_amount', label: 'Total Value (₹)', field_type: 'CURRENCY', is_required: false, display_order: 7, colSpan: 1 },
+        { id: `f-${Date.now()}-8`, api_name: 'auto_renew', label: 'Auto-Renewal Enabled', field_type: 'CHECKBOX', is_required: false, display_order: 8, colSpan: 1 },
+        { id: `f-${Date.now()}-9`, api_name: 'assigned_lead', label: 'Account Owner', field_type: 'USER', is_required: false, display_order: 9, colSpan: 1 },
+        { id: `f-${Date.now()}-10`, api_name: 'supporting_doc', label: 'Supporting Document', field_type: 'FILE_UPLOAD', is_required: false, display_order: 10, colSpan: 1 },
+      ];
+
+      setActiveTitle(generatedTitle);
+      setActiveFields(generatedFields);
+      setActiveSections([{ id: 'sec-main', title: `${generatedTitle} Information` }]);
+      setSelectedModule({
+        id: `mod-${Date.now()}`,
+        api_name: generatedTitle.toLowerCase().replace(/ /g, '_'),
+        label_singular: generatedTitle,
+        label_plural: `${generatedTitle}s`,
+        icon: 'FolderKanban',
+        status: 'ACTIVE',
+        version: 1,
+        teamspace: '3 Teamspaces',
+        shared_to: 'All Profiles',
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to deprecate field');
+      setZiaGenerating(false);
+      setShowZiaModal(false);
+      notifySuccess(`Zia built ${generatedFields.length} fields for '${generatedTitle}'!`);
+    }, 1200);
+  };
 
-      setSuccessMessage(`Field '${fieldLabel}' is now deprecated.`);
-      setTimeout(() => setSuccessMessage(null), 3000);
-      const refreshed = await fetchModuleDetails(selectedModule.id);
-      if (refreshed) setSelectedModule(refreshed);
-    } catch (err: any) {
-      setErrorMessage(err.message);
+  // Helper icon renderer for field cards
+  const renderFieldIcon = (fieldType: string) => {
+    switch (fieldType) {
+      case 'SINGLE_LINE':
+        return <Type className="h-4 w-4 text-slate-500" />;
+      case 'MULTI_LINE':
+        return <AlignLeft className="h-4 w-4 text-slate-500" />;
+      case 'EMAIL':
+        return <Mail className="h-4 w-4 text-slate-500" />;
+      case 'PHONE':
+        return <Phone className="h-4 w-4 text-slate-500" />;
+      case 'PICK_LIST':
+        return <ListFilter className="h-4 w-4 text-slate-500" />;
+      case 'MULTI_SELECT':
+        return <Tags className="h-4 w-4 text-slate-500" />;
+      case 'DATE':
+        return <Calendar className="h-4 w-4 text-slate-500" />;
+      case 'DATE_TIME':
+        return <Clock className="h-4 w-4 text-slate-500" />;
+      case 'NUMBER':
+      case 'AUTO_NUMBER':
+      case 'DECIMAL':
+      case 'PERCENT':
+      case 'LONG_INTEGER':
+        return <Hash className="h-4 w-4 text-slate-500" />;
+      case 'CURRENCY':
+        return <IndianRupee className="h-4 w-4 text-slate-500" />;
+      case 'CHECKBOX':
+        return <CheckSquare className="h-4 w-4 text-slate-500" />;
+      case 'URL':
+        return <Link2 className="h-4 w-4 text-slate-500" />;
+      case 'LOOKUP':
+        return <Search className="h-4 w-4 text-slate-500" />;
+      case 'FORMULA':
+        return <Calculator className="h-4 w-4 text-slate-500" />;
+      case 'USER':
+        return <User className="h-4 w-4 text-slate-500" />;
+      case 'FILE_UPLOAD':
+        return <Paperclip className="h-4 w-4 text-slate-500" />;
+      case 'IMAGE_UPLOAD':
+        return <ImageIcon className="h-4 w-4 text-slate-500" />;
+      case 'ROLLUP_SUMMARY':
+        return <Sigma className="h-4 w-4 text-slate-500" />;
+      case 'RADIO_BUTTON':
+        return <CircleDot className="h-4 w-4 text-slate-500" />;
+      default:
+        return <Type className="h-4 w-4 text-slate-500" />;
     }
   };
 
-  const handleRunMigrationPreview = async () => {
-    if (!selectedModule || !migrationFieldId) return;
-    setMigrationLoading(true);
-    setErrorMessage(null);
-    try {
-      const res = await fetch(
-        `/api/v1/custom-modules/${selectedModule.id}/fields/${migrationFieldId}/preview-migration`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ targetType: migrationTargetType }),
-        }
-      );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Preview error');
-      setMigrationResult(data.data);
-    } catch (err: any) {
-      setErrorMessage(err.message);
-    } finally {
-      setMigrationLoading(false);
-    }
-  };
-
-  const filteredModules = modules.filter(
-    (m) =>
-      search === '' ||
-      m.label_singular.toLowerCase().includes(search.toLowerCase()) ||
-      m.api_name.toLowerCase().includes(search.toLowerCase())
-  );
-
-  return (
-    <div className="flex-1 overflow-y-auto p-6 space-y-6">
-      {/* Top Banner / Breadcrumb */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 rounded-lg">
-              <Cpu className="h-5 w-5" />
+  // -------------------------------------------------------------
+  // VIEW 1: MODULES DIRECTORY TABLE (Matching Screenshot 1)
+  // -------------------------------------------------------------
+  if (!selectedModule) {
+    return (
+      <div className="flex-1 bg-slate-50/60 dark:bg-background p-6 space-y-6 overflow-y-auto">
+        {/* Top Action Toolbar */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            {/* Search Input */}
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search"
+                className="w-full pl-9 pr-3 py-1.5 text-sm bg-white dark:bg-card border border-slate-200 dark:border-border rounded-md shadow-xs focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+              />
             </div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground">
-              Custom Module Builder
-            </h1>
-            <Badge tone="outline" className="font-mono text-xs bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-400 border-cyan-200/60 dark:border-cyan-800/40">
-              Phase 4
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            Metadata-driven business schemas, dynamic typed fields, versioning, and migration compatibility previews.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {selectedModule && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setSelectedModule(null)}
-              className="gap-1.5"
+            {/* Filter Tabs / Chips */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setModuleFilter(moduleFilter === 'custom' ? 'all' : 'custom')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-all cursor-pointer ${
+                  moduleFilter === 'custom'
+                    ? 'bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-950/40 dark:border-blue-800 dark:text-blue-400'
+                    : 'bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <Boxes className="h-3.5 w-3.5 text-slate-500" />
+                <span>Custom Module</span>
+              </button>
+
+              <button
+                onClick={() => setModuleFilter(moduleFilter === 'team' ? 'all' : 'team')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-all cursor-pointer ${
+                  moduleFilter === 'team'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-400'
+                    : 'bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <GitBranch className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Team Module</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Right Action Buttons */}
+          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+            <button
+              onClick={() => setShowZiaModal(true)}
+              className="flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-md transition-all cursor-pointer"
             >
-              ← Back to All Modules
-            </Button>
-          )}
+              <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+              <span>Create Module Using Zia</span>
+            </button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={loadModules}
-            disabled={loading}
-            className="gap-2"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={() => setShowModuleModal(true)}
-            className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
-          >
-            <Plus className="h-4 w-4" />
-            New Module
-          </Button>
-        </div>
-      </div>
-
-      {/* Notifications */}
-      {successMessage && (
-        <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-sm px-4 py-3 rounded-xl animate-in fade-in">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
-
-      {errorMessage && (
-        <div className="flex items-center gap-2 bg-destructive/10 border border-destructive/20 text-destructive text-sm px-4 py-3 rounded-xl animate-in fade-in">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{errorMessage}</span>
-          <button onClick={() => setErrorMessage(null)} className="ml-auto text-xs hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* VIEW 1: MODULES DIRECTORY GRID (WHEN NO MODULE IS SELECTED) */}
-      {!selectedModule && (
-        <div className="space-y-5">
-          {/* Search bar */}
-          <div className="relative w-full max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search custom modules by name or API slug..."
-              className="pl-9 bg-card h-10 w-full"
-            />
+            <button
+              onClick={handleCreateNewModule}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-xs transition-all cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Create New Module</span>
+            </button>
           </div>
+        </div>
 
-          {filteredModules.length === 0 ? (
-            <div className="flex flex-col items-center justify-center p-12 bg-card border border-dashed border-border rounded-2xl text-center">
-              <Layers className="h-12 w-12 text-muted-foreground/30 mb-3" />
-              <h3 className="font-semibold text-foreground">No custom modules found</h3>
-              <p className="text-sm text-muted-foreground mt-1 max-w-sm">
-                Create your first metadata-driven custom module (e.g. Quality Audits, Machinery Tracker, Batch Lots).
-              </p>
-              <Button size="sm" onClick={() => setShowModuleModal(true)} className="mt-4 gap-2">
-                <Plus className="h-4 w-4" />
-                Create Module
-              </Button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredModules.map((mod) => (
-                <div
-                  key={mod.id}
-                  onClick={() => handleSelectModule(mod)}
-                  className="flex flex-col justify-between p-6 rounded-2xl border border-border bg-card hover:border-primary/50 hover:shadow-md transition-all cursor-pointer group space-y-4"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
+        {/* Modules Directory Table Card */}
+        <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-border text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-50/50 dark:bg-muted/30">
+                  <th className="py-3.5 px-6">Displayed In Tabs As</th>
+                  <th className="py-3.5 px-6">Module Name</th>
+                  <th className="py-3.5 px-6">Teamspace</th>
+                  <th className="py-3.5 px-6">Shared To</th>
+                  <th className="py-3.5 px-6">Last Modified</th>
+                  <th className="py-3.5 px-6 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-border/50 text-xs">
+                {filteredModules.map((mod) => (
+                  <tr
+                    key={mod.id}
+                    onClick={() => handleOpenStudio(mod)}
+                    className="hover:bg-slate-50/80 dark:hover:bg-muted/40 transition-colors cursor-pointer group"
+                  >
+                    {/* Displayed In Tabs As */}
+                    <td className="py-4 px-6">
                       <div className="flex items-center gap-3">
-                        <div className="h-11 w-11 rounded-xl bg-primary/10 flex items-center justify-center text-primary group-hover:scale-105 transition-transform">
-                          <Cpu className="h-5 w-5" />
+                        <div className="h-8 w-8 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 group-hover:border-blue-400 transition-colors">
+                          {mod.api_name === 'home' ? (
+                            <HomeIcon className="h-4 w-4" />
+                          ) : (
+                            <FolderKanban className="h-4 w-4" />
+                          )}
                         </div>
-                        <div>
-                          <h3 className="font-bold text-foreground text-base group-hover:text-primary transition-colors">
-                            {mod.label_plural}
-                          </h3>
-                          <span className="text-xs font-mono text-muted-foreground">/{mod.api_name}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <Badge tone="neutral" size="sm" className="font-mono">
-                          v{mod.version}
-                        </Badge>
-                        <Badge tone={mod.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
-                          {mod.status}
-                        </Badge>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
-                      {mod.description || 'No description provided.'}
-                    </p>
-
-                    <div className="flex items-center gap-2 pt-2 border-t border-border/50 text-xs text-muted-foreground flex-wrap">
-                      <span className="px-2 py-0.5 rounded-md bg-muted font-medium">
-                        {mod.field_count || 0} Dynamic Fields
-                      </span>
-                      {mod.has_auto_number && (
-                        <span className="px-2 py-0.5 rounded-md bg-muted font-mono text-[11px]">
-                          Prefix: {mod.auto_number_prefix}
+                        <span className="font-medium text-slate-900 dark:text-foreground text-sm">
+                          {mod.label_plural}
                         </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-border/50 text-xs font-semibold text-primary group-hover:translate-x-0.5 transition-transform">
-                    <span>Configure Schema &amp; Fields</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* VIEW 2: MODULE DETAIL & FIELD BUILDER WORKSPACE */}
-      {selectedModule && (
-        <div className="space-y-6">
-          {/* Module Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-card border border-border shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
-                <Cpu className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-bold text-foreground">{selectedModule.label_plural}</h2>
-                  <span className="text-xs font-mono text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
-                    api: {selectedModule.api_name}
-                  </span>
-                  <Badge tone="neutral" size="sm">Schema v{selectedModule.version}</Badge>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">{selectedModule.description}</p>
-              </div>
-            </div>
-
-            {/* Sub-view switcher */}
-            <div className="flex rounded-xl bg-muted p-1 border border-border self-start sm:self-center">
-              <button
-                onClick={() => setActiveTab('fields')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  activeTab === 'fields'
-                    ? 'bg-card text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <Sliders className="h-3.5 w-3.5" />
-                Field Schema ({selectedModule.fields?.length || 0})
-              </button>
-              <button
-                onClick={() => setActiveTab('preview')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  activeTab === 'preview'
-                    ? 'bg-card text-foreground shadow-xs text-primary'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <Eye className="h-3.5 w-3.5 text-primary" />
-                Live Form Preview
-              </button>
-              <button
-                onClick={() => {
-                  setActiveTab('migration');
-                  if (selectedModule.fields && selectedModule.fields.length > 0 && !migrationFieldId) {
-                    setMigrationFieldId(selectedModule.fields[0].id);
-                  }
-                }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  activeTab === 'migration'
-                    ? 'bg-card text-foreground shadow-xs text-amber-500'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                Migration Simulator
-              </button>
-            </div>
-          </div>
-
-          {/* TAB 1: FIELD SCHEMA TABLE */}
-          {activeTab === 'fields' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-bold text-base text-foreground">Custom Field Definitions</h3>
-                  <p className="text-xs text-muted-foreground">Configured typed attributes for this custom business entity.</p>
-                </div>
-
-                <Button
-                  size="sm"
-                  onClick={() => setShowFieldModal(true)}
-                  className="gap-2 bg-primary text-primary-foreground font-semibold"
-                >
-                  <Plus className="h-4 w-4" />
-                  Add Custom Field
-                </Button>
-              </div>
-
-              <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
-                      <tr>
-                        <th className="py-3 px-4">Order</th>
-                        <th className="py-3 px-4">Field Label &amp; Slug</th>
-                        <th className="py-3 px-4">Field Type</th>
-                        <th className="py-3 px-4">Constraints</th>
-                        <th className="py-3 px-4">Options / Target</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/60">
-                      {selectedModule.fields && selectedModule.fields.length > 0 ? (
-                        selectedModule.fields.map((field) => (
-                          <tr key={field.id} className="hover:bg-muted/20 transition-colors">
-                            <td className="py-3 px-4 font-mono text-muted-foreground">{field.display_order}</td>
-                            <td className="py-3 px-4">
-                              <span className="font-semibold text-foreground block">{field.label}</span>
-                              <span className="font-mono text-[11px] text-muted-foreground">api_name: {field.api_name}</span>
-                            </td>
-                            <td className="py-3 px-4">
-                              <Badge tone="info" size="sm" className="font-mono">
-                                {field.field_type}
-                              </Badge>
-                            </td>
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {field.is_required && (
-                                  <Badge tone="destructive" size="sm">Required</Badge>
-                                )}
-                                {field.is_unique && (
-                                  <Badge tone="warning" size="sm">Unique</Badge>
-                                )}
-                                {!field.is_required && !field.is_unique && (
-                                  <span className="text-muted-foreground">Optional</span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-3 px-4">
-                              {field.options && field.options.length > 0 ? (
-                                <span className="font-mono text-[11px] text-muted-foreground">
-                                  {field.options.length} options ({field.options.map((o) => o.label).slice(0, 2).join(', ')}...)
-                                </span>
-                              ) : field.lookup_target_module ? (
-                                <span className="font-mono text-[11px] text-primary">
-                                  → {field.lookup_target_module}
-                                </span>
-                              ) : (
-                                <span className="text-muted-foreground">—</span>
-                              )}
-                            </td>
-                            <td className="py-3 px-4">
-                              <Badge
-                                tone={field.status === 'ACTIVE' ? 'success' : 'warning'}
-                                size="sm"
-                                dot
-                              >
-                                {field.status}
-                              </Badge>
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              {field.status === 'ACTIVE' && (
-                                <button
-                                  onClick={() => handleDeprecateField(field.id, field.label)}
-                                  className="text-xs font-semibold text-muted-foreground hover:text-destructive transition-colors"
-                                  title="Deprecate field safely"
-                                >
-                                  Deprecate
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td colSpan={7} className="py-8 text-center text-muted-foreground">
-                            No custom fields added yet. Click &quot;Add Custom Field&quot; to begin.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: LIVE FORM PREVIEW (LAYROPRO DYNAMIC FORM COMPONENT) */}
-          {activeTab === 'preview' && (
-            <div className="bg-card border border-border p-6 rounded-2xl shadow-xs space-y-6 max-w-2xl mx-auto animate-in fade-in">
-              <div className="border-b border-border pb-4">
-                <div className="flex items-center gap-2 text-primary font-bold">
-                  <Eye className="h-5 w-5" />
-                  <span>Dynamic Form Render Preview</span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  This form is dynamically generated directly from the database schema metadata for &apos;{selectedModule.label_singular}&apos;.
-                </p>
-              </div>
-
-              <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); alert('Metadata validation passed! Values: ' + JSON.stringify(previewValues, null, 2)); }}>
-                {selectedModule.fields?.filter((f) => f.status === 'ACTIVE').map((field) => (
-                  <div key={field.id} className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-foreground flex items-center gap-1">
-                        <span>{field.label}</span>
-                        {field.is_required && <span className="text-destructive">*</span>}
-                        {field.is_unique && <span className="text-[10px] text-amber-500 font-mono">(unique)</span>}
-                      </label>
-                      <span className="text-[10px] font-mono text-muted-foreground">{field.field_type}</span>
-                    </div>
-
-                    {/* TEXT / LONG_TEXT / EMAIL / PHONE / URL */}
-                    {['TEXT', 'EMAIL', 'PHONE', 'URL'].includes(field.field_type) && (
-                      <Input
-                        required={field.is_required}
-                        placeholder={field.help_text || `Enter ${field.label.toLowerCase()}`}
-                        value={previewValues[field.api_name] || ''}
-                        onChange={(e) => setPreviewValues({ ...previewValues, [field.api_name]: e.target.value })}
-                        className="bg-background text-xs"
-                      />
-                    )}
-
-                    {field.field_type === 'LONG_TEXT' && (
-                      <textarea
-                        rows={3}
-                        required={field.is_required}
-                        placeholder={field.help_text || `Enter ${field.label.toLowerCase()}`}
-                        value={previewValues[field.api_name] || ''}
-                        onChange={(e) => setPreviewValues({ ...previewValues, [field.api_name]: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
-                      />
-                    )}
-
-                    {/* NUMBER / DECIMAL / CURRENCY */}
-                    {['NUMBER', 'DECIMAL', 'CURRENCY'].includes(field.field_type) && (
-                      <div className="relative">
-                        {field.field_type === 'CURRENCY' && (
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">₹</span>
-                        )}
-                        <Input
-                          type="number"
-                          step={field.field_type === 'NUMBER' ? '1' : '0.01'}
-                          required={field.is_required}
-                          placeholder={field.field_type === 'CURRENCY' ? '0.00' : '0'}
-                          value={previewValues[field.api_name] || ''}
-                          onChange={(e) => setPreviewValues({ ...previewValues, [field.api_name]: e.target.value })}
-                          className={`bg-background text-xs ${field.field_type === 'CURRENCY' ? 'pl-7' : ''}`}
-                        />
                       </div>
-                    )}
+                    </td>
 
-                    {/* DATE / DATETIME */}
-                    {['DATE', 'DATETIME'].includes(field.field_type) && (
-                      <Input
-                        type={field.field_type === 'DATE' ? 'date' : 'datetime-local'}
-                        required={field.is_required}
-                        value={previewValues[field.api_name] || ''}
-                        onChange={(e) => setPreviewValues({ ...previewValues, [field.api_name]: e.target.value })}
-                        className="bg-background text-xs"
-                      />
-                    )}
+                    {/* Module Name */}
+                    <td className="py-4 px-6 text-slate-700 dark:text-slate-300 font-normal">
+                      {mod.label_singular}
+                    </td>
 
-                    {/* BOOLEAN */}
-                    {field.field_type === 'BOOLEAN' && (
-                      <label className="flex items-center gap-2 cursor-pointer py-1">
-                        <input
-                          type="checkbox"
-                          checked={!!previewValues[field.api_name]}
-                          onChange={(e) => setPreviewValues({ ...previewValues, [field.api_name]: e.target.checked })}
-                          className="h-4 w-4 rounded-sm border-border text-primary focus:ring-primary"
-                        />
-                        <span className="text-xs text-foreground font-medium">{field.help_text || `Enable ${field.label}`}</span>
-                      </label>
-                    )}
+                    {/* Teamspace */}
+                    <td className="py-4 px-6">
+                      <span className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-medium">
+                        {mod.teamspace || '2 Teamspaces'}
+                      </span>
+                    </td>
 
-                    {/* PICKLIST */}
-                    {field.field_type === 'PICKLIST' && (
-                      <select
-                        required={field.is_required}
-                        value={previewValues[field.api_name] || ''}
-                        onChange={(e) => setPreviewValues({ ...previewValues, [field.api_name]: e.target.value })}
-                        className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
+                    {/* Shared To */}
+                    <td className="py-4 px-6 text-slate-600 dark:text-slate-400">
+                      {mod.shared_to || 'All Profiles'}
+                    </td>
+
+                    {/* Last Modified */}
+                    <td className="py-4 px-6 text-slate-600 dark:text-slate-400">
+                      {mod.last_modified ? (
+                        <div className="flex items-center gap-2">
+                          {mod.avatar_url ? (
+                            <img
+                              src={mod.avatar_url}
+                              alt="Avatar"
+                              className="h-6 w-6 rounded-full object-cover border border-slate-200"
+                            />
+                          ) : (
+                            <div className="h-6 w-6 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                              U
+                            </div>
+                          )}
+                          <span>{mod.last_modified}</span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 italic">—</span>
+                      )}
+                    </td>
+
+                    {/* Status Toggle Switch (iOS Green Switch) */}
+                    <td className="py-4 px-6 text-right" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleModuleStatus(mod, e)}
+                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                          mod.status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
                       >
-                        <option value="">-- Choose Option --</option>
-                        {field.options?.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    {field.help_text && field.field_type !== 'BOOLEAN' && (
-                      <p className="text-[11px] text-muted-foreground">{field.help_text}</p>
-                    )}
-                  </div>
+                        <span
+                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                            mod.status === 'ACTIVE' ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </td>
+                  </tr>
                 ))}
-
-                <div className="pt-4 border-t border-border flex justify-end gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => setPreviewValues({})}>
-                    Clear Form
-                  </Button>
-                  <Button type="submit" size="sm" className="bg-primary text-primary-foreground font-semibold">
-                    Test Form Validation
-                  </Button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* TAB 3: MIGRATION & TYPE COMPATIBILITY SIMULATOR */}
-          {activeTab === 'migration' && (
-            <div className="bg-card border border-border p-6 rounded-2xl shadow-xs space-y-6 max-w-2xl mx-auto animate-in fade-in">
-              <div>
-                <div className="flex items-center gap-2 text-amber-500 font-bold">
-                  <Sparkles className="h-5 w-5" />
-                  <span>Field Type Compatibility &amp; Migration Simulator</span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Tests Section 7.4 of the Blueprint: Simulates field type conversions to verify safe widening and flag incompatible data loss risks prior to committing metadata changes.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-muted/40 border border-border/50">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Select Field to Convert</label>
-                  <select
-                    value={migrationFieldId}
-                    onChange={(e) => setMigrationFieldId(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg border border-border bg-background text-xs text-foreground"
-                  >
-                    {selectedModule.fields?.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.label} ({f.field_type})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Target Type</label>
-                  <select
-                    value={migrationTargetType}
-                    onChange={(e) => setMigrationTargetType(e.target.value)}
-                    className="w-full h-10 px-3 rounded-lg border border-border bg-background text-xs text-foreground"
-                  >
-                    {FIELD_TYPES.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label} ({t.value})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <Button
-                onClick={handleRunMigrationPreview}
-                disabled={migrationLoading || !migrationFieldId}
-                className="w-full bg-primary text-primary-foreground font-semibold gap-2"
-              >
-                <Sparkles className="h-4 w-4" />
-                {migrationLoading ? 'Analyzing Conversion Compatibility...' : 'Run Compatibility Analysis'}
-              </Button>
-
-              {migrationResult && (
-                <div
-                  className={`p-5 rounded-xl border space-y-3 animate-in fade-in ${
-                    migrationResult.isCompatible
-                      ? 'bg-emerald-500/10 border-emerald-500/30'
-                      : 'bg-destructive/10 border-destructive/30'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <Badge tone={migrationResult.isCompatible ? 'success' : 'destructive'} size="md">
-                      {migrationResult.isCompatible ? 'COMPATIBLE CONVERSION' : 'INCOMPATIBLE CONVERSION'}
-                    </Badge>
-                    <span className="text-xs font-mono font-bold text-foreground">
-                      Strategy: {migrationResult.strategy}
-                    </span>
-                  </div>
-
-                  <p className="text-xs leading-relaxed text-foreground">
-                    {migrationResult.guidance}
-                  </p>
-
-                  <div className="pt-2 border-t border-border/40 text-[11px] font-mono text-muted-foreground flex justify-between">
-                    <span>Field: {migrationResult.apiName} ({migrationResult.currentType} → {migrationResult.targetType})</span>
-                    <span>Existing Rows Evaluated: {migrationResult.affectedRows}</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      )}
 
-      {/* MODAL 1: CREATE CUSTOM MODULE */}
-      {showModuleModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-5 animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                  <Layers className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-foreground">New Custom Module</h3>
-                  <p className="text-xs text-muted-foreground">Define a new business object without modifying core database code.</p>
-                </div>
-              </div>
-              <button onClick={() => setShowModuleModal(false)} className="text-muted-foreground hover:text-foreground">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {errorMessage && (
-              <div className="flex items-center gap-2 bg-destructive/10 border border-destructive/20 text-destructive text-xs px-3 py-2 rounded-lg">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleCreateModule} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">
-                    Singular Label <span className="text-destructive">*</span>
-                  </label>
-                  <Input
-                    required
-                    placeholder="e.g. Recipe Batch"
-                    value={moduleForm.labelSingular}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const slug = val.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-                      setModuleForm({
-                        ...moduleForm,
-                        labelSingular: val,
-                        apiName: moduleForm.apiName || slug,
-                        labelPlural: moduleForm.labelPlural || (val ? val + 'es' : ''),
-                      });
-                    }}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">
-                    Plural Label <span className="text-destructive">*</span>
-                  </label>
-                  <Input
-                    required
-                    placeholder="e.g. Recipe Batches"
-                    value={moduleForm.labelPlural}
-                    onChange={(e) => setModuleForm({ ...moduleForm, labelPlural: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">
-                  API Name (Slug) <span className="text-destructive">*</span>
-                </label>
-                <Input
-                  required
-                  placeholder="e.g. recipe_batches (lowercase, numbers, underscores)"
-                  value={moduleForm.apiName}
-                  onChange={(e) => setModuleForm({ ...moduleForm, apiName: e.target.value.toLowerCase() })}
-                  className="font-mono text-xs"
-                />
-                <p className="text-[10px] text-muted-foreground">Stable programmatic identifier. Cannot be a SQL or system reserved keyword.</p>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Description</label>
-                <textarea
-                  rows={2}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
-                  placeholder="What business process does this module represent?"
-                  value={moduleForm.description}
-                  onChange={(e) => setModuleForm({ ...moduleForm, description: e.target.value })}
-                />
-              </div>
-
-              <div className="p-3 rounded-xl bg-muted/40 border border-border/50 space-y-2">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={moduleForm.hasAutoNumber}
-                    onChange={(e) => setModuleForm({ ...moduleForm, hasAutoNumber: e.target.checked })}
-                    className="h-4 w-4 rounded-sm border-border text-primary"
-                  />
-                  <span className="text-xs font-semibold text-foreground">Enable Auto-Numbered Records</span>
-                </label>
-
-                {moduleForm.hasAutoNumber && (
-                  <div className="pt-2">
-                    <label className="text-[11px] text-muted-foreground">Record Prefix (e.g. BATCH- or EQ-):</label>
-                    <Input
-                      placeholder="e.g. BATCH-"
-                      value={moduleForm.autoNumberPrefix}
-                      onChange={(e) => setModuleForm({ ...moduleForm, autoNumberPrefix: e.target.value.toUpperCase() })}
-                      className="font-mono text-xs mt-1"
-                    />
+        {/* Zia AI Prompt Modal */}
+        {showZiaModal && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl p-6 space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 rounded-lg">
+                    <Sparkles className="h-5 w-5" />
                   </div>
-                )}
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-foreground">
+                      Create Module Using Zia
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Describe your entity in plain English, and Zia will generate the typed schema.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowZiaModal(false)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-                <Button type="submit" disabled={modSaving || !moduleForm.labelSingular.trim()} className="bg-primary text-primary-foreground font-semibold">
-                  {modSaving ? 'Creating...' : 'Create Module'}
-                </Button>
-                <Button type="button" variant="outline" onClick={() => setShowModuleModal(false)} disabled={modSaving}>
+              <div className="space-y-3">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  What module would you like to build?
+                </label>
+                <textarea
+                  value={ziaPrompt}
+                  onChange={(e) => setZiaPrompt(e.target.value)}
+                  placeholder="e.g., Warranty Claims module with customer lookup, product serial number, defect classification, technician notes, repair estimate amount, and SLA approval status."
+                  rows={3}
+                  className="w-full p-3 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-hidden focus:ring-1 focus:ring-blue-500 text-slate-900 dark:text-slate-100"
+                />
+
+                {/* Quick Presets */}
+                <div className="space-y-1.5 pt-1">
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    Quick Presets
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      'Warranty Claims & RMA',
+                      'Vendor Service Contracts',
+                      'Asset & Equipment Fleet',
+                      'Field Service Tickets',
+                      'Workqueue & Task Dispatch',
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setZiaPrompt(preset)}
+                        className="px-2.5 py-1 text-[11px] font-medium bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950 text-slate-700 dark:text-slate-300 rounded-md border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowZiaModal(false)}
+                  className="cursor-pointer"
+                >
                   Cancel
                 </Button>
+                <Button
+                  size="sm"
+                  onClick={handleGenerateWithZia}
+                  disabled={ziaGenerating || !ziaPrompt.trim()}
+                  className="bg-blue-600 hover:bg-blue-700 text-white gap-2 cursor-pointer"
+                >
+                  {ziaGenerating ? (
+                    <>
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      <span>Generating Schema...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Generate Module</span>
+                    </>
+                  )}
+                </Button>
               </div>
-            </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // VIEW 2: MODULE STUDIO & MULTI-VIEW BUILDER (Matching Screenshot 2)
+  // -------------------------------------------------------------
+  return (
+    <div className="flex flex-col h-full bg-slate-100/70 dark:bg-background overflow-hidden text-slate-900 dark:text-foreground">
+      {/* Top Header Bar */}
+      <header className="h-14 bg-slate-900 text-slate-100 px-5 flex items-center justify-between shrink-0 border-b border-slate-800 select-none">
+        {/* Left: Editable Module Name, Standard, Team/Custom Badge */}
+        <div className="flex items-center gap-3">
+          <input
+            type="text"
+            value={activeTitle}
+            onChange={(e) => setActiveTitle(e.target.value)}
+            className="text-base font-semibold bg-transparent border-b border-transparent hover:border-slate-700 focus:border-blue-400 focus:outline-hidden text-slate-100 px-1 py-0.5 rounded-sm transition-all"
+            placeholder="Untitled"
+          />
+
+          <span className="text-slate-600">|</span>
+
+          <span className="text-xs text-slate-400 font-medium">Standard</span>
+
+          {/* Badge Pill */}
+          <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+            <GitBranch className="h-3 w-3" />
+            <span>{activeCategory}</span>
           </div>
         </div>
-      )}
 
-      {/* MODAL 2: ADD CUSTOM FIELD */}
-      {showFieldModal && selectedModule && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-5 animate-in zoom-in-95 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                  <Sliders className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-foreground">Add Custom Field</h3>
-                  <p className="text-xs text-muted-foreground">To module: {selectedModule.label_singular}</p>
-                </div>
-              </div>
-              <button onClick={() => setShowFieldModal(false)} className="text-muted-foreground hover:text-foreground">
-                <X className="h-5 w-5" />
+        {/* Center: 5 View Mode Tabs */}
+        <nav className="flex items-center gap-6 h-full text-xs font-medium">
+          {[
+            { id: 'create', label: 'Create' },
+            { id: 'quick-create', label: 'Quick Create' },
+            { id: 'detail-view', label: 'Detail View' },
+            { id: 'quick-view', label: 'Quick View' },
+            { id: 'canvas-free-flow', label: 'Canvas Free Flow View' },
+          ].map((tab) => {
+            const isActive = viewMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setViewMode(tab.id as ModuleViewMode)}
+                className={`h-full flex items-center border-b-2 transition-all cursor-pointer relative ${
+                  isActive
+                    ? 'border-blue-500 text-white font-semibold'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>{tab.label}</span>
               </button>
-            </div>
+            );
+          })}
+        </nav>
 
-            {errorMessage && (
-              <div className="flex items-center gap-2 bg-destructive/10 border border-destructive/20 text-destructive text-xs px-3 py-2 rounded-lg">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
+        {/* Right: Help, Cancel, Save and Close, Save, Preview */}
+        <div className="flex items-center gap-2.5">
+          <button
+            title="Module Builder Guide"
+            className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
 
-            <form onSubmit={handleCreateField} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">
-                    Field Label <span className="text-destructive">*</span>
-                  </label>
-                  <Input
-                    required
-                    placeholder="e.g. Motor Horsepower"
-                    value={fieldForm.label}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const slug = val.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-                      setFieldForm({
-                        ...fieldForm,
-                        label: val,
-                        apiName: fieldForm.apiName || slug,
-                      });
-                    }}
-                  />
-                </div>
+          <button
+            onClick={() => setSelectedModule(null)}
+            className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-md transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">
-                    API Slug <span className="text-destructive">*</span>
-                  </label>
-                  <Input
-                    required
-                    placeholder="e.g. motor_horsepower"
-                    value={fieldForm.apiName}
-                    onChange={(e) => setFieldForm({ ...fieldForm, apiName: e.target.value.toLowerCase() })}
-                    className="font-mono text-xs"
-                  />
-                </div>
-              </div>
+          <button
+            onClick={() => handleSaveModule(true)}
+            disabled={saving}
+            className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-md transition-colors cursor-pointer"
+          >
+            Save and Close
+          </button>
 
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">
-                  Field Type <span className="text-destructive">*</span>
-                </label>
-                <select
-                  value={fieldForm.fieldType}
-                  onChange={(e) => setFieldForm({ ...fieldForm, fieldType: e.target.value })}
-                  className="w-full h-11 px-3 rounded-xl border border-border bg-background text-xs text-foreground font-semibold"
+          <button
+            onClick={() => handleSaveModule(false)}
+            disabled={saving}
+            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-md shadow-xs transition-colors cursor-pointer"
+          >
+            {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
+            <span>Save</span>
+          </button>
+
+          <button
+            onClick={() => setIsLivePreview(!isLivePreview)}
+            title={isLivePreview ? 'Back to Editor Canvas' : 'Preview Interactive Form'}
+            className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+              isLivePreview
+                ? 'bg-blue-600 border-blue-500 text-white'
+                : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+            }`}
+          >
+            <Eye className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Studio Body: Left Dark Palette + Center Canvas */}
+      <div className="flex flex-1 overflow-hidden">
+        {/* Left Dark Palette (bg-slate-900 text-slate-100) */}
+        <aside className="w-72 sm:w-80 bg-slate-900 text-slate-100 border-r border-slate-800 flex flex-col shrink-0 overflow-y-auto select-none p-3 space-y-4">
+          {/* 2-Column Grid of 23 Field Types */}
+          <div className="grid grid-cols-2 gap-1.5">
+            {PALETTE_FIELD_TYPES.map((field) => {
+              const IconComp = field.icon;
+              return (
+                <button
+                  key={field.type}
+                  onClick={() => handleAddFieldFromPalette(field)}
+                  className="flex items-center gap-2 p-2 rounded-md bg-slate-800/70 hover:bg-slate-800 hover:border-slate-700 border border-slate-800 text-left text-xs font-medium text-slate-200 hover:text-white transition-all cursor-pointer group"
                 >
-                  {FIELD_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label} — {t.description}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <IconComp className="h-4 w-4 text-slate-400 group-hover:text-blue-400 shrink-0" />
+                  <span className="truncate">{field.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-              {/* LOOKUP TARGET MODULE SELECTION DROPDOWN */}
-              {fieldForm.fieldType === 'LOOKUP' && (
-                <div className="space-y-1.5 p-3 rounded-xl bg-primary/5 border border-primary/20">
-                  <label htmlFor="lookup-target-module-dropdown" className="text-xs font-semibold text-foreground flex items-center justify-between">
-                    <span>Lookup Target Module (Dropdown) <span className="text-destructive">*</span></span>
-                    <span className="text-[10px] text-muted-foreground">Reference module</span>
-                  </label>
-                  <select
-                    id="lookup-target-module-dropdown"
-                    required
-                    value={fieldForm.lookupTargetModule}
-                    onChange={(e) => setFieldForm({ ...fieldForm, lookupTargetModule: e.target.value })}
-                    className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary cursor-pointer"
-                  >
-                    <option value="">-- Choose Module to Reference (Dropdown) --</option>
-                    <optgroup label="System Modules">
-                      <option value="customers">Customers</option>
-                      <option value="products">Products</option>
-                      <option value="invoices">Invoices</option>
-                      <option value="payments">Payments</option>
-                      <option value="accounts">Accounts</option>
-                      <option value="orders">Orders</option>
-                    </optgroup>
-                    {modules.length > 0 && (
-                      <optgroup label="Custom Modules">
-                        {modules.map((m) => (
-                          <option key={m.api_name} value={m.api_name}>
-                            {m.label_plural} ({m.api_name})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  <p className="text-[11px] text-muted-foreground">Select which system or custom module this field will link to.</p>
+          {/* Action Buttons: Subform & New Section */}
+          <div className="space-y-2 pt-2 border-t border-slate-800">
+            <button
+              onClick={handleAddSubform}
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-md bg-slate-800 hover:bg-slate-750 border border-slate-700 text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer"
+            >
+              <TableIcon className="h-3.5 w-3.5 text-slate-400" />
+              <span>Subform</span>
+            </button>
+
+            <button
+              onClick={handleAddNewSection}
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-md bg-slate-800 hover:bg-slate-750 border border-slate-700 text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer"
+            >
+              <PlusSquare className="h-3.5 w-3.5 text-slate-400" />
+              <span>NEW SECTION</span>
+            </button>
+          </div>
+
+          {/* Collapsible Accordions: Components & Unused Items */}
+          <div className="space-y-1 pt-2 border-t border-slate-800 text-xs">
+            <details className="group">
+              <summary className="flex items-center justify-between p-2 rounded-md hover:bg-slate-800 text-slate-300 font-medium cursor-pointer list-none">
+                <span>Components</span>
+                <ChevronRight className="h-3.5 w-3.5 text-slate-500 group-open:rotate-90 transition-transform" />
+              </summary>
+              <div className="p-2 space-y-1 text-slate-400 text-[11px]">
+                <div className="p-1.5 rounded-sm hover:bg-slate-800 flex items-center gap-2 cursor-pointer">
+                  <Columns className="h-3.5 w-3.5" />
+                  <span>2-Column Splitter</span>
                 </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-muted/40 border border-border/50">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={fieldForm.isRequired}
-                    onChange={(e) => setFieldForm({ ...fieldForm, isRequired: e.target.checked })}
-                    className="h-4 w-4 rounded-sm border-border text-primary"
-                  />
-                  <span className="text-xs font-semibold text-foreground">Required Field</span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={fieldForm.isUnique}
-                    onChange={(e) => setFieldForm({ ...fieldForm, isUnique: e.target.checked })}
-                    className="h-4 w-4 rounded-sm border-border text-primary"
-                  />
-                  <span className="text-xs font-semibold text-foreground">Unique Value</span>
-                </label>
+                <div className="p-1.5 rounded-sm hover:bg-slate-800 flex items-center gap-2 cursor-pointer">
+                  <Info className="h-3.5 w-3.5" />
+                  <span>Callout Banner</span>
+                </div>
               </div>
+            </details>
 
-              {/* PICKLIST OPTIONS BUILDER */}
-              {['PICKLIST', 'MULTI_SELECT'].includes(fieldForm.fieldType) && (
-                <div className="p-3 rounded-xl bg-muted/40 border border-border/50 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-foreground">Picklist Dropdown Options</label>
+            <details className="group">
+              <summary className="flex items-center justify-between p-2 rounded-md hover:bg-slate-800 text-slate-300 font-medium cursor-pointer list-none">
+                <span>Unused Items</span>
+                <ChevronRight className="h-3.5 w-3.5 text-slate-500 group-open:rotate-90 transition-transform" />
+              </summary>
+              <div className="p-2 text-slate-400 text-[11px] italic">
+                No unused fields in layout.
+              </div>
+            </details>
+          </div>
+
+          {/* Footer Count: Custom Fields Left: 512 */}
+          <div className="mt-auto pt-4 border-t border-slate-800/80 text-[11px] text-sky-400 font-medium">
+            Custom Fields Left: 512
+          </div>
+        </aside>
+
+        {/* Center Canvas Area */}
+        <main className="flex-1 overflow-y-auto p-8 flex justify-center bg-slate-100/70 dark:bg-slate-950/40">
+          <div className="w-full max-w-4xl space-y-6">
+            {/* VIEW MODE 1: CREATE VIEW (Matching Screenshot 2) */}
+            {viewMode === 'create' && (
+              <>
+                {/* Top Action Header Card */}
+                <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-xs flex items-center justify-between">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-foreground">
+                    Create {activeTitle}
+                  </h2>
+
+                  <div className="flex flex-col items-end gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer"
+                      >
+                        Save and New
+                      </button>
+                      <button
+                        type="button"
+                        className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-xs cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => setFieldForm({ ...fieldForm, options: [...fieldForm.options, { label: '', value: '' }] })}
-                      className="text-xs text-primary font-bold hover:underline"
+                      className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
                     >
-                      + Add Option
+                      <span>⇆ Manage Edit Page Buttons</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Module Image Upload Card */}
+                <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-slate-800 dark:text-foreground">
+                      {activeTitle} Image
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setHasImageUpload(!hasImageUpload)}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                        hasImageUpload ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                          hasImageUpload ? 'translate-x-4' : 'translate-x-0'
+                        }`}
+                      />
                     </button>
                   </div>
 
-                  <div className="space-y-2 max-h-40 overflow-y-auto">
-                    {fieldForm.options.map((opt, idx) => (
-                      <div key={idx} className="flex gap-2 items-center">
-                        <Input
-                          placeholder={`Option ${idx + 1} Label`}
-                          value={opt.label}
-                          onChange={(e) => {
-                            const newOpts = [...fieldForm.options];
-                            newOpts[idx].label = e.target.value;
-                            newOpts[idx].value = e.target.value.toUpperCase().replace(/\s+/g, '_');
-                            setFieldForm({ ...fieldForm, options: newOpts });
-                          }}
-                          className="text-xs"
-                        />
-                        {fieldForm.options.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const newOpts = fieldForm.options.filter((_, i) => i !== idx);
-                              setFieldForm({ ...fieldForm, options: newOpts });
-                            }}
-                            className="p-1 text-muted-foreground hover:text-destructive"
+                  {hasImageUpload && (
+                    <div className="relative h-24 w-24 rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/40 group">
+                      <button
+                        type="button"
+                        className="absolute top-1 right-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        <MoreHorizontal className="h-3.5 w-3.5" />
+                      </button>
+                      <ImageIcon className="h-8 w-8 text-slate-300 group-hover:text-slate-400 transition-colors" />
+                    </div>
+                  )}
+                </div>
+
+                {/* Main Information Section with 2-Column Fields */}
+                {activeSections.map((sec) => (
+                  <div
+                    key={sec.id}
+                    className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-6 shadow-xs space-y-4"
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-100 dark:border-border/60 pb-3">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-foreground">
+                        {sec.title}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newName = prompt('Enter new section name:', sec.title);
+                          if (newName) {
+                            setActiveSections((prev) =>
+                              prev.map((s) => (s.id === sec.id ? { ...s, title: newName } : s))
+                            );
+                          }
+                        }}
+                        className="text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* 2-Column Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {activeFields.map((field) => {
+                        const isMandatory = field.is_required;
+                        const isFullWidth = field.colSpan === 2;
+
+                        return (
+                          <div
+                            key={field.id}
+                            className={`relative bg-white dark:bg-slate-900/60 border rounded-lg p-3 flex items-center justify-between transition-all group ${
+                              isFullWidth ? 'md:col-span-2' : ''
+                            } ${
+                              isMandatory
+                                ? 'border-slate-200 dark:border-slate-700 border-l-4 border-l-red-500'
+                                : 'border-slate-200 dark:border-slate-700'
+                            }`}
                           >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
+                            {/* Field Icon & Label */}
+                            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                              <div className="shrink-0">{renderFieldIcon(field.field_type)}</div>
+
+                              {editingFieldId === field.id ? (
+                                <input
+                                  type="text"
+                                  value={editFieldLabel}
+                                  onChange={(e) => setEditFieldLabel(e.target.value)}
+                                  onBlur={() => handleSaveRename(field.id)}
+                                  onKeyDown={(e) => e.key === 'Enter' && handleSaveRename(field.id)}
+                                  autoFocus
+                                  className="text-xs font-medium text-slate-900 dark:text-foreground bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-sm border border-blue-400 focus:outline-hidden"
+                                />
+                              ) : (
+                                <div className="flex items-center gap-1.5 truncate">
+                                  <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                                    {field.label}
+                                  </span>
+                                  {isMandatory && (
+                                    <span className="text-red-500 text-xs font-bold leading-none">*</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Options Button (...) */}
+                            <div className="relative">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFieldActionMenuId(fieldActionMenuId === field.id ? null : field.id)
+                                }
+                                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              >
+                                <MoreHorizontal className="h-4 w-4" />
+                              </button>
+
+                              {/* Dropdown Menu */}
+                              {fieldActionMenuId === field.id && (
+                                <div className="absolute right-0 top-full mt-1 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-lg py-1 z-30 text-xs animate-in fade-in">
+                                  <button
+                                    onClick={() => handleToggleMandatory(field.id)}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    <span>{isMandatory ? 'Make Optional' : 'Mark Mandatory'}</span>
+                                    {isMandatory && <Check className="h-3.5 w-3.5 text-red-500" />}
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleToggleColSpan(field.id)}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    <span>{isFullWidth ? 'Half Width (1 Col)' : 'Full Width (2 Col)'}</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleStartRename(field)}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                  >
+                                    <span>Rename Field</span>
+                                  </button>
+
+                                  <div className="border-t border-slate-100 dark:border-slate-800 my-1" />
+
+                                  <button
+                                    onClick={() => handleDeleteField(field.id)}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>Remove Field</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+
+                {/* Render Subforms if added */}
+                {activeSubforms.map((subform) => (
+                  <div
+                    key={subform.id}
+                    className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-6 shadow-xs space-y-3"
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-100 dark:border-border/60 pb-3">
+                      <div className="flex items-center gap-2">
+                        <TableIcon className="h-4 w-4 text-blue-600" />
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-foreground">
+                          {subform.title}
+                        </h3>
+                      </div>
+                      <button
+                        onClick={() =>
+                          setActiveSubforms((prev) => prev.filter((s) => s.id !== subform.id))
+                        }
+                        className="text-xs text-red-500 hover:underline cursor-pointer"
+                      >
+                        Remove Subform
+                      </button>
+                    </div>
+
+                    <div className="border border-slate-200 dark:border-border rounded-lg overflow-hidden text-xs">
+                      <div className="bg-slate-50 dark:bg-muted/40 grid grid-cols-4 font-semibold text-slate-700 dark:text-slate-300 p-2.5 border-b border-slate-200 dark:border-border">
+                        {subform.fields.map((f) => (
+                          <div key={f.key}>{f.label}</div>
+                        ))}
+                      </div>
+                      <div className="p-3 text-slate-400 text-center italic">
+                        Subform rows dynamically entered by users during record creation.
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {/* VIEW MODE 2: QUICK CREATE VIEW */}
+            {viewMode === 'quick-create' && (
+              <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-2xl p-6 shadow-sm space-y-6">
+                <div className="border-b border-slate-100 dark:border-border pb-4 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-foreground">
+                      Quick Create {activeTitle} Drawer
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Compact slide-over form preview for rapid record entry from anywhere in the app.
+                    </p>
+                  </div>
+                  <Badge tone="neutral" size="sm">Drawer Preview</Badge>
+                </div>
+
+                <div className="max-w-md mx-auto bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 shadow-md">
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
+                    <span className="font-bold text-xs text-slate-800 dark:text-slate-100">
+                      Quick Create: {activeTitle}
+                    </span>
+                    <X className="h-4 w-4 text-slate-400" />
+                  </div>
+
+                  <div className="space-y-3">
+                    {activeFields
+                      .filter((f) => f.is_required || f.display_order <= 5)
+                      .map((field) => (
+                        <div key={field.id} className="space-y-1">
+                          <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                            <span>{field.label}</span>
+                            {field.is_required && <span className="text-red-500">*</span>}
+                          </label>
+                          <input
+                            type="text"
+                            placeholder={`Enter ${field.label.toLowerCase()}...`}
+                            disabled
+                            className="w-full text-xs p-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md"
+                          />
+                        </div>
+                      ))}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-700">
+                    <button className="px-3 py-1.5 text-xs text-slate-600 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md">
+                      Cancel
+                    </button>
+                    <button className="px-3 py-1.5 text-xs text-white bg-blue-600 rounded-md font-semibold">
+                      Save Record
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW MODE 3: DETAIL VIEW */}
+            {viewMode === 'detail-view' && (
+              <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-2xl p-6 shadow-sm space-y-6">
+                {/* Header Banner */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-border pb-5">
+                  <div className="flex items-center gap-3.5">
+                    <div className="h-12 w-12 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                      <FolderKanban className="h-6 w-6" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-lg font-bold text-slate-900 dark:text-foreground">
+                          {activeTitle} Record Sample #001
+                        </h2>
+                        <Badge tone="success" size="sm" dot>Active</Badge>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Detailed 360-degree overview layout with field groups, subforms, and audit history.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button className="px-3 py-1.5 text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer">
+                      Edit
+                    </button>
+                    <button className="px-3 py-1.5 text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer">
+                      Clone
+                    </button>
+                    <button className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md cursor-pointer">
+                      More Actions
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tabs */}
+                <div className="flex items-center gap-6 border-b border-slate-200 dark:border-border text-xs font-semibold text-slate-500 pb-2">
+                  <span className="text-blue-600 border-b-2 border-blue-600 pb-2 -mb-2 cursor-pointer">
+                    Overview
+                  </span>
+                  <span className="hover:text-slate-800 cursor-pointer">Timeline</span>
+                  <span className="hover:text-slate-800 cursor-pointer">Related Items</span>
+                  <span className="hover:text-slate-800 cursor-pointer">Audit Log</span>
+                </div>
+
+                {/* 2-Column Key Value Display */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-8 bg-slate-50/60 dark:bg-slate-900/40 p-5 rounded-xl border border-slate-200 dark:border-slate-800">
+                  {activeFields.map((field) => (
+                    <div key={field.id} className="flex flex-col space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                        {field.label}
+                      </span>
+                      <span className="text-xs font-medium text-slate-900 dark:text-slate-100">
+                        {field.field_type === 'EMAIL'
+                          ? 'contact@example.com'
+                          : field.field_type === 'PHONE'
+                          ? '+91 98765 43210'
+                          : field.field_type === 'CHECKBOX'
+                          ? 'Yes (Opted In)'
+                          : field.field_type === 'CURRENCY'
+                          ? '₹ 45,000.00'
+                          : field.field_type === 'DATE'
+                          ? 'Oct 28, 2026'
+                          : 'Sample Text Value'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* VIEW MODE 4: QUICK VIEW */}
+            {viewMode === 'quick-view' && (
+              <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-2xl p-6 shadow-sm space-y-6">
+                <div className="border-b border-slate-100 dark:border-border pb-4">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-foreground">
+                    Quick View Peek Card Layout
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    How records in this module appear when hovering or peeking from table lists.
+                  </p>
+                </div>
+
+                <div className="max-w-md mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xl space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-lg bg-emerald-50 dark:bg-emerald-950 flex items-center justify-center text-emerald-600">
+                      <FolderKanban className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-sm text-slate-900 dark:text-foreground">
+                        {activeTitle} #1004
+                      </h4>
+                      <span className="text-xs text-slate-400">Created 2 hours ago</span>
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                    {activeFields.slice(0, 5).map((f) => (
+                      <div key={f.id} className="py-2 flex items-center justify-between">
+                        <span className="text-slate-500">{f.label}</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          Sample Entry
+                        </span>
                       </div>
                     ))}
                   </div>
+
+                  <button className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-md shadow-xs transition-colors cursor-pointer">
+                    Open Full Record
+                  </button>
                 </div>
-              )}
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Help Text / Description</label>
-                <Input
-                  placeholder="Guidance displayed beneath the input in forms"
-                  value={fieldForm.helpText}
-                  onChange={(e) => setFieldForm({ ...fieldForm, helpText: e.target.value })}
-                  className="text-xs"
-                />
               </div>
+            )}
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-                <Button type="submit" disabled={fieldSaving || !fieldForm.label.trim()} className="bg-primary text-primary-foreground font-semibold">
-                  {fieldSaving ? 'Adding...' : 'Save Field'}
-                </Button>
-                <Button type="button" variant="outline" onClick={() => setShowFieldModal(false)} disabled={fieldSaving}>
-                  Cancel
-                </Button>
+            {/* VIEW MODE 5: CANVAS FREE FLOW VIEW */}
+            {viewMode === 'canvas-free-flow' && (
+              <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-2xl p-6 shadow-sm space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-border pb-4">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-foreground">
+                      Canvas Free Flow Visual Grid Designer
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Freely compose modular rows, multi-column slots, stat cards, and dynamic widgets.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        const newRow: CanvasRow = {
+                          id: `row-${Date.now()}`,
+                          title: `Row ${canvasRows.length + 1}`,
+                          layout: '2-col',
+                          slots: [
+                            { id: `s-${Date.now()}-1`, widget: 'STAT_CARD', title: 'New KPI Metric' },
+                            { id: `s-${Date.now()}-2`, widget: 'KEY_VALUE', title: 'Record Highlights' },
+                          ],
+                        };
+                        setCanvasRows((prev) => [...prev, newRow]);
+                        notifySuccess('Added new canvas row');
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Row</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Canvas Rows */}
+                <div className="space-y-4">
+                  {canvasRows.map((row, rIdx) => (
+                    <div
+                      key={row.id}
+                      className="border border-slate-200 dark:border-slate-800 rounded-xl p-4 bg-slate-50/50 dark:bg-slate-900/30 space-y-3"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          Row {rIdx + 1}: {row.title} ({row.layout})
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={row.layout}
+                            onChange={(e) => {
+                              const newLayout = e.target.value as any;
+                              setCanvasRows((prev) =>
+                                prev.map((r) => (r.id === row.id ? { ...r, layout: newLayout } : r))
+                              );
+                            }}
+                            className="text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md px-2 py-1"
+                          >
+                            <option value="1-col">1 Column</option>
+                            <option value="2-col">2 Columns (50/50)</option>
+                            <option value="3-col">3 Columns (33/33/33)</option>
+                            <option value="asymmetric">Asymmetric (66/33)</option>
+                          </select>
+                          <button
+                            onClick={() =>
+                              setCanvasRows((prev) => prev.filter((r) => r.id !== row.id))
+                            }
+                            className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Slots */}
+                      <div
+                        className={`grid gap-3 ${
+                          row.layout === '1-col'
+                            ? 'grid-cols-1'
+                            : row.layout === '3-col'
+                            ? 'grid-cols-1 md:grid-cols-3'
+                            : row.layout === 'asymmetric'
+                            ? 'grid-cols-1 md:grid-cols-3'
+                            : 'grid-cols-1 md:grid-cols-2'
+                        }`}
+                      >
+                        {row.slots.map((slot, sIdx) => {
+                          const isAsymWide = row.layout === 'asymmetric' && sIdx === 0;
+                          return (
+                            <div
+                              key={slot.id}
+                              className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg p-3.5 flex flex-col justify-between shadow-xs ${
+                                isAsymWide ? 'md:col-span-2' : ''
+                              }`}
+                            >
+                              <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800 text-xs">
+                                <span className="font-semibold text-slate-800 dark:text-slate-100">
+                                  {slot.title || slot.widget}
+                                </span>
+                                <Badge tone="neutral" size="sm">{slot.widget}</Badge>
+                              </div>
+
+                              <div className="py-4 text-center text-xs text-slate-400">
+                                {slot.widget === 'STAT_CARD' && (
+                                  <div className="space-y-1">
+                                    <div className="text-xl font-bold text-slate-900 dark:text-foreground">94.8%</div>
+                                    <div className="text-[11px] text-emerald-600 font-medium">+4.2% this month</div>
+                                  </div>
+                                )}
+                                {slot.widget === 'KEY_VALUE' && (
+                                  <div className="text-left space-y-1">
+                                    <div className="text-[11px] text-slate-500">Record ID: REC-9921</div>
+                                    <div className="text-[11px] text-slate-500">Assignee: Operations Team</div>
+                                  </div>
+                                )}
+                                {slot.widget === 'BADGE' && (
+                                  <div className="flex justify-center gap-1.5">
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-600 text-[11px] font-semibold">Active</span>
+                                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 text-[11px] font-semibold">Verified</span>
+                                  </div>
+                                )}
+                                {slot.widget === 'ITEMS_TABLE' && (
+                                  <div className="italic text-slate-400">Subform Data Table Slot</div>
+                                )}
+                                {slot.widget === 'TEXTAREA_BLOCK' && (
+                                  <div className="italic text-slate-400">Rich Memos & Audit Notes Slot</div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
+        </main>
+      </div>
     </div>
   );
 }

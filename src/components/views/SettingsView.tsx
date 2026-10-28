@@ -32,6 +32,7 @@ import {
   Search,
   X,
   Tag,
+  Boxes,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -41,6 +42,7 @@ import { RoleChip, type Role } from '../ui/role-chip';
 import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { LayoutCustomizationView } from './LayoutCustomizationView';
+import { ModuleBuilderView } from './ModuleBuilderView';
 import { SalesPersonsSettingsView } from './SalesPersonsSettingsView';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 
@@ -372,6 +374,12 @@ export function SettingsView({
           label: 'Page & Form Layouts',
           icon: Layout,
           keywords: 'layouts forms fields drag drop builder order visibility invoice layout customization',
+        },
+        {
+          id: 'modules',
+          label: 'Custom Modules & Studio',
+          icon: Boxes,
+          keywords: 'custom modules studio builder fields layouts schema create detail quick view canvas zia workqueue home',
         },
       ],
     },
@@ -1338,6 +1346,13 @@ export function SettingsView({
           {currentSection === 'layouts' && activeCompany && token && (
             <div className="space-y-6 animate-in fade-in duration-100">
               <LayoutCustomizationView token={token} companyId={activeCompany.id} activeCompany={activeCompany} />
+            </div>
+          )}
+
+          {/* TAB 6B: CUSTOM MODULES & STUDIO */}
+          {currentSection === 'modules' && activeCompany && token && (
+            <div className="space-y-6 animate-in fade-in duration-100 h-[calc(100vh-140px)] flex flex-col">
+              <ModuleBuilderView token={token} companyId={activeCompany.id} />
             </div>
           )}
 
