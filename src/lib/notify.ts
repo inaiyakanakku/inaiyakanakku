@@ -54,7 +54,7 @@ export function notify(payload: NotificationPayload) {
       message: payload.message,
       description: payload.description,
       type: payload.type,
-      duration: payload.duration ?? (payload.type === 'error' ? 5000 : 3500),
+      duration: payload.duration ?? (payload.type === 'error' ? 4500 : 3500),
     };
     window.dispatchEvent(new CustomEvent('billing:notify', { detail }));
   }

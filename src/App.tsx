@@ -3003,9 +3003,9 @@ export default function App() {
         }}
       />
 
-      {/* Floating Toast Notification Stack (Green for Success, Red for Failure/Error) */}
+      {/* Floating Toast Notification Stack in Top Middle of Page (Auto-dismiss in 3-5 seconds) */}
       <div
-        className="fixed top-5 right-5 z-[99999] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none"
+        className="fixed top-5 left-1/2 -translate-x-1/2 z-[99999] flex flex-col items-center gap-2 max-w-lg w-full px-4 pointer-events-none"
         aria-live="polite"
       >
         {toasts.map((t) => {
@@ -3014,24 +3014,26 @@ export default function App() {
           return (
             <div
               key={t.id}
-              className={`pointer-events-auto rounded-xl p-3.5 shadow-xl border flex items-start gap-3 transition-all animate-in slide-in-from-top-2 duration-200 ${isSuccess
-                  ? 'bg-emerald-50 dark:bg-emerald-950/95 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100'
+              className={`pointer-events-auto w-full rounded-2xl p-3.5 sm:px-4 sm:py-3 shadow-2xl border flex items-start gap-3 transition-all animate-in fade-in slide-in-from-top-4 duration-200 backdrop-blur-md ${
+                isSuccess
+                  ? 'bg-emerald-600 dark:bg-emerald-600 border-emerald-500 text-white shadow-emerald-950/25'
                   : isError
-                    ? 'bg-rose-50 dark:bg-rose-950/95 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100'
-                    : 'bg-card border-border text-foreground'
-                }`}
+                  ? 'bg-rose-600 dark:bg-rose-600 border-rose-500 text-white shadow-rose-950/25'
+                  : 'bg-card/95 border-border text-foreground'
+              }`}
             >
-              {isSuccess && <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />}
-              {isError && <AlertCircle className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />}
+              {isSuccess && <CheckCircle2 className="h-5 w-5 text-white shrink-0 mt-0.5" />}
+              {isError && <AlertCircle className="h-5 w-5 text-white shrink-0 mt-0.5" />}
               {!isSuccess && !isError && <Bell className="h-5 w-5 text-primary shrink-0 mt-0.5" />}
               <div className="flex-1 min-w-0 pr-1">
                 <p className="text-sm font-semibold leading-tight">{t.message}</p>
-                {t.description && <p className="text-xs opacity-90 mt-1 leading-normal">{t.description}</p>}
+                {t.description && <p className="text-xs text-white/90 mt-1 leading-normal">{t.description}</p>}
               </div>
               <button
                 type="button"
                 onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
-                className="text-current opacity-60 hover:opacity-100 p-0.5 rounded transition-opacity"
+                className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/20 transition-all cursor-pointer shrink-0"
+                title="Dismiss"
               >
                 <X className="h-4 w-4" />
               </button>
