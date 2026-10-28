@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Building2,
   User,
@@ -28,6 +28,8 @@ import {
   RefreshCw,
   Hash,
   SlidersHorizontal,
+  Search,
+  X,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -184,6 +186,7 @@ export function SettingsView({
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
   const [currentSection, setCurrentSection] = useState<string>(activeTab);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [gstFetchLoading, setGstFetchLoading] = useState(false);
   const [gstSuccessNotice, setGstSuccessNotice] = useState<string | null>(null);
 
@@ -210,10 +213,18 @@ export function SettingsView({
     }
   }, [activeTab]);
 
+  // Enhanced selection: immediately loads the selected setting in the visible area at the top
   const selectSection = (id: string) => {
     setCurrentSection(id);
     if (onTabChange) {
       onTabChange(id);
+    }
+    // Scroll the main content viewport to top so the newly selected setting is 100% visible
+    const mainEl = document.querySelector('main');
+    if (mainEl) {
+      mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -301,50 +312,125 @@ export function SettingsView({
     }
   };
 
-  // ONLY THE REAL, IMPLEMENTED FEATURES ORGANIZED LIKE THE IMAGE MODEL
-  const IMPLEMENTED_GROUPS = [
+  // FULLY IMPLEMENTED SETTINGS CATALOG WITH SEARCH KEYWORDS
+  const ALL_IMPLEMENTED_GROUPS = [
     {
       group: 'Profile',
       items: [
-        { id: 'company_details', label: 'Company Details', icon: Building2 },
-        { id: 'logo', label: 'Company Logo & Branding', icon: ImageIcon },
-        { id: 'user_profile', label: 'User Profile', icon: User },
+        {
+          id: 'company_details',
+          label: 'Company Details',
+          icon: Building2,
+          keywords: 'business company brand gst gstin tax pan address phone email fiscal year',
+        },
+        {
+          id: 'logo',
+          label: 'Company Logo & Branding',
+          icon: ImageIcon,
+          keywords: 'logo branding crop shape aspect ratio watermark document header icon image',
+        },
+        {
+          id: 'user_profile',
+          label: 'User Profile',
+          icon: User,
+          keywords: 'user profile credentials password email display name admin security',
+        },
       ],
     },
     {
       group: 'General Settings',
       items: [
-        { id: 'preferences', label: 'Preferences', icon: Sliders },
-        { id: 'sequences', label: 'Document Sequences', icon: Hash },
-        { id: 'layouts', label: 'Page & Form Layouts', icon: Layout },
+        {
+          id: 'preferences',
+          label: 'Preferences',
+          icon: Sliders,
+          keywords: 'preferences default customer cashier counter pos login preselect',
+        },
+        {
+          id: 'sequences',
+          label: 'Document Sequences',
+          icon: Hash,
+          keywords: 'document sequences numbering prefix invoice bill quotation order receipt numbering atomic',
+        },
+        {
+          id: 'layouts',
+          label: 'Page & Form Layouts',
+          icon: Layout,
+          keywords: 'layouts forms fields drag drop builder order visibility invoice layout customization',
+        },
       ],
     },
     {
       group: 'Team & Staff',
       items: [
-        { id: 'users', label: 'All Users & Roles', icon: Users },
-        { id: 'sales_persons', label: 'Sales Persons', icon: Briefcase },
+        {
+          id: 'users',
+          label: 'All Users & Roles',
+          icon: Users,
+          keywords: 'users team members roles rbac invite permissions access staff',
+        },
+        {
+          id: 'sales_persons',
+          label: 'Sales Persons',
+          icon: Briefcase,
+          keywords: 'sales persons sales reps commission staff agents team representatives',
+        },
       ],
     },
     {
       group: 'Appearance & Themes',
       items: [
-        { id: 'appearance', label: 'Appearance & Themes', icon: Palette },
+        {
+          id: 'appearance',
+          label: 'Appearance & Themes',
+          icon: Palette,
+          keywords: 'appearance themes dark light colors primary accent font typography radius buttons sidebar',
+        },
       ],
     },
     {
       group: 'System & Security',
       items: [
-        { id: 'health', label: 'System Health', icon: Activity },
-        { id: 'audit', label: 'Audit Trail', icon: ShieldCheck },
+        {
+          id: 'health',
+          label: 'System Health',
+          icon: Activity,
+          keywords: 'system health database postgresql latency api probe status diagnostics',
+        },
+        {
+          id: 'audit',
+          label: 'Audit Trail',
+          icon: ShieldCheck,
+          keywords: 'audit trail security events log user actions immutable timestamp history',
+        },
       ],
     },
   ];
 
+  // Search Filtering
+  const filteredGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return ALL_IMPLEMENTED_GROUPS;
+
+    return ALL_IMPLEMENTED_GROUPS.map((group) => {
+      const matchingItems = group.items.filter(
+        (item) =>
+          item.label.toLowerCase().includes(q) ||
+          item.id.toLowerCase().includes(q) ||
+          item.keywords.toLowerCase().includes(q)
+      );
+      return { ...group, items: matchingItems };
+    }).filter((group) => group.items.length > 0);
+  }, [searchQuery]);
+
+  const totalMatches = useMemo(() => {
+    return filteredGroups.reduce((acc, g) => acc + g.items.length, 0);
+  }, [filteredGroups]);
+
   return (
     <div className="w-full flex flex-col space-y-3 animate-in fade-in duration-150">
-      {/* 1. TOP BAR: Back to Home button */}
-      <div className="flex items-center justify-between gap-3">
+      {/* 1. TOP BAR: Back to Home + Search settings option */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBackToHome}
@@ -353,56 +439,98 @@ export function SettingsView({
           <ChevronLeft className="h-4 w-4" />
           <span>Back to Home</span>
         </button>
+
+        {/* Search settings input */}
+        <div className="relative w-full sm:w-72">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search settings (e.g. tax, logo, theme)..."
+            className="w-full h-8 pl-8 pr-7 text-xs rounded-xl bg-card border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all shadow-2xs"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
+              title="Clear search"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* 2. MAIN TWO-COLUMN CONTAINER: Edge-aligned to left, full width for configurations */}
+      {/* 2. MAIN TWO-COLUMN CONTAINER: Independently scrollable left settings panel & top-loading content */}
       <div className="flex flex-col lg:flex-row items-start gap-4 lg:gap-5 w-full">
-        {/* LEFT NAVIGATION PANEL (Organized Grouped Model) */}
+        {/* LEFT NAVIGATION PANEL (Scrollable, Sticky & Always in Visible Area) */}
         <nav
           aria-label="Settings categories"
-          className="w-full lg:w-60 xl:w-64 shrink-0 bg-card rounded-2xl border border-border/70 p-3.5 shadow-xs space-y-4 lg:sticky lg:top-2 select-none"
+          className="w-full lg:w-60 xl:w-64 shrink-0 bg-card rounded-2xl border border-border/70 p-3 shadow-xs space-y-3 lg:sticky lg:top-2 max-h-[calc(100vh-100px)] overflow-y-auto select-none"
         >
-          {IMPLEMENTED_GROUPS.map((group) => (
-            <div key={group.group} className="space-y-1">
-              <h5 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-2 py-0.5">
-                {group.group}
-              </h5>
-              <div className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = currentSection === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => selectSection(item.id)}
-                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-left ${
-                        isActive
-                          ? 'bg-muted/80 text-foreground font-semibold shadow-2xs'
-                          : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Icon
-                          className={`h-4 w-4 shrink-0 ${
-                            isActive ? 'text-primary' : 'text-muted-foreground/70'
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+          {filteredGroups.length === 0 ? (
+            <div className="p-4 text-center space-y-2">
+              <p className="text-xs text-muted-foreground">No settings match "{searchQuery}"</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSearchQuery('')}
+                className="text-xs h-7 cursor-pointer"
+              >
+                Clear Search
+              </Button>
             </div>
-          ))}
+          ) : (
+            filteredGroups.map((group) => (
+              <div key={group.group} className="space-y-1">
+                <h5 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-2 py-0.5">
+                  {group.group}
+                </h5>
+                <div className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = currentSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectSection(item.id)}
+                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-left ${
+                          isActive
+                            ? 'bg-muted/80 text-foreground font-semibold shadow-2xs'
+                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              isActive ? 'text-primary' : 'text-muted-foreground/70'
+                            }`}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+
+          {searchQuery && filteredGroups.length > 0 && (
+            <div className="pt-1 text-[11px] text-muted-foreground text-center border-t border-border/40">
+              Found {totalMatches} setting{totalMatches === 1 ? '' : 's'}
+            </div>
+          )}
         </nav>
 
-        {/* RIGHT CONTENT PANEL: Stretches full available width */}
+        {/* RIGHT CONTENT PANEL: Always displays at top when a setting is clicked */}
         <main className="flex-1 min-w-0 w-full space-y-6">
           {/* TAB 1: COMPANY DETAILS */}
           {currentSection === 'company_details' && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-foreground">
                   Company Details
@@ -787,7 +915,7 @@ export function SettingsView({
 
           {/* TAB 2: COMPANY LOGO & BRANDING STUDIO */}
           {currentSection === 'logo' && activeCompany && token && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-foreground">
                   Company Logo &amp; Branding Studio
@@ -818,7 +946,7 @@ export function SettingsView({
 
           {/* TAB 3: USER PROFILE */}
           {currentSection === 'user_profile' && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-foreground">User Profile</h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -864,7 +992,7 @@ export function SettingsView({
 
           {/* TAB 4: PREFERENCES */}
           {currentSection === 'preferences' && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-foreground">Preferences</h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -954,7 +1082,7 @@ export function SettingsView({
 
           {/* TAB 5: DOCUMENT SEQUENCES */}
           {currentSection === 'sequences' && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-foreground">Document Sequences</h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -1028,14 +1156,14 @@ export function SettingsView({
 
           {/* TAB 6: PAGE & FORM LAYOUTS */}
           {currentSection === 'layouts' && activeCompany && token && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <LayoutCustomizationView token={token} companyId={activeCompany.id} activeCompany={activeCompany} />
             </div>
           )}
 
           {/* TAB 7: ALL USERS & ROLES */}
           {currentSection === 'users' && activeCompany && token && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div className="flex items-center justify-between">
                 <div>
                   <h1 className="text-2xl font-bold tracking-tight text-foreground">
@@ -1206,14 +1334,14 @@ export function SettingsView({
 
           {/* TAB 8: SALES PERSONS */}
           {currentSection === 'sales_persons' && activeCompany && token && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <SalesPersonsSettingsView token={token} companyId={activeCompany.id} />
             </div>
           )}
 
           {/* TAB 9: APPEARANCE & THEMES */}
           {currentSection === 'appearance' && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div className="rounded-2xl border border-border bg-card p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
@@ -1439,7 +1567,7 @@ export function SettingsView({
 
           {/* TAB 10: SYSTEM HEALTH */}
           {currentSection === 'health' && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div className="flex items-center justify-between">
                 <div>
                   <h1 className="text-2xl font-bold tracking-tight text-foreground">API &amp; System Health</h1>
@@ -1488,7 +1616,7 @@ export function SettingsView({
 
           {/* TAB 11: AUDIT TRAIL */}
           {currentSection === 'audit' && (
-            <div className="space-y-6">
+            <div className="space-y-6 animate-in fade-in duration-100">
               <div className="flex items-center justify-between">
                 <div>
                   <h1 className="text-2xl font-bold tracking-tight text-foreground">Security Audit Trail</h1>
