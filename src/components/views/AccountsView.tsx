@@ -18,6 +18,7 @@ import {
   Check,
   ChevronRight,
   AlertCircle,
+  Camera,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +26,7 @@ import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { InlineError } from '@/components/ui/inline-error';
+import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 
 interface Account {
   id: string;
@@ -35,6 +37,7 @@ interface Account {
   balance: string | number;
   currency: string;
   status: 'ACTIVE' | 'INACTIVE';
+  image_url?: string;
   created_at: string;
 }
 
@@ -46,6 +49,7 @@ interface AccountsViewProps {
 }
 
 const ACCOUNT_COLUMNS: ColumnDefinition[] = [
+  { key: 'image', label: 'Photo / Logo', defaultVisible: true },
   { key: 'account_code', label: 'Code', required: true, defaultVisible: true },
   { key: 'account_name', label: 'Account Name', required: true, defaultVisible: true },
   { key: 'account_type', label: 'Type', defaultVisible: true },
@@ -86,6 +90,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
   const [newType, setNewType] = useState<'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE'>('ASSET');
   const [newClassification, setNewClassification] = useState('CURRENT_ASSET');
   const [newBalance, setNewBalance] = useState('0.00');
+  const [newImageUrl, setNewImageUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -100,7 +105,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
     });
     setErrorMessage(null);
   };
-  const isFormDirty = newCode.trim() !== '' || newName.trim() !== '';
+  const isFormDirty = newCode.trim() !== '' || newName.trim() !== '' || newImageUrl.trim() !== '';
 
   const handleViewModeChange = (mode: ViewMode) => {
     setViewMode(mode);
@@ -144,6 +149,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
         category: acc.account_type,
         icon: 'dashboard',
         due: `₹${Number(acc.balance).toLocaleString('en-IN')}`,
+        assignees: acc.image_url ? [{ name: acc.account_name, avatar: acc.image_url }] : undefined,
         metadata: {
           account: acc,
         },
@@ -219,6 +225,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
           accountType: newType,
           classification: newClassification,
           initialBalance: parseFloat(newBalance) || 0,
+          imageUrl: newImageUrl.trim() || null,
         }),
       });
 
@@ -231,6 +238,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
       setNewCode('');
       setNewName('');
       setNewBalance('0.00');
+      setNewImageUrl('');
       const msg = `General Ledger account '${newName}' (${newCode}) created successfully!`;
       setSuccessMessage(msg);
       notifySuccess(msg);
@@ -413,6 +421,25 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* Account Photo / Bank Logo Upload Card */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <Camera className="h-4 w-4 text-emerald-600" />
+                  <h3 className="font-bold text-sm text-foreground">Account Photo or Bank / Branch Logo</h3>
+                </div>
+                <span className="text-[11px] text-muted-foreground">Optional institution logo, passbook, or check image</span>
+              </div>
+
+              <PhotoUpload
+                value={newImageUrl}
+                onChange={setNewImageUrl}
+                entityName="Account"
+                title="Click to upload account photo or bank logo"
+                subtitle="Drag & drop PNG, JPG, or WEBP (up to 5MB)"
+              />
             </div>
 
             {/* Bottom Save Bar */}
@@ -613,6 +640,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
+                  {visibleColumns.includes('image') && <th className="py-3 px-3 w-12 text-center">Photo</th>}
                   {visibleColumns.includes('account_code') && <th className="py-3 px-4">Account Code</th>}
                   {visibleColumns.includes('account_name') && <th className="py-3 px-4">Account Title</th>}
                   {visibleColumns.includes('account_type') && <th className="py-3 px-4">Type</th>}
@@ -625,6 +653,21 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
               <tbody className="divide-y divide-border/50">
                 {accounts.map((acc) => (
                   <tr key={acc.id} className="hover:bg-muted/20 transition-colors">
+                    {visibleColumns.includes('image') && (
+                      <td className="py-2.5 px-3 w-12 text-center">
+                        {acc.image_url ? (
+                          <img
+                            src={acc.image_url}
+                            alt={acc.account_name}
+                            className="w-8 h-8 rounded-lg object-contain border border-border mx-auto shrink-0 bg-white dark:bg-card p-0.5 shadow-2xs"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
+                            {acc.account_code.slice(0, 2)}
+                          </div>
+                        )}
+                      </td>
+                    )}
                     {visibleColumns.includes('account_code') && (
                       <td className="py-3 px-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">
                         {acc.account_code}
@@ -632,7 +675,22 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
                     )}
                     {visibleColumns.includes('account_name') && (
                       <td className="py-3 px-4 font-semibold text-foreground">
-                        {acc.account_name}
+                        <div className="flex items-center gap-2.5">
+                          {!visibleColumns.includes('image') && (
+                            acc.image_url ? (
+                              <img
+                                src={acc.image_url}
+                                alt=""
+                                className="w-6 h-6 rounded-md object-contain border border-border shrink-0 bg-white dark:bg-card p-0.5"
+                              />
+                            ) : (
+                              <div className="w-6 h-6 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                {acc.account_code.slice(0, 2)}
+                              </div>
+                            )
+                          )}
+                          <span>{acc.account_name}</span>
+                        </div>
                       </td>
                     )}
                     {visibleColumns.includes('account_type') && (
@@ -730,9 +788,17 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="h-10 w-10 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold">
-                    <Building2 className="h-5 w-5" />
-                  </div>
+                  {acc.image_url ? (
+                    <img
+                      src={acc.image_url}
+                      alt={acc.account_name}
+                      className="h-10 w-10 rounded-xl object-contain border border-border shrink-0 bg-white dark:bg-card p-1 shadow-2xs"
+                    />
+                  ) : (
+                    <div className="h-10 w-10 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold shrink-0">
+                      <Building2 className="h-5 w-5" />
+                    </div>
+                  )}
                   <div>
                     <span className="font-mono text-xs font-bold text-indigo-600">{acc.account_code}</span>
                     <h4 className="font-bold text-sm text-foreground truncate max-w-[170px]">{acc.account_name}</h4>

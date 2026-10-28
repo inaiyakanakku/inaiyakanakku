@@ -8,13 +8,26 @@ interface ProductImageUploadProps {
   value?: string;
   onChange: (imageUrl: string) => void;
   className?: string;
+  title?: string;
+  subtitle?: string;
+  entityName?: string;
 }
 
-export function ProductImageUpload({ value, onChange, className = '' }: ProductImageUploadProps) {
+export function ProductImageUpload({
+  value,
+  onChange,
+  className = '',
+  title,
+  subtitle,
+  entityName = 'Photo',
+}: ProductImageUploadProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const displayTitle = title || `Click to upload ${entityName.toLowerCase()}`;
+  const displaySubtitle = subtitle || 'Drag & drop PNG, JPG, or WEBP (up to 5MB)';
 
   const handleFile = (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -30,7 +43,7 @@ export function ProductImageUpload({ value, onChange, className = '' }: ProductI
     reader.onload = (e) => {
       const dataUrl = e.target?.result as string;
       onChange(dataUrl);
-      notifySuccess(`Product photo added: ${file.name}`);
+      notifySuccess(`${entityName} photo added: ${file.name}`);
     };
     reader.onerror = () => {
       notifyError('Failed to read image file.');
@@ -50,7 +63,7 @@ export function ProductImageUpload({ value, onChange, className = '' }: ProductI
     onChange(urlInput.trim());
     setUrlInput('');
     setShowUrlInput(false);
-    notifySuccess('Product photo URL applied');
+    notifySuccess(`${entityName} photo URL applied`);
   };
 
   const handleRemove = (e: React.MouseEvent) => {
@@ -76,7 +89,7 @@ export function ProductImageUpload({ value, onChange, className = '' }: ProductI
         <div className="relative group w-full h-44 rounded-xl border border-border overflow-hidden bg-muted/20 flex items-center justify-center">
           <img
             src={value}
-            alt="Product Preview"
+            alt={`${entityName} Preview`}
             className="w-full h-full object-contain p-2"
           />
           <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
@@ -117,8 +130,8 @@ export function ProductImageUpload({ value, onChange, className = '' }: ProductI
           <div className="w-10 h-10 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-2">
             <ImageIcon className="h-5 w-5" />
           </div>
-          <p className="text-xs font-semibold text-foreground">Click to upload product image</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5">Drag &amp; drop PNG, JPG, or WEBP (up to 5MB)</p>
+          <p className="text-xs font-semibold text-foreground">{displayTitle}</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5">{displaySubtitle}</p>
         </div>
       )}
 
@@ -150,7 +163,7 @@ export function ProductImageUpload({ value, onChange, className = '' }: ProductI
           <Input
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
-            placeholder="https://example.com/product.jpg"
+            placeholder={`https://example.com/${entityName.toLowerCase()}.jpg`}
             className="text-xs h-8"
           />
           <Button
@@ -167,3 +180,6 @@ export function ProductImageUpload({ value, onChange, className = '' }: ProductI
     </div>
   );
 }
+
+export const PhotoUpload = ProductImageUpload;
+export const PhotoUploadField = ProductImageUpload;

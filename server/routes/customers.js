@@ -40,6 +40,7 @@ export function createCustomersRouter(db, authenticate) {
       let query = `
         SELECT id, customer_code, display_name, legal_name, phone, email,
                billing_address, shipping_address, customer_type, gstin, gst_registration_status, status,
+               image_url,
                billing_address_line1, billing_address_line2, billing_address_line3, billing_address_line4, billing_address_line5,
                billing_pincode, billing_city, billing_state,
                shipping_address_line1, shipping_address_line2, shipping_address_line3, shipping_address_line4, shipping_address_line5,
@@ -143,7 +144,11 @@ export function createCustomersRouter(db, authenticate) {
       customerType = 'RETAIL',
       gstin,
       notes,
+      imageUrl,
+      image_url,
     } = req.body || {};
+
+    const targetImageUrl = imageUrl || image_url || null;
 
     if (!displayName || displayName.trim().length < 2) {
       return res.status(400).json({
@@ -181,14 +186,14 @@ export function createCustomersRouter(db, authenticate) {
           billing_address_line1, billing_address_line2, billing_address_line3, billing_address_line4, billing_address_line5,
           billing_pincode, billing_city, billing_state,
           shipping_address_line1, shipping_address_line2, shipping_address_line3, shipping_address_line4, shipping_address_line5,
-          shipping_pincode, shipping_city, shipping_state
+          shipping_pincode, shipping_city, shipping_state, image_url
         ) VALUES (
           $1, $2, $3, $4, $5, $6,
           $7, $8, $9, $10, $11, $12, now(),
           $13, $14, $15, $16, $17,
           $18, $19, $20,
           $21, $22, $23, $24, $25,
-          $26, $27, $28
+          $26, $27, $28, $29
         )
         RETURNING *;`,
         [
@@ -220,6 +225,7 @@ export function createCustomersRouter(db, authenticate) {
           shippingPincode || null,
           shippingCity || null,
           shippingState || null,
+          targetImageUrl,
         ]
       );
 
@@ -276,7 +282,12 @@ export function createCustomersRouter(db, authenticate) {
       customerType,
       gstin,
       notes,
+      imageUrl,
+      image_url,
     } = req.body || {};
+
+    const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
+    const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
 
     let normalizedPhone = phone ? phone.replace(/[^0-9+]/g, '') : undefined;
 
@@ -321,8 +332,9 @@ export function createCustomersRouter(db, authenticate) {
              shipping_pincode = COALESCE($24, shipping_pincode),
              shipping_city = COALESCE($25, shipping_city),
              shipping_state = COALESCE($26, shipping_state),
+             image_url = CASE WHEN $27::boolean THEN $28 ELSE image_url END,
              updated_at = now()
-         WHERE id = $27 AND company_id = $28
+         WHERE id = $29 AND company_id = $30
          RETURNING *;`,
         [
           displayName ? displayName.trim() : null,
@@ -351,6 +363,8 @@ export function createCustomersRouter(db, authenticate) {
           shippingPincode,
           shippingCity,
           shippingState,
+          hasImageUpdate,
+          targetImageUrl || null,
           req.params.id,
           req.company.id,
         ]

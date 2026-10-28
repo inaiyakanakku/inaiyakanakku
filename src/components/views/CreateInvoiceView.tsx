@@ -181,6 +181,7 @@ export function CreateInvoiceView({
     gstin: '',
     companyName: '',
     billingAddress: '',
+    imageUrl: '',
   });
 
   const initialDrawerAddress: AddressData = {
@@ -645,6 +646,7 @@ export function CreateInvoiceView({
           customerType: newCustomerForm.customerType,
           gstin: newCustomerForm.gstin,
           legalName: newCustomerForm.companyName || newCustomerForm.name,
+          imageUrl: newCustomerForm.imageUrl || null,
           billingAddress: formattedBilling,
           shippingAddress: formattedShipping,
           billingAddressLine1: newCustomerBillingAddr.line1,
@@ -678,6 +680,7 @@ export function CreateInvoiceView({
           gstin: '',
           companyName: '',
           billingAddress: '',
+          imageUrl: '',
         });
         setNewCustomerBillingAddr(initialDrawerAddress);
         setNewCustomerShippingAddr(initialDrawerAddress);
@@ -1253,19 +1256,32 @@ export function CreateInvoiceView({
 
             {selectedCustomer ? (
               <div className="p-2 rounded-md border border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 dark:border-blue-900/40 flex items-start justify-between">
-                <div>
-                  <div className="font-bold text-xs text-blue-950 dark:text-blue-200">
-                    {selectedCustomer.display_name}
-                  </div>
-                  <div className="text-[11px] text-blue-800 dark:text-blue-300">
-                    {selectedCustomer.phone} {selectedCustomer.email ? `• ${selectedCustomer.email}` : ''}
-                  </div>
-                  {selectedCustomer.gstin && (
-                    <div className="text-[10px] font-mono text-slate-500 mt-0.5">GSTIN: {selectedCustomer.gstin}</div>
+                <div className="flex items-center gap-2.5">
+                  {selectedCustomer.image_url ? (
+                    <img
+                      src={selectedCustomer.image_url}
+                      alt=""
+                      className="w-9 h-9 rounded-full object-cover border border-blue-200 shrink-0 bg-white dark:bg-card shadow-2xs"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-blue-200 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-bold text-xs flex items-center justify-center shrink-0">
+                      {selectedCustomer.display_name.charAt(0)}
+                    </div>
                   )}
-                  {selectedCustomer.billing_address && (
-                    <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{selectedCustomer.billing_address}</div>
-                  )}
+                  <div>
+                    <div className="font-bold text-xs text-blue-950 dark:text-blue-200">
+                      {selectedCustomer.display_name}
+                    </div>
+                    <div className="text-[11px] text-blue-800 dark:text-blue-300">
+                      {selectedCustomer.phone} {selectedCustomer.email ? `• ${selectedCustomer.email}` : ''}
+                    </div>
+                    {selectedCustomer.gstin && (
+                      <div className="text-[10px] font-mono text-slate-500 mt-0.5">GSTIN: {selectedCustomer.gstin}</div>
+                    )}
+                    {selectedCustomer.billing_address && (
+                      <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{selectedCustomer.billing_address}</div>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1316,9 +1332,22 @@ export function CreateInvoiceView({
                             }}
                             className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between"
                           >
-                            <div>
-                              <div className="font-semibold text-slate-900 dark:text-foreground">{c.display_name}</div>
-                              <div className="text-[11px] text-slate-400">{c.phone || c.email}</div>
+                            <div className="flex items-center gap-2.5">
+                              {c.image_url ? (
+                                <img
+                                  src={c.image_url}
+                                  alt=""
+                                  className="w-7 h-7 rounded-full object-cover border border-border shrink-0 bg-white dark:bg-card shadow-2xs"
+                                />
+                              ) : (
+                                <div className="w-7 h-7 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-[10px] flex items-center justify-center shrink-0">
+                                  {c.display_name.charAt(0)}
+                                </div>
+                              )}
+                              <div>
+                                <div className="font-semibold text-slate-900 dark:text-foreground">{c.display_name}</div>
+                                <div className="text-[11px] text-slate-400">{c.phone || c.email}</div>
+                              </div>
                             </div>
                             <span className="text-[10px] font-mono text-slate-400 uppercase">{c.customer_type}</span>
                           </div>
@@ -2195,6 +2224,18 @@ export function CreateInvoiceView({
                   placeholder="e.g. NextSpeed Technologies Pvt Ltd"
                   value={newCustomerForm.companyName}
                   onChange={(e) => setNewCustomerForm({ ...newCustomerForm, companyName: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1 pt-1">
+                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  Customer Photo / Logo (Optional)
+                </label>
+                <ProductImageUpload
+                  value={newCustomerForm.imageUrl}
+                  onChange={(url) => setNewCustomerForm((prev) => ({ ...prev, imageUrl: url }))}
+                  entityName="Customer"
+                  title="Click to upload customer photo"
                 />
               </div>
 

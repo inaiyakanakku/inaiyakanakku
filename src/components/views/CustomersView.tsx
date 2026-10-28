@@ -22,6 +22,7 @@ import {
   CreditCard,
   Tag,
   Download,
+  Camera,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,6 +34,7 @@ import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/components/common/AddressFieldsGroup';
+import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { InlineError } from '@/components/ui/inline-error';
@@ -44,6 +46,7 @@ export interface Customer {
   legal_name?: string;
   phone: string;
   email?: string;
+  image_url?: string;
   billing_address?: string;
   shipping_address?: string;
   billing_address_line1?: string;
@@ -79,6 +82,7 @@ interface CustomersViewProps {
 }
 
 const CUSTOMER_COLUMNS: ColumnDefinition[] = [
+  { key: 'image', label: 'Photo', defaultVisible: true },
   { key: 'customer_code', label: 'Code', defaultVisible: true },
   { key: 'display_name', label: 'Customer Name', required: true, defaultVisible: true },
   { key: 'phone', label: 'Phone', required: true, defaultVisible: true },
@@ -132,6 +136,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
     shippingAddress: '',
     gstin: '',
     notes: '',
+    imageUrl: '',
   });
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -179,6 +184,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
     isAddressFilled(billingAddr) ||
     (!sameAsBilling && isAddressFilled(shippingAddr)) ||
     form.gstin.trim() !== '' ||
+    form.imageUrl.trim() !== '' ||
     form.notes.trim() !== '';
 
   const handleBillingAddrChange = (newVal: AddressData) => {
@@ -241,6 +247,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
         category: cust.customer_type,
         icon: 'docs',
         due: cust.customer_code,
+        assignees: cust.image_url ? [{ name: cust.display_name, avatar: cust.image_url }] : undefined,
         metadata: {
           customer: cust,
         },
@@ -484,6 +491,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
 
       const payload = {
         ...form,
+        imageUrl: form.imageUrl.trim() || null,
         billingAddress: formattedBilling,
         shippingAddress: formattedShipping,
         billingAddressLine1: billingAddr.line1,
@@ -527,6 +535,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
         shippingAddress: '',
         gstin: '',
         notes: '',
+        imageUrl: '',
       });
       setBillingAddr(initialAddress);
       setShippingAddr(initialAddress);
@@ -713,6 +722,25 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                   <InlineError message={fieldErrors.email} />
                 </div>
               </div>
+            </div>
+
+            {/* Card: Customer Profile Photo / Logo */}
+            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <Camera className="h-4 w-4 text-blue-600" />
+                  <h3 className="font-bold text-sm text-foreground">Customer Profile Photo or Logo</h3>
+                </div>
+                <span className="text-[11px] text-muted-foreground">Optional photo, storefront, or company logo</span>
+              </div>
+
+              <PhotoUpload
+                value={form.imageUrl}
+                onChange={(url) => setForm((prev) => ({ ...prev, imageUrl: url }))}
+                entityName="Customer"
+                title="Click to upload customer photo or business logo"
+                subtitle="Drag & drop PNG, JPG, or WEBP (up to 5MB)"
+              />
             </div>
 
             {/* Card 2: Company Details (Optional) */}
@@ -1038,6 +1066,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                       aria-label="Select all customers"
                     />
                   </th>
+                  {visibleColumns.includes('image') && <th className="py-3 px-3 w-12 text-center">Photo</th>}
                   {visibleColumns.includes('customer_code') && <th className="py-3 px-4">Code</th>}
                   {visibleColumns.includes('display_name') && <th className="py-3 px-4">Customer Name</th>}
                   {visibleColumns.includes('phone') && <th className="py-3 px-4">Phone</th>}
@@ -1067,6 +1096,21 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                         aria-label={`Select ${cust.display_name}`}
                       />
                     </td>
+                    {visibleColumns.includes('image') && (
+                      <td className="py-2.5 px-3 w-12 text-center">
+                        {cust.image_url ? (
+                          <img
+                            src={cust.image_url}
+                            alt={cust.display_name}
+                            className="w-8 h-8 rounded-full object-cover border border-border mx-auto shrink-0 bg-white dark:bg-card shadow-2xs"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
+                            {cust.display_name.charAt(0)}
+                          </div>
+                        )}
+                      </td>
+                    )}
                     {visibleColumns.includes('customer_code') && (
                       <td className="py-3 px-4 font-mono font-medium text-muted-foreground">
                         {cust.customer_code || '—'}
@@ -1074,10 +1118,27 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                     )}
                     {visibleColumns.includes('display_name') && (
                       <td className="py-3 px-4 font-semibold text-foreground">
-                        <div>{cust.display_name}</div>
-                        {cust.legal_name && (
-                          <div className="text-[11px] text-muted-foreground font-normal">{cust.legal_name}</div>
-                        )}
+                        <div className="flex items-center gap-2.5">
+                          {!visibleColumns.includes('image') && (
+                            cust.image_url ? (
+                              <img
+                                src={cust.image_url}
+                                alt=""
+                                className="w-6 h-6 rounded-full object-cover border border-border shrink-0 bg-white dark:bg-card"
+                              />
+                            ) : (
+                              <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                {cust.display_name.charAt(0)}
+                              </div>
+                            )
+                          )}
+                          <div className="min-w-0">
+                            <div className="truncate">{cust.display_name}</div>
+                            {cust.legal_name && (
+                              <div className="text-[11px] text-muted-foreground font-normal truncate">{cust.legal_name}</div>
+                            )}
+                          </div>
+                        </div>
                       </td>
                     )}
                     {visibleColumns.includes('phone') && (
@@ -1211,9 +1272,17 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold text-sm">
-                    {cust.display_name.charAt(0).toUpperCase()}
-                  </div>
+                  {cust.image_url ? (
+                    <img
+                      src={cust.image_url}
+                      alt={cust.display_name}
+                      className="h-10 w-10 rounded-xl object-cover border border-border shrink-0 bg-white dark:bg-card shadow-2xs"
+                    />
+                  ) : (
+                    <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold text-sm shrink-0">
+                      {cust.display_name.charAt(0).toUpperCase()}
+                    </div>
+                  )}
                   <div>
                     <h4 className="font-bold text-sm text-foreground truncate max-w-[170px]">
                       {cust.display_name}

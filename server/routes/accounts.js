@@ -43,15 +43,19 @@ export function createAccountsRouter(db, authenticate) {
         accountType = 'ASSET',
         classification = 'CURRENT_ASSET',
         initialBalance = 0,
+        imageUrl,
+        image_url,
       } = req.body;
 
       if (!accountCode || !accountName) {
         return res.status(400).json({ error: { code: 'INVALID_ACCOUNT', message: 'Account code and name are required.' } });
       }
 
+      const targetImageUrl = imageUrl || image_url || null;
+
       const insertRes = await db.query(
-        `INSERT INTO accounts (company_id, account_code, account_name, account_type, classification, balance)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO accounts (company_id, account_code, account_name, account_type, classification, balance, image_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING *;`,
         [
           companyId,
@@ -60,6 +64,7 @@ export function createAccountsRouter(db, authenticate) {
           accountType,
           classification,
           parseFloat(initialBalance) || 0,
+          targetImageUrl,
         ]
       );
 
@@ -70,6 +75,59 @@ export function createAccountsRouter(db, authenticate) {
       }
       console.error('[AccountsRoute] Error creating account:', err);
       return res.status(500).json({ error: { code: 'ACCOUNT_CREATE_ERROR', message: 'Failed to create account.' } });
+    }
+  });
+
+  // 3. PATCH /api/v1/accounts/:id - Update ledger account & photo
+  router.patch('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const accountId = req.params.id;
+      const {
+        accountName,
+        accountType,
+        classification,
+        balance,
+        status,
+        imageUrl,
+        image_url,
+      } = req.body;
+
+      const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
+      const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
+
+      const result = await db.query(
+        `UPDATE accounts
+         SET account_name = COALESCE($1, account_name),
+             account_type = COALESCE($2, account_type),
+             classification = COALESCE($3, classification),
+             balance = CASE WHEN $4::text IS NOT NULL THEN $4::numeric ELSE balance END,
+             status = COALESCE($5, status),
+             image_url = CASE WHEN $6::boolean THEN $7 ELSE image_url END,
+             updated_at = now()
+         WHERE id = $8 AND company_id = $9
+         RETURNING *;`,
+        [
+          accountName ? accountName.trim() : null,
+          accountType || null,
+          classification || null,
+          balance !== undefined ? parseFloat(balance) : null,
+          status || null,
+          hasImageUpdate,
+          targetImageUrl || null,
+          accountId,
+          companyId,
+        ]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Account not found.' } });
+      }
+
+      return res.status(200).json({ data: result.rows[0] });
+    } catch (err) {
+      console.error('[AccountsRoute] Error updating account:', err);
+      return res.status(500).json({ error: { code: 'ACCOUNT_UPDATE_ERROR', message: 'Failed to update account.' } });
     }
   });
 
