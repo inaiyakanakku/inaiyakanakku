@@ -2338,14 +2338,8 @@ export default function App() {
                 activeTab={
                   settingsSubTab === 'profile' || !settingsSubTab
                     ? 'company_details'
-                    : settingsSubTab === 'logo'
-                    ? 'company_details'
                     : settingsSubTab === 'gst'
                     ? 'company_details'
-                    : settingsSubTab === 'sequences'
-                    ? 'preferences'
-                    : settingsSubTab === 'sales_persons'
-                    ? 'all_users'
                     : settingsSubTab
                 }
                 onTabChange={(tab: any) => handleSettingsSubTabChange(tab)}
@@ -2353,7 +2347,6 @@ export default function App() {
                   setSidebarCollapsed(false);
                   navigateToTab('overview');
                 }}
-                onSubscribe={() => handleSettingsSubTabChange('billing')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
                 setCompanyProfile={setCompanyProfile}
@@ -2375,6 +2368,31 @@ export default function App() {
                 initialSeqSnapshot={initialSeqSnapshot}
                 token={token}
                 currentUser={user}
+                members={members}
+                availableRoles={availableRoles}
+                onInviteUser={async (name, email, roleId) => {
+                  if (!token || !activeCompany) return;
+                  const res = await fetch(`/api/v1/companies/${activeCompany.id}/users`, {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({ email, displayName: name, roleId }),
+                  });
+                  const json = await res.json();
+                  if (!res.ok) throw new Error(json.error?.message || 'Failed to invite user');
+                  showToast(`Invited ${name} (${email}) to ${activeCompany.displayName}`);
+                  loadMembers(token);
+                  loadSetupStatus(token);
+                }}
+                onToggleMemberStatus={handleToggleMemberStatus}
+                onRemoveMember={handleRemoveMember}
+                auditEvents={auditEvents}
+                healthData={healthData}
+                healthLatency={healthLatency}
+                onRefreshHealth={probeHealth}
+                onRefreshAudit={() => loadAuditEvents(token)}
                 theme={theme}
                 setTheme={setTheme}
                 themePreset={themePreset}

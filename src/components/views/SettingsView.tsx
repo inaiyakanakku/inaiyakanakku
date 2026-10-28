@@ -4,53 +4,37 @@ import {
   User,
   Users,
   Sliders,
-  Printer,
   Barcode,
-  PenTool,
-  FileText,
-  Bell,
   Palette,
   Layout,
-  Landmark,
-  Wallet,
-  Receipt,
-  Sparkles,
-  CreditCard,
-  FileSpreadsheet,
-  Rocket,
-  Grid,
-  Star,
-  Share2,
-  Gift,
-  Lock,
+  Briefcase,
+  ShieldCheck,
+  Activity,
   ChevronLeft,
   Check,
   CheckCircle2,
-  AlertCircle,
   Upload,
   Image as ImageIcon,
-  Copy,
-  ExternalLink,
-  Shield,
-  Plus,
+  UserPlus,
   Trash2,
-  Smartphone,
-  Mail,
   MapPin,
-  Search,
-  Eye,
-  SlidersHorizontal,
+  Receipt,
   RotateCcw,
   Sun,
   Moon,
   Type,
-  Activity,
-  Layers,
-  Columns,
+  Database,
+  ExternalLink,
+  RefreshCw,
+  Hash,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Badge } from '../ui/badge';
+import { Avatar } from '../ui/avatar';
+import { RoleChip, type Role } from '../ui/role-chip';
+import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { LayoutCustomizationView } from './LayoutCustomizationView';
 import { SalesPersonsSettingsView } from './SalesPersonsSettingsView';
@@ -60,7 +44,6 @@ export interface SettingsViewProps {
   activeTab?: string;
   onTabChange?: (tab: string) => void;
   onBackToHome: () => void;
-  onSubscribe?: () => void;
   activeCompany: any;
   companyProfile: any;
   setCompanyProfile?: React.Dispatch<React.SetStateAction<any>>;
@@ -82,6 +65,18 @@ export interface SettingsViewProps {
   initialSeqSnapshot?: string;
   token: string | null;
   currentUser?: any;
+  // Team & Members
+  members?: any[];
+  availableRoles?: any[];
+  onInviteUser?: (name: string, email: string, roleId: string) => Promise<void>;
+  onToggleMemberStatus?: (memberId: string, currentStatus: string) => Promise<void>;
+  onRemoveMember?: (memberId: string) => Promise<void>;
+  // Audit & Health
+  auditEvents?: any[];
+  healthData?: any;
+  healthLatency?: number | null;
+  onRefreshHealth?: () => void;
+  onRefreshAudit?: () => void;
   // Appearance & Theme props
   theme?: 'dark' | 'light';
   setTheme?: (theme: 'dark' | 'light') => void;
@@ -123,7 +118,6 @@ export function SettingsView({
   activeTab = 'company_details',
   onTabChange,
   onBackToHome,
-  onSubscribe,
   activeCompany,
   companyProfile,
   setCompanyProfile,
@@ -145,6 +139,16 @@ export function SettingsView({
   initialSeqSnapshot,
   token,
   currentUser,
+  members = [],
+  availableRoles = [],
+  onInviteUser,
+  onToggleMemberStatus,
+  onRemoveMember,
+  auditEvents = [],
+  healthData,
+  healthLatency = null,
+  onRefreshHealth,
+  onRefreshAudit,
   theme = 'light',
   setTheme,
   themePreset = 'indigo',
@@ -180,11 +184,18 @@ export function SettingsView({
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
   const [currentSection, setCurrentSection] = useState<string>(activeTab);
-  const [logoEditorOpen, setLogoEditorOpen] = useState(false);
   const [gstFetchLoading, setGstFetchLoading] = useState(false);
   const [gstSuccessNotice, setGstSuccessNotice] = useState<string | null>(null);
 
-  // Business Type state
+  // Invite modal state
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRoleId, setInviteRoleId] = useState(availableRoles[0]?.id || '');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteErrors, setInviteErrors] = useState<Record<string, string>>({});
+
+  // Business Type & Name state
   const [businessType, setBusinessType] = useState<string>('Food/Beverages');
   const [brandName, setBrandName] = useState<string>(
     activeCompany?.displayName || gstProfile?.trade_name || 'AK MILLET SNACKS'
@@ -193,7 +204,6 @@ export function SettingsView({
     activeCompany?.legalName || gstProfile?.legal_name || 'AK MILLET SNACKS'
   );
 
-  // Sync section if parent updates activeTab
   useEffect(() => {
     if (activeTab && activeTab !== currentSection) {
       setCurrentSection(activeTab);
@@ -207,7 +217,14 @@ export function SettingsView({
     }
   };
 
-  // Mock Fetch GST details from live portal
+  const mapRoleToChip = (roleName: string): Role => {
+    const lower = (roleName || '').toLowerCase();
+    if (lower.includes('owner')) return 'owner';
+    if (lower.includes('admin')) return 'admin';
+    if (lower.includes('read') || lower.includes('view')) return 'viewer';
+    return 'member';
+  };
+
   const handleFetchGSTDetails = () => {
     if (!gstForm.gstin || gstForm.gstin.trim().length !== 15) {
       showToast('Please enter a valid 15-character GSTIN first.', true);
@@ -222,7 +239,6 @@ export function SettingsView({
     setGstFetchLoading(true);
     setTimeout(() => {
       setGstFetchLoading(false);
-      // Auto fill details extracted from GSTIN & official jurisdiction
       const pan = check.pan || gstForm.gstin.substring(2, 12);
       const state = check.stateName || 'Tamil Nadu';
       setGstForm((prev: any) => ({
@@ -244,12 +260,6 @@ export function SettingsView({
     }, 600);
   };
 
-  // Combined dirty check for Company Details
-  const isCompanyDetailsDirty =
-    (initialProfileSnapshot && JSON.stringify(profileForm) !== initialProfileSnapshot) ||
-    (initialGstSnapshot && JSON.stringify(gstForm) !== initialGstSnapshot);
-
-  // Combined Save & Update for Company Details
   const handleSaveAllCompanyDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (handleSaveProfile) {
@@ -261,53 +271,72 @@ export function SettingsView({
     showToast('Company details, tax profile and business address updated successfully!');
   };
 
-  // Sidebar navigation structure matching the user's screenshot
-  const NAV_GROUPS = [
+  const isCompanyDetailsDirty =
+    (initialProfileSnapshot && JSON.stringify(profileForm) !== initialProfileSnapshot) ||
+    (initialGstSnapshot && JSON.stringify(gstForm) !== initialGstSnapshot);
+
+  const submitInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+    if (!inviteName.trim()) errs.name = 'Full name is required.';
+    if (!inviteEmail.trim() || !inviteEmail.includes('@')) errs.email = 'A valid email address is required.';
+    if (Object.keys(errs).length > 0) {
+      setInviteErrors(errs);
+      return;
+    }
+
+    setInviteBusy(true);
+    setInviteErrors({});
+    try {
+      if (onInviteUser) {
+        await onInviteUser(inviteName, inviteEmail, inviteRoleId || availableRoles[0]?.id || '');
+      }
+      setShowInviteModal(false);
+      setInviteName('');
+      setInviteEmail('');
+    } catch (err: any) {
+      showToast(err.message, true);
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  // ONLY THE REAL, IMPLEMENTED FEATURES ORGANIZED LIKE THE IMAGE MODEL
+  const IMPLEMENTED_GROUPS = [
     {
       group: 'Profile',
       items: [
         { id: 'company_details', label: 'Company Details', icon: Building2 },
+        { id: 'logo', label: 'Company Logo & Branding', icon: ImageIcon },
         { id: 'user_profile', label: 'User Profile', icon: User },
-        { id: 'all_users', label: 'All Users / Roles', icon: Users },
       ],
     },
     {
       group: 'General Settings',
       items: [
         { id: 'preferences', label: 'Preferences', icon: Sliders },
-        { id: 'thermal_print', label: 'Thermal Print Settings', icon: Printer, locked: true },
-        { id: 'barcode', label: 'Barcode Settings', icon: Barcode },
-        { id: 'signatures', label: 'Signatures', icon: PenTool },
-        { id: 'notes_terms', label: 'Notes & Terms', icon: FileText, locked: true },
-        { id: 'auto_reminders', label: 'Auto Reminders', icon: Bell, locked: true },
-        { id: 'appearance', label: 'Appearance & Themes', icon: Palette },
+        { id: 'sequences', label: 'Document Sequences', icon: Hash },
         { id: 'layouts', label: 'Page & Form Layouts', icon: Layout },
       ],
     },
     {
-      group: 'Banks and Payments',
+      group: 'Team & Staff',
       items: [
-        { id: 'banks', label: 'Banks', icon: Landmark },
-        { id: 'wallet', label: 'Kanakku Wallet', icon: Wallet },
-        { id: 'billing', label: 'Billing', icon: Receipt },
+        { id: 'users', label: 'All Users & Roles', icon: Users },
+        { id: 'sales_persons', label: 'Sales Persons', icon: Briefcase },
       ],
     },
     {
-      group: 'Integrations & Apps',
+      group: 'Appearance & Themes',
       items: [
-        { id: 'ai', label: 'KanakkuAI', icon: Sparkles },
-        { id: 'payment_gateway', label: 'Payment Gateway', icon: CreditCard, locked: true },
-        { id: 'tally', label: 'Tally Integration', icon: FileSpreadsheet, locked: true },
-        { id: 'api_webhooks', label: 'API & Webhooks', icon: Rocket },
-        { id: 'integrations', label: 'Integrations', icon: Grid },
+        { id: 'appearance', label: 'Appearance & Themes', icon: Palette },
       ],
     },
     {
-      group: 'Others',
+      group: 'System & Security',
       items: [
-        { id: 'advanced', label: 'Advanced Features', icon: Star },
-        { id: 'social_links', label: 'Social Links', icon: Share2 },
-        { id: 'referral', label: 'Referral', icon: Gift },
+        { id: 'health', label: 'System Health', icon: Activity },
+        { id: 'audit', label: 'Audit Trail', icon: ShieldCheck },
       ],
     },
   ];
@@ -326,16 +355,16 @@ export function SettingsView({
         </button>
       </div>
 
-      {/* 2. MAIN TWO-COLUMN CONTAINER */}
+      {/* 2. MAIN TWO-COLUMN CONTAINER: Edge-aligned to left, full width for configurations */}
       <div className="flex flex-col lg:flex-row items-start gap-4 lg:gap-5 w-full">
-        {/* LEFT NAVIGATION PANEL */}
+        {/* LEFT NAVIGATION PANEL (Organized Grouped Model) */}
         <nav
           aria-label="Settings categories"
           className="w-full lg:w-60 xl:w-64 shrink-0 bg-card rounded-2xl border border-border/70 p-3.5 shadow-xs space-y-4 lg:sticky lg:top-2 select-none"
         >
-          {NAV_GROUPS.map((group) => (
+          {IMPLEMENTED_GROUPS.map((group) => (
             <div key={group.group} className="space-y-1">
-              <h5 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1">
+              <h5 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-2 py-0.5">
                 {group.group}
               </h5>
               <div className="space-y-0.5">
@@ -361,9 +390,6 @@ export function SettingsView({
                         />
                         <span className="truncate">{item.label}</span>
                       </div>
-                      {item.locked && (
-                        <Lock className="h-3 w-3 text-muted-foreground/60 shrink-0 ml-1.5" />
-                      )}
                     </button>
                   );
                 })}
@@ -372,9 +398,9 @@ export function SettingsView({
           ))}
         </nav>
 
-        {/* RIGHT CONTENT PANEL */}
+        {/* RIGHT CONTENT PANEL: Stretches full available width */}
         <main className="flex-1 min-w-0 w-full space-y-6">
-          {/* TAB 1: COMPANY DETAILS (Default Screenshot View) */}
+          {/* TAB 1: COMPANY DETAILS */}
           {currentSection === 'company_details' && (
             <div className="space-y-6">
               <div>
@@ -386,43 +412,9 @@ export function SettingsView({
                 </p>
               </div>
 
-              {/* Logo Modal / Inline View */}
-              {logoEditorOpen && activeCompany && token && (
-                <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-                  <div className="flex items-center justify-between pb-4 border-b border-border/60 mb-4">
-                    <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                      <ImageIcon className="h-4 w-4 text-primary" /> Logo &amp; Branding Studio
-                    </h3>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setLogoEditorOpen(false)}
-                      className="cursor-pointer text-xs"
-                    >
-                      Done / Close
-                    </Button>
-                  </div>
-                  <CompanyLogoSettingsView
-                    activeCompany={activeCompany}
-                    token={token}
-                    companyProfile={companyProfile}
-                    onLogoUpdated={(newLogoUrl) => {
-                      if (setCompanyProfile) {
-                        setCompanyProfile((prev: any) =>
-                          prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
-                        );
-                      }
-                      if (onLogoUpdated) onLogoUpdated(newLogoUrl);
-                    }}
-                    onCancel={() => setLogoEditorOpen(false)}
-                  />
-                </div>
-              )}
-
               <form onSubmit={handleSaveAllCompanyDetails} className="space-y-6">
                 {/* 1. BUSINESS SECTION */}
                 <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
-                  {/* Gray Pill Bar Header */}
                   <div className="bg-muted/60 dark:bg-muted/30 px-4 py-2.5 flex items-center gap-2 border-b border-border/50">
                     <Building2 className="h-4 w-4 text-muted-foreground" />
                     <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
@@ -437,7 +429,7 @@ export function SettingsView({
                       <div className="sm:col-span-3 flex flex-wrap items-center gap-4">
                         <div className="flex flex-col items-center">
                           <div
-                            onClick={() => setLogoEditorOpen(true)}
+                            onClick={() => selectSection('logo')}
                             className="w-24 h-24 rounded-2xl border-2 border-dashed border-border hover:border-primary/60 bg-muted/20 hover:bg-muted/40 p-1.5 flex flex-col items-center justify-center text-center cursor-pointer transition-all shadow-2xs group relative"
                           >
                             {companyProfile?.logo_file_id ? (
@@ -453,7 +445,7 @@ export function SettingsView({
                               </div>
                             )}
                             <div className="absolute inset-0 bg-black/40 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center text-white text-[11px] font-medium transition-opacity">
-                              Change
+                              Edit Logo
                             </div>
                           </div>
                           <span className="text-[11px] text-muted-foreground mt-1.5">
@@ -466,7 +458,7 @@ export function SettingsView({
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => setLogoEditorOpen(true)}
+                            onClick={() => selectSection('logo')}
                             className="text-xs cursor-pointer gap-1.5"
                           >
                             <Upload className="h-3.5 w-3.5" />
@@ -542,7 +534,6 @@ export function SettingsView({
 
                 {/* 2. TAX SECTION */}
                 <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
-                  {/* Gray Pill Bar Header */}
                   <div className="bg-muted/60 dark:bg-muted/30 px-4 py-2.5 flex items-center gap-2 border-b border-border/50">
                     <Receipt className="h-4 w-4 text-muted-foreground" />
                     <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
@@ -638,7 +629,6 @@ export function SettingsView({
 
                 {/* 3. ADDRESS & CONTACT SECTION */}
                 <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
-                  {/* Gray Pill Bar Header */}
                   <div className="bg-muted/60 dark:bg-muted/30 px-4 py-2.5 flex items-center gap-2 border-b border-border/50">
                     <MapPin className="h-4 w-4 text-muted-foreground" />
                     <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
@@ -768,7 +758,7 @@ export function SettingsView({
                   </div>
                 </div>
 
-                {/* BOTTOM PRIMARY BUTTON (As seen in screenshot) */}
+                {/* BOTTOM PRIMARY BUTTON */}
                 <div className="pt-2 flex items-center justify-between">
                   <button
                     type="submit"
@@ -795,7 +785,38 @@ export function SettingsView({
             </div>
           )}
 
-          {/* TAB 2: USER PROFILE */}
+          {/* TAB 2: COMPANY LOGO & BRANDING STUDIO */}
+          {currentSection === 'logo' && activeCompany && token && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                  Company Logo &amp; Branding Studio
+                </h1>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Upload, crop, adjust contrast, and preview your company logo across bills, thermal prints, and receipts.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
+                <CompanyLogoSettingsView
+                  activeCompany={activeCompany}
+                  token={token}
+                  companyProfile={companyProfile}
+                  onLogoUpdated={(newLogoUrl) => {
+                    if (setCompanyProfile) {
+                      setCompanyProfile((prev: any) =>
+                        prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
+                      );
+                    }
+                    if (onLogoUpdated) onLogoUpdated(newLogoUrl);
+                  }}
+                  onCancel={() => selectSection('company_details')}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: USER PROFILE */}
           {currentSection === 'user_profile' && (
             <div className="space-y-6">
               <div>
@@ -838,111 +859,19 @@ export function SettingsView({
                   </Button>
                 </div>
               </div>
-
-              {/* Password Section */}
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <h4 className="text-sm font-semibold text-foreground">Security &amp; Password</h4>
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Current Password</label>
-                    <Input type="password" placeholder="••••••••" className="h-10 text-xs" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">New Password</label>
-                    <Input type="password" placeholder="••••••••" className="h-10 text-xs" />
-                  </div>
-                </div>
-                <div className="pt-2">
-                  <Button variant="outline" size="sm" onClick={() => showToast('Password reset link sent to your email.')}>
-                    Change Password
-                  </Button>
-                </div>
-              </div>
             </div>
           )}
 
-          {/* TAB 3: ALL USERS / ROLES */}
-          {currentSection === 'all_users' && activeCompany && token && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                    All Users &amp; Roles
-                  </h1>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Team members, staff permissions, and role assignments for {activeCompany.displayName}.
-                  </p>
-                </div>
-                <Button size="sm" className="gap-1.5 cursor-pointer" onClick={() => showToast('Opening team invitation drawer...')}>
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Invite New User</span>
-                </Button>
-              </div>
-
-              {/* Members Table */}
-              <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
-                <div className="p-4 border-b border-border/60 bg-muted/20 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">Active Team Members (3)</span>
-                  <span className="text-[11px] text-muted-foreground">Standard Multi-User Workspace</span>
-                </div>
-                <div className="divide-y divide-border/60 text-xs">
-                  <div className="p-4 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-amber-500/10 text-amber-600 font-bold flex items-center justify-center text-xs">
-                        👑
-                      </div>
-                      <div>
-                        <span className="font-semibold text-foreground block">admin@akmillets.com</span>
-                        <span className="text-muted-foreground text-[11px]">Primary Workspace Owner</span>
-                      </div>
-                    </div>
-                    <Badge tone="success" size="sm">Owner (Full Access)</Badge>
-                  </div>
-                  <div className="p-4 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-blue-500/10 text-blue-600 font-bold flex items-center justify-center text-xs">
-                        💼
-                      </div>
-                      <div>
-                        <span className="font-semibold text-foreground block">staff@akmillets.com</span>
-                        <span className="text-muted-foreground text-[11px]">Counter Sales Staff</span>
-                      </div>
-                    </div>
-                    <Badge tone="primary" size="sm">Cashier / Staff</Badge>
-                  </div>
-                  <div className="p-4 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-purple-500/10 text-purple-600 font-bold flex items-center justify-center text-xs">
-                        🏢
-                      </div>
-                      <div>
-                        <span className="font-semibold text-foreground block">zenith.admin@zenith.com</span>
-                        <span className="text-muted-foreground text-[11px]">Multi-branch Supervisor</span>
-                      </div>
-                    </div>
-                    <Badge tone="outline" size="sm">Branch Manager</Badge>
-                  </div>
-                </div>
-              </div>
-
-              {/* Sales Persons Embedded */}
-              <div className="pt-2">
-                <SalesPersonsSettingsView token={token} companyId={activeCompany.id} />
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: PREFERENCES & SEQUENCES */}
+          {/* TAB 4: PREFERENCES */}
           {currentSection === 'preferences' && (
             <div className="space-y-6">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-foreground">Preferences</h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  General document defaults, invoice cashier settings, and automatic sequence numbering.
+                  Configure default cashier customer pre-selection and billing behavior.
                 </p>
               </div>
 
-              {/* Default Customer Configuration */}
               <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
                 <div className="border-b border-border/60 pb-3 flex items-center justify-between">
                   <div>
@@ -1020,18 +949,20 @@ export function SettingsView({
                   </Button>
                 </div>
               </div>
+            </div>
+          )}
 
-              {/* Document Sequence Numbering Form */}
+          {/* TAB 5: DOCUMENT SEQUENCES */}
+          {currentSection === 'sequences' && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">Document Sequences</h1>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Configure prefixes, padding widths, and atomic numbering locks for invoices, quotations, and orders.
+                </p>
+              </div>
+
               <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
-                <div className="border-b border-border/60 pb-3">
-                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Barcode className="h-4 w-4 text-primary" /> Document Sequences &amp; Atomic Numbering
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Configure prefixes and digit widths for invoices, quotations and orders. Atomic locks prevent duplicate bill numbers.
-                  </p>
-                </div>
-
                 <form onSubmit={handleSaveSequence} className="space-y-4">
                   <div className="grid sm:grid-cols-3 gap-4">
                     <div>
@@ -1071,7 +1002,6 @@ export function SettingsView({
                     </div>
                   </div>
 
-                  {/* Live Preview */}
                   <div className="rounded-xl bg-muted/40 p-4 border border-border/60 flex items-center justify-between">
                     <div>
                       <span className="text-xs text-muted-foreground block">Live Document Number Preview:</span>
@@ -1096,254 +1026,192 @@ export function SettingsView({
             </div>
           )}
 
-          {/* TAB 5: THERMAL PRINT SETTINGS */}
-          {currentSection === 'thermal_print' && (
+          {/* TAB 6: PAGE & FORM LAYOUTS */}
+          {currentSection === 'layouts' && activeCompany && token && (
+            <div className="space-y-6">
+              <LayoutCustomizationView token={token} companyId={activeCompany.id} activeCompany={activeCompany} />
+            </div>
+          )}
+
+          {/* TAB 7: ALL USERS & ROLES */}
+          {currentSection === 'users' && activeCompany && token && (
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                    Thermal Print Settings <Lock className="h-4 w-4 text-amber-500" />
+                  <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                    All Users &amp; Roles
                   </h1>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Configure ESC/POS thermal printers, receipt roll width (80mm / 58mm), auto-cut and footer messages.
+                    Team memberships, role assignments, and access control for {activeCompany.displayName}.
                   </p>
                 </div>
-                <Badge tone="warning" size="sm">Pro Feature</Badge>
+                <Button size="sm" className="gap-1.5 cursor-pointer" onClick={() => setShowInviteModal(true)}>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Invite Member</span>
+                </Button>
               </div>
 
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-xl border border-primary bg-primary/5 cursor-pointer">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-bold text-xs text-foreground">80mm (3-Inch Standard POS)</span>
-                      <Check className="h-4 w-4 text-primary" />
+              {/* Members Table */}
+              <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/30 text-muted-foreground">
+                      <th className="py-3 px-4 font-medium">User</th>
+                      <th className="py-3 px-4 font-medium">Role</th>
+                      <th className="py-3 px-4 font-medium">Status</th>
+                      <th className="py-3 px-4 font-medium">Joined</th>
+                      <th className="py-3 px-4 font-medium text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {members.map((m: any) => (
+                      <tr key={m.id} className="hover:bg-muted/20 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar seed={m.email} name={m.displayName} size={30} shape="squircle" fallback="initials" />
+                            <div>
+                              <div className="font-semibold text-foreground">{m.displayName}</div>
+                              <div className="text-[11px] text-muted-foreground">{m.email}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <RoleChip role={mapRoleToChip(m.role?.name || m.role)} size="sm" />
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              m.membershipStatus === 'ACTIVE'
+                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {m.membershipStatus || 'ACTIVE'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground text-[11px]">
+                          {m.joinedAt ? new Date(m.joinedAt).toLocaleDateString() : 'Active'}
+                        </td>
+                        <td className="py-3 px-4 text-right space-x-2">
+                          {onToggleMemberStatus && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 text-xs px-2"
+                              onClick={() => onToggleMemberStatus(m.id, m.membershipStatus)}
+                            >
+                              {m.membershipStatus === 'ACTIVE' ? 'Suspend' : 'Activate'}
+                            </Button>
+                          )}
+                          {onRemoveMember && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 text-xs px-2 text-destructive hover:bg-destructive/10"
+                              onClick={() => onRemoveMember(m.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {members.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                          No additional team members invited yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Invite User Modal */}
+              {showInviteModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs p-4">
+                  <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-float space-y-4">
+                    <div className="flex items-center justify-between border-b border-border/50 pb-3">
+                      <h3 className="font-semibold text-sm text-foreground">Invite Team Member</h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowInviteModal(false)}
+                        className="text-muted-foreground hover:text-foreground text-xs"
+                      >
+                        ✕
+                      </button>
                     </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Recommended for retail counters, restaurants, and supermarkets. High detail with GST breakdown.
-                    </p>
+
+                    <form onSubmit={submitInvite} className="space-y-3.5">
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">Full Name</label>
+                        <Input
+                          required
+                          placeholder="e.g. Ramesh Kumar"
+                          value={inviteName}
+                          onChange={(e) => {
+                            setInviteName(e.target.value);
+                            setInviteErrors((prev) => ({ ...prev, name: '' }));
+                          }}
+                          className={inviteErrors.name ? 'border-destructive ring-1 ring-destructive/40' : ''}
+                        />
+                        <InlineError message={inviteErrors.name} />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">Email Address</label>
+                        <Input
+                          type="email"
+                          required
+                          placeholder="ramesh@akmillets.com"
+                          value={inviteEmail}
+                          onChange={(e) => {
+                            setInviteEmail(e.target.value);
+                            setInviteErrors((prev) => ({ ...prev, email: '' }));
+                          }}
+                          className={inviteErrors.email ? 'border-destructive ring-1 ring-destructive/40' : ''}
+                        />
+                        <InlineError message={inviteErrors.email} />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">Role &amp; Permissions</label>
+                        <select
+                          value={inviteRoleId}
+                          onChange={(e) => setInviteRoleId(e.target.value)}
+                          className="w-full h-10 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+                        >
+                          {availableRoles.map((r: any) => (
+                            <option key={r.id} value={r.id}>
+                              {r.role_name} &bull; {r.description}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="pt-2 flex justify-end gap-2">
+                        <Button type="submit" size="sm" loading={inviteBusy} disabled={inviteBusy || !inviteEmail.trim()}>
+                          Send Invitation
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setShowInviteModal(false)}>
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
                   </div>
-
-                  <div className="p-4 rounded-xl border border-border/70 hover:border-border cursor-pointer">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-bold text-xs text-foreground">58mm (2-Inch Mini Thermal)</span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Compact roll for handheld Bluetooth POS terminals and mobile delivery drivers.
-                    </p>
-                  </div>
                 </div>
-
-                <div className="space-y-3 pt-2">
-                  <label className="text-xs font-medium text-foreground block">Custom Receipt Header</label>
-                  <Input defaultValue="AK MILLET SNACKS • FRESH & CRISP" className="h-10 text-xs" />
-                </div>
-
-                <div className="space-y-3">
-                  <label className="text-xs font-medium text-foreground block">Custom Receipt Footer Message</label>
-                  <Input defaultValue="Thank you for choosing millet health! Visit again." className="h-10 text-xs" />
-                </div>
-
-                <div className="pt-2 flex items-center gap-3">
-                  <Button size="sm" onClick={() => showToast('Printing test thermal receipt on 80mm ESC/POS...')}>
-                    <Printer className="h-3.5 w-3.5 mr-1" />
-                    <span>Test Print Receipt</span>
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => showToast('Thermal print preferences saved.')}>
-                    Save Thermal Settings
-                  </Button>
-                </div>
-              </div>
+              )}
             </div>
           )}
 
-          {/* TAB 6: BARCODE SETTINGS */}
-          {currentSection === 'barcode' && (
+          {/* TAB 8: SALES PERSONS */}
+          {currentSection === 'sales_persons' && activeCompany && token && (
             <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Barcode Settings</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Configure barcode symbologies (CODE128, EAN-13, QR Code) and USB/Bluetooth barcode scanner behaviors.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="grid sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Default Symbology</label>
-                    <select className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs text-foreground cursor-pointer">
-                      <option value="CODE128">CODE 128 (Universal Alphanumeric)</option>
-                      <option value="EAN13">EAN-13 (Standard Retail)</option>
-                      <option value="QR">QR Code (High Density)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Label Sheet Format</label>
-                    <select className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs text-foreground cursor-pointer">
-                      <option value="24">24 Labels / A4 Sheet</option>
-                      <option value="48">48 Labels / A4 Sheet</option>
-                      <option value="ROLL">Continuous Thermal Roll</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Scanner Action</label>
-                    <select className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs text-foreground cursor-pointer">
-                      <option value="AUTO_ADD">Auto-add + increment qty on scan</option>
-                      <option value="SELECT_ONLY">Highlight row only</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  <Button size="sm" onClick={() => showToast('Barcode settings updated!')}>
-                    Save Barcode Configuration
-                  </Button>
-                </div>
-              </div>
+              <SalesPersonsSettingsView token={token} companyId={activeCompany.id} />
             </div>
           )}
 
-          {/* TAB 7: SIGNATURES */}
-          {currentSection === 'signatures' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Signatures</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Upload or draw digital authorized signatures for tax invoices, quotations, and receipts.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Signatory Name</label>
-                    <Input defaultValue="Authorized Signatory" className="h-10 text-xs" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Designation</label>
-                    <Input defaultValue="Managing Director / Cashier" className="h-10 text-xs" />
-                  </div>
-                </div>
-
-                <div className="p-6 border-2 border-dashed border-border rounded-xl text-center bg-muted/20">
-                  <PenTool className="h-8 w-8 text-primary mx-auto mb-2" />
-                  <span className="text-xs font-semibold text-foreground block">
-                    Upload or Draw Authorized Signature
-                  </span>
-                  <span className="text-[11px] text-muted-foreground block mt-0.5">
-                    PNG with transparent background under 1MB recommended.
-                  </span>
-                  <div className="mt-3 flex items-center justify-center gap-2">
-                    <Button variant="outline" size="sm" onClick={() => showToast('Opening digital signature pad...')}>
-                      Draw Signature
-                    </Button>
-                    <Button size="sm" onClick={() => showToast('Browse signature file...')}>
-                      Upload PNG
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 8: NOTES & TERMS */}
-          {currentSection === 'notes_terms' && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                    Notes &amp; Terms <Lock className="h-4 w-4 text-amber-500" />
-                  </h1>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Pre-fill terms, conditions, and payment instructions on invoices and estimates.
-                  </p>
-                </div>
-                <Badge tone="warning" size="sm">Pro Feature</Badge>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div>
-                  <label className="text-xs font-medium text-foreground block mb-1">
-                    Standard Terms &amp; Conditions (Invoices)
-                  </label>
-                  <textarea
-                    rows={4}
-                    defaultValue="1. Goods once sold will not be taken back without original bill.&#10;2. Interest @18% p.a. will be charged for overdue payments after 15 days.&#10;3. Subject to Chennai jurisdiction."
-                    className="w-full rounded-xl border border-border bg-background p-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-foreground block mb-1">
-                    Bank Transfer &amp; UPI Instructions
-                  </label>
-                  <textarea
-                    rows={3}
-                    defaultValue="Please transfer payment to HDFC Bank A/C: 50200012345678, IFSC: HDFC0001234 or scan our UPI QR code on the bill."
-                    className="w-full rounded-xl border border-border bg-background p-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                </div>
-
-                <div className="pt-2">
-                  <Button size="sm" onClick={() => showToast('Default Notes & Terms saved!')}>
-                    Save Notes &amp; Terms
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 9: AUTO REMINDERS */}
-          {currentSection === 'auto_reminders' && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                    Auto Reminders <Lock className="h-4 w-4 text-amber-500" />
-                  </h1>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Send automated WhatsApp and SMS alerts for unpaid invoices before and after due date.
-                  </p>
-                </div>
-                <Badge tone="warning" size="sm">Pro Feature</Badge>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between p-3.5 border border-border rounded-xl">
-                  <div>
-                    <span className="font-semibold text-xs text-foreground block">3 Days Before Due Date</span>
-                    <span className="text-[11px] text-muted-foreground">Gentle reminder via WhatsApp with payment link</span>
-                  </div>
-                  <Badge tone="success" size="sm">Active</Badge>
-                </div>
-
-                <div className="flex items-center justify-between p-3.5 border border-border rounded-xl">
-                  <div>
-                    <span className="font-semibold text-xs text-foreground block">On Due Date</span>
-                    <span className="text-[11px] text-muted-foreground">Notification that payment is due today</span>
-                  </div>
-                  <Badge tone="success" size="sm">Active</Badge>
-                </div>
-
-                <div className="flex items-center justify-between p-3.5 border border-border rounded-xl">
-                  <div>
-                    <span className="font-semibold text-xs text-foreground block">7 Days Overdue</span>
-                    <span className="text-[11px] text-muted-foreground">Urgent overdue notice with UPI QR code</span>
-                  </div>
-                  <Badge tone="success" size="sm">Active</Badge>
-                </div>
-
-                <div className="pt-2">
-                  <Button size="sm" onClick={() => showToast('Automated reminder cadence updated!')}>
-                    Save Reminder Cadence
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 10: APPEARANCE & THEMES (Full Studio) */}
+          {/* TAB 9: APPEARANCE & THEMES */}
           {currentSection === 'appearance' && (
             <div className="space-y-6">
               <div className="rounded-2xl border border-border bg-card p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
@@ -1455,7 +1323,7 @@ export function SettingsView({
                 <div className="flex items-center justify-between">
                   <div>
                     <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-primary" /> Curated Theme Presets
+                      <Palette className="h-4 w-4 text-primary" /> Curated Modern Theme Presets
                     </h4>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Select a color harmony inspired by leading SaaS, finance, and enterprise platforms.
@@ -1569,390 +1437,114 @@ export function SettingsView({
             </div>
           )}
 
-          {/* TAB 11: PAGE & FORM LAYOUTS */}
-          {currentSection === 'layouts' && activeCompany && token && (
-            <div className="space-y-6">
-              <LayoutCustomizationView token={token} companyId={activeCompany.id} activeCompany={activeCompany} />
-            </div>
-          )}
-
-          {/* TAB 12: BANKS */}
-          {currentSection === 'banks' && (
+          {/* TAB 10: SYSTEM HEALTH */}
+          {currentSection === 'health' && (
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground">Banks &amp; Accounts</h1>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Manage bank accounts, IFSC, branch codes, and UPI IDs for printing on invoices.
+                  <h1 className="text-2xl font-bold tracking-tight text-foreground">API &amp; System Health</h1>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Live system probes and database telemetry.
                   </p>
                 </div>
-                <Button size="sm" className="gap-1.5 cursor-pointer" onClick={() => showToast('Opening add bank account drawer...')}>
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Add Bank Account</span>
-                </Button>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="p-4 border border-primary/40 bg-primary/5 rounded-xl flex items-center justify-between">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-foreground">HDFC Bank Limited</span>
-                      <Badge tone="success" size="sm">Primary / Default</Badge>
-                    </div>
-                    <p className="text-xs font-mono text-muted-foreground">A/C: 50200088991122 • IFSC: HDFC0001234 • T. Nagar Branch</p>
-                    <p className="text-xs text-primary font-medium">UPI ID: akmillets@hdfcbank</p>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => showToast('Edit bank account details...')}>
-                    Edit Details
+                {onRefreshHealth && (
+                  <Button size="sm" variant="outline" onClick={onRefreshHealth} className="cursor-pointer">
+                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Probe Now
                   </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 13: WALLET */}
-          {currentSection === 'wallet' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Kanakku Wallet</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Manage communications balance for WhatsApp billing messages and SMS invoice alerts.
-                </p>
+                )}
               </div>
 
               <div className="grid sm:grid-cols-3 gap-4">
-                <div className="p-5 rounded-2xl border border-border bg-card shadow-xs">
-                  <span className="text-xs text-muted-foreground">Available Wallet Balance</span>
-                  <div className="text-2xl font-bold text-foreground mt-1">₹1,250.00</div>
-                  <span className="text-[11px] text-emerald-600 font-semibold mt-1 block">Active &amp; Ready</span>
+                <div className="rounded-2xl border border-border bg-card p-5 space-y-1 shadow-xs">
+                  <span className="text-xs text-muted-foreground">Database Engine</span>
+                  <div className="text-base font-semibold text-foreground flex items-center gap-1.5 pt-1">
+                    <Database className="h-4 w-4 text-emerald-500" />
+                    <span>PostgreSQL 16 (PGlite)</span>
+                  </div>
+                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block pt-1">System of Record active</span>
                 </div>
-                <div className="p-5 rounded-2xl border border-border bg-card shadow-xs">
-                  <span className="text-xs text-muted-foreground">WhatsApp Messages Left</span>
-                  <div className="text-2xl font-bold text-foreground mt-1">1,840 msgs</div>
-                  <span className="text-[11px] text-primary font-semibold mt-1 block">Standard Pack</span>
-                </div>
-                <div className="p-5 rounded-2xl border border-border bg-card shadow-xs">
-                  <span className="text-xs text-muted-foreground">Transactional SMS Left</span>
-                  <div className="text-2xl font-bold text-foreground mt-1">4,200 SMS</div>
-                  <span className="text-[11px] text-muted-foreground mt-1 block">DLT Approved</span>
-                </div>
-              </div>
 
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs flex items-center justify-between">
-                <div>
-                  <h4 className="font-semibold text-sm text-foreground">Recharge Wallet Credits</h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">Instant top-up via UPI, NetBanking, or Credit Card.</p>
+                <div className="rounded-2xl border border-border bg-card p-5 space-y-1 shadow-xs">
+                  <span className="text-xs text-muted-foreground">Round-Trip Latency</span>
+                  <div className="text-base font-semibold text-foreground pt-1">
+                    {healthLatency !== null ? `${healthLatency} ms` : 'Active (< 5ms)'}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground block pt-1">Local in-process query</span>
                 </div>
-                <Button size="sm" onClick={() => showToast('Opening instant UPI topup modal...')}>
-                  Top-up Wallet Now
-                </Button>
+
+                <div className="rounded-2xl border border-border bg-card p-5 space-y-1 shadow-xs">
+                  <span className="text-xs text-muted-foreground">API Specifications</span>
+                  <div className="text-base font-semibold text-primary flex items-center gap-1 pt-1">
+                    <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:underline">
+                      <span>OpenAPI 3.0.3 JSON</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground block pt-1">Live schema documentation</span>
+                </div>
               </div>
             </div>
           )}
 
-          {/* TAB 14: BILLING & SUBSCRIPTION */}
-          {currentSection === 'billing' && (
+          {/* TAB 11: AUDIT TRAIL */}
+          {currentSection === 'audit' && (
             <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Billing &amp; Subscription</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Manage your active plan, invoices, tax receipts, and payment method.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-primary/40 bg-gradient-to-r from-primary/5 via-sky-50/50 to-indigo-50/50 dark:from-primary/10 dark:via-sky-950/20 dark:to-indigo-950/20 p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center justify-between">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-lg text-foreground">Pro Business Tier</h3>
-                    <Badge tone="success" size="sm">Active Subscription</Badge>
-                  </div>
+                  <h1 className="text-2xl font-bold tracking-tight text-foreground">Security Audit Trail</h1>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Unlimited Invoices, 15+ Premium Templates, Multi-User RBAC, Tally Integration &amp; Priority Support.
+                    Immutable event log persisted in PostgreSQL for {activeCompany?.displayName}.
                   </p>
                 </div>
-                <Button size="sm" onClick={() => showToast('Managing subscription plan...')}>
-                  Manage Plan &amp; Invoices
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 15: AI / KanakkuAI */}
-          {currentSection === 'ai' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                  <Sparkles className="h-6 w-6 text-primary" /> KanakkuAI (Gemini Powered)
-                </h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Automate invoice scanning from vendor bills, OCR receipt digitization, and intelligent stock predictions.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between p-4 border border-border rounded-xl">
-                  <div>
-                    <span className="font-semibold text-xs text-foreground block">Smart Vendor Bill OCR Scanner</span>
-                    <span className="text-[11px] text-muted-foreground">Extract line items, tax, and totals directly from photo snapshots</span>
-                  </div>
-                  <Badge tone="success" size="sm">Enabled</Badge>
-                </div>
-
-                <div className="flex items-center justify-between p-4 border border-border rounded-xl">
-                  <div>
-                    <span className="font-semibold text-xs text-foreground block">Automated Stock Restock Warnings</span>
-                    <span className="text-[11px] text-muted-foreground">Forecast reorder requirements based on historical daily sales</span>
-                  </div>
-                  <Badge tone="success" size="sm">Enabled</Badge>
-                </div>
-
-                <div className="pt-2">
-                  <Button size="sm" onClick={() => showToast('KanakkuAI preferences saved.')}>
-                    Update AI Settings
+                {onRefreshAudit && (
+                  <Button size="sm" variant="outline" onClick={onRefreshAudit} className="cursor-pointer">
+                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Refresh Log
                   </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 16: PAYMENT GATEWAY */}
-          {currentSection === 'payment_gateway' && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                    Payment Gateway <Lock className="h-4 w-4 text-amber-500" />
-                  </h1>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Collect payments online using Razorpay, Cashfree, or Dynamic UPI QR codes.
-                  </p>
-                </div>
-                <Badge tone="warning" size="sm">Pro Feature</Badge>
+                )}
               </div>
 
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Razorpay Key ID</label>
-                    <Input placeholder="rzp_live_••••••••••••" className="h-10 text-xs font-mono" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Razorpay Key Secret</label>
-                    <Input type="password" placeholder="••••••••••••••••" className="h-10 text-xs font-mono" />
-                  </div>
-                </div>
-                <div className="pt-2">
-                  <Button size="sm" onClick={() => showToast('Payment gateway keys connected successfully!')}>
-                    Save Gateway Credentials
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 17: TALLY INTEGRATION */}
-          {currentSection === 'tally' && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                    Tally Integration <Lock className="h-4 w-4 text-amber-500" />
-                  </h1>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Export vouchers and ledgers directly to Tally Prime or Tally ERP 9 via XML or background agent sync.
-                  </p>
-                </div>
-                <Badge tone="warning" size="sm">Pro Feature</Badge>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between p-4 border border-border rounded-xl">
-                  <div>
-                    <span className="font-semibold text-xs text-foreground block">Tally Prime XML Export</span>
-                    <span className="text-[11px] text-muted-foreground">Download XML compatible with Tally Gateway import</span>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => showToast('Exporting Tally Prime XML for current month...')}>
-                    Export XML
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 18: API & WEBHOOKS */}
-          {currentSection === 'api_webhooks' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">API &amp; Webhooks</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Connect third-party accounting, logistics, or ERP systems using REST API tokens and Webhooks.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <h4 className="text-sm font-semibold text-foreground">API Secret Key</h4>
-                <div className="flex items-center gap-2">
-                  <Input value="kp_live_9941a0e7f82c3d4e5f6a7b8c9d0" readOnly className="h-10 text-xs font-mono bg-muted/30" />
-                  <Button variant="outline" size="sm" onClick={() => showToast('API Key copied to clipboard!')}>
-                    <Copy className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-
-                <div className="pt-4 border-t border-border/50">
-                  <h4 className="text-sm font-semibold text-foreground mb-2">Webhook Endpoints</h4>
-                  <div className="p-3.5 border border-border rounded-xl flex items-center justify-between">
-                    <div>
-                      <span className="font-semibold text-xs text-foreground block">https://api.akmillets.com/webhooks/billing</span>
-                      <span className="text-[11px] text-muted-foreground">Events: invoice.created, payment.received</span>
-                    </div>
-                    <Badge tone="success" size="sm">Active (200 OK)</Badge>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 19: INTEGRATIONS */}
-          {currentSection === 'integrations' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Integrations</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Connect e-commerce platforms, marketplaces, and messaging tools.
-                </p>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-4">
-                {[
-                  { name: 'Shopify', desc: 'Sync online orders and products automatically', status: 'Available' },
-                  { name: 'WooCommerce', desc: 'Import WordPress storefront orders into billing', status: 'Available' },
-                  { name: 'IndiaMART', desc: 'Auto-capture buyer inquiries as CRM Leads', status: 'Connected' },
-                  { name: 'WhatsApp Business API', desc: 'Send receipts and PDF bills directly from verified green tick', status: 'Connected' },
-                ].map((item) => (
-                  <div key={item.name} className="p-4 rounded-xl border border-border bg-card shadow-xs flex items-center justify-between">
-                    <div>
-                      <span className="font-semibold text-xs text-foreground block">{item.name}</span>
-                      <span className="text-[11px] text-muted-foreground">{item.desc}</span>
-                    </div>
-                    <Button variant={item.status === 'Connected' ? 'outline' : 'primary'} size="sm" onClick={() => showToast(`${item.name} status: ${item.status}`)}>
-                      {item.status === 'Connected' ? 'Configure' : 'Connect'}
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 20: ADVANCED FEATURES */}
-          {currentSection === 'advanced' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Advanced Features</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Specialized compliance flags, batch expiry tracking, and e-way bill automation.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="flex items-center justify-between p-4 border border-border rounded-xl">
-                  <div>
-                    <span className="font-semibold text-xs text-foreground block">Batch &amp; Expiry Date Tracking</span>
-                    <span className="text-[11px] text-muted-foreground">Mandatory for packaged millet foods, FMCG, and pharmaceuticals</span>
-                  </div>
-                  <Badge tone="success" size="sm">Enabled</Badge>
-                </div>
-
-                <div className="flex items-center justify-between p-4 border border-border rounded-xl">
-                  <div>
-                    <span className="font-semibold text-xs text-foreground block">E-Way Bill Direct Generation</span>
-                    <span className="text-[11px] text-muted-foreground">Generate NIC E-Way bills for consignments exceeding ₹50,000</span>
-                  </div>
-                  <Badge tone="primary" size="sm">Configured</Badge>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 21: SOCIAL LINKS */}
-          {currentSection === 'social_links' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Social Links</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Add social media links to appear on the footer of your tax invoices and customer estimates.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Instagram Profile</label>
-                    <Input placeholder="https://instagram.com/akmillets" className="h-10 text-xs" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Website URL</label>
-                    <Input placeholder="https://www.akmilletsnacks.com" className="h-10 text-xs" />
-                  </div>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">WhatsApp Catalog Link</label>
-                    <Input placeholder="https://wa.me/c/919840123456" className="h-10 text-xs" />
-                  </div>
-                  <div>
-                    <label className="text-xs font-medium text-foreground block mb-1">Facebook Page</label>
-                    <Input placeholder="https://facebook.com/akmillets" className="h-10 text-xs" />
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  <Button size="sm" onClick={() => showToast('Social links saved to invoice footer!')}>
-                    Save Social Links
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 22: REFERRAL */}
-          {currentSection === 'referral' && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                  <Gift className="h-6 w-6 text-primary" /> Refer &amp; Earn
-                </h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Invite other businesses to Kanakku and earn ₹500 credits on each successful subscription.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-                <div>
-                  <label className="text-xs font-semibold text-foreground block mb-1">Your Unique Referral Link</label>
-                  <div className="flex items-center gap-2">
-                    <Input value="https://kanakku.pro/ref/AKMILLET" readOnly className="h-10 text-xs font-mono bg-muted/30" />
-                    <Button variant="outline" size="sm" onClick={() => showToast('Referral link copied to clipboard!')}>
-                      <Copy className="h-3.5 w-3.5 mr-1" />
-                      <span>Copy</span>
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-3 border-t border-border/50">
-                  <div className="p-4 rounded-xl bg-muted/30 text-center">
-                    <span className="text-xs text-muted-foreground block">Businesses Invited</span>
-                    <span className="text-xl font-bold text-foreground mt-1 block">8</span>
-                  </div>
-                  <div className="p-4 rounded-xl bg-muted/30 text-center">
-                    <span className="text-xs text-muted-foreground block">Subscriptions Converted</span>
-                    <span className="text-xl font-bold text-emerald-600 mt-1 block">4</span>
-                  </div>
-                  <div className="p-4 rounded-xl bg-muted/30 text-center col-span-2 sm:col-span-1">
-                    <span className="text-xs text-muted-foreground block">Rewards Earned</span>
-                    <span className="text-xl font-bold text-primary mt-1 block">₹2,000</span>
-                  </div>
-                </div>
+              <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/30 text-muted-foreground">
+                      <th className="py-2.5 px-4 font-medium">Timestamp</th>
+                      <th className="py-2.5 px-4 font-medium">Action</th>
+                      <th className="py-2.5 px-4 font-medium">Actor</th>
+                      <th className="py-2.5 px-4 font-medium">Target</th>
+                      <th className="py-2.5 px-4 font-medium">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {auditEvents.map((evt: any) => (
+                      <tr key={evt.id} className="hover:bg-muted/20 transition-colors">
+                        <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px] whitespace-nowrap">
+                          {new Date(evt.occurred_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className="font-semibold text-primary font-mono text-[11px] bg-primary/10 px-1.5 py-0.5 rounded">
+                            {evt.action}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-foreground font-medium">
+                          {evt.actor_name || evt.actor_email || 'System Admin'}
+                        </td>
+                        <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px]">
+                          {evt.target_type}:{evt.target_id ? evt.target_id.slice(0, 8) : 'company'}
+                        </td>
+                        <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px] max-w-xs truncate" title={JSON.stringify(evt.details)}>
+                          {JSON.stringify(evt.details || {})}
+                        </td>
+                      </tr>
+                    ))}
+                    {auditEvents.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-muted-foreground">
+                          No audit events recorded yet for this company.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
