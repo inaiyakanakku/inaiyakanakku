@@ -314,32 +314,16 @@ export function SettingsView({
 
   return (
     <div className="w-full max-w-[1440px] mx-auto min-h-[calc(100vh-80px)] flex flex-col space-y-5 px-3 sm:px-6 py-4 animate-in fade-in duration-150">
-      {/* 1. TOP BAR: Back button and Promotion banner */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        {/* < Back to Home */}
+      {/* 1. TOP BAR: Back to Home button */}
+      <div className="flex items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBackToHome}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1.5 px-2 rounded-lg hover:bg-muted/60 w-fit"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1.5 px-2.5 rounded-xl hover:bg-muted/60 w-fit border border-transparent hover:border-border/60"
         >
           <ChevronLeft className="h-4 w-4" />
           <span>Back to Home</span>
         </button>
-
-        {/* Promotion Banner */}
-        <div className="flex-1 max-w-2xl bg-gradient-to-r from-sky-50 via-blue-50 to-indigo-50 dark:from-sky-950/40 dark:via-blue-950/30 dark:to-indigo-950/30 border border-sky-100 dark:border-sky-900/50 rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-          <span className="text-xs sm:text-sm font-medium text-sky-950 dark:text-sky-200">
-            Enjoy 15+ Templates, Remove Watermark &amp; more
-          </span>
-          <button
-            type="button"
-            onClick={onSubscribe || (() => selectSection('billing'))}
-            className="inline-flex items-center gap-1.5 bg-white dark:bg-card text-foreground hover:bg-white/90 border border-sky-200 dark:border-sky-800 text-xs font-semibold px-3.5 py-1.5 rounded-full shadow-2xs hover:shadow-xs transition-all cursor-pointer"
-          >
-            <span>Subscribe Now</span>
-            <span role="img" aria-label="rocket">🚀</span>
-          </button>
-        </div>
       </div>
 
       {/* 2. MAIN TWO-COLUMN CONTAINER */}
