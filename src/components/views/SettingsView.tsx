@@ -195,10 +195,13 @@ export function SettingsView({
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
   const [currentSection, setCurrentSection] = useState<string>(activeTab);
+  const [templateStudioMode, setTemplateStudioMode] = useState<'manager' | 'gallery' | 'designer'>('manager');
   const [previousNormalSection, setPreviousNormalSection] = useState<string>(
-    activeTab && activeTab !== 'modules' && activeTab !== 'templates' ? activeTab : 'company_details'
+    activeTab && activeTab !== 'modules' ? activeTab : 'company_details'
   );
-  const isFullScreenSection = currentSection === 'modules' || currentSection === 'templates';
+  const isFullScreenSection =
+    currentSection === 'modules' ||
+    (currentSection === 'templates' && templateStudioMode !== 'manager');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [gstFetchLoading, setGstFetchLoading] = useState(false);
   const [gstSuccessNotice, setGstSuccessNotice] = useState<string | null>(null);
@@ -305,16 +308,22 @@ export function SettingsView({
   useEffect(() => {
     if (activeTab && activeTab !== currentSection) {
       setCurrentSection(activeTab);
-      if (activeTab !== 'modules' && activeTab !== 'templates') {
+      if (activeTab !== 'modules') {
         setPreviousNormalSection(activeTab);
+      }
+      if (activeTab === 'templates') {
+        setTemplateStudioMode('manager');
       }
     }
   }, [activeTab]);
 
   // Enhanced selection: immediately loads the selected setting in the visible area at the top
   const selectSection = (id: string) => {
-    if (id !== 'modules' && id !== 'templates') {
+    if (id !== 'modules') {
       setPreviousNormalSection(id);
+    }
+    if (id === 'templates') {
+      setTemplateStudioMode('manager');
     }
     setCurrentSection(id);
     if (onTabChange) {
@@ -980,11 +989,21 @@ export function SettingsView({
           {isFullScreenSection ? (
             <button
               type="button"
-              onClick={() => selectSection(previousNormalSection || 'company_details')}
+              onClick={() => {
+                if (currentSection === 'templates' && templateStudioMode !== 'manager') {
+                  setTemplateStudioMode('manager');
+                } else {
+                  selectSection(previousNormalSection || 'company_details');
+                }
+              }}
               className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer py-1 px-2.5 -ml-2 rounded-lg hover:bg-primary/10"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>Back to Settings</span>
+              <span>
+                {currentSection === 'templates' && templateStudioMode !== 'manager'
+                  ? 'Back to Templates'
+                  : 'Back to Settings'}
+              </span>
             </button>
           ) : (
             <button
@@ -998,14 +1017,18 @@ export function SettingsView({
           )}
           <div className="h-4 w-px bg-border hidden sm:block" />
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider hidden sm:inline">Settings</span>
-          {isFullScreenSection && (
-            <>
-              <span className="text-xs text-muted-foreground hidden sm:inline">/</span>
-              <span className="text-xs font-semibold text-foreground hidden sm:inline">
-                {currentSection === 'modules' ? 'Custom Modules & Studio' : 'Templates & PDF Studio'}
-              </span>
-            </>
-          )}
+          <span className="text-xs text-muted-foreground hidden sm:inline">/</span>
+          <span className="text-xs font-semibold text-foreground hidden sm:inline">
+            {currentSection === 'modules'
+              ? 'Custom Modules & Studio'
+              : currentSection === 'templates'
+              ? templateStudioMode === 'designer'
+                ? 'Templates Studio / Visual Editor'
+                : templateStudioMode === 'gallery'
+                ? 'Templates Studio / Design Gallery'
+                : 'Templates & PDF Studio'
+              : (ALL_IMPLEMENTED_GROUPS.flatMap((g) => g.items).find((i) => i.id === currentSection)?.label || 'General')}
+          </span>
         </div>
       </header>
 
@@ -1112,18 +1135,31 @@ export function SettingsView({
         )}
 
         {/* CONTENT PANEL: Fullscreen if isFullScreenSection, else Right Content Panel with Fixed Header */}
-        {isFullScreenSection ? (
+        {currentSection === 'modules' ? (
           <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
-            {currentSection === 'modules' && activeCompany && token && (
+            {activeCompany && token && (
               <ModuleBuilderView token={token} companyId={activeCompany.id} />
             )}
-            {currentSection === 'templates' && activeCompany && token && (
-              <TemplateBuilderView
-                token={token}
-                companyId={activeCompany.id}
-                permissions={permissions || []}
-              />
-            )}
+          </div>
+        ) : currentSection === 'templates' ? (
+          <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
+            <div
+              className={`flex-1 min-w-0 overflow-y-auto bg-background ${
+                templateStudioMode === 'manager'
+                  ? 'p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full'
+                  : 'p-3 sm:p-4 w-full h-full'
+              }`}
+            >
+              {activeCompany && token && (
+                <TemplateBuilderView
+                  token={token}
+                  companyId={activeCompany.id}
+                  permissions={permissions || []}
+                  mode={templateStudioMode}
+                  onModeChange={setTemplateStudioMode}
+                />
+              )}
+            </div>
           </div>
         ) : (
           <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">

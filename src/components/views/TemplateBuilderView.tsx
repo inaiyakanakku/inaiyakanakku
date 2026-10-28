@@ -84,14 +84,32 @@ interface TemplateBuilderViewProps {
   token: string;
   companyId: string;
   permissions: string[];
+  mode?: 'manager' | 'gallery' | 'designer';
+  onModeChange?: (mode: 'manager' | 'gallery' | 'designer') => void;
 }
 
-export function TemplateBuilderView({ token, companyId, permissions }: TemplateBuilderViewProps) {
+export function TemplateBuilderView({
+  token,
+  companyId,
+  permissions,
+  mode,
+  onModeChange,
+}: TemplateBuilderViewProps) {
   // Main tabs: Document Templates, Email Templates, Inventory Templates
   const [activeTab, setActiveTab] = useState<'templates' | 'email_templates' | 'inventory_templates'>('templates');
 
   // Studio Flow Modes: Manager (hub table) -> Gallery (presets for selected module) -> Designer (canvas)
-  const [templateViewMode, setTemplateViewMode] = useState<'manager' | 'gallery' | 'designer'>('manager');
+  const [templateViewMode, setTemplateViewMode] = useState<'manager' | 'gallery' | 'designer'>(mode || 'manager');
+
+  useEffect(() => {
+    if (mode && mode !== templateViewMode) {
+      setTemplateViewMode(mode);
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    onModeChange?.(templateViewMode);
+  }, [templateViewMode, onModeChange]);
 
   // Templates list state
   const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
