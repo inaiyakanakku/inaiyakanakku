@@ -290,7 +290,7 @@ export function TemplateBuilderView({
     }
 
     // If still empty (e.g. template content was cleared or default), fallback to default template
-    if (!html && (tmpl.name?.includes('Swipe') || tmpl.name?.includes('Default') || tmpl.is_default)) {
+    if (!html && (tmpl.name?.includes('Clean Grid') || tmpl.name?.includes('Grid') || tmpl.name?.includes('Default') || tmpl.is_default)) {
       html = SWIPE_GRID_TEMPLATE_HTML;
       css = SWIPE_GRID_TEMPLATE_CSS;
     }
