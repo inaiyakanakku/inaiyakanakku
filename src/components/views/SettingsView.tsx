@@ -32,6 +32,8 @@ import {
   Search,
   X,
   Boxes,
+  FileText,
+  ArrowLeft,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -42,10 +44,12 @@ import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { LayoutCustomizationView } from './LayoutCustomizationView';
 import { ModuleBuilderView } from './ModuleBuilderView';
+import { TemplateBuilderView } from './TemplateBuilderView';
 import { SalesPersonsSettingsView } from './SalesPersonsSettingsView';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 
 export interface SettingsViewProps {
+  permissions?: string[];
   activeTab?: string;
   onTabChange?: (tab: string) => void;
   onBackToHome: () => void;
@@ -186,9 +190,14 @@ export function SettingsView({
   customerSettingSavedNotice = false,
   initialCustomerMode = 'EMPTY',
   onLogoUpdated,
+  permissions = [],
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
   const [currentSection, setCurrentSection] = useState<string>(activeTab);
+  const [previousNormalSection, setPreviousNormalSection] = useState<string>(
+    activeTab && activeTab !== 'modules' && activeTab !== 'templates' ? activeTab : 'company_details'
+  );
+  const isFullScreenSection = currentSection === 'modules' || currentSection === 'templates';
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [gstFetchLoading, setGstFetchLoading] = useState(false);
   const [gstSuccessNotice, setGstSuccessNotice] = useState<string | null>(null);
@@ -215,11 +224,17 @@ export function SettingsView({
   useEffect(() => {
     if (activeTab && activeTab !== currentSection) {
       setCurrentSection(activeTab);
+      if (activeTab !== 'modules' && activeTab !== 'templates') {
+        setPreviousNormalSection(activeTab);
+      }
     }
   }, [activeTab]);
 
   // Enhanced selection: immediately loads the selected setting in the visible area at the top
   const selectSection = (id: string) => {
+    if (id !== 'modules' && id !== 'templates') {
+      setPreviousNormalSection(id);
+    }
     setCurrentSection(id);
     if (onTabChange) {
       onTabChange(id);
@@ -440,6 +455,12 @@ export function SettingsView({
           label: 'Custom Modules & Studio',
           icon: Boxes,
           keywords: 'custom modules studio builder fields layouts schema create detail quick view canvas zia workqueue home',
+        },
+        {
+          id: 'templates',
+          label: 'Templates & PDF Studio',
+          icon: FileText,
+          keywords: 'templates pdf document invoice print design layout header footer signature margin css html builder swipe grid thermal pos standard quotation',
         },
       ],
     },
@@ -832,133 +853,168 @@ export function SettingsView({
 
   return (
     <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden bg-background">
-      {/* 1. TOP BAR: Back to Home + Breadcrumb */}
-      <header className="h-13 sm:h-14 px-4 sm:px-6 border-b border-border bg-card shrink-0 flex items-center justify-between gap-4 z-10">
+      {/* 1. TOP BAR: Back to Home + Breadcrumb OR Back to Settings */}
+      <header className="h-12 sm:h-13 px-4 sm:px-6 border-b border-border bg-card shrink-0 flex items-center justify-between gap-4 z-10">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onBackToHome}
-            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1.5 px-2.5 -ml-2 rounded-lg hover:bg-muted"
-          >
-            <ChevronLeft className="h-4 w-4" />
-            <span>Back to Home</span>
-          </button>
+          {isFullScreenSection ? (
+            <button
+              type="button"
+              onClick={() => selectSection(previousNormalSection || 'company_details')}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer py-1 px-2.5 -ml-2 rounded-lg hover:bg-primary/10"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Settings</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1 px-2.5 -ml-2 rounded-lg hover:bg-muted"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>Back to Home</span>
+            </button>
+          )}
           <div className="h-4 w-px bg-border hidden sm:block" />
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider hidden sm:inline">Settings</span>
+          {isFullScreenSection && (
+            <>
+              <span className="text-xs text-muted-foreground hidden sm:inline">/</span>
+              <span className="text-xs font-semibold text-foreground hidden sm:inline">
+                {currentSection === 'modules' ? 'Custom Modules & Studio' : 'Templates & PDF Studio'}
+              </span>
+            </>
+          )}
         </div>
       </header>
 
-      {/* 2. MAIN TWO-COLUMN SPLIT CONTAINER: Fixed full height, separate scroll containers for left & right */}
+      {/* 2. MAIN CONTAINER: Fullscreen Studio if isFullScreenSection, else Two-Column Split with compact left panel */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden w-full">
-        {/* LEFT NAVIGATION PANEL: Reaches all the way to bottom edge, fixed width, independent scroll */}
-        <nav
-          aria-label="Settings navigation"
-          className="w-full lg:w-64 xl:w-72 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden"
-        >
-          {/* Search box integrated directly in settings left panel */}
-          <div className="p-3 border-b border-border/80 shrink-0 bg-card">
-            <div className="relative w-full">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search settings..."
-                className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
-              />
+        {/* COMPACT LEFT NAVIGATION PANEL: Hidden for Custom Modules & Studio and Template features */}
+        {!isFullScreenSection && (
+          <nav
+            aria-label="Settings navigation"
+            className="w-full lg:w-56 xl:w-60 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden"
+          >
+            {/* Search box integrated directly in settings left panel */}
+            <div className="p-2.5 border-b border-border/80 shrink-0 bg-card">
+              <div className="relative w-full">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search settings..."
+                  className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
+                    title="Clear search"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
               {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
-                  title="Clear search"
-                >
-                  <X className="h-3 w-3" />
-                </button>
+                <div className="mt-1 px-0.5 flex items-center justify-between text-[10.5px] text-muted-foreground">
+                  <span>{totalMatches} {totalMatches === 1 ? 'match' : 'matches'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="text-primary hover:underline cursor-pointer text-[10.5px]"
+                  >
+                    Clear
+                  </button>
+                </div>
               )}
             </div>
-            {searchQuery && (
-              <div className="mt-1.5 px-0.5 flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>{totalMatches} {totalMatches === 1 ? 'match' : 'matches'}</span>
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="text-primary hover:underline cursor-pointer text-[11px]"
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-          </div>
-          <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 select-none">
-            {filteredGroups.length === 0 ? (
-              <div className="p-4 text-center space-y-2">
-                <p className="text-xs text-muted-foreground">No settings match "{searchQuery}"</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSearchQuery('')}
-                  className="text-xs h-7 cursor-pointer"
-                >
-                  Clear Search
-                </Button>
-              </div>
-            ) : (
-              filteredGroups.map((group) => (
-                <div key={group.group} className="space-y-1">
-                  <h5 className="text-[10.5px] font-bold text-muted-foreground/80 uppercase tracking-wider px-2.5 py-0.5">
-                    {group.group}
-                  </h5>
-                  <div className="space-y-0.5">
-                    {group.items.map((item) => {
-                      const Icon = item.icon;
-                      const isActive = currentSection === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => selectSection(item.id)}
-                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-left ${
-                            isActive
-                              ? 'bg-primary/10 text-primary font-semibold'
-                              : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <Icon
-                              className={`h-4 w-4 shrink-0 ${
-                                isActive ? 'text-primary' : 'text-muted-foreground/70'
-                              }`}
-                            />
-                            <span className="truncate">{item.label}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+            <div className="flex-1 overflow-y-auto p-2 sm:p-2.5 space-y-3 select-none">
+              {filteredGroups.length === 0 ? (
+                <div className="p-4 text-center space-y-2">
+                  <p className="text-xs text-muted-foreground">No settings match "{searchQuery}"</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSearchQuery('')}
+                    className="text-xs h-7 cursor-pointer"
+                  >
+                    Clear Search
+                  </Button>
                 </div>
-              ))
-            )}
+              ) : (
+                filteredGroups.map((group) => (
+                  <div key={group.group} className="space-y-0.5">
+                    <h5 className="text-[10px] font-bold text-muted-foreground/75 uppercase tracking-wider px-2 py-0.5">
+                      {group.group}
+                    </h5>
+                    <div className="space-y-0.5">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = currentSection === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => selectSection(item.id)}
+                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer text-left ${
+                              isActive
+                                ? 'bg-primary/10 text-primary font-semibold'
+                                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Icon
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  isActive ? 'text-primary' : 'text-muted-foreground/70'
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
 
-            {searchQuery && filteredGroups.length > 0 && (
-              <div className="pt-2 text-[11px] text-muted-foreground text-center border-t border-border/40">
-                Found {totalMatches} setting{totalMatches === 1 ? '' : 's'}
-              </div>
+              {searchQuery && filteredGroups.length > 0 && (
+                <div className="pt-2 text-[10.5px] text-muted-foreground text-center border-t border-border/40">
+                  Found {totalMatches} setting{totalMatches === 1 ? '' : 's'}
+                </div>
+              )}
+            </div>
+          </nav>
+        )}
+
+        {/* CONTENT PANEL: Fullscreen if isFullScreenSection, else Right Content Panel with Fixed Header */}
+        {isFullScreenSection ? (
+          <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
+            {currentSection === 'modules' && activeCompany && token && (
+              <ModuleBuilderView token={token} companyId={activeCompany.id} />
+            )}
+            {currentSection === 'templates' && activeCompany && token && (
+              <TemplateBuilderView
+                token={token}
+                companyId={activeCompany.id}
+                permissions={permissions || []}
+              />
             )}
           </div>
-        </nav>
+        ) : (
+          <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
+            {/* FIXED HEADER: Permanently pinned at top for all setting pages */}
+            {renderFixedHeader()}
 
-        {/* RIGHT CONTENT PANEL: Fixed full height flex column */}
-        <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
-          {/* FIXED HEADER: Permanently pinned at top for all setting pages */}
-          {renderFixedHeader()}
-
-          {/* INDEPENDENT SCROLLABLE BODY */}
-          <div
-            ref={contentContainerRef}
-            className="flex-1 min-w-0 overflow-y-auto bg-background"
-          >
-            <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
+            {/* INDEPENDENT SCROLLABLE BODY */}
+            <div
+              ref={contentContainerRef}
+              className="flex-1 min-w-0 overflow-y-auto bg-background"
+            >
+              <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
               {/* TAB 1: COMPANY DETAILS */}
               {currentSection === 'company_details' && (
                 <div className="space-y-6 animate-in fade-in duration-200">
@@ -1571,13 +1627,6 @@ export function SettingsView({
             </div>
           )}
 
-          {/* TAB 6B: CUSTOM MODULES & STUDIO */}
-          {currentSection === 'modules' && activeCompany && token && (
-            <div className="space-y-6 animate-in fade-in duration-100 h-[calc(100vh-140px)] flex flex-col">
-              <ModuleBuilderView token={token} companyId={activeCompany.id} />
-            </div>
-          )}
-
           {/* TAB 7: ALL USERS & ROLES */}
           {currentSection === 'users' && activeCompany && token && (
             <div className="space-y-6 animate-in fade-in duration-200">
@@ -2024,7 +2073,8 @@ export function SettingsView({
         </div>
       </div>
     </div>
-  </div>
+  )}
+</div>
 </div>
 );
 }

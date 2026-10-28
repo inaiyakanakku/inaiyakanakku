@@ -283,6 +283,7 @@ export type SettingsSubTab =
   | 'modules'
   | 'module-builder'
   | 'template-builder'
+  | 'templates'
   | 'users'
   | 'rbac'
   | 'audit'
@@ -336,6 +337,7 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'settings/modules': { tab: 'settings', subTab: 'modules' },
   'settings/module-builder': { tab: 'settings', subTab: 'module-builder' },
   'settings/template-builder': { tab: 'settings', subTab: 'template-builder' },
+  'settings/templates': { tab: 'settings', subTab: 'templates' },
   'settings/users': { tab: 'settings', subTab: 'users' },
   'settings/rbac': { tab: 'settings', subTab: 'rbac' },
   'settings/audit': { tab: 'settings', subTab: 'audit' },
@@ -2371,12 +2373,15 @@ export default function App() {
                     ? 'company_details'
                     : settingsSubTab === 'gst'
                     ? 'company_details'
+                    : settingsSubTab === 'template-builder'
+                    ? 'templates'
                     : settingsSubTab
                 }
                 onTabChange={(tab: any) => handleSettingsSubTabChange(tab)}
                 onBackToHome={() => navigateToTab('overview')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
+                permissions={permissions}
                 setCompanyProfile={setCompanyProfile}
                 gstProfile={gstProfile}
                 setGstProfile={setGstProfile}
