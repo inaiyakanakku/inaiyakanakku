@@ -346,6 +346,16 @@ export const TEMPLATE_GALLERY_PRESETS: GalleryTemplatePreset[] = [
     css: `body { font-family: Arial, sans-serif; background: #ffffff; }`,
   },
   {
+    id: 'swipe-clean-grid-default',
+    name: 'Swipe Clean Grid Invoice (Default)',
+    module: 'invoices',
+    category: 'Invoices',
+    description: 'Clean grid invoice format with 3-column header, itemized order rows, discount, round off, bank transfer details, and authorized signature.',
+    badge: 'Default',
+    html: SWIPE_GRID_TEMPLATE_HTML,
+    css: SWIPE_GRID_TEMPLATE_CSS,
+  },
+  {
     id: 'swipe-clean-grid',
     name: 'Default Invoice for orders',
     module: 'orders',

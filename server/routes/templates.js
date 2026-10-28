@@ -28,6 +28,7 @@ export function createTemplatesRouter(db, authenticate) {
       let query = `
         SELECT t.id, t.name, t.description, t.module_api_name, t.document_purpose, t.output_format,
                t.page_size, t.orientation, t.is_active, t.is_default, t.version,
+               t.content_html, t.content_css, t.header_html, t.footer_html, t.sample_data,
                t.created_at, t.updated_at,
                u.display_name as creator_name
         FROM document_templates t

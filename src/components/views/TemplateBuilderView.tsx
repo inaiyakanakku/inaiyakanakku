@@ -267,8 +267,34 @@ export function TemplateBuilderView({
   };
 
   // Edit existing template from manager hub
-  const handleEditTemplateFromManager = (tmpl: DocumentTemplate) => {
+  const handleEditTemplateFromManager = async (tmpl: DocumentTemplate) => {
     setSelectedTemplate(tmpl);
+    let html = tmpl.content_html || '';
+    let css = tmpl.content_css || '';
+
+    // If html is missing from the list item, fetch full detail from GET /api/v1/templates/:id
+    if (!html && tmpl.id && token) {
+      try {
+        const res = await fetch(`/api/v1/templates/${tmpl.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (json.data) {
+          html = json.data.content_html || '';
+          css = json.data.content_css || '';
+          setSelectedTemplate(json.data);
+        }
+      } catch (e) {
+        console.error('Failed to fetch full template details', e);
+      }
+    }
+
+    // If still empty (e.g. template content was cleared or default), fallback to default template
+    if (!html && (tmpl.name?.includes('Swipe') || tmpl.name?.includes('Default') || tmpl.is_default)) {
+      html = SWIPE_GRID_TEMPLATE_HTML;
+      css = SWIPE_GRID_TEMPLATE_CSS;
+    }
+
     const initial = {
       id: tmpl.id,
       name: tmpl.name,
@@ -279,13 +305,13 @@ export function TemplateBuilderView({
       page_size: tmpl.page_size,
       orientation: tmpl.orientation,
       is_default: tmpl.is_default,
-      content_html: tmpl.content_html || '',
-      content_css: tmpl.content_css || '',
+      content_html: html,
+      content_css: css,
       change_summary: '',
     };
     setEditorData(initial);
     setInitialEditorSnapshot(JSON.stringify(initial));
-    loadPreview(tmpl.id, tmpl.content_html, tmpl.content_css);
+    loadPreview(tmpl.id, html, css);
     loadMergeFields(tmpl.module_api_name);
     setTemplateViewMode('designer');
   };
