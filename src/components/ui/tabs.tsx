@@ -109,14 +109,16 @@ export const TabsTrigger = React.forwardRef<
         "[&_svg]:size-3.5 [&_svg]:shrink-0",
         look === "segmented"
           ? cn(
-              "h-full rounded-[7px] px-2.5 text-foreground/70",
-              "data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-[0_1px_2px_rgb(0_0_0/0.08),0_0_0_1px_rgb(0_0_0/0.04)]",
-              "dark:data-[state=active]:bg-foreground/12 dark:data-[state=active]:shadow-none",
+              "h-full rounded-[7px] px-2.5 text-foreground/70 transition-all",
+              "hover:text-primary hover:bg-primary/5",
+              "data-[state=active]:bg-gradient-to-r data-[state=active]:from-primary/18 data-[state=active]:via-primary/8 data-[state=active]:to-transparent data-[state=active]:text-primary data-[state=active]:font-semibold data-[state=active]:shadow-2xs",
+              "dark:data-[state=active]:bg-foreground/12 dark:data-[state=active]:text-primary",
               SQUIRCLE,
             )
           : cn(
-              "relative -mb-px h-full border-b-2 border-transparent px-0.5 text-muted-foreground",
-              "data-[state=active]:border-primary data-[state=active]:text-foreground",
+              "relative -mb-px h-full border-b-2 border-transparent px-2 text-muted-foreground transition-all",
+              "hover:text-primary hover:bg-gradient-to-t hover:from-primary/10 hover:to-transparent",
+              "data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:font-semibold data-[state=active]:bg-gradient-to-t data-[state=active]:from-primary/15 data-[state=active]:to-transparent",
             ),
         FOCUS,
         className,

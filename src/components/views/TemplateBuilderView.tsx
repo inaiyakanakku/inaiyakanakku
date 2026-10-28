@@ -546,8 +546,8 @@ export function TemplateBuilderView({
               onClick={() => { setActiveTab('templates'); setTemplateViewMode('manager'); }}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                 activeTab === 'templates'
-                  ? 'bg-background text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-gradient-to-r from-primary/18 via-primary/8 to-transparent text-primary shadow-2xs border border-primary/20'
+                  : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/10 hover:to-transparent'
               }`}
             >
               <FileText className="h-3.5 w-3.5" />
@@ -559,8 +559,8 @@ export function TemplateBuilderView({
               onClick={() => { setActiveTab('email_templates'); setTemplateViewMode('manager'); }}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                 activeTab === 'email_templates'
-                  ? 'bg-background text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-gradient-to-r from-primary/18 via-primary/8 to-transparent text-primary shadow-2xs border border-primary/20'
+                  : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/10 hover:to-transparent'
               }`}
             >
               <Mail className="h-3.5 w-3.5" />
@@ -572,8 +572,8 @@ export function TemplateBuilderView({
               onClick={() => { setActiveTab('inventory_templates'); setTemplateViewMode('manager'); }}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                 activeTab === 'inventory_templates'
-                  ? 'bg-background text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-gradient-to-r from-primary/18 via-primary/8 to-transparent text-primary shadow-2xs border border-primary/20'
+                  : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/10 hover:to-transparent'
               }`}
             >
               <Boxes className="h-3.5 w-3.5" />

@@ -1636,10 +1636,10 @@ export function ModuleBuilderView({
               <button
                 key={tab.id}
                 onClick={() => handleSelectViewTab(tab.id as ModuleViewMode)}
-                className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`relative px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-card text-foreground shadow-2xs'
-                    : 'text-muted-foreground hover:text-foreground'
+                    ? 'bg-gradient-to-r from-primary/18 via-primary/8 to-transparent text-primary border-b-2 border-primary shadow-2xs'
+                    : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/10 hover:to-transparent'
                 }`}
               >
                 <span>{tab.label}</span>

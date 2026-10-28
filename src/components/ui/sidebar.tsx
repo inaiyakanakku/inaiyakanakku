@@ -121,10 +121,16 @@ export interface SidebarActiveOption {
 
 export const SIDEBAR_ACTIVE_STYLE_OPTIONS: SidebarActiveOption[] = [
   {
+    id: 'gradient-glow',
+    name: 'Theme Gradient Bar (Default)',
+    preview: "relative pl-3.5 before:content-[''] before:absolute before:left-1 before:top-1.5 before:bottom-1.5 before:w-1.5 before:rounded-full before:bg-primary bg-gradient-to-r from-primary/20 via-primary/10 to-transparent text-primary font-semibold",
+    sub: 'Rounded capsule & theme wash',
+  },
+  {
     id: 'soft-pill',
     name: 'Soft Pill',
     preview: 'bg-primary/10 text-primary font-semibold',
-    sub: 'Subtle & modern (Layro Pro)',
+    sub: 'Subtle & modern',
   },
   {
     id: 'solid-pill',
@@ -143,12 +149,6 @@ export const SIDEBAR_ACTIVE_STYLE_OPTIONS: SidebarActiveOption[] = [
     name: 'Floating Pill',
     preview: "relative pl-4 before:content-[''] before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-1 before:rounded-full before:bg-primary bg-primary/10 text-primary font-semibold",
     sub: 'Detached vertical pill',
-  },
-  {
-    id: 'gradient-glow',
-    name: 'Gradient Glow',
-    preview: 'bg-gradient-to-r from-primary/20 via-primary/10 to-transparent text-primary font-semibold border-l-[3.5px] border-primary',
-    sub: 'Smooth gradient wash',
   },
   {
     id: 'accent-dot',
@@ -185,7 +185,7 @@ interface SidebarCustomizationContextType {
 }
 
 const CustomizationContext = React.createContext<SidebarCustomizationContextType>({
-  activeStyle: 'soft-pill',
+  activeStyle: 'gradient-glow',
   hoverStyle: 'theme',
   iconStyle: 'themed',
   showGroupLabels: true,
@@ -228,7 +228,7 @@ export function Sidebar({
   bodyClassName,
   className,
   style,
-  activeStyle = 'soft-pill',
+  activeStyle = 'gradient-glow',
   hoverStyle = 'theme',
   iconStyle = 'themed',
   showGroupLabels = true,
@@ -410,19 +410,17 @@ export interface SidebarItemProps {
 export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActiveStyle, hoverStyle: itemHoverStyle, iconStyle: itemIconStyle, badge, disabled, render, children }: SidebarItemProps) {
   const collapsed = React.useContext(CollapsedContext);
   const context = React.useContext(CustomizationContext);
-  const activeStyle = itemActiveStyle || context.activeStyle || 'soft-pill';
+  const activeStyle = itemActiveStyle || context.activeStyle || 'gradient-glow';
   const hoverStyle = itemHoverStyle || context.hoverStyle || 'theme';
   const iconStyle = itemIconStyle || context.iconStyle || 'themed';
 
   const activeClasses =
     activeStyle === 'solid-pill'
-      ? "aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:font-semibold aria-[current=page]:shadow-xs aria-[current=page]:[&_svg]:text-primary-foreground"
+      ? "aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:font-semibold aria-[current=page]:shadow-xs aria-[current=page]:[&_svg]:!text-primary-foreground"
       : activeStyle === 'border-bar'
       ? "border-l-[3.5px] border-transparent aria-[current=page]:border-primary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold"
       : activeStyle === 'floating-bar'
       ? "relative pl-4.5 pr-2.5 aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-1.5 aria-[current=page]:before:top-2 aria-[current=page]:before:bottom-2 aria-[current=page]:before:w-1 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
-      : activeStyle === 'gradient-glow'
-      ? "border-l-[3.5px] border-transparent aria-[current=page]:border-primary aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/20 aria-[current=page]:via-primary/10 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold"
       : activeStyle === 'accent-dot'
       ? "relative pl-4.5 pr-2.5 aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-2 aria-[current=page]:before:top-1/2 aria-[current=page]:before:-translate-y-1/2 aria-[current=page]:before:size-1.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
       : activeStyle === 'elevated-card'
@@ -431,7 +429,7 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
       ? "rounded-full aria-[current=page]:bg-primary/12 aria-[current=page]:text-primary aria-[current=page]:font-semibold px-3"
       : activeStyle === 'outline'
       ? "border border-transparent aria-[current=page]:border-primary/40 aria-[current=page]:bg-primary/5 aria-[current=page]:text-primary aria-[current=page]:font-semibold"
-      : "aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:text-primary";
+      : "relative pl-3.5 pr-2.5 aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/18 aria-[current=page]:via-primary/8 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:!text-primary aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-1 aria-[current=page]:before:top-1.5 aria-[current=page]:before:bottom-1.5 aria-[current=page]:before:w-1.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary";
 
   const hoverClasses =
     hoverStyle === 'subtle'
@@ -439,14 +437,14 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
       : hoverStyle === 'bordered'
       ? "border-l-[3.5px] border-transparent hover:border-primary hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary"
       : hoverStyle === 'glow'
-      ? "hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary hover:shadow-xs"
-      : "hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary";
+      ? "hover:bg-gradient-to-r hover:from-primary/15 hover:via-primary/6 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary hover:shadow-xs"
+      : "hover:bg-gradient-to-r hover:from-primary/12 hover:via-primary/5 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary hover:before:content-[''] hover:before:absolute hover:before:left-1 hover:before:top-2 hover:before:bottom-2 hover:before:w-1 hover:before:rounded-full hover:before:bg-primary/70";
 
   const iconClasses =
     iconStyle === 'monochrome'
-      ? "[&_svg]:text-muted-foreground aria-[current=page]:[&_svg]:text-primary"
+      ? "[&_svg]:text-muted-foreground aria-[current=page]:[&_svg]:!text-primary"
       : iconStyle === 'themed'
-      ? "[&_svg]:text-primary/75 aria-[current=page]:[&_svg]:text-primary"
+      ? "[&_svg]:text-primary/75 aria-[current=page]:[&_svg]:!text-primary"
       : "[&_svg]:transition-colors";
 
   const cls = cn(
@@ -457,7 +455,7 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
     iconClasses,
     "aria-disabled:pointer-events-none aria-disabled:opacity-50",
     "[&_svg]:size-4 [&_svg]:shrink-0 transition-colors",
-    collapsed && "justify-center px-0 aria-[current=page]:pl-0 aria-[current=page]:before:hidden",
+    collapsed && "justify-center px-0 aria-[current=page]:pl-0 aria-[current=page]:before:hidden hover:before:hidden",
     FOCUS,
     SQUIRCLE,
   );

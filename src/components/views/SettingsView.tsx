@@ -181,7 +181,7 @@ export function SettingsView({
   setCancelButtonTheme,
   sidebarStyle = 'lyte-canvas',
   setSidebarStyle,
-  sidebarActiveStyle = 'soft-pill',
+  sidebarActiveStyle = 'gradient-glow',
   setSidebarActiveStyle,
   sidebarIconStyle = 'themed',
   setSidebarIconStyle,
@@ -1114,16 +1114,16 @@ export function SettingsView({
                             key={item.id}
                             type="button"
                             onClick={() => selectSection(item.id)}
-                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer text-left ${
+                            className={`w-full group/nav relative flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer text-left ${
                               isActive
-                                ? 'bg-primary/10 text-primary font-semibold'
-                                : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                                ? 'pl-3.5 bg-gradient-to-r from-primary/18 via-primary/8 to-transparent text-primary font-semibold before:content-[\'\'] before:absolute before:left-1 before:top-1.5 before:bottom-1.5 before:w-1.5 before:rounded-full before:bg-primary'
+                                : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/12 hover:via-primary/5 hover:to-transparent hover:before:content-[\'\'] hover:before:absolute hover:before:left-1 hover:before:top-2 hover:before:bottom-2 hover:before:w-1 hover:before:rounded-full hover:before:bg-primary/70'
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
                               <Icon
-                                className={`h-3.5 w-3.5 shrink-0 ${
-                                  isActive ? 'text-primary' : 'text-muted-foreground/70'
+                                className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                                  isActive ? 'text-primary' : 'text-muted-foreground/70 group-hover/nav:text-primary'
                                 }`}
                               />
                               <span className="truncate">{item.label}</span>
@@ -2434,6 +2434,7 @@ export function SettingsView({
                     <label className="text-xs font-semibold text-foreground block">Active Navigation Item Style</label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
+                        { id: 'gradient-glow', name: 'Theme Gradient Bar (Default)' },
                         { id: 'soft-pill', name: 'Soft Rounded Pill' },
                         { id: 'outline', name: 'Subtle Bordered' },
                         { id: 'bold-glow', name: 'Bold Brand Glow' },

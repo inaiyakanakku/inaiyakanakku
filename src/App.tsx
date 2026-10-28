@@ -507,7 +507,9 @@ export default function App() {
     return raw;
   });
   const [sidebarActiveStyle, setSidebarActiveStyle] = useState<SidebarActiveStyle>(() => {
-    return (localStorage.getItem('app-sidebar-active-style') as SidebarActiveStyle) || 'soft-pill';
+    const saved = localStorage.getItem('app-sidebar-active-style') as SidebarActiveStyle;
+    if (saved && saved !== 'soft-pill') return saved;
+    return 'gradient-glow';
   });
   const [sidebarIconStyle, setSidebarIconStyle] = useState<SidebarIconStyle>(() => {
     return (localStorage.getItem('app-sidebar-icon-style') as SidebarIconStyle) || 'themed';
@@ -1627,7 +1629,7 @@ export default function App() {
           <div className="pt-2 border-t border-[var(--sidebar-border)]/60">
             <ul className="list-none m-0 p-0 border-0">
               <SidebarItem
-                icon={<Settings className="h-4 w-4 text-slate-600 dark:text-slate-400" />}
+                icon={<Settings className="h-4 w-4" />}
                 active={currentTab === 'settings' || currentTab === 'users' || currentTab === 'rbac' || currentTab === 'audit' || currentTab === 'health' || currentTab === 'modules' || currentTab === 'module-builder' || currentTab === 'template-builder'}
                 href={buildPermalink('settings', settingsSubTab)}
                 onClick={(e?: React.MouseEvent) => {
