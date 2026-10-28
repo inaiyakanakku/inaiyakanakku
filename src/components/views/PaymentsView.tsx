@@ -32,6 +32,7 @@ import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 interface PaymentAllocation {
   id: string;
@@ -1065,30 +1066,28 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
                       )}
                       {visibleColumns.includes('actions') && (
                         <td className="p-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => fetchPaymentDetails(p.id)}
-                              className="h-7 px-2 text-[11px] gap-1"
-                            >
-                              <Eye className="h-3 w-3" /> View
-                            </Button>
-                            {p.status === 'COMPLETED' && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setRefundingPayment(p);
-                                  setRefundAmount(String(p.amount));
-                                  setRefundReason('');
-                                  setRefundError('');
-                                }}
-                                className="h-7 px-2 text-[11px] text-rose-600 hover:text-rose-700 gap-1"
-                              >
-                                <RotateCcw className="h-3 w-3" /> Refund
-                              </Button>
-                            )}
+                          <div className="flex items-center justify-end">
+                            <RowActionMenu
+                              onView={() => fetchPaymentDetails(p.id)}
+                              viewLabel="View Payment Details"
+                              extraItems={
+                                p.status === 'COMPLETED'
+                                  ? [
+                                      {
+                                        id: 'refund',
+                                        label: 'Process Refund',
+                                        icon: <RotateCcw className="h-3.5 w-3.5 text-rose-500" />,
+                                        onClick: () => {
+                                          setRefundingPayment(p);
+                                          setRefundAmount(String(p.amount));
+                                          setRefundReason('');
+                                          setRefundError('');
+                                        },
+                                      },
+                                    ]
+                                  : []
+                              }
+                            />
                           </div>
                         </td>
                       )}

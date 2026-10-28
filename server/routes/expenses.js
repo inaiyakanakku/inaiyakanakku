@@ -196,5 +196,24 @@ export function createExpensesRouter(db, authenticate) {
     }
   });
 
+  // 5. DELETE /api/v1/expenses/:id - Delete expense
+  router.delete('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const delRes = await db.query(
+        `DELETE FROM expenses WHERE company_id = $1 AND id = $2 RETURNING id;`,
+        [companyId, id]
+      );
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Expense not found.' } });
+      }
+      return res.status(200).json({ success: true, message: 'Expense deleted successfully.', data: { id } });
+    } catch (err) {
+      console.error('[ExpensesRoute] Error deleting expense:', err);
+      return res.status(500).json({ error: { code: 'EXPENSE_DELETE_ERROR', message: 'Failed to delete expense.' } });
+    }
+  });
+
   return router;
 }

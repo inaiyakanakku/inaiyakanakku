@@ -33,6 +33,7 @@ import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 interface Order {
   id: string;
@@ -363,6 +364,21 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
       }
     } catch (err: any) {
       notifyError(err.message || 'Failed to update order status.');
+    }
+  };
+
+  const handleDeleteOrder = async (ord: Order) => {
+    try {
+      const res = await fetch(`/api/v1/orders/${ord.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete order');
+      notifySuccess(`Order #${ord.order_number} deleted successfully.`);
+      loadOrders();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete order');
     }
   };
 
@@ -873,14 +889,17 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                     )}
                     {visibleColumns.includes('actions') && (
                       <td className="py-3 px-4 text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setSelectedOrder(ord)}
-                          className="h-7 text-xs text-muted-foreground hover:text-foreground"
-                        >
-                          <Eye className="h-3 w-3 mr-1" /> View
-                        </Button>
+                        <div className="flex items-center justify-end">
+                          <RowActionMenu
+                            onView={() => setSelectedOrder(ord)}
+                            viewLabel="View Order"
+                            onEdit={() => setSelectedOrder(ord)}
+                            editLabel="Edit / Update Status"
+                            onDelete={() => handleDeleteOrder(ord)}
+                            deleteLabel="Delete Order"
+                            deleteConfirmMessage={`Are you sure you want to delete order #${ord.order_number}?`}
+                          />
+                        </div>
                       </td>
                     )}
                   </tr>

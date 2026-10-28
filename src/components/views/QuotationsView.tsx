@@ -42,6 +42,7 @@ import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 export interface QuotationItem {
   id: string;
@@ -581,6 +582,21 @@ export function QuotationsView({
       notifyError(msg);
     } finally {
       setConvertingId(null);
+    }
+  };
+
+  const handleDeleteQuotation = async (quo: Quotation) => {
+    try {
+      const res = await fetch(`/api/v1/quotations/${quo.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete quotation');
+      notifySuccess(`Quotation #${quo.quotation_number} deleted successfully.`);
+      fetchQuotations();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete quotation');
     }
   };
 
@@ -1264,32 +1280,28 @@ export function QuotationsView({
                     )}
                     {visibleColumns.includes('actions') && (
                       <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {quo.status !== 'CONVERTED' ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={(e) => handleConvertToInvoice(quo.id, e)}
-                              disabled={convertingId === quo.id}
-                              className="h-7 px-2 text-[11px] text-purple-600 hover:text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/40 border-purple-200"
-                              title="1-Click Convert to Sales Invoice"
-                            >
-                              <Receipt className="h-3 w-3 mr-1 text-purple-600" />
-                              {convertingId === quo.id ? 'Converting...' : 'Convert to Invoice'}
-                            </Button>
-                          ) : (
-                            <span className="text-[11px] font-mono text-muted-foreground px-2 py-0.5">
-                              {quo.converted_invoice_number || 'Converted'}
-                            </span>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setSelectedQuotation(quo)}
-                            className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                          >
-                            <Eye className="h-3 w-3 mr-1" /> View
-                          </Button>
+                        <div className="flex items-center justify-end">
+                          <RowActionMenu
+                            onView={() => setSelectedQuotation(quo)}
+                            viewLabel="View Quotation"
+                            onEdit={() => setSelectedQuotation(quo)}
+                            editLabel="Edit Quotation"
+                            onDelete={() => handleDeleteQuotation(quo)}
+                            deleteLabel="Delete Quotation"
+                            deleteConfirmMessage={`Are you sure you want to delete quotation #${quo.quotation_number}?`}
+                            extraItems={
+                              quo.status !== 'CONVERTED'
+                                ? [
+                                    {
+                                      id: 'convert',
+                                      label: 'Convert to Invoice',
+                                      icon: <Receipt className="h-3.5 w-3.5 text-purple-600" />,
+                                      onClick: () => handleConvertToInvoice(quo.id),
+                                    },
+                                  ]
+                                : []
+                            }
+                          />
                         </div>
                       </td>
                     )}

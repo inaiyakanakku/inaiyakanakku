@@ -2130,6 +2130,18 @@ export function InvoicesView({
                                       setSelectedInvoice(inv);
                                       setOpenRowActionId(null);
                                     }}
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer font-medium text-foreground"
+                                  >
+                                    <Edit className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                                    <span>Edit Invoice</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedInvoice(inv);
+                                      setOpenRowActionId(null);
+                                    }}
                                     className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
                                   >
                                     <FileText className="h-3.5 w-3.5 text-slate-500" />

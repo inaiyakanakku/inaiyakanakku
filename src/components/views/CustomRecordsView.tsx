@@ -32,6 +32,7 @@ import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar
 import { exportToCSV, cn } from '@/lib/utils';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 export interface CustomRecord {
   id: string;
@@ -931,29 +932,34 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                       </Badge>
                     </td>
 
-                    <td className="py-3 px-4 text-right space-x-2">
-                      <button
-                        onClick={() => handleOpenEditModal(rec)}
-                        className="text-xs font-semibold text-primary hover:underline"
-                      >
-                        Edit
-                      </button>
-
-                      {rec.status === 'ACTIVE' ? (
-                        <button
-                          onClick={() => handleArchive(rec.id, rec.record_number)}
-                          className="text-xs font-semibold text-muted-foreground hover:text-destructive"
-                        >
-                          Archive
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => handleRestore(rec.id)}
-                          className="text-xs font-semibold text-primary hover:underline"
-                        >
-                          Restore
-                        </button>
-                      )}
+                    <td className="py-3 px-4 text-right">
+                      <div className="flex items-center justify-end">
+                        <RowActionMenu
+                          onEdit={() => handleOpenEditModal(rec)}
+                          editLabel="Edit Record"
+                          onDelete={() => handleArchive(rec.id, rec.record_number)}
+                          deleteLabel={rec.status === 'ACTIVE' ? 'Archive Record' : 'Delete Record'}
+                          deleteConfirmMessage={`Are you sure you want to archive record #${rec.record_number || rec.id.slice(0, 8)}?`}
+                          extraItems={[
+                            {
+                              id: 'notes',
+                              label: 'Timeline & Notes',
+                              icon: <MessageSquare className="h-3.5 w-3.5 text-muted-foreground" />,
+                              onClick: () => openDrawer(rec),
+                            },
+                            ...(rec.status !== 'ACTIVE'
+                              ? [
+                                  {
+                                    id: 'restore',
+                                    label: 'Restore Record',
+                                    icon: <RotateCcw className="h-3.5 w-3.5 text-blue-600" />,
+                                    onClick: () => handleRestore(rec.id),
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+                      </div>
                     </td>
                   </tr>
                 );

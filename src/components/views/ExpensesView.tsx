@@ -31,6 +31,7 @@ import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 interface ExpenseCategory {
   id: string;
@@ -372,6 +373,21 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
       notifyError(msg);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDeleteExpense = async (exp: Expense) => {
+    try {
+      const res = await fetch(`/api/v1/expenses/${exp.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete expense');
+      notifySuccess(`Expense ${exp.expense_number} deleted successfully.`);
+      loadExpenses();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete expense');
     }
   };
 
@@ -876,14 +892,17 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
                       )}
                       {visibleColumns.includes('actions') && (
                         <td className="p-3 text-right">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setSelectedExpense(e)}
-                            className="h-7 px-2 text-[11px] gap-1"
-                          >
-                            <Eye className="h-3 w-3" /> View
-                          </Button>
+                          <div className="flex items-center justify-end">
+                            <RowActionMenu
+                              onView={() => setSelectedExpense(e)}
+                              viewLabel="View Expense"
+                              onEdit={() => setSelectedExpense(e)}
+                              editLabel="Edit Expense"
+                              onDelete={() => handleDeleteExpense(e)}
+                              deleteLabel="Delete Expense"
+                              deleteConfirmMessage={`Are you sure you want to delete expense ${e.expense_number || e.vendor_name}?`}
+                            />
+                          </div>
                         </td>
                       )}
                     </tr>

@@ -161,5 +161,24 @@ export function createOrdersRouter(db, authenticate) {
     }
   });
 
+  // 4. DELETE /api/v1/orders/:id - Delete order
+  router.delete('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const delRes = await db.query(
+        `DELETE FROM orders WHERE company_id = $1 AND id = $2 RETURNING id;`,
+        [companyId, id]
+      );
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Order not found.' } });
+      }
+      return res.status(200).json({ success: true, message: 'Order deleted successfully.', data: { id } });
+    } catch (err) {
+      console.error('[OrdersRoute] Error deleting order:', err);
+      return res.status(500).json({ error: { code: 'ORDER_DELETE_ERROR', message: 'Failed to delete order.' } });
+    }
+  });
+
   return router;
 }

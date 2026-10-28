@@ -591,5 +591,43 @@ export function createProductsRouter(db, authenticate) {
     }
   });
 
+  // 9. DELETE /api/v1/products/:id (Safe Delete or Archive Product)
+  router.delete('/:id', authenticate, requirePermission('products:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      // Check if product is referenced in invoices
+      const invoiceCheck = await db.query(
+        `SELECT COUNT(*) AS total FROM invoice_items WHERE product_id = $1;`,
+        [id]
+      ).catch(() => ({ rows: [{ total: 0 }] }));
+
+      const inUse = parseInt(invoiceCheck.rows[0]?.total || 0, 10);
+      if (inUse > 0) {
+        await db.query(
+          `UPDATE products SET sale_status = 'ARCHIVED', updated_at = now() WHERE id = $1 AND company_id = $2;`,
+          [id, companyId]
+        );
+        return res.status(200).json({ success: true, message: 'Product archived successfully due to historical records.', data: { id, archived: true } });
+      }
+
+      await db.exec('BEGIN;');
+      await db.query(`DELETE FROM product_pricing WHERE product_id = $1;`, [id]);
+      const delRes = await db.query(`DELETE FROM products WHERE id = $1 AND company_id = $2 RETURNING id;`, [id, companyId]);
+      await db.exec('COMMIT;');
+
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Product not found.' } });
+      }
+
+      return res.status(200).json({ success: true, message: 'Product deleted successfully.', data: { id } });
+    } catch (err) {
+      await db.exec('ROLLBACK;').catch(() => {});
+      console.error('[ProductsRoute] Delete error:', err);
+      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: 'Failed to delete product.' } });
+    }
+  });
+
   return router;
 }

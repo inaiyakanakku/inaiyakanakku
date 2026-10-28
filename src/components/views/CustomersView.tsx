@@ -38,6 +38,7 @@ import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { InlineError } from '@/components/ui/inline-error';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 export interface Customer {
   id: string;
@@ -103,8 +104,9 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Full-page Create Mode (NO POPUPS)
+  // Full-page Create/Edit Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [sameAsBilling, setSameAsBilling] = useState(true);
 
@@ -375,6 +377,45 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
     }
   };
 
+  const handleEditCustomer = (cust: Customer) => {
+    setEditingCustomerId(cust.id);
+    setForm({
+      customerCode: cust.customer_code || '',
+      displayName: cust.display_name || '',
+      legalName: cust.legal_name || cust.display_name || '',
+      phone: cust.phone || '',
+      email: cust.email || '',
+      customerType: (cust.customer_type as any) || 'RETAIL',
+      billingAddress: cust.billing_address || '',
+      shippingAddress: cust.shipping_address || '',
+      gstin: cust.gstin || '',
+      notes: cust.notes || '',
+      imageUrl: cust.image_url || '',
+    });
+    setBillingAddr({
+      line1: cust.billing_address_line1 || cust.billing_address || '',
+      line2: cust.billing_address_line2 || '',
+      line3: cust.billing_address_line3 || '',
+      line4: cust.billing_address_line4 || '',
+      line5: cust.billing_address_line5 || '',
+      city: cust.billing_city || '',
+      state: cust.billing_state || '',
+      pincode: cust.billing_pincode || '',
+    });
+    setShippingAddr({
+      line1: cust.shipping_address_line1 || cust.shipping_address || '',
+      line2: cust.shipping_address_line2 || '',
+      line3: cust.shipping_address_line3 || '',
+      line4: cust.shipping_address_line4 || '',
+      line5: cust.shipping_address_line5 || '',
+      city: cust.shipping_city || '',
+      state: cust.shipping_state || '',
+      pincode: cust.shipping_pincode || '',
+    });
+    setSameAsBilling(false);
+    setIsCreating(true);
+  };
+
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
   const [bulkProcessing, setBulkProcessing] = useState(false);
 
@@ -512,8 +553,11 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
         shippingState: effectiveShippingAddr.state,
       };
 
-      const res = await fetch('/api/v1/customers', {
-        method: 'POST',
+      const url = editingCustomerId ? `/api/v1/customers/${editingCustomerId}` : '/api/v1/customers';
+      const method = editingCustomerId ? 'PATCH' : 'POST';
+
+      const res = await fetch(url, {
+        method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -521,9 +565,10 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to create customer');
+      if (!res.ok) throw new Error(data.error?.message || (editingCustomerId ? 'Failed to update customer' : 'Failed to create customer'));
 
       setIsCreating(false);
+      setEditingCustomerId(null);
       setForm({
         customerCode: '',
         displayName: '',
@@ -540,7 +585,9 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
       setBillingAddr(initialAddress);
       setShippingAddr(initialAddress);
       setSameAsBilling(true);
-      const msg = `Customer '${form.displayName}' created successfully.`;
+      const msg = editingCustomerId
+        ? `Customer '${form.displayName}' updated successfully.`
+        : `Customer '${form.displayName}' created successfully.`;
       setSuccessMessage(msg);
       notifySuccess(msg);
       setTimeout(() => setSuccessMessage(null), 3000);
@@ -585,8 +632,11 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold"
+                onClick={() => {
+                  setIsCreating(false);
+                  setEditingCustomerId(null);
+                }}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back to Customers</span>
@@ -595,10 +645,12 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
               <div>
                 <h1 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
                   <User className="h-4 w-4 text-blue-600" />
-                  Add Customer
+                  {editingCustomerId ? 'Edit Customer' : 'Add Customer'}
                 </h1>
                 <p className="text-[11px] text-slate-400">
-                  Create customer profile for tax invoicing, ledger statements, and payments
+                  {editingCustomerId
+                    ? 'Update customer profile details, tax identifiers, and addresses'
+                    : 'Create customer profile for tax invoicing, ledger statements, and payments'}
                 </p>
               </div>
             </div>
@@ -617,7 +669,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                   </>
                 ) : (
                   <>
-                    Save Customer <Check className="h-3.5 w-3.5" />
+                    {editingCustomerId ? 'Update Customer' : 'Save Customer'} <Check className="h-3.5 w-3.5" />
                   </>
                 )}
               </Button>
@@ -625,9 +677,12 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setIsCreating(false)}
+                onClick={() => {
+                  setIsCreating(false);
+                  setEditingCustomerId(null);
+                }}
                 disabled={saving}
-                className="h-8 text-xs font-semibold"
+                className="h-8 px-3 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </Button>
@@ -1189,23 +1244,25 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                     )}
                     {visibleColumns.includes('actions') && (
                       <td className="py-3 px-4 text-right">
-                        {cust.status === 'ACTIVE' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleArchive(cust.id, cust.display_name)}
-                            className="text-xs text-muted-foreground hover:text-rose-600 transition-colors font-medium cursor-pointer"
-                          >
-                            Archive
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleRestore(cust.id, cust.display_name)}
-                            className="text-xs text-blue-600 hover:text-blue-700 transition-colors font-medium cursor-pointer"
-                          >
-                            Restore
-                          </button>
-                        )}
+                        <RowActionMenu
+                          onEdit={() => handleEditCustomer(cust)}
+                          editLabel="Edit Customer"
+                          onDelete={() => handleArchive(cust.id, cust.display_name)}
+                          deleteLabel={cust.status === 'ACTIVE' ? 'Archive Customer' : 'Delete Customer'}
+                          deleteConfirmMessage={`Are you sure you want to ${cust.status === 'ACTIVE' ? 'archive' : 'delete'} customer '${cust.display_name}'?`}
+                          extraItems={
+                            cust.status !== 'ACTIVE'
+                              ? [
+                                  {
+                                    id: 'restore',
+                                    label: 'Restore Customer',
+                                    icon: <RotateCcw className="h-3.5 w-3.5 text-blue-600" />,
+                                    onClick: () => handleRestore(cust.id, cust.display_name),
+                                  },
+                                ]
+                              : []
+                          }
+                        />
                       </td>
                     )}
                   </tr>

@@ -48,6 +48,7 @@ import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { InlineError } from '@/components/ui/inline-error';
 import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
 import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 export interface ProductCategory {
   id: string;
@@ -483,6 +484,21 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
       }
     } catch (e: any) {
       notifyError(e.message || 'Failed to update status');
+    }
+  };
+
+  const handleDeleteProduct = async (p: Product) => {
+    try {
+      const res = await fetch(`/api/v1/products/${p.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete product');
+      notifySuccess(data.message || `Product '${p.name}' deleted successfully.`);
+      loadData();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete product');
     }
   };
 
@@ -1395,27 +1411,16 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                           case 'actions':
                             return (
                               <td key={colKey} className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                                <div className="flex items-center justify-end gap-1.5">
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => setDrawerProduct(p)}
-                                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                                    title="Inspect Details"
-                                  >
-                                    <Eye className="h-3.5 w-3.5 mr-1" />
-                                    Inspect
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => handleEditProduct(p)}
-                                    className="h-7 px-2 text-xs text-blue-600 hover:text-blue-700 font-semibold"
-                                    title="Edit Product"
-                                  >
-                                    <Edit className="h-3.5 w-3.5 mr-1" />
-                                    Edit
-                                  </Button>
+                                <div className="flex items-center justify-end">
+                                  <RowActionMenu
+                                    onView={() => setDrawerProduct(p)}
+                                    viewLabel="Inspect Details"
+                                    onEdit={() => handleEditProduct(p)}
+                                    editLabel="Edit Product"
+                                    onDelete={() => handleDeleteProduct(p)}
+                                    deleteLabel="Delete Product"
+                                    deleteConfirmMessage={`Are you sure you want to delete product '${p.name}'?`}
+                                  />
                                 </div>
                               </td>
                             );
