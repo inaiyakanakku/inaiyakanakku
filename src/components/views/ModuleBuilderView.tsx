@@ -1726,12 +1726,16 @@ export function ModuleBuilderView({
                             {mod.label_plural}
                           </span>
 
-                          {/* Three-dot Action Menu after name */}
+                          {/* Three-dot Action Menu after name (appears on hover or when open) */}
                           <div className="relative inline-flex items-center" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => setRowActionMenuId(rowActionMenuId === mod.id ? null : mod.id)}
-                              className="p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                              className={`p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-all cursor-pointer ${
+                                rowActionMenuId === mod.id
+                                  ? 'opacity-100 bg-muted text-foreground'
+                                  : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                              }`}
                               title="Module options"
                             >
                               <MoreHorizontal className="h-4 w-4" />

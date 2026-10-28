@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   Bold,
   Italic,
@@ -68,6 +68,7 @@ interface RichDocumentEditorProps {
   initialCss: string;
   pageSize: string;
   orientation: string;
+  currentModule?: string;
   mergeGroups: MergeFieldGroup[];
   onChange: (html: string, css: string) => void;
   onSave?: () => void;
@@ -80,11 +81,207 @@ interface RichDocumentEditorProps {
   hideTopBar?: boolean;
 }
 
+export interface TokenDefinition {
+  token: string;
+  field: string;
+  label: string;
+  example: string;
+}
+
+export interface TokenModuleGroup {
+  id: string;
+  name: string;
+  desc: string;
+  icon: React.ReactNode;
+  tokens: TokenDefinition[];
+}
+
+export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
+  {
+    id: 'invoices',
+    name: 'Invoices',
+    desc: 'Tax invoice numbers, billing dates, subtotal, tax breakdown & grand total',
+    icon: <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />,
+    tokens: [
+      { token: '${invoices.invoice_number}', field: 'invoice_number', label: 'Invoice Number', example: 'INV-2026-0048' },
+      { token: '${document.document_number}', field: 'document_number', label: 'Doc Number (Alias)', example: 'INV-2026-0048' },
+      { token: '${invoices.issue_date}', field: 'issue_date', label: 'Invoice Issue Date', example: '2026-10-25' },
+      { token: '${invoices.due_date}', field: 'due_date', label: 'Payment Due Date', example: '2026-11-09' },
+      { token: '${invoices.place_of_supply}', field: 'place_of_supply', label: 'Place of Supply', example: '33 - Tamil Nadu' },
+      { token: '${invoices.subtotal}', field: 'subtotal', label: 'Taxable Subtotal (₹)', example: '1,200.00' },
+      { token: '${invoices.cgst_total}', field: 'cgst_total', label: 'CGST Total (₹)', example: '108.00' },
+      { token: '${invoices.sgst_total}', field: 'sgst_total', label: 'SGST Total (₹)', example: '108.00' },
+      { token: '${invoices.igst_total}', field: 'igst_total', label: 'IGST Total (₹)', example: '0.00' },
+      { token: '${invoices.tax_total}', field: 'tax_total', label: 'Total GST Amount (₹)', example: '216.00' },
+      { token: '${invoices.grand_total}', field: 'grand_total', label: 'Grand Total Amount (₹)', example: '1,416.00' },
+      { token: '${invoices.amount_in_words}', field: 'amount_in_words', label: 'Amount in Words', example: 'Rupees One Thousand Four Hundred Sixteen Only' },
+      { token: '${invoices.notes}', field: 'notes', label: 'Invoice Terms / Notes', example: 'Subject to Madurai jurisdiction.' },
+      { token: '${document.total_items}', field: 'total_items', label: 'Total Items Count', example: '7' },
+      { token: '${document.total_qty}', field: 'total_qty', label: 'Total Quantity Sum', example: '10' },
+      { token: '${document.copy_title}', field: 'copy_title', label: 'Copy Designation', example: 'ORIGINAL FOR RECIPIENT' },
+    ],
+  },
+  {
+    id: 'customers',
+    name: 'Customers',
+    desc: 'Customer party details, billing & shipping address, and GSTIN',
+    icon: <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
+    tokens: [
+      { token: '${customers.customer_name}', field: 'customer_name', label: 'Customer Full Name', example: 'Acme Retailers Pvt Ltd' },
+      { token: '${customers.customer_code}', field: 'customer_code', label: 'Customer Code', example: 'CUST-0021' },
+      { token: '${customers.contact_person}', field: 'contact_person', label: 'Contact Person', example: 'Ramesh Kumar' },
+      { token: '${customers.email}', field: 'email', label: 'Customer Email', example: 'accounts@acme.com' },
+      { token: '${customers.phone}', field: 'phone', label: 'Customer Phone', example: '+91 98410 11223' },
+      { token: '${customers.address}', field: 'address', label: 'Billing Address', example: '12, GST Road, Guindy, Chennai' },
+      { token: '${customers.shipping_address}', field: 'shipping_address', label: 'Shipping Address', example: 'Warehouse 4, Ambattur IE' },
+      { token: '${customers.gstin}', field: 'gstin', label: 'Customer GSTIN', example: '33AABCT9988D1Z4' },
+      { token: '${customers.city}', field: 'city', label: 'Customer City', example: 'Chennai' },
+      { token: '${customers.state}', field: 'state', label: 'Customer State', example: 'Tamil Nadu' },
+      { token: '${customers.postal_code}', field: 'postal_code', label: 'Postal Code', example: '600032' },
+    ],
+  },
+  {
+    id: 'lines',
+    name: 'Line Items (Table Rows)',
+    desc: 'Repeating item description, HSN code, qty, rate, and amount',
+    icon: <Package className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
+    tokens: [
+      { token: '${lines.item_number}', field: 'item_number', label: 'Item Row Number', example: '1' },
+      { token: '${lines.product_name}', field: 'product_name', label: 'Product Name', example: 'Organic Barnyard Millet Flakes 500g' },
+      { token: '${lines.description}', field: 'description', label: 'Item Description', example: 'Roasted flakes with vacuum seal' },
+      { token: '${lines.hsn_code}', field: 'hsn_code', label: 'HSN / SAC Code', example: '19041090' },
+      { token: '${lines.quantity}', field: 'quantity', label: 'Quantity', example: '10' },
+      { token: '${lines.uom}', field: 'uom', label: 'Unit of Measure', example: 'PKT' },
+      { token: '${lines.unit_price}', field: 'unit_price', label: 'Unit Rate (₹)', example: '80.00' },
+      { token: '${lines.tax_rate}', field: 'tax_rate', label: 'GST Rate (%)', example: '5' },
+      { token: '${lines.discount}', field: 'discount', label: 'Line Discount', example: '5%' },
+      { token: '${lines.tax_amount}', field: 'tax_amount', label: 'Line Tax Amount', example: '40.00' },
+      { token: '${lines.line_total}', field: 'line_total', label: 'Line Net Total', example: '840.00' },
+    ],
+  },
+  {
+    id: 'company',
+    name: 'Organization (Company & Bank)',
+    desc: 'Business legal name, address, GSTIN and bank details',
+    icon: <Building2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
+    tokens: [
+      { token: '${company.legal_name}', field: 'legal_name', label: 'Legal Business Name', example: 'AK Millet Snacks Private Limited' },
+      { token: '${company.display_name}', field: 'display_name', label: 'Display Brand Name', example: 'AK Millet Snacks' },
+      { token: '${company.logo_url}', field: 'logo_url', label: 'Company Logo Asset', example: 'https://...' },
+      { token: '${company.gstin}', field: 'gstin', label: 'GSTIN Number', example: '33AABCA1234F1Z8' },
+      { token: '${company.address_line1}', field: 'address_line1', label: 'Address Line 1', example: 'Plot 42, SIDCO Industrial Estate' },
+      { token: '${company.address_line2}', field: 'address_line2', label: 'Address Line 2', example: 'Kappalur' },
+      { token: '${company.city}', field: 'city', label: 'City', example: 'Madurai' },
+      { token: '${company.state_name}', field: 'state_name', label: 'State Name', example: 'Tamil Nadu' },
+      { token: '${company.postal_code}', field: 'postal_code', label: 'Postal/PIN Code', example: '625008' },
+      { token: '${company.contact_phone}', field: 'contact_phone', label: 'Support Phone', example: '+91 98421 54321' },
+      { token: '${company.contact_email}', field: 'contact_email', label: 'Official Billing Email', example: 'billing@akmillets.com' },
+      { token: '${company.website}', field: 'website', label: 'Website', example: 'https://akmillets.com' },
+      { token: '${company.bank_name}', field: 'bank_name', label: 'Bank Name', example: 'Indian Bank' },
+      { token: '${company.bank_account_holder}', field: 'bank_account_holder', label: 'Bank Account Holder', example: 'Karunakaran Srinivasan' },
+      { token: '${company.bank_account_no}', field: 'bank_account_no', label: 'Bank Account Number', example: '788368647' },
+      { token: '${company.bank_ifsc}', field: 'bank_ifsc', label: 'Bank IFSC Code', example: 'IDIB000R053' },
+      { token: '${company.bank_branch}', field: 'bank_branch', label: 'Bank Branch', example: 'RAJAKILPAKKAM' },
+      { token: '${company.bank_gpay}', field: 'bank_gpay', label: 'GPay Number', example: '9841788855' },
+    ],
+  },
+  {
+    id: 'current_user',
+    name: 'Current User (Staff)',
+    desc: 'Logged-in user who issued the document',
+    icon: <User className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />,
+    tokens: [
+      { token: '${current_user.display_name}', field: 'display_name', label: 'Staff Member Name', example: 'Sundharesan' },
+      { token: '${current_user.email}', field: 'email', label: 'Staff Email', example: 'admin@akmillets.com' },
+    ],
+  },
+  {
+    id: 'signature',
+    name: 'Signatures & Verification',
+    desc: 'Digital signature image, signer designation, and hash',
+    icon: <ShieldCheck className="h-4 w-4 text-purple-600 dark:text-purple-400" />,
+    tokens: [
+      { token: '${signature.image_url}', field: 'image_url', label: 'Authorized Signature Stamp', example: 'data:image/svg+xml;...' },
+      { token: '${signature.signer_name}', field: 'signer_name', label: 'Signer Full Name', example: 'Sundharesan Admin' },
+      { token: '${signature.designation}', field: 'designation', label: 'Signer Designation', example: 'Managing Director' },
+      { token: '${signature.signed_at}', field: 'signed_at', label: 'Verification Timestamp', example: '2026-10-25 15:30:00' },
+      { token: '${signature.checksum_sha256}', field: 'checksum_sha256', label: 'Document SHA-256 Hash', example: 'e3b0c44298fc1c149af...' },
+    ],
+  },
+  {
+    id: 'orders',
+    name: 'Orders',
+    desc: 'Sales orders, dispatch fulfillment, customer booking details and order totals',
+    icon: <ShoppingBag className="h-4 w-4 text-blue-600 dark:text-blue-400" />,
+    tokens: [
+      { token: '${orders.order_number}', field: 'order_number', label: 'Sales Order #', example: 'ORD-2026-0092' },
+      { token: '${orders.order_date}', field: 'order_date', label: 'Booking Date', example: '2026-10-24' },
+      { token: '${orders.delivery_date}', field: 'delivery_date', label: 'Delivery Date', example: '2026-10-28' },
+      { token: '${orders.customer_name}', field: 'customer_name', label: 'Customer Name', example: 'Acme Retailers Pvt Ltd' },
+      { token: '${orders.status}', field: 'status', label: 'Fulfillment Status', example: 'CONFIRMED' },
+      { token: '${orders.subtotal}', field: 'subtotal', label: 'Order Subtotal (₹)', example: '2,400.00' },
+      { token: '${orders.tax_total}', field: 'tax_total', label: 'Tax Total Amount (₹)', example: '120.00' },
+      { token: '${orders.total_amount}', field: 'total_amount', label: 'Order Total (₹)', example: '2,832.00' },
+      { token: '${orders.amount_in_words}', field: 'amount_in_words', label: 'Amount in Words', example: 'Rupees Two Thousand Eight Hundred Thirty Two Only' },
+      { token: '${orders.shipping_address}', field: 'shipping_address', label: 'Delivery Destination', example: 'Warehouse 4, Ambattur IE' },
+      { token: '${orders.notes}', field: 'notes', label: 'Order Remarks', example: 'Priority shipment' },
+    ],
+  },
+  {
+    id: 'products',
+    name: 'Products',
+    desc: 'Item catalogue, SKU, HSN codes, pricing, GST rates and inventory',
+    icon: <Package className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
+    tokens: [
+      { token: '${products.product_name}', field: 'product_name', label: 'Product Name', example: 'Organic Barnyard Millet Flakes 500g' },
+      { token: '${products.sku}', field: 'sku', label: 'Product SKU', example: 'SKU-MIL-001' },
+      { token: '${products.hsn_code}', field: 'hsn_code', label: 'HSN / SAC Code', example: '19041090' },
+      { token: '${products.category}', field: 'category', label: 'Category', example: 'Millet Snacks' },
+      { token: '${products.unit_price}', field: 'unit_price', label: 'Unit Selling Price (₹)', example: '85.00' },
+      { token: '${products.tax_rate}', field: 'tax_rate', label: 'Tax Rate (%)', example: '5' },
+      { token: '${products.uom}', field: 'uom', label: 'Unit of Measure', example: 'PKT' },
+      { token: '${products.stock_quantity}', field: 'stock_quantity', label: 'Available Stock', example: '120' },
+      { token: '${products.description}', field: 'description', label: 'Product Description', example: 'Healthy breakfast flakes roasted with natural spices' },
+    ],
+  },
+  {
+    id: 'payments',
+    name: 'Payments',
+    desc: 'Settlement receipts, UPI collections, bank transaction refs and amounts',
+    icon: <CreditCard className="h-4 w-4 text-violet-600 dark:text-violet-400" />,
+    tokens: [
+      { token: '${payments.payment_number}', field: 'payment_number', label: 'Receipt / Payment #', example: 'PAY-2026-0031' },
+      { token: '${payments.payment_date}', field: 'payment_date', label: 'Settlement Date', example: '2026-10-25' },
+      { token: '${payments.payment_mode}', field: 'payment_mode', label: 'Payment Mode', example: 'UPI' },
+      { token: '${payments.amount}', field: 'amount', label: 'Amount Paid (₹)', example: '1,416.00' },
+      { token: '${payments.reference_number}', field: 'reference_number', label: 'Bank UTR / Transaction Ref', example: 'UTR8839201948' },
+      { token: '${payments.status}', field: 'status', label: 'Payment Status', example: 'COMPLETED' },
+      { token: '${payments.notes}', field: 'notes', label: 'Payment Remarks', example: 'Settlement against INV-2026-0048' },
+    ],
+  },
+  {
+    id: 'accounts',
+    name: 'Accounts',
+    desc: 'Chart of accounts, customer trade debtor balances, ledgers and bank codes',
+    icon: <Landmark className="h-4 w-4 text-purple-600 dark:text-purple-400" />,
+    tokens: [
+      { token: '${accounts.account_name}', field: 'account_name', label: 'Ledger Account Name', example: 'Trade Debtors - Retail' },
+      { token: '${accounts.account_code}', field: 'account_code', label: 'Account Code', example: 'ACC-1010' },
+      { token: '${accounts.account_type}', field: 'account_type', label: 'Account Type', example: 'ASSET' },
+      { token: '${accounts.balance}', field: 'balance', label: 'Current Balance (₹)', example: '42,500.00' },
+      { token: '${accounts.currency}', field: 'currency', label: 'Currency', example: 'INR' },
+      { token: '${accounts.bank_name}', field: 'bank_name', label: 'Linked Bank', example: 'HDFC Bank Ltd' },
+      { token: '${accounts.account_number}', field: 'account_number', label: 'Bank Account #', example: '50200088991122' },
+    ],
+  },
+];
+
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
   pageSize,
   orientation,
+  currentModule = 'invoices',
   mergeGroups,
   onChange,
   onSave,
@@ -164,12 +361,160 @@ export function RichDocumentEditor({
     x: 0,
     y: 0,
     query: '',
-    selectedModule: null,
+    selectedModule: 'all_context',
     selectedIndex: 0,
     hashNode: null,
     hashOffset: -1,
     caretOffset: -1,
   });
+
+  // Compile token modules with server mergeGroups
+  const allTokenModules = useMemo<TokenModuleGroup[]>(() => {
+    const list: TokenModuleGroup[] = TOKEN_MODULES_BASE.map((m: TokenModuleGroup) => ({
+      ...m,
+      tokens: [...m.tokens],
+    }));
+
+    (mergeGroups || []).forEach((mg) => {
+      const targetId = mg.name.toLowerCase().replace(/\s+/g, '_');
+      const existing = list.find((m: TokenModuleGroup) => m.name.toLowerCase() === mg.name.toLowerCase() || m.id === targetId);
+      if (existing) {
+        const existingTokenSet = new Set(existing.tokens.map((t: TokenDefinition) => t.token));
+        mg.tokens.forEach((t) => {
+          if (!existingTokenSet.has(t.token)) {
+            existing.tokens.push({
+              token: t.token,
+              field: t.token.replace(/[${}]/g, '').split('.').pop() || t.token,
+              label: t.label,
+              example: t.example,
+            });
+          }
+        });
+      } else {
+        list.push({
+          id: targetId,
+          name: mg.name,
+          desc: mg.description || `Custom module fields for ${mg.name}`,
+          icon: <Tag className="h-4 w-4 text-blue-500" />,
+          tokens: mg.tokens.map((t) => ({
+            token: t.token,
+            field: t.token.replace(/[${}]/g, '').split('.').pop() || t.token,
+            label: t.label,
+            example: t.example,
+          })),
+        });
+      }
+    });
+    return list;
+  }, [mergeGroups]);
+
+  // Determine current, related, org, and user modules
+  const currentMod = useMemo<TokenModuleGroup | undefined>(() => {
+    const target = (currentModule || 'invoices').toLowerCase();
+    return allTokenModules.find((m: TokenModuleGroup) => m.id === target) || allTokenModules.find((m: TokenModuleGroup) => m.id === 'invoices') || allTokenModules[0];
+  }, [allTokenModules, currentModule]);
+
+  const relatedMods = useMemo<TokenModuleGroup[]>(() => {
+    const curId = currentMod?.id || 'invoices';
+    let relatedIds: string[] = [];
+    if (curId === 'invoices') relatedIds = ['customers', 'lines', 'payments'];
+    else if (curId === 'orders') relatedIds = ['customers', 'lines', 'products'];
+    else if (curId === 'customers') relatedIds = ['invoices', 'payments', 'accounts'];
+    else if (curId === 'products') relatedIds = ['lines', 'orders'];
+    else if (curId === 'payments') relatedIds = ['customers', 'invoices'];
+    else relatedIds = ['lines', 'customers'];
+
+    return allTokenModules.filter((m: TokenModuleGroup) => relatedIds.includes(m.id) && m.id !== curId);
+  }, [allTokenModules, currentMod]);
+
+  const orgMod = useMemo<TokenModuleGroup | undefined>(() => allTokenModules.find((m: TokenModuleGroup) => m.id === 'company'), [allTokenModules]);
+  const userMod = useMemo<TokenModuleGroup | undefined>(() => allTokenModules.find((m: TokenModuleGroup) => m.id === 'current_user'), [allTokenModules]);
+  const sigMod = useMemo<TokenModuleGroup | undefined>(() => allTokenModules.find((m: TokenModuleGroup) => m.id === 'signature'), [allTokenModules]);
+
+  const otherMods = useMemo<TokenModuleGroup[]>(() => {
+    const contextIds = new Set([
+      currentMod?.id,
+      ...relatedMods.map((m: TokenModuleGroup) => m.id),
+      'company',
+      'current_user',
+      'signature',
+    ]);
+    return allTokenModules.filter((m: TokenModuleGroup) => !contextIds.has(m.id));
+  }, [allTokenModules, currentMod, relatedMods]);
+
+  // Compute displayed tokens based on selectedModule and query filter
+  type DisplayedTokenItem = TokenDefinition & { moduleId: string; moduleName: string; categoryLabel: string };
+
+  const displayedTokens = useMemo<DisplayedTokenItem[]>(() => {
+    const q = (inlineMention.query || '').toLowerCase().trim();
+    const selMod = inlineMention.selectedModule || 'all_context';
+
+    let list: DisplayedTokenItem[] = [];
+
+    if (selMod === 'all_context') {
+      if (currentMod) {
+        list.push(...currentMod.tokens.map((t: TokenDefinition) => ({ ...t, moduleId: currentMod.id, moduleName: currentMod.name, categoryLabel: `Current Module (${currentMod.name})` })));
+      }
+      relatedMods.forEach((rm: TokenModuleGroup) => {
+        list.push(...rm.tokens.map((t: TokenDefinition) => ({ ...t, moduleId: rm.id, moduleName: rm.name, categoryLabel: `Related Module (${rm.name})` })));
+      });
+      if (orgMod) {
+        list.push(...orgMod.tokens.map((t: TokenDefinition) => ({ ...t, moduleId: orgMod.id, moduleName: orgMod.name, categoryLabel: 'Organization Profile & Bank' })));
+      }
+      if (userMod) {
+        list.push(...userMod.tokens.map((t: TokenDefinition) => ({ ...t, moduleId: userMod.id, moduleName: userMod.name, categoryLabel: 'Current User (Staff / Operator)' })));
+      }
+      if (sigMod) {
+        list.push(...sigMod.tokens.map((t: TokenDefinition) => ({ ...t, moduleId: sigMod.id, moduleName: sigMod.name, categoryLabel: 'Signatures & Verification' })));
+      }
+    } else if (selMod === 'related_all') {
+      relatedMods.forEach((rm: TokenModuleGroup) => {
+        list.push(...rm.tokens.map((t: TokenDefinition) => ({ ...t, moduleId: rm.id, moduleName: rm.name, categoryLabel: `Related Module (${rm.name})` })));
+      });
+    } else {
+      const target = allTokenModules.find((m: TokenModuleGroup) => m.id === selMod);
+      if (target) {
+        list.push(...target.tokens.map((t: TokenDefinition) => ({ ...t, moduleId: target.id, moduleName: target.name, categoryLabel: target.name })));
+      }
+    }
+
+    if (q) {
+      return list.filter(
+        (t: DisplayedTokenItem) =>
+          t.token.toLowerCase().includes(q) ||
+          t.label.toLowerCase().includes(q) ||
+          (t.example && t.example.toLowerCase().includes(q)) ||
+          t.categoryLabel.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [inlineMention.query, inlineMention.selectedModule, currentMod, relatedMods, orgMod, userMod, sigMod, allTokenModules]);
+
+  // Group displayed tokens into sections for visual clarity
+  const sectionsToRender = useMemo<Array<{ title: string; icon: React.ReactNode; tokens: DisplayedTokenItem[] }>>(() => {
+    if (displayedTokens.length === 0) return [];
+    const map = new Map<string, DisplayedTokenItem[]>();
+    displayedTokens.forEach((t: DisplayedTokenItem) => {
+      if (!map.has(t.categoryLabel)) map.set(t.categoryLabel, []);
+      map.get(t.categoryLabel)!.push(t);
+    });
+
+    return Array.from(map.entries()).map(([title, tokens]) => {
+      let icon: React.ReactNode = <Tag className="h-3.5 w-3.5 text-blue-500" />;
+      if (title.startsWith('Current')) {
+        icon = <FileText className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />;
+      } else if (title.startsWith('Related')) {
+        icon = <Users className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />;
+      } else if (title.includes('Organization')) {
+        icon = <Building2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />;
+      } else if (title.includes('Current User')) {
+        icon = <User className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />;
+      } else if (title.includes('Signatures')) {
+        icon = <ShieldCheck className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />;
+      }
+      return { title, icon, tokens };
+    });
+  }, [displayedTokens]);
 
   const editableRef = useRef<HTMLDivElement>(null);
   const savedSelectionRef = useRef<Range | null>(null);
@@ -332,7 +677,7 @@ export function RichDocumentEditor({
             x: posX,
             y: posY,
             query: query.toLowerCase(),
-            selectedModule: query.includes('.') ? query.split('.')[0] : null,
+            selectedModule: query.includes('.') ? query.split('.')[0] : 'all_context',
             selectedIndex: 0,
             hashNode: node,
             hashOffset: lastHash,
@@ -393,7 +738,7 @@ export function RichDocumentEditor({
       x: 0,
       y: 0,
       query: '',
-      selectedModule: null,
+      selectedModule: 'all_context',
       selectedIndex: 0,
       hashNode: null,
       hashOffset: -1,
@@ -428,7 +773,7 @@ export function RichDocumentEditor({
       x: posX,
       y: posY,
       query: '',
-      selectedModule: null,
+      selectedModule: 'all_context',
       selectedIndex: 0,
       hashNode: null,
       hashOffset: -1,
@@ -445,27 +790,13 @@ export function RichDocumentEditor({
         return;
       }
 
-      // Compute current items in view for keyboard navigation
-      let currentItemsCount = 0;
-      if (inlineMention.query) {
-        currentItemsCount = allFlattenedTokens.filter(
-          (t) =>
-            t.token.toLowerCase().includes(inlineMention.query) ||
-            t.label.toLowerCase().includes(inlineMention.query) ||
-            t.moduleName.toLowerCase().includes(inlineMention.query)
-        ).length;
-      } else if (inlineMention.selectedModule) {
-        currentItemsCount =
-          TOKEN_MODULES.find((m) => m.id === inlineMention.selectedModule)?.tokens.length || 0;
-      } else {
-        currentItemsCount = TOKEN_MODULES.length;
-      }
+      const totalItems = displayedTokens.length;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setInlineMention((prev) => ({
           ...prev,
-          selectedIndex: currentItemsCount > 0 ? (prev.selectedIndex + 1) % currentItemsCount : 0,
+          selectedIndex: totalItems > 0 ? (prev.selectedIndex + 1) % totalItems : 0,
         }));
         return;
       }
@@ -473,35 +804,15 @@ export function RichDocumentEditor({
         e.preventDefault();
         setInlineMention((prev) => ({
           ...prev,
-          selectedIndex: currentItemsCount > 0 ? (prev.selectedIndex - 1 + currentItemsCount) % currentItemsCount : 0,
+          selectedIndex: totalItems > 0 ? (prev.selectedIndex - 1 + totalItems) % totalItems : 0,
         }));
         return;
       }
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
-        if (inlineMention.query) {
-          const matches = allFlattenedTokens.filter(
-            (t) =>
-              t.token.toLowerCase().includes(inlineMention.query) ||
-              t.label.toLowerCase().includes(inlineMention.query) ||
-              t.moduleName.toLowerCase().includes(inlineMention.query)
-          );
-          const chosen = matches[inlineMention.selectedIndex] || matches[0];
-          if (chosen) handleInsertInlineToken(chosen.token);
-        } else if (inlineMention.selectedModule) {
-          const mod = TOKEN_MODULES.find((m) => m.id === inlineMention.selectedModule);
-          const chosen = mod?.tokens[inlineMention.selectedIndex] || mod?.tokens[0];
-          if (chosen) handleInsertInlineToken(chosen.token);
-        } else {
-          const chosenMod = TOKEN_MODULES[inlineMention.selectedIndex] || TOKEN_MODULES[0];
-          if (chosenMod) {
-            setInlineMention((prev) => ({
-              ...prev,
-              selectedModule: chosenMod.id,
-              selectedIndex: 0,
-              query: '',
-            }));
-          }
+        const chosen = displayedTokens[inlineMention.selectedIndex] || displayedTokens[0];
+        if (chosen) {
+          handleInsertInlineToken(chosen.token);
         }
         return;
       }
@@ -886,200 +1197,6 @@ export function RichDocumentEditor({
     canvasWidthPx = canvasMinHeightPx;
     canvasMinHeightPx = temp;
   }
-
-  // Pre-compiled token modules hierarchy (Module -> Fields)
-  const TOKEN_MODULES = [
-    {
-      id: 'customers',
-      name: 'Customers',
-      desc: 'Customer party details, billing & shipping address, and GSTIN',
-      icon: <Users className="h-4 w-4 text-emerald-600" />,
-      tokens: [
-        { token: '${customers.customer_name}', field: 'customer_name', label: 'Customer Full Name', example: 'Acme Retailers Pvt Ltd' },
-        { token: '${customers.customer_code}', field: 'customer_code', label: 'Customer Code', example: 'CUST-0021' },
-        { token: '${customers.contact_person}', field: 'contact_person', label: 'Contact Person', example: 'Ramesh Kumar' },
-        { token: '${customers.email}', field: 'email', label: 'Customer Email', example: 'accounts@acme.com' },
-        { token: '${customers.phone}', field: 'phone', label: 'Customer Phone', example: '+91 98410 11223' },
-        { token: '${customers.address}', field: 'address', label: 'Billing Address', example: '12, GST Road, Guindy, Chennai' },
-        { token: '${customers.shipping_address}', field: 'shipping_address', label: 'Shipping Address', example: 'Warehouse 4, Ambattur IE' },
-        { token: '${customers.gstin}', field: 'gstin', label: 'Customer GSTIN', example: '33AABCT9988D1Z4' },
-        { token: '${customers.city}', field: 'city', label: 'Customer City', example: 'Chennai' },
-        { token: '${customers.state}', field: 'state', label: 'Customer State', example: 'Tamil Nadu' },
-        { token: '${customers.postal_code}', field: 'postal_code', label: 'Postal Code', example: '600032' },
-      ],
-    },
-    {
-      id: 'products',
-      name: 'Products',
-      desc: 'Item catalogue, SKU, HSN codes, pricing, GST rates and inventory',
-      icon: <Package className="h-4 w-4 text-amber-600" />,
-      tokens: [
-        { token: '${products.product_name}', field: 'product_name', label: 'Product Name', example: 'Organic Barnyard Millet Flakes 500g' },
-        { token: '${products.sku}', field: 'sku', label: 'Product SKU', example: 'SKU-MIL-001' },
-        { token: '${products.hsn_code}', field: 'hsn_code', label: 'HSN / SAC Code', example: '19041090' },
-        { token: '${products.category}', field: 'category', label: 'Category', example: 'Millet Snacks' },
-        { token: '${products.unit_price}', field: 'unit_price', label: 'Unit Selling Price (₹)', example: '85.00' },
-        { token: '${products.tax_rate}', field: 'tax_rate', label: 'Tax Rate (%)', example: '5' },
-        { token: '${products.uom}', field: 'uom', label: 'Unit of Measure', example: 'PKT' },
-        { token: '${products.stock_quantity}', field: 'stock_quantity', label: 'Available Stock', example: '120' },
-        { token: '${products.description}', field: 'description', label: 'Product Description', example: 'Healthy breakfast flakes roasted with natural spices' },
-      ],
-    },
-    {
-      id: 'invoices',
-      name: 'Invoices',
-      desc: 'Tax invoice numbers, billing dates, subtotal, tax breakdown & grand total',
-      icon: <FileText className="h-4 w-4 text-indigo-600" />,
-      tokens: [
-        { token: '${invoices.invoice_number}', field: 'invoice_number', label: 'Invoice Number', example: 'INV-2026-0048' },
-        { token: '${document.document_number}', field: 'document_number', label: 'Doc Number (Alias)', example: 'INV-2026-0048' },
-        { token: '${invoices.issue_date}', field: 'issue_date', label: 'Invoice Issue Date', example: '2026-10-25' },
-        { token: '${invoices.due_date}', field: 'due_date', label: 'Payment Due Date', example: '2026-11-09' },
-        { token: '${invoices.place_of_supply}', field: 'place_of_supply', label: 'Place of Supply', example: '33 - Tamil Nadu' },
-        { token: '${invoices.subtotal}', field: 'subtotal', label: 'Taxable Subtotal (₹)', example: '1,200.00' },
-        { token: '${invoices.cgst_total}', field: 'cgst_total', label: 'CGST Total (₹)', example: '108.00' },
-        { token: '${invoices.sgst_total}', field: 'sgst_total', label: 'SGST Total (₹)', example: '108.00' },
-        { token: '${invoices.igst_total}', field: 'igst_total', label: 'IGST Total (₹)', example: '0.00' },
-        { token: '${invoices.tax_total}', field: 'tax_total', label: 'Total GST Amount (₹)', example: '216.00' },
-        { token: '${invoices.grand_total}', field: 'grand_total', label: 'Grand Total Amount (₹)', example: '1,416.00' },
-        { token: '${invoices.amount_in_words}', field: 'amount_in_words', label: 'Amount in Words', example: 'Rupees One Thousand Four Hundred Sixteen Only' },
-        { token: '${invoices.notes}', field: 'notes', label: 'Invoice Terms / Notes', example: 'Subject to Madurai jurisdiction.' },
-      ],
-    },
-    {
-      id: 'payments',
-      name: 'Payments',
-      desc: 'Settlement receipts, UPI collections, bank transaction refs and amounts',
-      icon: <CreditCard className="h-4 w-4 text-violet-600 dark:text-violet-400" />,
-      tokens: [
-        { token: '${payments.payment_number}', field: 'payment_number', label: 'Receipt / Payment #', example: 'PAY-2026-0031' },
-        { token: '${payments.payment_date}', field: 'payment_date', label: 'Settlement Date', example: '2026-10-25' },
-        { token: '${payments.payment_mode}', field: 'payment_mode', label: 'Payment Mode', example: 'UPI' },
-        { token: '${payments.amount}', field: 'amount', label: 'Amount Paid (₹)', example: '1,416.00' },
-        { token: '${payments.reference_number}', field: 'reference_number', label: 'Bank UTR / Transaction Ref', example: 'UTR8839201948' },
-        { token: '${payments.status}', field: 'status', label: 'Payment Status', example: 'COMPLETED' },
-        { token: '${payments.notes}', field: 'notes', label: 'Payment Remarks', example: 'Settlement against INV-2026-0048' },
-      ],
-    },
-    {
-      id: 'accounts',
-      name: 'Accounts',
-      desc: 'Chart of accounts, customer trade debtor balances, ledgers and bank codes',
-      icon: <Landmark className="h-4 w-4 text-purple-600" />,
-      tokens: [
-        { token: '${accounts.account_name}', field: 'account_name', label: 'Ledger Account Name', example: 'Trade Debtors - Retail' },
-        { token: '${accounts.account_code}', field: 'account_code', label: 'Account Code', example: 'ACC-1010' },
-        { token: '${accounts.account_type}', field: 'account_type', label: 'Account Type', example: 'ASSET' },
-        { token: '${accounts.balance}', field: 'balance', label: 'Current Balance (₹)', example: '42,500.00' },
-        { token: '${accounts.currency}', field: 'currency', label: 'Currency', example: 'INR' },
-        { token: '${accounts.bank_name}', field: 'bank_name', label: 'Linked Bank', example: 'HDFC Bank Ltd' },
-        { token: '${accounts.account_number}', field: 'account_number', label: 'Bank Account #', example: '50200088991122' },
-      ],
-    },
-    {
-      id: 'orders',
-      name: 'Orders',
-      desc: 'Sales orders, dispatch fulfillment, customer booking details and order totals',
-      icon: <ShoppingBag className="h-4 w-4 text-blue-600" />,
-      tokens: [
-        { token: '${orders.order_number}', field: 'order_number', label: 'Sales Order #', example: 'ORD-2026-0092' },
-        { token: '${orders.order_date}', field: 'order_date', label: 'Booking Date', example: '2026-10-24' },
-        { token: '${orders.customer_name}', field: 'customer_name', label: 'Customer Name', example: 'Acme Retailers Pvt Ltd' },
-        { token: '${orders.status}', field: 'status', label: 'Fulfillment Status', example: 'CONFIRMED' },
-        { token: '${orders.total_amount}', field: 'total_amount', label: 'Order Total (₹)', example: '2,832.00' },
-        { token: '${orders.item_count}', field: 'item_count', label: 'Total Items Qty', example: '24' },
-        { token: '${orders.shipping_address}', field: 'shipping_address', label: 'Delivery Destination', example: 'Warehouse 4, Ambattur IE' },
-      ],
-    },
-    {
-      id: 'company',
-      name: 'Company Profile',
-      desc: 'Business legal name, address, GSTIN and bank details',
-      icon: <Building2 className="h-4 w-4 text-blue-600" />,
-      tokens: [
-        { token: '${company.legal_name}', field: 'legal_name', label: 'Legal Business Name', example: 'AK Millet Snacks Private Limited' },
-        { token: '${company.display_name}', field: 'display_name', label: 'Display Brand Name', example: 'AK Millet Snacks' },
-        { token: '${company.gstin}', field: 'gstin', label: 'GSTIN Number', example: '33AABCA1234F1Z8' },
-        { token: '${company.address_line1}', field: 'address_line1', label: 'Address Line 1', example: 'Plot 42, SIDCO Industrial Estate' },
-        { token: '${company.address_line2}', field: 'address_line2', label: 'Address Line 2', example: 'Kappalur' },
-        { token: '${company.city}', field: 'city', label: 'City', example: 'Madurai' },
-        { token: '${company.state_name}', field: 'state_name', label: 'State Name', example: 'Tamil Nadu' },
-        { token: '${company.postal_code}', field: 'postal_code', label: 'Postal/PIN Code', example: '625008' },
-        { token: '${company.contact_phone}', field: 'contact_phone', label: 'Support Phone', example: '+91 98421 54321' },
-        { token: '${company.contact_email}', field: 'contact_email', label: 'Official Billing Email', example: 'billing@akmillets.com' },
-        { token: '${company.website}', field: 'website', label: 'Website', example: 'https://akmillets.com' },
-        { token: '${company.bank_name}', field: 'bank_name', label: 'Bank Name', example: 'HDFC Bank Ltd' },
-        { token: '${company.bank_account_no}', field: 'bank_account_no', label: 'Bank Account Number', example: '50200088991122' },
-        { token: '${company.bank_ifsc}', field: 'bank_ifsc', label: 'Bank IFSC Code', example: 'HDFC0001234' },
-        { token: '${company.bank_branch}', field: 'bank_branch', label: 'Bank Branch', example: 'Anna Nagar, Madurai' },
-      ],
-    },
-    {
-      id: 'lines',
-      name: 'Line Items (Table Rows)',
-      desc: 'Repeating item description, HSN code, qty, rate, and amount',
-      icon: <Package className="h-4 w-4 text-amber-600" />,
-      tokens: [
-        { token: '${lines.item_number}', field: 'item_number', label: 'Item Row Number', example: '1' },
-        { token: '${lines.product_name}', field: 'product_name', label: 'Product Name', example: 'Organic Barnyard Millet Flakes 500g' },
-        { token: '${lines.description}', field: 'description', label: 'Item Description', example: 'Roasted flakes with vacuum seal' },
-        { token: '${lines.hsn_code}', field: 'hsn_code', label: 'HSN / SAC Code', example: '19041090' },
-        { token: '${lines.quantity}', field: 'quantity', label: 'Quantity', example: '10' },
-        { token: '${lines.uom}', field: 'uom', label: 'Unit of Measure', example: 'PKT' },
-        { token: '${lines.unit_price}', field: 'unit_price', label: 'Unit Rate (₹)', example: '80.00' },
-        { token: '${lines.tax_rate}', field: 'tax_rate', label: 'GST Rate (%)', example: '5' },
-        { token: '${lines.tax_amount}', field: 'tax_amount', label: 'Line Tax Amount', example: '40.00' },
-        { token: '${lines.line_total}', field: 'line_total', label: 'Line Net Total', example: '840.00' },
-      ],
-    },
-    {
-      id: 'signature',
-      name: 'Signatures & Verification',
-      desc: 'Digital signature image, signer designation, and hash',
-      icon: <ShieldCheck className="h-4 w-4 text-purple-600" />,
-      tokens: [
-        { token: '${signature.image_url}', field: 'image_url', label: 'Authorized Signature Stamp', example: 'data:image/svg+xml;...' },
-        { token: '${signature.signer_name}', field: 'signer_name', label: 'Signer Full Name', example: 'Sundharesan Admin' },
-        { token: '${signature.designation}', field: 'designation', label: 'Signer Designation', example: 'Managing Director' },
-        { token: '${signature.signed_at}', field: 'signed_at', label: 'Verification Timestamp', example: '2026-10-25 15:30:00' },
-        { token: '${signature.checksum_sha256}', field: 'checksum_sha256', label: 'Document SHA-256 Hash', example: 'e3b0c44298fc1c149af...' },
-      ],
-    },
-    {
-      id: 'current_user',
-      name: 'Staff / Operator',
-      desc: 'Logged-in user who issued the document',
-      icon: <User className="h-4 w-4 text-cyan-600" />,
-      tokens: [
-        { token: '${current_user.display_name}', field: 'display_name', label: 'Staff Member Name', example: 'Sundharesan' },
-        { token: '${current_user.email}', field: 'email', label: 'Staff Email', example: 'admin@akmillets.com' },
-      ],
-    },
-  ];
-
-  // Merge any dynamic groups from server
-  mergeGroups.forEach((mg) => {
-    const existing = TOKEN_MODULES.find((m) => m.name.toLowerCase() === mg.name.toLowerCase());
-    if (!existing) {
-      TOKEN_MODULES.push({
-        id: mg.name.toLowerCase().replace(/\s+/g, '_'),
-        name: mg.name,
-        desc: `Custom module fields for ${mg.name}`,
-        icon: <Tag className="h-4 w-4 text-blue-500" />,
-        tokens: mg.tokens.map((t) => ({
-          token: t.token,
-          field: t.token.replace(/[${}]/g, '').split('.').pop() || t.token,
-          label: t.label,
-          example: t.example,
-        })),
-      });
-    }
-  });
-
-  // Flat tokens list for global filter
-  const allFlattenedTokens = TOKEN_MODULES.flatMap((m) =>
-    m.tokens.map((t) => ({ ...t, moduleId: m.id, moduleName: m.name }))
-  );
 
   return (
     <div
@@ -1910,25 +2027,28 @@ export function RichDocumentEditor({
             top: `${inlineMention.y}px`,
             zIndex: 9999,
           }}
-          className="w-84 max-h-[380px] bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xl overflow-hidden flex flex-col text-xs animate-in fade-in zoom-in-95 duration-150 select-none"
+          className="w-96 max-h-[460px] bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xl overflow-hidden flex flex-col text-xs animate-in fade-in zoom-in-95 duration-150 select-none"
           onMouseDown={(e) => e.preventDefault()}
         >
-          {/* Header & Breadcrumb */}
+          {/* Header */}
           <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-muted border-b border-slate-200 dark:border-border flex items-center justify-between">
             <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-foreground">
-              <Hash className="h-4 w-4 text-blue-600" />
+              <Hash className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               <span>Insert Field Token</span>
+              <span className="text-[10px] font-normal text-muted-foreground ml-1">
+                ({displayedTokens.length} available)
+              </span>
             </div>
             <button
               type="button"
               onClick={() => setInlineMention((prev) => ({ ...prev, active: false }))}
-              className="text-slate-400 hover:text-slate-600 p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          {/* Module Selection Dropdown (Dropdown instead of text field) */}
+          {/* Module Dropdown & Quick Search Filter */}
           <div className="p-3 bg-slate-50/70 dark:bg-muted/40 border-b border-slate-200 dark:border-border space-y-2">
             <div className="space-y-1">
               <label htmlFor="token-module-dropdown" className="text-[11px] font-bold text-slate-700 dark:text-foreground flex items-center justify-between">
@@ -1936,159 +2056,165 @@ export function RichDocumentEditor({
                   <Package className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                   Select Module (Dropdown)
                 </span>
-                {inlineMention.selectedModule && (
+                {inlineMention.selectedModule && inlineMention.selectedModule !== 'all_context' && (
                   <button
                     type="button"
-                    onClick={() => setInlineMention((prev) => ({ ...prev, selectedModule: null, query: '', selectedIndex: 0 }))}
-                    className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-semibold"
+                    onClick={() => setInlineMention((prev) => ({ ...prev, selectedModule: 'all_context', query: '', selectedIndex: 0 }))}
+                    className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-semibold cursor-pointer"
                   >
-                    View All Modules
+                    Reset to All Context
                   </button>
                 )}
               </label>
+
               <select
                 id="token-module-dropdown"
-                autoFocus
-                value={inlineMention.selectedModule || ''}
+                value={inlineMention.selectedModule || 'all_context'}
                 onChange={(e) => {
                   const val = e.target.value;
                   setInlineMention((prev) => ({
                     ...prev,
-                    selectedModule: val || null,
+                    selectedModule: val,
                     selectedIndex: 0,
-                    query: '',
                   }));
                 }}
-                className="w-full h-8 px-2.5 rounded-lg border border-slate-300 dark:border-border bg-white dark:bg-background text-xs font-semibold text-slate-900 dark:text-foreground focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                className="w-full h-8.5 px-2.5 rounded-lg border border-slate-300 dark:border-border bg-white dark:bg-background text-xs font-semibold text-slate-900 dark:text-foreground focus:ring-2 focus:ring-blue-500 focus:outline-hidden cursor-pointer"
               >
-                <option value="">-- Choose Module from Dropdown --</option>
-                <optgroup label="System Modules (Core)">
-                  <option value="customers">Customers</option>
-                  <option value="products">Products</option>
-                  <option value="invoices">Invoices</option>
-                  <option value="payments">Payments</option>
-                  <option value="accounts">Accounts</option>
-                  <option value="orders">Orders</option>
+                <option value="all_context">⭐ All Context Fields (Module, Related, Org, User)</option>
+                <optgroup label="Core Template Context">
+                  {currentMod && (
+                    <option value={currentMod.id}>📌 Current Module ({currentMod.name})</option>
+                  )}
+                  {relatedMods.length > 0 && (
+                    <option value="related_all">
+                      🔗 All Related Fields ({relatedMods.map((m) => m.name).join(', ')})
+                    </option>
+                  )}
+                  {relatedMods.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      ↳ Related: {m.name}
+                    </option>
+                  ))}
+                  <option value="company">🏢 Organization (Company Profile &amp; Bank)</option>
+                  <option value="current_user">👤 Current User (Staff / Operator)</option>
+                  <option value="signature">✍️ Signatures &amp; Verification</option>
                 </optgroup>
-                <optgroup label="Document & Organization">
-                  <option value="company">Company Profile</option>
-                  <option value="lines">Line Items (Table Rows)</option>
-                  <option value="signature">Signatures & Verification</option>
-                  <option value="current_user">Staff / Operator</option>
-                </optgroup>
-                {mergeGroups.length > 0 && (
-                  <optgroup label="Custom Modules">
-                    {mergeGroups.map((mg) => {
-                      const modId = mg.name.toLowerCase().replace(/\s+/g, '_');
-                      return (
-                        <option key={modId} value={modId}>
-                          {mg.name}
-                        </option>
-                      );
-                    })}
+
+                {otherMods.length > 0 && (
+                  <optgroup label="Other Available Modules">
+                    {otherMods.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
                   </optgroup>
                 )}
               </select>
             </div>
 
-            {/* Quick field search filter when module is selected */}
-            {inlineMention.selectedModule && (
-              <div className="relative">
-                <Search className="h-3.5 w-3.5 absolute left-2.5 top-2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder={`Filter ${TOKEN_MODULES.find((m) => m.id === inlineMention.selectedModule)?.name || 'module'} fields...`}
-                  value={inlineMention.query}
-                  onChange={(e) => setInlineMention((prev) => ({ ...prev, query: e.target.value.toLowerCase(), selectedIndex: 0 }))}
-                  className="w-full pl-8 pr-2 py-1.5 bg-white dark:bg-background border border-slate-200 dark:border-border rounded-lg text-xs outline-none focus:ring-1 focus:ring-blue-500 text-foreground"
-                />
-              </div>
-            )}
+            {/* Quick field search filter input */}
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+              <input
+                type="text"
+                autoFocus
+                placeholder="Filter fields (e.g. number, name, gstin, total, bank)..."
+                value={inlineMention.query}
+                onChange={(e) =>
+                  setInlineMention((prev) => ({
+                    ...prev,
+                    query: e.target.value.toLowerCase(),
+                    selectedIndex: 0,
+                  }))
+                }
+                className="w-full pl-8 pr-7 py-1.5 bg-white dark:bg-background border border-slate-200 dark:border-border rounded-lg text-xs outline-none focus:ring-1 focus:ring-blue-500 text-foreground"
+              />
+              {inlineMention.query && (
+                <button
+                  type="button"
+                  onClick={() => setInlineMention((prev) => ({ ...prev, query: '', selectedIndex: 0 }))}
+                  className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Body List */}
-          <div className="overflow-y-auto max-h-[260px] p-1.5 space-y-1">
-            {inlineMention.selectedModule ? (
-              /* Display Fields inside Chosen Module (with optional filter) */
-              (() => {
-                const targetMod = TOKEN_MODULES.find((m) => m.id === inlineMention.selectedModule);
-                const filteredTokens = (targetMod?.tokens || []).filter(
-                  (t) =>
-                    !inlineMention.query ||
-                    t.token.toLowerCase().includes(inlineMention.query) ||
-                    t.label.toLowerCase().includes(inlineMention.query)
-                );
-
-                if (filteredTokens.length === 0) {
-                  return (
-                    <div className="p-4 text-center text-xs text-muted-foreground">
-                      No fields match &ldquo;{inlineMention.query}&rdquo; in {targetMod?.name}.
-                    </div>
-                  );
-                }
-
-                return filteredTokens.map((t, idx) => {
-                  const isSelected = idx === inlineMention.selectedIndex;
-                  return (
-                    <div
-                      key={t.token}
-                      onClick={() => handleInsertInlineToken(t.token)}
-                      className={`p-2 rounded-lg cursor-pointer flex items-center justify-between group transition-colors ${
-                        isSelected
-                          ? 'bg-blue-100/80 dark:bg-primary/20 ring-1 ring-blue-500/50'
-                          : 'hover:bg-blue-50 dark:hover:bg-primary/10'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1 pr-2">
-                        <div className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400 truncate">
-                          {t.token}
-                        </div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {t.label} • <span className="italic text-slate-400">&ldquo;{t.example}&rdquo;</span>
-                        </div>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant={isSelected ? 'primary' : 'ghost'}
-                        className={`h-6 px-2 text-[10px] font-semibold shrink-0 ${
-                          isSelected
-                            ? 'btn-save'
-                            : 'text-primary hover:bg-primary/10'
-                        }`}
-                      >
-                        Insert
-                      </Button>
-                    </div>
-                  );
-                });
-              })()
-            ) : (
-              /* Prompt when no module is selected yet: pick from dropdown or quick-click */
-              <div className="p-3 text-center space-y-3">
-                <p className="text-xs text-muted-foreground">
-                  Select a module from the <strong>dropdown above</strong>, or choose a module below:
+          {/* Body List of Fields */}
+          <div className="overflow-y-auto max-h-[280px] p-2 space-y-2.5">
+            {displayedTokens.length === 0 ? (
+              <div className="p-6 text-center space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  No fields match &ldquo;{inlineMention.query}&rdquo;
                 </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {[
-                    { id: 'customers', label: 'Customers', icon: <Users className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> },
-                    { id: 'products', label: 'Products', icon: <Package className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" /> },
-                    { id: 'invoices', label: 'Invoices', icon: <Receipt className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" /> },
-                    { id: 'payments', label: 'Payments', icon: <CreditCard className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" /> },
-                    { id: 'accounts', label: 'Accounts', icon: <Building2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" /> },
-                    { id: 'orders', label: 'Orders', icon: <ShoppingBag className="h-3.5 w-3.5 text-pink-600 dark:text-pink-400" /> },
-                  ].map((sysMod) => (
-                    <button
-                      key={sysMod.id}
-                      type="button"
-                      onClick={() => setInlineMention((prev) => ({ ...prev, selectedModule: sysMod.id, selectedIndex: 0, query: '' }))}
-                      className="flex items-center gap-1.5 p-2 rounded-lg border border-border bg-card hover:bg-muted/70 text-xs font-semibold text-foreground text-left transition-colors"
-                    >
-                      {sysMod.icon}
-                      <span>{sysMod.label}</span>
-                    </button>
-                  ))}
-                </div>
+                <p className="text-[11px] text-muted-foreground/70">
+                  Try another keyword or select a different module from the dropdown.
+                </p>
               </div>
+            ) : (
+              sectionsToRender.map((sec) => (
+                <div key={sec.title} className="space-y-1">
+                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between bg-muted/50 rounded-md">
+                    <span className="flex items-center gap-1.5">
+                      {sec.icon}
+                      <span>{sec.title}</span>
+                    </span>
+                    <span className="text-[9.5px] font-semibold text-muted-foreground/70">
+                      {sec.tokens.length}
+                    </span>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    {sec.tokens.map((t) => {
+                      const globalIdx = displayedTokens.findIndex((dt) => dt.token === t.token);
+                      const isSelected = globalIdx === inlineMention.selectedIndex;
+                      return (
+                        <div
+                          key={t.token}
+                          onClick={() => handleInsertInlineToken(t.token)}
+                          className={`p-2 rounded-lg cursor-pointer flex items-center justify-between group transition-colors ${
+                            isSelected
+                              ? 'bg-blue-100/90 dark:bg-primary/20 ring-1 ring-blue-500/50'
+                              : 'hover:bg-blue-50 dark:hover:bg-primary/10'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 pr-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400 truncate">
+                                {t.token}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-muted-foreground truncate">
+                              <span className="font-medium text-slate-700 dark:text-slate-300">{t.label}</span>
+                              {t.example && (
+                                <>
+                                  {' '}•{' '}
+                                  <span className="italic text-slate-400 dark:text-slate-500">
+                                    &ldquo;{t.example}&rdquo;
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          <Button
+                            size="sm"
+                            variant={isSelected ? 'primary' : 'ghost'}
+                            className={`h-6 px-2 text-[10px] font-semibold shrink-0 cursor-pointer ${
+                              isSelected
+                                ? 'btn-save'
+                                : 'text-primary hover:bg-primary/10'
+                            }`}
+                          >
+                            Insert
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
             )}
           </div>
 

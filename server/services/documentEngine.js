@@ -376,6 +376,64 @@ export async function getMergeFieldsForModule(db, companyId, moduleApiName) {
         tokens: signatureTokens,
       },
     ];
+  } else if (moduleApiName === 'orders') {
+    const orderTokens = [
+      { token: '${orders.order_number}', label: 'Sales Order #', example: 'ORD-2026-0092' },
+      { token: '${orders.order_date}', label: 'Order Booking Date', example: '2026-10-24' },
+      { token: '${orders.delivery_date}', label: 'Expected Delivery Date', example: '2026-10-28' },
+      { token: '${orders.customer_name}', label: 'Customer Name', example: 'Acme Retailers Pvt Ltd' },
+      { token: '${orders.status}', label: 'Fulfillment Status', example: 'CONFIRMED' },
+      { token: '${orders.subtotal}', label: 'Subtotal Amount (₹)', example: '2,400.00' },
+      { token: '${orders.tax_total}', label: 'Tax Total Amount (₹)', example: '120.00' },
+      { token: '${orders.total_amount}', label: 'Grand Total Amount (₹)', example: '2,520.00' },
+      { token: '${orders.amount_in_words}', label: 'Amount in Words', example: 'Rupees Two Thousand Five Hundred Twenty Only' },
+      { token: '${orders.shipping_address}', label: 'Shipping Address', example: 'Warehouse 4, Ambattur IE' },
+      { token: '${orders.notes}', label: 'Order Remarks / Terms', example: 'Deliver via Madurai Express Cargo.' },
+    ];
+    groups = [
+      {
+        name: 'Order Details & Totals',
+        category: 'GIVEN_MODULE',
+        category_label: 'Given Module Fields (Orders)',
+        description: 'Direct fields from the sales order header and financial totals',
+        tokens: orderTokens,
+      },
+      {
+        name: 'Customer Details',
+        category: 'RELATED_MODULE',
+        category_label: 'Related Module Fields',
+        description: 'Customer contact, delivery address and GSTIN details',
+        tokens: customerTokens,
+      },
+      {
+        name: 'Repeating Line Items',
+        category: 'RELATED_MODULE',
+        category_label: 'Related Module Fields',
+        description: 'Line item product description, rate, HSN, quantity, and tax',
+        tokens: lineTokens,
+      },
+      {
+        name: 'Company & Tax Profile',
+        category: 'GLOBAL',
+        category_label: 'Global Details',
+        description: 'Company legal identity, GSTIN, PAN, bank account and GPay',
+        tokens: companyTokens,
+      },
+      {
+        name: 'User Context',
+        category: 'GLOBAL',
+        category_label: 'Global Details',
+        description: 'Logged-in user and creator information',
+        tokens: userTokens,
+      },
+      {
+        name: 'Authorized Signatures',
+        category: 'GLOBAL',
+        category_label: 'Global Details',
+        description: 'Cryptographic stamp, signatory designation and timestamp',
+        tokens: signatureTokens,
+      },
+    ];
   } else {
     // Custom module
     const customModRes = await db.query(

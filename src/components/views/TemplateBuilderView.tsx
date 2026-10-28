@@ -1109,6 +1109,7 @@ export function TemplateBuilderView({
             hideTopBar={true}
             showAllComponentsSidebar={false}
             templateName={editorData.name}
+            currentModule={editorData.module_api_name || 'invoices'}
             onNameChange={(name) => setEditorData((prev) => ({ ...prev, name }))}
             onCancel={() => setTemplateViewMode('manager')}
             onPdfPreview={() => setPdfPreviewModalOpen(true)}
