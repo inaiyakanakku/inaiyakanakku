@@ -430,7 +430,7 @@ export default function App() {
   // App UI state - restored from permalink URL hash or localStorage upon reload
   const [currentTab, setCurrentTab] = useState<AppTab>(() => parseRouteFromLocation().tab);
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>(() => parseRouteFromLocation().subTab);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => parseRouteFromLocation().tab === 'settings');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -804,6 +804,13 @@ export default function App() {
       loadProfile(token);
     }
   }, [token]);
+
+  // Automatically shrink left navigation panel by default when opening settings
+  useEffect(() => {
+    if (currentTab === 'settings') {
+      setSidebarCollapsed(true);
+    }
+  }, [currentTab]);
 
   // Global Keyboard Shortcuts (Ctrl/Cmd + K for Search, Esc to close overlays)
   useEffect(() => {
@@ -2337,7 +2344,10 @@ export default function App() {
                     : settingsSubTab
                 }
                 onTabChange={(tab: any) => handleSettingsSubTabChange(tab)}
-                onBackToHome={() => navigateToTab('overview')}
+                onBackToHome={() => {
+                  setSidebarCollapsed(false);
+                  navigateToTab('overview');
+                }}
                 onSubscribe={() => handleSettingsSubTabChange('billing')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
