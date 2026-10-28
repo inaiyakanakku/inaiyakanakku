@@ -14,6 +14,7 @@ import {
   Sliders,
   Sparkles,
   ArrowRight,
+  ArrowLeft,
   ShieldCheck,
   Cpu,
   Clock,
@@ -44,7 +45,6 @@ import {
   PlusSquare,
   GitBranch,
   MoreHorizontal,
-  Home as HomeIcon,
   FolderKanban,
   LayoutTemplate,
   ToggleLeft,
@@ -56,6 +56,10 @@ import {
   Info,
   ExternalLink,
   ChevronUp,
+  GripVertical,
+  SlidersHorizontal,
+  Bookmark,
+  Share2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -150,57 +154,83 @@ interface ModuleBuilderViewProps {
   permissions?: string[];
 }
 
-// 23 field types in the left palette (matching Screenshot 2)
-const PALETTE_FIELD_TYPES = [
-  { type: 'SINGLE_LINE', label: 'Single Line', icon: Type, defaultLabel: 'Text Field' },
-  { type: 'MULTI_LINE', label: 'Multi-Line', icon: AlignLeft, defaultLabel: 'Description' },
-  { type: 'EMAIL', label: 'Email', icon: Mail, defaultLabel: 'Email' },
-  { type: 'PHONE', label: 'Phone', icon: Phone, defaultLabel: 'Phone' },
-  { type: 'PICK_LIST', label: 'Pick List', icon: ListFilter, defaultLabel: 'Select Option' },
-  { type: 'MULTI_SELECT', label: 'Multi-Select', icon: Tags, defaultLabel: 'Tags' },
-  { type: 'DATE', label: 'Date', icon: Calendar, defaultLabel: 'Date' },
-  { type: 'DATE_TIME', label: 'Date/Time', icon: Clock, defaultLabel: 'Date & Time' },
-  { type: 'NUMBER', label: 'Number', icon: Hash, defaultLabel: 'Quantity' },
-  { type: 'AUTO_NUMBER', label: 'Auto-Number', icon: Hash, defaultLabel: 'Reference ID' },
-  { type: 'CURRENCY', label: 'Currency', icon: IndianRupee, defaultLabel: 'Amount (₹)' },
-  { type: 'DECIMAL', label: '.00 Decimal', icon: Hash, defaultLabel: 'Rate / Ratio' },
-  { type: 'PERCENT', label: '% Percent', icon: Hash, defaultLabel: 'Discount %' },
-  { type: 'LONG_INTEGER', label: '9.9 Long Integer', icon: Hash, defaultLabel: 'Long Number' },
-  { type: 'CHECKBOX', label: 'Checkbox', icon: CheckSquare, defaultLabel: 'Opt-in / Active' },
-  { type: 'URL', label: 'URL', icon: Link2, defaultLabel: 'Website / Link' },
-  { type: 'LOOKUP', label: 'Lookup', icon: Search, defaultLabel: 'Related Customer' },
-  { type: 'FORMULA', label: 'fx Formula', icon: Calculator, defaultLabel: 'Calculated Value' },
-  { type: 'USER', label: 'User', icon: User, defaultLabel: 'Assigned User' },
-  { type: 'FILE_UPLOAD', label: 'File Upload', icon: Paperclip, defaultLabel: 'Attachment' },
-  { type: 'IMAGE_UPLOAD', label: 'Image Upload', icon: ImageIcon, defaultLabel: 'Photo' },
-  { type: 'ROLLUP_SUMMARY', label: 'Rollup Summary', icon: Sigma, defaultLabel: 'Summary Total' },
-  { type: 'RADIO_BUTTON', label: 'Radio Button', icon: CircleDot, defaultLabel: 'Radio Choice' },
+// 23 curated field types grouped by functional domain
+const PALETTE_CATEGORIES = [
+  {
+    name: 'Text & Identifiers',
+    items: [
+      { type: 'SINGLE_LINE', label: 'Single Line', icon: Type, defaultLabel: 'Title / Subject' },
+      { type: 'MULTI_LINE', label: 'Multi-Line', icon: AlignLeft, defaultLabel: 'Notes / Scope' },
+      { type: 'AUTO_NUMBER', label: 'Auto-Number', icon: Hash, defaultLabel: 'Reference ID' },
+      { type: 'FORMULA', label: 'fx Formula', icon: Calculator, defaultLabel: 'Calculated Value' },
+    ],
+  },
+  {
+    name: 'Commercial & Numbers',
+    items: [
+      { type: 'CURRENCY', label: 'Currency', icon: IndianRupee, defaultLabel: 'Total Amount (₹)' },
+      { type: 'NUMBER', label: 'Number', icon: Hash, defaultLabel: 'Quantity' },
+      { type: 'DECIMAL', label: 'Decimal Rate', icon: Hash, defaultLabel: 'Unit Rate' },
+      { type: 'PERCENT', label: 'Percentage', icon: Hash, defaultLabel: 'Margin / Discount %' },
+      { type: 'LONG_INTEGER', label: 'Long Integer', icon: Hash, defaultLabel: 'Batch / SKU Number' },
+    ],
+  },
+  {
+    name: 'Choices & Lookups',
+    items: [
+      { type: 'PICK_LIST', label: 'Pick List', icon: ListFilter, defaultLabel: 'Category' },
+      { type: 'MULTI_SELECT', label: 'Multi-Select', icon: Tags, defaultLabel: 'Tags & Labels' },
+      { type: 'LOOKUP', label: 'Lookup Relation', icon: Search, defaultLabel: 'Related Customer' },
+      { type: 'CHECKBOX', label: 'Checkbox', icon: CheckSquare, defaultLabel: 'Approved / Active' },
+      { type: 'RADIO_BUTTON', label: 'Radio Button', icon: CircleDot, defaultLabel: 'Option Choice' },
+    ],
+  },
+  {
+    name: 'Dates & Media',
+    items: [
+      { type: 'DATE', label: 'Date', icon: Calendar, defaultLabel: 'Effective Date' },
+      { type: 'DATE_TIME', label: 'Date/Time', icon: Clock, defaultLabel: 'Timestamp' },
+      { type: 'USER', label: 'Assigned User', icon: User, defaultLabel: 'Owner / Assignee' },
+      { type: 'EMAIL', label: 'Email', icon: Mail, defaultLabel: 'Contact Email' },
+      { type: 'PHONE', label: 'Phone', icon: Phone, defaultLabel: 'Phone Number' },
+      { type: 'URL', label: 'Web URL', icon: Link2, defaultLabel: 'Portal / Link' },
+      { type: 'FILE_UPLOAD', label: 'File Attachment', icon: Paperclip, defaultLabel: 'Document PDF' },
+      { type: 'IMAGE_UPLOAD', label: 'Image Upload', icon: ImageIcon, defaultLabel: 'Inspection Photo' },
+      { type: 'ROLLUP_SUMMARY', label: 'Rollup Summary', icon: Sigma, defaultLabel: 'Subtotal Rollup' },
+    ],
+  },
 ];
 
+const ALL_PALETTE_FIELDS = PALETTE_CATEGORIES.flatMap((c) => c.items);
+
 export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) {
-  // Modules list & active studio state
+  // Modules directory & active studio state
   const [modules, setModules] = useState<CustomModule[]>([]);
   const [selectedModule, setSelectedModule] = useState<CustomModule | null>(null);
   const [viewMode, setViewMode] = useState<ModuleViewMode>('create');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [isLivePreview, setIsLivePreview] = useState(false);
+
+  // Field Palette filter inside Studio
+  const [paletteSearch, setPaletteSearch] = useState('');
 
   // Studio editable state for the active module
   const [activeTitle, setActiveTitle] = useState('Untitled');
   const [hasImageUpload, setHasImageUpload] = useState(true);
   const [activeSections, setActiveSections] = useState<CustomSection[]>([
-    { id: 'sec-main', title: 'Untitled Information' },
+    { id: 'sec-main', title: 'Primary Record Details' },
   ]);
   const [activeFields, setActiveFields] = useState<CustomField[]>([
-    { id: 'f-1', api_name: 'untitled_name', label: 'Untitled Name', field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
-    { id: 'f-2', api_name: 'untitled_owner', label: 'Untitled Owner', field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
-    { id: 'f-3', api_name: 'email', label: 'Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
-    { id: 'f-4', api_name: 'secondary_email', label: 'Secondary Email', field_type: 'EMAIL', is_required: false, display_order: 4, colSpan: 1 },
-    { id: 'f-5', api_name: 'created_by', label: 'Created By', field_type: 'SINGLE_LINE', is_required: false, display_order: 5, colSpan: 1 },
-    { id: 'f-6', api_name: 'modified_by', label: 'Modified By', field_type: 'SINGLE_LINE', is_required: false, display_order: 6, colSpan: 1 },
-    { id: 'f-7', api_name: 'email_opt_out', label: 'Email Opt Out', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
+    { id: 'f-1', api_name: 'record_name', label: 'Record Title', field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
+    { id: 'f-2', api_name: 'assigned_user', label: 'Assigned Owner', field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
+    { id: 'f-3', api_name: 'primary_email', label: 'Primary Contact Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
+    { id: 'f-4', api_name: 'effective_date', label: 'Effective Date', field_type: 'DATE', is_required: false, display_order: 4, colSpan: 1 },
+    { id: 'f-5', api_name: 'contract_value', label: 'Total Value', field_type: 'CURRENCY', is_required: false, display_order: 5, colSpan: 1 },
+    { id: 'f-6', api_name: 'auto_reference', label: 'Reference Number', field_type: 'AUTO_NUMBER', is_required: false, display_order: 6, colSpan: 1 },
+    { id: 'f-7', api_name: 'is_active', label: 'Active & Verified', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
   ]);
   const [activeSubforms, setActiveSubforms] = useState<SubformBlock[]>([]);
   const [canvasRows, setCanvasRows] = useState<CanvasRow[]>([
@@ -209,31 +239,23 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
       title: 'Top Performance KPIs',
       layout: '3-col',
       slots: [
-        { id: 'slot-1', widget: 'STAT_CARD', title: 'Active Items', fieldKey: 'active_count' },
-        { id: 'slot-2', widget: 'STAT_CARD', title: 'SLA Compliance', fieldKey: 'sla_pct' },
-        { id: 'slot-3', widget: 'BADGE', title: 'Status Lifecycle', fieldKey: 'status' },
+        { id: 'slot-1', widget: 'STAT_CARD', title: 'Active Volume', fieldKey: 'active_count' },
+        { id: 'slot-2', widget: 'STAT_CARD', title: 'Compliance Rate', fieldKey: 'sla_pct' },
+        { id: 'slot-3', widget: 'BADGE', title: 'Lifecycle Phase', fieldKey: 'status' },
       ],
     },
     {
       id: 'row-2',
-      title: 'Primary Record Highlights',
+      title: 'Core Record Attributes',
       layout: '2-col',
       slots: [
-        { id: 'slot-4', widget: 'KEY_VALUE', title: 'Essential Details', colSpan: 1 },
-        { id: 'slot-5', widget: 'TEXTAREA_BLOCK', title: 'Internal Memos & Audit Notes', colSpan: 1 },
-      ],
-    },
-    {
-      id: 'row-3',
-      title: 'Related Sub-Items & Activities',
-      layout: '1-col',
-      slots: [
-        { id: 'slot-6', widget: 'ITEMS_TABLE', title: 'Line Items Subform' },
+        { id: 'slot-4', widget: 'KEY_VALUE', title: 'Standard Information', colSpan: 1 },
+        { id: 'slot-5', widget: 'TEXTAREA_BLOCK', title: 'Memos & Audit Trail', colSpan: 1 },
       ],
     },
   ]);
 
-  // Module Studio snapshot & dirty tracking
+  // Dirty state tracking
   const [initialModuleSnapshot, setInitialModuleSnapshot] = useState<string>('');
 
   const currentModuleSnapshot = useMemo(() => JSON.stringify({
@@ -247,12 +269,12 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
 
   const isModuleDirty = Boolean(initialModuleSnapshot) && currentModuleSnapshot !== initialModuleSnapshot;
 
-  // Modals & Menu Popovers
+  // Field Popover & Inline Editing State
   const [fieldActionMenuId, setFieldActionMenuId] = useState<string | null>(null);
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
   const [editFieldLabel, setEditFieldLabel] = useState('');
 
-  // Default seed custom modules for billing & commercial operations
+  // Default seed modules for commercial enterprise billing
   const defaultDirectoryModules: CustomModule[] = useMemo(
     () => [
       {
@@ -260,11 +282,12 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
         api_name: 'vendor_contracts',
         label_singular: 'Vendor Contract',
         label_plural: 'Vendor Contracts',
+        description: 'Vendor service agreements, terms, SLA clauses, and renewal schedules.',
         icon: 'FolderKanban',
         status: 'ACTIVE',
         version: 1,
         shared_to: 'All Profiles',
-        last_modified: 'Oct 24, 2026',
+        last_modified: 'Oct 26, 2026',
         field_count: 8,
       },
       {
@@ -272,11 +295,12 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
         api_name: 'delivery_challans',
         label_singular: 'Delivery Challan',
         label_plural: 'Delivery Challans',
+        description: 'Material dispatch notes, carrier tracking numbers, and delivery verifications.',
         icon: 'FolderKanban',
         status: 'ACTIVE',
         version: 1,
-        shared_to: 'All Profiles',
-        last_modified: 'Oct 20, 2026',
+        shared_to: 'Logistics & Billing',
+        last_modified: 'Oct 22, 2026',
         field_count: 10,
       },
     ],
@@ -308,7 +332,7 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
       } else {
         setModules(defaultDirectoryModules);
       }
-    } catch (err: any) {
+    } catch {
       setModules(defaultDirectoryModules);
     } finally {
       setLoading(false);
@@ -319,37 +343,38 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
     loadModules();
   }, []);
 
-  // Filtered module list for View 1
+  // Filtered module list for Directory View
   const filteredModules = useMemo(() => {
     return modules.filter((m) => {
+      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
       if (!search.trim()) return true;
       const q = search.toLowerCase();
       return (
         m.label_plural.toLowerCase().includes(q) ||
         m.label_singular.toLowerCase().includes(q) ||
-        m.api_name.toLowerCase().includes(q)
+        m.api_name.toLowerCase().includes(q) ||
+        (m.description && m.description.toLowerCase().includes(q))
       );
     });
-  }, [modules, search]);
+  }, [modules, search, statusFilter]);
 
   // Open Studio for a specific module
   const handleOpenStudio = (mod: CustomModule) => {
     setSelectedModule(mod);
-    const targetTitle = mod.label_singular || 'Untitled Module';
+    const targetTitle = mod.label_singular || 'Custom Module';
     setActiveTitle(targetTitle);
     setViewMode('create');
 
-    // Populate active fields
     const initialFields: CustomField[] = (mod.fields && mod.fields.length > 0)
       ? mod.fields
       : [
-          { id: 'f-1', api_name: `${mod.api_name}_name`, label: `${targetTitle} Name`, field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
+          { id: 'f-1', api_name: `${mod.api_name}_name`, label: `${targetTitle} Title`, field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
           { id: 'f-2', api_name: `${mod.api_name}_owner`, label: `${targetTitle} Owner`, field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
-          { id: 'f-3', api_name: 'email', label: 'Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
-          { id: 'f-4', api_name: 'secondary_email', label: 'Secondary Email', field_type: 'EMAIL', is_required: false, display_order: 4, colSpan: 1 },
-          { id: 'f-5', api_name: 'created_by', label: 'Created By', field_type: 'SINGLE_LINE', is_required: false, display_order: 5, colSpan: 1 },
-          { id: 'f-6', api_name: 'modified_by', label: 'Modified By', field_type: 'SINGLE_LINE', is_required: false, display_order: 6, colSpan: 1 },
-          { id: 'f-7', api_name: 'email_opt_out', label: 'Email Opt Out', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
+          { id: 'f-3', api_name: 'contact_email', label: 'Contact Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
+          { id: 'f-4', api_name: 'effective_date', label: 'Effective Date', field_type: 'DATE', is_required: false, display_order: 4, colSpan: 1 },
+          { id: 'f-5', api_name: 'total_amount', label: 'Commercial Value', field_type: 'CURRENCY', is_required: false, display_order: 5, colSpan: 1 },
+          { id: 'f-6', api_name: 'reference_code', label: 'Reference Number', field_type: 'AUTO_NUMBER', is_required: false, display_order: 6, colSpan: 1 },
+          { id: 'f-7', api_name: 'is_verified', label: 'Status Verified', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
         ];
     setActiveFields(initialFields);
 
@@ -370,11 +395,13 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
 
   // Create New Module button action
   const handleCreateNewModule = () => {
+    const idNum = Math.floor(Math.random() * 900 + 100);
     const newMod: CustomModule = {
       id: `mod-${Date.now()}`,
-      api_name: `custom_module_${Math.floor(Math.random() * 1000)}`,
-      label_singular: 'Untitled Module',
-      label_plural: 'Untitled Modules',
+      api_name: `custom_entity_${idNum}`,
+      label_singular: 'New Business Record',
+      label_plural: 'New Business Records',
+      description: 'Custom entity configured in Layro Pro schema studio.',
       icon: 'FolderKanban',
       status: 'ACTIVE',
       version: 1,
@@ -384,7 +411,7 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
     handleOpenStudio(newMod);
   };
 
-  // Toggle Module Status (iOS green switch in table)
+  // Toggle Module Status
   const handleToggleModuleStatus = async (mod: CustomModule, e: React.MouseEvent) => {
     e.stopPropagation();
     const newStatus = mod.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
@@ -402,19 +429,19 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
         body: JSON.stringify({ status: newStatus }),
       });
       notifySuccess(`Status updated to ${newStatus}`);
-    } catch (err) {
-      // optimistic update retained for UI responsiveness
+    } catch {
+      // optimistic update retained
     }
   };
 
   // Add field from Left Palette
-  const handleAddFieldFromPalette = (fieldDef: (typeof PALETTE_FIELD_TYPES)[0]) => {
+  const handleAddFieldFromPalette = (fieldDef: { type: string; label: string; defaultLabel: string }) => {
     const nextIdx = activeFields.length + 1;
     const cleanSlug = fieldDef.label.toLowerCase().replace(/[^a-z0-9]/g, '_');
     const newField: CustomField = {
       id: `f-${Date.now()}-${nextIdx}`,
       api_name: `${cleanSlug}_${nextIdx}`,
-      label: `${activeTitle} ${fieldDef.defaultLabel}`,
+      label: fieldDef.defaultLabel,
       field_type: fieldDef.type,
       is_required: false,
       display_order: nextIdx,
@@ -429,7 +456,7 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
     const nextSecIdx = activeSections.length + 1;
     const newSec: CustomSection = {
       id: `sec-${Date.now()}`,
-      title: `${activeTitle} Details Section ${nextSecIdx}`,
+      title: `Additional Information Section ${nextSecIdx}`,
     };
     setActiveSections((prev) => [...prev, newSec]);
     notifySuccess(`Added section '${newSec.title}'`);
@@ -505,7 +532,6 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
         canvasRows,
       };
 
-      // Persist to layouts API
       await fetch('/api/v1/layouts', {
         method: 'POST',
         headers: {
@@ -594,44 +620,163 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
   };
 
   // -------------------------------------------------------------
-  // VIEW 1: MODULES DIRECTORY TABLE
+  // VIEW 1: MODULES DIRECTORY & STARTER BLUEPRINTS
   // -------------------------------------------------------------
   if (!selectedModule) {
     return (
       <div className="flex-1 bg-background p-6 space-y-6 overflow-y-auto">
-        {/* Top Action Toolbar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+        {/* Header Bar matching Workflow Page Spacing */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-5">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-primary/10 text-primary border border-primary/20 rounded-xl flex items-center justify-center">
+              <Boxes className="h-6 w-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-xl font-bold tracking-tight text-foreground">
+                  Custom Modules & Schema Studio
+                </h1>
+                <Badge tone="primary" size="sm">Schema Engine</Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Design custom business data structures, fields, and multi-view layouts for your organization.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={loadModules}
+              className="text-xs h-9 gap-1.5"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </Button>
+            <button
+              onClick={handleCreateNewModule}
+              className="btn-save flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>New Custom Module</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Blueprint Starter Cards */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-foreground uppercase tracking-wider">
+              Ready-to-Use Business Blueprints
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              Instant one-click schemas configured for commercial operations
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[
+              {
+                title: 'Vendor Contracts',
+                desc: 'SLAs, validity periods, legal clauses, payment milestones, and auto-renewals.',
+                badge: 'Procurement',
+                fields: 8,
+                action: () => handleOpenStudio(defaultDirectoryModules[0]),
+              },
+              {
+                title: 'Delivery Challans',
+                desc: 'Dispatch notes, vehicle numbers, logistics carrier tracking, and line items.',
+                badge: 'Logistics',
+                fields: 10,
+                action: () => handleOpenStudio(defaultDirectoryModules[1]),
+              },
+              {
+                title: 'Asset Register',
+                desc: 'Equipment serial numbers, warranty terms, depreciated values, and custodian user.',
+                badge: 'Operations',
+                fields: 9,
+                action: () => {
+                  const assetMod: CustomModule = {
+                    id: 'mod-asset-register',
+                    api_name: 'asset_register',
+                    label_singular: 'Asset Record',
+                    label_plural: 'Asset Registers',
+                    description: 'Hardware equipment, warranty tracking, and serial registry.',
+                    icon: 'FolderKanban',
+                    status: 'ACTIVE',
+                    version: 1,
+                    shared_to: 'All Profiles',
+                    last_modified: 'Just now',
+                    field_count: 9,
+                  };
+                  handleOpenStudio(assetMod);
+                },
+              },
+            ].map((bp, idx) => (
+              <div
+                key={idx}
+                onClick={bp.action}
+                className="bg-card hover:bg-muted/30 border border-border rounded-xl p-4 shadow-2xs hover:shadow-xs transition-all cursor-pointer group flex flex-col justify-between space-y-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Badge tone="neutral" size="sm">{bp.badge}</Badge>
+                    <span className="text-[11px] font-medium text-muted-foreground">{bp.fields} fields</span>
+                  </div>
+                  <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
+                    {bp.title}
+                  </h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {bp.desc}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs font-semibold text-primary">
+                  <span>Open in Studio</span>
+                  <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-1 transition-transform" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Filter Toolbar */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-card border border-border rounded-xl p-3 shadow-2xs">
           <div className="flex items-center gap-3 w-full sm:w-auto">
-            {/* Search Input */}
-            <div className="relative w-full sm:w-72">
+            <div className="relative w-full sm:w-80">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search custom modules..."
-                className="w-full pl-9 pr-3 py-1.5 text-xs bg-card border border-border rounded-lg shadow-2xs focus:outline-hidden focus:ring-1 focus:ring-primary text-foreground placeholder:text-muted-foreground"
+                placeholder="Search modules by name, API slug..."
+                className="w-full pl-9 pr-3 py-1.5 text-xs bg-background border border-border rounded-lg shadow-2xs focus:outline-hidden focus:ring-1 focus:ring-primary text-foreground placeholder:text-muted-foreground"
               />
             </div>
 
-            <span className="text-xs font-medium text-muted-foreground px-2 py-1 rounded-md bg-muted/60 border border-border/60">
-              {filteredModules.length} {filteredModules.length === 1 ? 'Module' : 'Modules'}
-            </span>
+            <div className="flex items-center rounded-lg bg-muted/60 p-0.5 border border-border/60 text-xs">
+              {(['ALL', 'ACTIVE', 'INACTIVE'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  onClick={() => setStatusFilter(mode)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                    statusFilter === mode
+                      ? 'bg-card text-foreground shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {mode === 'ALL' ? 'All' : mode === 'ACTIVE' ? 'Active' : 'Inactive'}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Right Action Button */}
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
-            <button
-              onClick={handleCreateNewModule}
-              className="btn-save flex items-center gap-1.5 px-4 py-2 text-xs font-semibold shadow-xs transition-all cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Create New Module</span>
-            </button>
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <span>Showing <strong className="text-foreground">{filteredModules.length}</strong> modules</span>
           </div>
         </div>
 
-        {/* Modules Directory Table Card */}
+        {/* Modules Directory Table */}
         <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -640,9 +785,11 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                   <th className="py-3.5 px-6">Module Name</th>
                   <th className="py-3.5 px-6">API Identifier</th>
                   <th className="py-3.5 px-6">Fields</th>
+                  <th className="py-3.5 px-6">Available Views</th>
                   <th className="py-3.5 px-6">Shared To</th>
                   <th className="py-3.5 px-6">Last Modified</th>
                   <th className="py-3.5 px-6 text-right">Status</th>
+                  <th className="py-3.5 px-6 text-right">Controls</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50 text-xs">
@@ -655,15 +802,15 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                     {/* Module Name */}
                     <td className="py-4 px-6">
                       <div className="flex items-center gap-3">
-                        <div className="h-8 w-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary group-hover:border-primary/40 transition-colors">
-                          <FolderKanban className="h-4 w-4" />
+                        <div className="h-9 w-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary group-hover:border-primary/40 transition-colors">
+                          <FolderKanban className="h-4.5 w-4.5" />
                         </div>
                         <div>
                           <span className="font-semibold text-foreground text-sm block">
                             {mod.label_plural}
                           </span>
                           <span className="text-[11px] text-muted-foreground">
-                            {mod.label_singular}
+                            Singular: {mod.label_singular}
                           </span>
                         </div>
                       </div>
@@ -671,16 +818,26 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
 
                     {/* API Identifier */}
                     <td className="py-4 px-6">
-                      <span className="font-mono text-xs text-muted-foreground px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
+                      <span className="font-mono text-[11px] text-muted-foreground px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
                         {mod.api_name}
                       </span>
                     </td>
 
                     {/* Fields Count */}
-                    <td className="py-4 px-6 text-foreground">
-                      <span className="font-medium text-xs">
+                    <td className="py-4 px-6">
+                      <Badge tone="neutral" size="sm">
                         {mod.fields?.length || mod.field_count || 8} fields
-                      </span>
+                      </Badge>
+                    </td>
+
+                    {/* Layouts Available */}
+                    <td className="py-4 px-6">
+                      <div className="flex items-center gap-1">
+                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Create</span>
+                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Quick</span>
+                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Detail</span>
+                        <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Canvas</span>
+                      </div>
                     </td>
 
                     {/* Shared To */}
@@ -709,6 +866,19 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                         />
                       </button>
                     </td>
+
+                    {/* Controls */}
+                    <td className="py-4 px-6 text-right">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenStudio(mod);
+                        }}
+                        className="px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10 rounded-md border border-primary/20 transition-colors"
+                      >
+                        Open Studio
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -720,60 +890,89 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
   }
 
   // -------------------------------------------------------------
-  // VIEW 2: MODULE STUDIO & MULTI-VIEW BUILDER
+  // VIEW 2: LAYRO PRO MULTI-VIEW MODULE STUDIO
   // -------------------------------------------------------------
+  const filteredPaletteTypes = ALL_PALETTE_FIELDS.filter((f) =>
+    paletteSearch.trim() === ''
+      ? true
+      : f.label.toLowerCase().includes(paletteSearch.toLowerCase()) ||
+        f.defaultLabel.toLowerCase().includes(paletteSearch.toLowerCase())
+  );
+
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden text-foreground">
-      {/* Top Header Bar matching Kanakku Pro theme */}
-      <header className="h-13 bg-card text-foreground px-5 flex items-center justify-between shrink-0 border-b border-border shadow-2xs select-none">
-        {/* Left: Editable Module Name & Custom Module Badge */}
+      {/* Fixed Sticky Header Bar matching Kanakku Pro theme */}
+      <header className="h-14 bg-card text-foreground px-5 flex items-center justify-between shrink-0 border-b border-border shadow-2xs select-none z-20">
+        {/* Left: Back button + Title + Identifier pill */}
         <div className="flex items-center gap-3">
-          <input
-            type="text"
-            value={activeTitle}
-            onChange={(e) => setActiveTitle(e.target.value)}
-            className="text-base font-bold bg-transparent border-b border-transparent hover:border-border focus:border-primary focus:outline-hidden text-foreground px-1 py-0.5 rounded-sm transition-all"
-            placeholder="Untitled Module"
-          />
+          <button
+            onClick={() => setSelectedModule(null)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Modules</span>
+          </button>
 
-          <span className="text-border">|</span>
+          <div className="h-4 w-px bg-border" />
 
-          <span className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-primary/10 text-primary border border-primary/20">
-            Custom Module
-          </span>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={activeTitle}
+              onChange={(e) => setActiveTitle(e.target.value)}
+              className="text-sm font-bold bg-transparent border-b border-transparent hover:border-border focus:border-primary focus:outline-hidden text-foreground px-1 py-0.5 rounded-sm transition-all"
+              placeholder="Module Name"
+            />
+            <span className="font-mono text-[10px] text-muted-foreground px-1.5 py-0.5 rounded-sm bg-muted/60 border border-border/60">
+              api: {activeTitle.toLowerCase().replace(/[^a-z0-9]/g, '_')}
+            </span>
+            <Badge tone="success" size="sm" dot>Active</Badge>
+          </div>
         </div>
 
-        {/* Center: 5 View Mode Tabs */}
-        <nav className="flex items-center gap-6 h-full text-xs font-medium">
+        {/* Center: 5 View Mode Segmented Tabs */}
+        <div className="hidden md:flex items-center bg-muted/70 p-1 rounded-xl border border-border/80 text-xs font-medium">
           {[
-            { id: 'create', label: 'Create' },
+            { id: 'create', label: 'Create Form' },
             { id: 'quick-create', label: 'Quick Create' },
             { id: 'detail-view', label: 'Detail View' },
             { id: 'quick-view', label: 'Quick View' },
-            { id: 'canvas-free-flow', label: 'Canvas Free Flow View' },
+            { id: 'canvas-free-flow', label: 'Canvas Free Flow' },
           ].map((tab) => {
             const isActive = viewMode === tab.id;
             return (
               <button
                 key={tab.id}
                 onClick={() => setViewMode(tab.id as ModuleViewMode)}
-                className={`h-full flex items-center border-b-2 transition-all cursor-pointer relative px-1 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   isActive
-                    ? 'border-primary text-primary font-semibold'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                    ? 'bg-card text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 <span>{tab.label}</span>
               </button>
             );
           })}
-        </nav>
+        </div>
 
         {/* Right: Help, Cancel, Save and Close, Save, Preview */}
         <div className="flex items-center gap-2">
           <button
+            onClick={() => setIsLivePreview(!isLivePreview)}
+            title={isLivePreview ? 'Back to Editor Canvas' : 'Preview Interactive Form'}
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+              isLivePreview
+                ? 'bg-primary text-primary-foreground border-primary'
+                : 'bg-background hover:bg-muted border-border text-muted-foreground hover:text-foreground shadow-2xs'
+            }`}
+          >
+            <Eye className="h-4 w-4" />
+          </button>
+
+          <button
             onClick={() => setSelectedModule(null)}
-            className="px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted border border-border rounded-lg transition-colors cursor-pointer"
+            className="px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted border border-border rounded-lg transition-colors cursor-pointer"
           >
             Cancel
           </button>
@@ -794,55 +993,84 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
             {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
             <span>Save</span>
           </button>
-
-          <button
-            onClick={() => setIsLivePreview(!isLivePreview)}
-            title={isLivePreview ? 'Back to Editor Canvas' : 'Preview Interactive Form'}
-            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-              isLivePreview
-                ? 'bg-primary text-primary-foreground border-primary'
-                : 'bg-background hover:bg-muted border-border text-muted-foreground hover:text-foreground shadow-2xs'
-            }`}
-          >
-            <Eye className="h-4 w-4" />
-          </button>
         </div>
       </header>
 
-      {/* Main Studio Body: Left Theme-Matching Palette + Center Canvas */}
+      {/* Main Studio Body: Left Field Palette + Center Canvas */}
       <div className="flex flex-1 overflow-hidden bg-background">
-        {/* Left Palette: Clean, theme-aware, matches app design */}
-        <aside className="w-68 sm:w-72 bg-card text-foreground border-r border-border flex flex-col shrink-0 overflow-y-auto select-none p-3 space-y-4">
-          <div className="px-1 flex items-center justify-between">
-            <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Field Types</span>
-            <span className="text-[10.5px] font-medium text-primary bg-primary/10 px-2 py-0.5 rounded-full">Click to add</span>
+        {/* Left Palette: Layro Pro Field Types & Tools */}
+        <aside className="w-72 bg-card text-foreground border-r border-border flex flex-col shrink-0 overflow-y-auto select-none p-3.5 space-y-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                Field Palette
+              </span>
+              <span className="text-[10px] font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+                Click to add
+              </span>
+            </div>
+
+            {/* Search Filter for Field Types */}
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
+              <input
+                type="text"
+                value={paletteSearch}
+                onChange={(e) => setPaletteSearch(e.target.value)}
+                placeholder="Search 23 field types..."
+                className="w-full pl-8 pr-2.5 py-1 text-[11px] bg-background border border-border rounded-md text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
+              />
+            </div>
           </div>
 
-          {/* 2-Column Grid of 23 Field Types */}
-          <div className="grid grid-cols-2 gap-1.5">
-            {PALETTE_FIELD_TYPES.map((field) => {
-              const IconComp = field.icon;
+          {/* Categorized Field Types Grid */}
+          <div className="space-y-3.5 overflow-y-auto pr-1">
+            {PALETTE_CATEGORIES.map((cat, cIdx) => {
+              const visibleItems = cat.items.filter((item) =>
+                paletteSearch.trim() === ''
+                  ? true
+                  : item.label.toLowerCase().includes(paletteSearch.toLowerCase()) ||
+                    item.defaultLabel.toLowerCase().includes(paletteSearch.toLowerCase())
+              );
+
+              if (visibleItems.length === 0) return null;
+
               return (
-                <button
-                  key={field.type}
-                  onClick={() => handleAddFieldFromPalette(field)}
-                  className="flex items-center gap-2 p-2 rounded-lg bg-background hover:bg-muted/70 hover:border-primary/40 border border-border/80 text-left text-xs font-medium text-foreground transition-all cursor-pointer group shadow-2xs hover:shadow-xs"
-                >
-                  <IconComp className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary shrink-0 transition-colors" />
-                  <span className="truncate">{field.label}</span>
-                </button>
+                <div key={cIdx} className="space-y-1.5">
+                  <span className="text-[10.5px] font-bold text-muted-foreground/80 uppercase tracking-wider block px-1">
+                    {cat.name}
+                  </span>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {visibleItems.map((field) => {
+                      const IconComp = field.icon;
+                      return (
+                        <button
+                          key={field.type}
+                          onClick={() => handleAddFieldFromPalette(field)}
+                          className="flex items-center gap-2 p-2 rounded-lg bg-background hover:bg-muted/70 hover:border-primary/40 border border-border/80 text-left text-xs font-medium text-foreground transition-all cursor-pointer group shadow-2xs hover:shadow-xs"
+                        >
+                          <div className="h-6 w-6 rounded-md bg-muted/60 flex items-center justify-center shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                            <IconComp className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
+                          </div>
+                          <span className="truncate text-[11.5px]">{field.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
 
-          {/* Action Buttons: Subform & New Section */}
-          <div className="space-y-2 pt-2 border-t border-border">
+          {/* Studio Canvas Action Blocks */}
+          <div className="space-y-2 pt-3 border-t border-border">
             <button
               onClick={handleAddSubform}
               className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-background hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer shadow-2xs"
             >
               <TableIcon className="h-3.5 w-3.5 text-primary" />
-              <span>Subform</span>
+              <span>+ Add Subform Line Items</span>
             </button>
 
             <button
@@ -850,101 +1078,66 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
               className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-background hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer shadow-2xs"
             >
               <PlusSquare className="h-3.5 w-3.5 text-primary" />
-              <span>NEW SECTION</span>
+              <span>+ Add Section Block</span>
             </button>
           </div>
 
-          {/* Collapsible Accordions: Components & Unused Items */}
-          <div className="space-y-1 pt-2 border-t border-border text-xs">
-            <details className="group">
-              <summary className="flex items-center justify-between p-2 rounded-lg hover:bg-muted text-foreground font-medium cursor-pointer list-none">
-                <span>Components</span>
-                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground group-open:rotate-90 transition-transform" />
-              </summary>
-              <div className="p-2 space-y-1 text-muted-foreground text-[11px]">
-                <div className="p-1.5 rounded-md hover:bg-muted flex items-center gap-2 cursor-pointer">
-                  <Columns className="h-3.5 w-3.5 text-primary" />
-                  <span>2-Column Splitter</span>
-                </div>
-                <div className="p-1.5 rounded-md hover:bg-muted flex items-center gap-2 cursor-pointer">
-                  <Info className="h-3.5 w-3.5 text-primary" />
-                  <span>Callout Banner</span>
-                </div>
-              </div>
-            </details>
-
-            <details className="group">
-              <summary className="flex items-center justify-between p-2 rounded-lg hover:bg-muted text-foreground font-medium cursor-pointer list-none">
-                <span>Unused Items</span>
-                <ChevronRight className="h-3.5 w-3.5 text-muted-foreground group-open:rotate-90 transition-transform" />
-              </summary>
-              <div className="p-2 text-muted-foreground text-[11px] italic">
-                No unused fields in layout.
-              </div>
-            </details>
-          </div>
-
-          {/* Footer Count: Custom Fields Left */}
-          <div className="mt-auto pt-3 border-t border-border text-[11px] text-muted-foreground font-medium flex items-center justify-between">
-            <span>Custom Fields Limit</span>
-            <span className="text-primary font-semibold">512 left</span>
+          {/* Quota Progress Meter */}
+          <div className="mt-auto pt-3 border-t border-border space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+              <span>Field Limit</span>
+              <span className="font-semibold text-foreground">{activeFields.length} / 512</span>
+            </div>
+            <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+              <div
+                className="h-full bg-primary rounded-full transition-all"
+                style={{ width: `${Math.min(100, (activeFields.length / 512) * 100)}%` }}
+              />
+            </div>
           </div>
         </aside>
 
         {/* Center Canvas Area */}
         <main className="flex-1 overflow-y-auto p-6 lg:p-8 flex justify-center bg-muted/20">
           <div className="w-full max-w-4xl space-y-6">
-            {/* VIEW MODE 1: CREATE VIEW */}
+            {/* VIEW MODE 1: CREATE FORM BUILDER */}
             {viewMode === 'create' && (
               <>
-                {/* Top Action Header Card */}
+                {/* Form Top Banner Card */}
                 <div className="bg-card border border-border rounded-xl p-5 shadow-xs flex items-center justify-between">
-                  <h2 className="text-base font-bold text-foreground">
-                    Create {activeTitle}
-                  </h2>
+                  <div>
+                    <h2 className="text-base font-bold text-foreground">
+                      Create {activeTitle} Form
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Configure standard form fields, column spans, mandatory constraints, and subform tables.
+                    </p>
+                  </div>
 
-                  <div className="flex flex-col items-end gap-1.5">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedModule(null)}
-                        className="px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted border border-border rounded-lg cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSaveModule(false)}
-                        disabled={saving || !isModuleDirty}
-                        className="px-3 py-1.5 text-xs font-medium text-foreground bg-background hover:bg-muted border border-border rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
-                      >
-                        Save and New
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSaveModule(false)}
-                        disabled={saving || !isModuleDirty}
-                        className="btn-save px-4 py-1.5 text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        Save
-                      </button>
-                    </div>
-
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      className="text-[11px] font-medium text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                      onClick={() => handleSaveModule(false)}
+                      disabled={saving || !isModuleDirty}
+                      className="btn-save px-4 py-1.5 text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <span>⇆ Manage Edit Page Buttons</span>
+                      Save Layout
                     </button>
                   </div>
                 </div>
 
-                {/* Module Image Upload Card */}
+                {/* Module Image Upload Slot Card */}
                 <div className="bg-card border border-border rounded-xl p-5 shadow-xs space-y-3">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      {activeTitle} Image
-                    </h3>
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground">
+                        {activeTitle} Image & Avatar Slot
+                      </h3>
+                      <p className="text-[11px] text-muted-foreground">
+                        Allow users to attach a profile cover or photo when creating records in this module.
+                      </p>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => setHasImageUpload(!hasImageUpload)}
@@ -962,27 +1155,25 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
 
                   {hasImageUpload && (
                     <div className="relative h-24 w-24 rounded-lg border-2 border-dashed border-border flex flex-col items-center justify-center text-muted-foreground bg-muted/30 group">
-                      <button
-                        type="button"
-                        className="absolute top-1 right-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                      >
-                        <MoreHorizontal className="h-3.5 w-3.5" />
-                      </button>
                       <ImageIcon className="h-8 w-8 text-muted-foreground/60 group-hover:text-muted-foreground transition-colors" />
+                      <span className="text-[10px] text-muted-foreground mt-1">Upload Photo</span>
                     </div>
                   )}
                 </div>
 
-                {/* Main Information Section with 2-Column Fields */}
+                {/* Main Information Section with 2-Column Fields Grid */}
                 {activeSections.map((sec) => (
                   <div
                     key={sec.id}
                     className="bg-card border border-border rounded-xl p-6 shadow-xs space-y-4"
                   >
                     <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                      <h3 className="text-sm font-bold text-foreground">
-                        {sec.title}
-                      </h3>
+                      <div className="flex items-center gap-2">
+                        <SlidersHorizontal className="h-4 w-4 text-primary" />
+                        <h3 className="text-sm font-bold text-foreground">
+                          {sec.title}
+                        </h3>
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
@@ -993,13 +1184,14 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                             );
                           }
                         }}
-                        className="text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="text-xs text-muted-foreground hover:text-foreground cursor-pointer flex items-center gap-1"
                       >
                         <Edit2 className="h-3.5 w-3.5" />
+                        <span>Rename Section</span>
                       </button>
                     </div>
 
-                    {/* 2-Column Grid */}
+                    {/* 2-Column Responsive Grid */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                       {activeFields.map((field) => {
                         const isMandatory = field.is_required;
@@ -1016,8 +1208,9 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                                 : 'border-border'
                             }`}
                           >
-                            {/* Field Icon & Label */}
+                            {/* Drag Handle & Field Icon & Label */}
                             <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                              <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-muted-foreground cursor-grab shrink-0" />
                               <div className="shrink-0">{renderFieldIcon(field.field_type)}</div>
 
                               {editingFieldId === field.id ? (
@@ -1038,6 +1231,9 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                                   {isMandatory && (
                                     <span className="text-red-500 text-xs font-bold leading-none">*</span>
                                   )}
+                                  <span className="text-[10px] font-mono text-muted-foreground/70 ml-1">
+                                    ({field.field_type.toLowerCase()})
+                                  </span>
                                 </div>
                               )}
                             </div>
@@ -1098,7 +1294,7 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                   </div>
                 ))}
 
-                {/* Render Subforms if added */}
+                {/* Subforms Section */}
                 {activeSubforms.map((subform) => (
                   <div
                     key={subform.id}
@@ -1136,16 +1332,16 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
               </>
             )}
 
-            {/* VIEW MODE 2: QUICK CREATE VIEW */}
+            {/* VIEW MODE 2: QUICK CREATE DRAWER */}
             {viewMode === 'quick-create' && (
               <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
                 <div className="border-b border-border pb-4 flex items-center justify-between">
                   <div>
                     <h2 className="text-base font-bold text-foreground">
-                      Quick Create {activeTitle} Drawer
+                      Quick Create Slide-Over Drawer
                     </h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Compact slide-over form preview for rapid record entry from anywhere in the app.
+                      High-density compact form preview triggered from table list views and global search.
                     </p>
                   </div>
                   <Badge tone="neutral" size="sm">Drawer Preview</Badge>
@@ -1190,7 +1386,7 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
               </div>
             )}
 
-            {/* VIEW MODE 3: DETAIL VIEW */}
+            {/* VIEW MODE 3: DETAIL VIEW 360° */}
             {viewMode === 'detail-view' && (
               <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
                 {/* Header Banner */}
@@ -1230,9 +1426,8 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                   <span className="text-primary border-b-2 border-primary pb-2 -mb-2 cursor-pointer font-bold">
                     Overview
                   </span>
-                  <span className="hover:text-foreground cursor-pointer">Timeline</span>
-                  <span className="hover:text-foreground cursor-pointer">Related Items</span>
-                  <span className="hover:text-foreground cursor-pointer">Audit Log</span>
+                  <span className="hover:text-foreground cursor-pointer">Subforms & Items</span>
+                  <span className="hover:text-foreground cursor-pointer">Timeline & Audit</span>
                 </div>
 
                 {/* 2-Column Key Value Display */}
@@ -1261,7 +1456,7 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
               </div>
             )}
 
-            {/* VIEW MODE 4: QUICK VIEW */}
+            {/* VIEW MODE 4: QUICK VIEW HOVER PEEK */}
             {viewMode === 'quick-view' && (
               <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
                 <div className="border-b border-border pb-4">
