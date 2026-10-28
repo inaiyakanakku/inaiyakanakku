@@ -430,7 +430,34 @@ export default function App() {
   // App UI state - restored from permalink URL hash or localStorage upon reload
   const [currentTab, setCurrentTab] = useState<AppTab>(() => parseRouteFromLocation().tab);
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>(() => parseRouteFromLocation().subTab);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => parseRouteFromLocation().tab === 'settings');
+  const [userManualCollapsed, setUserManualCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('app-sidebar-manual-collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    const routeTab = parseRouteFromLocation().tab;
+    if (routeTab === 'settings') return true;
+    try {
+      return localStorage.getItem('app-sidebar-manual-collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleSidebarCollapsedChange = (collapsed: boolean) => {
+    setSidebarCollapsed(collapsed);
+    if (currentTab !== 'settings') {
+      setUserManualCollapsed(collapsed);
+      try {
+        localStorage.setItem('app-sidebar-manual-collapsed', String(collapsed));
+      } catch {
+        // ignore
+      }
+    }
+  };
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -805,12 +832,14 @@ export default function App() {
     }
   }, [token]);
 
-  // Automatically shrink left navigation panel by default when opening settings
+  // Automatically shrink left navigation panel when on settings; for other pages open by default unless user manually shrank
   useEffect(() => {
     if (currentTab === 'settings') {
       setSidebarCollapsed(true);
+    } else {
+      setSidebarCollapsed(userManualCollapsed);
     }
-  }, [currentTab]);
+  }, [currentTab, userManualCollapsed]);
 
   // Global Keyboard Shortcuts (Ctrl/Cmd + K for Search, Esc to close overlays)
   useEffect(() => {
@@ -1561,7 +1590,7 @@ export default function App() {
         width={sidebarWidthPreset === 'compact' ? 220 : sidebarWidthPreset === 'spacious' ? 280 : 250}
         railWidth={64}
         collapsed={sidebarCollapsed}
-        onCollapsedChange={setSidebarCollapsed}
+        onCollapsedChange={handleSidebarCollapsedChange}
         label="Platform"
         activeStyle={sidebarActiveStyle}
         hoverStyle={sidebarHoverStyle}
@@ -2343,10 +2372,7 @@ export default function App() {
                     : settingsSubTab
                 }
                 onTabChange={(tab: any) => handleSettingsSubTabChange(tab)}
-                onBackToHome={() => {
-                  setSidebarCollapsed(false);
-                  navigateToTab('overview');
-                }}
+                onBackToHome={() => navigateToTab('overview')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
                 setCompanyProfile={setCompanyProfile}
