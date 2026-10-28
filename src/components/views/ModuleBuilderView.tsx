@@ -1662,14 +1662,14 @@ export function ModuleBuilderView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-border text-xs font-semibold text-muted-foreground bg-muted/30">
-                  <th className="py-3.5 px-6">Module Name</th>
-                  <th className="py-3.5 px-4">Type</th>
-                  <th className="py-3.5 px-6">API Identifier</th>
-                  <th className="py-3.5 px-4">Fields</th>
-                  <th className="py-3.5 px-6">Customizable Views</th>
-                  <th className="py-3.5 px-6">Shared To</th>
-                  <th className="py-3.5 px-4 text-center">Status</th>
-                  <th className="py-3.5 px-6 text-right">Actions</th>
+                  <th className="py-2.5 px-5">Module Name</th>
+                  <th className="py-2.5 px-4">Type</th>
+                  <th className="py-2.5 px-4">API Identifier</th>
+                  <th className="py-2.5 px-4">Fields</th>
+                  <th className="py-2.5 px-4">Customizable Views</th>
+                  <th className="py-2.5 px-4">Shared To</th>
+                  <th className="py-2.5 px-4 text-center">Status</th>
+                  <th className="py-2.5 px-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50 text-xs">
@@ -1680,10 +1680,10 @@ export function ModuleBuilderView({
                     className="hover:bg-muted/40 transition-colors cursor-pointer group"
                   >
                     {/* Module Name */}
-                    <td className="py-4 px-6">
-                      <div className="flex items-center gap-3">
+                    <td className="py-2 px-5">
+                      <div className="flex items-center gap-2.5">
                         <div
-                          className={`h-9 w-9 rounded-xl border flex items-center justify-center transition-colors ${
+                          className={`h-8 w-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
                             mod.is_system
                               ? 'bg-indigo-500/10 border-indigo-500/20 text-indigo-600 dark:text-indigo-400 group-hover:border-indigo-500/40'
                               : 'bg-primary/10 border-primary/20 text-primary group-hover:border-primary/40'
@@ -1695,15 +1695,12 @@ export function ModuleBuilderView({
                           <span className="font-semibold text-foreground text-sm block">
                             {mod.label_plural}
                           </span>
-                          <span className="text-[11px] font-mono text-muted-foreground">
-                            Singular: {mod.label_singular}
-                          </span>
                         </div>
                       </div>
                     </td>
 
                     {/* Type Badge */}
-                    <td className="py-4 px-4">
+                    <td className="py-2 px-4">
                       {mod.is_system ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                           <Lock className="h-3 w-3" />
@@ -1718,21 +1715,21 @@ export function ModuleBuilderView({
                     </td>
 
                     {/* API Identifier */}
-                    <td className="py-4 px-6">
+                    <td className="py-2 px-4">
                       <span className="font-mono text-[11px] text-muted-foreground px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
                         {mod.api_name}
                       </span>
                     </td>
 
                     {/* Fields Count */}
-                    <td className="py-4 px-4">
+                    <td className="py-2 px-4">
                       <Badge tone="neutral" size="sm">
                         {mod.fields?.length || mod.field_count || 8} fields
                       </Badge>
                     </td>
 
                     {/* Views Available */}
-                    <td className="py-4 px-6">
+                    <td className="py-2 px-4">
                       <div className="flex items-center gap-1">
                         <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Create</span>
                         <span className="px-1.5 py-0.5 rounded-sm bg-muted text-[10px] font-mono text-muted-foreground">Quick</span>
@@ -1743,12 +1740,12 @@ export function ModuleBuilderView({
                     </td>
 
                     {/* Shared To */}
-                    <td className="py-4 px-6 text-muted-foreground">
+                    <td className="py-2 px-4 text-muted-foreground">
                       {mod.shared_to || 'All Profiles'}
                     </td>
 
                     {/* Status Toggle Switch */}
-                    <td className="py-4 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                    <td className="py-2 px-4 text-center" onClick={(e) => e.stopPropagation()}>
                       {mod.is_system ? (
                         <span
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
@@ -1775,15 +1772,15 @@ export function ModuleBuilderView({
                     </td>
 
                     {/* Controls: Edit / Customize + Delete */}
-                    <td className="py-4 px-6 text-right" onClick={(e) => e.stopPropagation()}>
+                    <td className="py-2 px-5 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => handleOpenStudio(mod)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10 rounded-lg border border-primary/30 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10 rounded-lg border border-primary/30 transition-colors cursor-pointer"
                           title="Customize fields, sections and views"
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Pencil className="h-3 w-3" />
                           <span>Edit / Customize</span>
                         </button>
 
@@ -2022,31 +2019,25 @@ export function ModuleBuilderView({
           <div className="h-4 w-px bg-border" />
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 bg-muted/50 border border-border px-2 py-1 rounded-md text-xs">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase">Plural:</span>
-              <input
-                type="text"
-                value={activePluralName}
-                onChange={(e) => {
-                  setActivePluralName(e.target.value);
-                  setActiveTitle(e.target.value);
-                }}
-                disabled={selectedModule.is_system}
-                className="text-xs font-bold bg-transparent border-0 text-foreground w-24 sm:w-28 focus:outline-hidden"
-                placeholder="Plural Name"
-              />
-            </div>
-            <div className="flex items-center gap-1 bg-muted/50 border border-border px-2 py-1 rounded-md text-xs">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase">Singular:</span>
-              <input
-                type="text"
-                value={activeSingularName}
-                onChange={(e) => setActiveSingularName(e.target.value)}
-                disabled={selectedModule.is_system}
-                className="text-xs font-bold bg-transparent border-0 text-foreground w-20 sm:w-24 focus:outline-hidden"
-                placeholder="Singular"
-              />
-            </div>
+            <input
+              type="text"
+              value={activeTitle}
+              onChange={(e) => {
+                const val = e.target.value;
+                setActiveTitle(val);
+                setActivePluralName(val);
+                if (!activeSingularName || activeSingularName === activePluralName.slice(0, -1)) {
+                  setActiveSingularName(val.endsWith('s') ? val.slice(0, -1) : val);
+                }
+              }}
+              disabled={selectedModule.is_system}
+              className={`text-sm font-bold bg-transparent border-b border-transparent text-foreground px-1 py-0.5 rounded-sm transition-all ${
+                selectedModule.is_system
+                  ? 'cursor-default font-extrabold'
+                  : 'hover:border-border focus:border-primary focus:outline-hidden'
+              }`}
+              placeholder="Module Name"
+            />
             <span className="font-mono text-[10px] text-muted-foreground px-1.5 py-0.5 rounded-sm bg-muted/60 border border-border/60">
               api: {selectedModule.api_name}
             </span>
