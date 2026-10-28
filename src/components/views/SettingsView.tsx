@@ -196,11 +196,12 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [currentSection, setCurrentSection] = useState<string>(activeTab);
   const [templateStudioMode, setTemplateStudioMode] = useState<'manager' | 'gallery' | 'designer'>('manager');
+  const [moduleStudioMode, setModuleStudioMode] = useState<'list' | 'builder'>('list');
   const [previousNormalSection, setPreviousNormalSection] = useState<string>(
     activeTab && activeTab !== 'modules' ? activeTab : 'company_details'
   );
   const isFullScreenSection =
-    currentSection === 'modules' ||
+    (currentSection === 'modules' && moduleStudioMode === 'builder') ||
     (currentSection === 'templates' && templateStudioMode !== 'manager');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [gstFetchLoading, setGstFetchLoading] = useState(false);
@@ -308,22 +309,24 @@ export function SettingsView({
   useEffect(() => {
     if (activeTab && activeTab !== currentSection) {
       setCurrentSection(activeTab);
-      if (activeTab !== 'modules') {
-        setPreviousNormalSection(activeTab);
-      }
+      setPreviousNormalSection(activeTab);
       if (activeTab === 'templates') {
         setTemplateStudioMode('manager');
+      }
+      if (activeTab === 'modules') {
+        setModuleStudioMode('list');
       }
     }
   }, [activeTab]);
 
   // Enhanced selection: immediately loads the selected setting in the visible area at the top
   const selectSection = (id: string) => {
-    if (id !== 'modules') {
-      setPreviousNormalSection(id);
-    }
+    setPreviousNormalSection(id);
     if (id === 'templates') {
       setTemplateStudioMode('manager');
+    }
+    if (id === 'modules') {
+      setModuleStudioMode('list');
     }
     setCurrentSection(id);
     if (onTabChange) {
@@ -990,7 +993,9 @@ export function SettingsView({
             <button
               type="button"
               onClick={() => {
-                if (currentSection === 'templates' && templateStudioMode !== 'manager') {
+                if (currentSection === 'modules' && moduleStudioMode === 'builder') {
+                  setModuleStudioMode('list');
+                } else if (currentSection === 'templates' && templateStudioMode !== 'manager') {
                   setTemplateStudioMode('manager');
                 } else {
                   selectSection(previousNormalSection || 'company_details');
@@ -1000,7 +1005,9 @@ export function SettingsView({
             >
               <ArrowLeft className="h-4 w-4" />
               <span>
-                {currentSection === 'templates' && templateStudioMode !== 'manager'
+                {currentSection === 'modules' && moduleStudioMode === 'builder'
+                  ? 'Back to Modules'
+                  : currentSection === 'templates' && templateStudioMode !== 'manager'
                   ? 'Back to Templates'
                   : 'Back to Settings'}
               </span>
@@ -1020,7 +1027,9 @@ export function SettingsView({
           <span className="text-xs text-muted-foreground hidden sm:inline">/</span>
           <span className="text-xs font-semibold text-foreground hidden sm:inline">
             {currentSection === 'modules'
-              ? 'Custom Modules & Studio'
+              ? moduleStudioMode === 'builder'
+                ? 'Custom Modules / Visual Builder'
+                : 'Custom Modules & Studio'
               : currentSection === 'templates'
               ? templateStudioMode === 'designer'
                 ? 'Templates Studio / Visual Editor'
@@ -1137,9 +1146,22 @@ export function SettingsView({
         {/* CONTENT PANEL: Fullscreen if isFullScreenSection, else Right Content Panel with Fixed Header */}
         {currentSection === 'modules' ? (
           <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
-            {activeCompany && token && (
-              <ModuleBuilderView token={token} companyId={activeCompany.id} />
-            )}
+            <div
+              className={`flex-1 min-w-0 overflow-y-auto bg-background ${
+                moduleStudioMode === 'list'
+                  ? 'p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full'
+                  : 'w-full h-full'
+              }`}
+            >
+              {activeCompany && token && (
+                <ModuleBuilderView
+                  token={token}
+                  companyId={activeCompany.id}
+                  mode={moduleStudioMode}
+                  onModeChange={setModuleStudioMode}
+                />
+              )}
+            </div>
           </div>
         ) : currentSection === 'templates' ? (
           <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">

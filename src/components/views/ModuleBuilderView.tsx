@@ -60,6 +60,8 @@ import {
   SlidersHorizontal,
   Bookmark,
   Share2,
+  Pencil,
+  AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -152,6 +154,8 @@ interface ModuleBuilderViewProps {
   token: string;
   companyId: string;
   permissions?: string[];
+  mode?: 'list' | 'builder';
+  onModeChange?: (mode: 'list' | 'builder') => void;
 }
 
 // 23 curated field types grouped by functional domain
@@ -203,10 +207,31 @@ const PALETTE_CATEGORIES = [
 
 const ALL_PALETTE_FIELDS = PALETTE_CATEGORIES.flatMap((c) => c.items);
 
-export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) {
+export function ModuleBuilderView({
+  token,
+  companyId,
+  mode,
+  onModeChange,
+}: ModuleBuilderViewProps) {
   // Modules directory & active studio state
   const [modules, setModules] = useState<CustomModule[]>([]);
   const [selectedModule, setSelectedModule] = useState<CustomModule | null>(null);
+
+  // Deletion inline pop confirmation state
+  const [moduleToDelete, setModuleToDelete] = useState<CustomModule | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Sync mode with parent SettingsView
+  useEffect(() => {
+    if (mode === 'list' && selectedModule !== null) {
+      setSelectedModule(null);
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    onModeChange?.(selectedModule ? 'builder' : 'list');
+  }, [selectedModule, onModeChange]);
   const [viewMode, setViewMode] = useState<ModuleViewMode>('create');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -619,6 +644,31 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
     }
   };
 
+  const handleDeleteModule = async () => {
+    if (!moduleToDelete) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/v1/custom-modules/${moduleToDelete.id || moduleToDelete.api_name}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || 'Failed to delete module.');
+      }
+      notifySuccess(`Module '${moduleToDelete.label_plural}' deleted successfully.`);
+      setModuleToDelete(null);
+      loadModules();
+    } catch (err: any) {
+      const msg = err.message || 'Failed to delete module.';
+      setDeleteError(msg);
+      notifyError(msg);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   // -------------------------------------------------------------
   // VIEW 1: MODULES DIRECTORY & STARTER BLUEPRINTS
   // -------------------------------------------------------------
@@ -661,82 +711,6 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
               <Plus className="h-3.5 w-3.5" />
               <span>New Custom Module</span>
             </button>
-          </div>
-        </div>
-
-        {/* Blueprint Starter Cards */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-foreground uppercase tracking-wider">
-              Ready-to-Use Business Blueprints
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              Instant one-click schemas configured for commercial operations
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              {
-                title: 'Vendor Contracts',
-                desc: 'SLAs, validity periods, legal clauses, payment milestones, and auto-renewals.',
-                badge: 'Procurement',
-                fields: 8,
-                action: () => handleOpenStudio(defaultDirectoryModules[0]),
-              },
-              {
-                title: 'Delivery Challans',
-                desc: 'Dispatch notes, vehicle numbers, logistics carrier tracking, and line items.',
-                badge: 'Logistics',
-                fields: 10,
-                action: () => handleOpenStudio(defaultDirectoryModules[1]),
-              },
-              {
-                title: 'Asset Register',
-                desc: 'Equipment serial numbers, warranty terms, depreciated values, and custodian user.',
-                badge: 'Operations',
-                fields: 9,
-                action: () => {
-                  const assetMod: CustomModule = {
-                    id: 'mod-asset-register',
-                    api_name: 'asset_register',
-                    label_singular: 'Asset Record',
-                    label_plural: 'Asset Registers',
-                    description: 'Hardware equipment, warranty tracking, and serial registry.',
-                    icon: 'FolderKanban',
-                    status: 'ACTIVE',
-                    version: 1,
-                    shared_to: 'All Profiles',
-                    last_modified: 'Just now',
-                    field_count: 9,
-                  };
-                  handleOpenStudio(assetMod);
-                },
-              },
-            ].map((bp, idx) => (
-              <div
-                key={idx}
-                onClick={bp.action}
-                className="bg-card hover:bg-muted/30 border border-border rounded-xl p-4 shadow-2xs hover:shadow-xs transition-all cursor-pointer group flex flex-col justify-between space-y-3"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Badge tone="neutral" size="sm">{bp.badge}</Badge>
-                    <span className="text-[11px] font-medium text-muted-foreground">{bp.fields} fields</span>
-                  </div>
-                  <h3 className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
-                    {bp.title}
-                  </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {bp.desc}
-                  </p>
-                </div>
-                <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs font-semibold text-primary">
-                  <span>Open in Studio</span>
-                  <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </div>
-            ))}
           </div>
         </div>
 
@@ -867,17 +841,32 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                       </button>
                     </td>
 
-                    {/* Controls */}
-                    <td className="py-4 px-6 text-right">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenStudio(mod);
-                        }}
-                        className="px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10 rounded-md border border-primary/20 transition-colors"
-                      >
-                        Open Studio
-                      </button>
+                    {/* Controls: Edit / Customize + Delete */}
+                    <td className="py-4 px-6 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenStudio(mod)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10 rounded-lg border border-primary/30 transition-colors cursor-pointer"
+                          title="Edit & customize schema, fields and views"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Edit / Customize</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteError(null);
+                            setModuleToDelete(mod);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-destructive hover:bg-destructive/10 rounded-lg border border-destructive/20 transition-colors cursor-pointer"
+                          title="Delete custom module"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Delete</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -885,6 +874,82 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
             </table>
           </div>
         </div>
+
+        {/* INLINE CONFIRMATION MODAL: DELETE MODULE */}
+        {moduleToDelete && (
+          <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+            <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
+              <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-destructive/10 text-destructive flex items-center justify-center shrink-0">
+                    <Trash2 className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm text-foreground">
+                      Delete Module &ldquo;{moduleToDelete.label_plural}&rdquo;?
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground font-mono">
+                      API slug: {moduleToDelete.api_name}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModuleToDelete(null)}
+                  className="text-muted-foreground hover:text-foreground p-1 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Are you sure you want to permanently delete{' '}
+                  <strong className="text-foreground">{moduleToDelete.label_plural}</strong>? This
+                  will remove all associated custom fields, page layout designs, and schema
+                  definitions.
+                </p>
+
+                <div className="p-3 bg-destructive/5 border border-destructive/20 rounded-xl text-xs text-destructive flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    This action is permanent and cannot be undone. Modules with active commercial
+                    records cannot be deleted.
+                  </span>
+                </div>
+
+                {deleteError && (
+                  <div className="p-2.5 bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-800 rounded-lg text-xs text-rose-900 dark:text-rose-200">
+                    {deleteError}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setModuleToDelete(null)}
+                  disabled={isDeleting}
+                  className="cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleDeleteModule}
+                  disabled={isDeleting}
+                  className="bg-destructive hover:bg-destructive/90 text-destructive-foreground font-semibold cursor-pointer shadow-xs gap-1.5"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{isDeleting ? 'Deleting...' : 'Delete Module'}</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
