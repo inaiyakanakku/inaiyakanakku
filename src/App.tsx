@@ -2225,8 +2225,10 @@ export default function App() {
         {/* Workspace Body */}
         <main
           className={cn(
-            "flex-1 overflow-y-auto bg-background text-foreground",
-            currentTab === 'settings' ? "p-3 md:p-4" : "p-4 md:p-6"
+            "flex-1 bg-background text-foreground",
+            currentTab === 'settings'
+              ? "overflow-hidden p-0 flex flex-col min-h-0"
+              : "overflow-y-auto p-4 md:p-6"
           )}
         >
           <ErrorBoundary>

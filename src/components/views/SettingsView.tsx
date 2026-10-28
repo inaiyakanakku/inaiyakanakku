@@ -207,6 +207,8 @@ export function SettingsView({
     activeCompany?.legalName || gstProfile?.legal_name || 'AK MILLET SNACKS'
   );
 
+  const contentContainerRef = React.useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (activeTab && activeTab !== currentSection) {
       setCurrentSection(activeTab);
@@ -219,12 +221,9 @@ export function SettingsView({
     if (onTabChange) {
       onTabChange(id);
     }
-    // Scroll the main content viewport to top so the newly selected setting is 100% visible
-    const mainEl = document.querySelector('main');
-    if (mainEl) {
-      mainEl.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    // Scroll the content viewport to top so the newly selected setting is 100% visible
+    if (contentContainerRef.current) {
+      contentContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -428,117 +427,130 @@ export function SettingsView({
   }, [filteredGroups]);
 
   return (
-    <div className="w-full flex flex-col space-y-3 animate-in fade-in duration-150">
-      {/* 1. TOP BAR: Back to Home + Search settings option */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={onBackToHome}
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1 px-2 rounded-lg hover:bg-muted/60 w-fit"
-        >
-          <ChevronLeft className="h-4 w-4" />
-          <span>Back to Home</span>
-        </button>
+    <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden bg-background">
+      {/* 1. TOP BAR: Back to Home + Breadcrumb + Search settings option */}
+      <header className="h-13 sm:h-14 px-4 sm:px-6 border-b border-border bg-card shrink-0 flex items-center justify-between gap-4 z-10">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBackToHome}
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1.5 px-2.5 -ml-2 rounded-lg hover:bg-muted"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <span>Back to Home</span>
+          </button>
+          <div className="h-4 w-px bg-border hidden sm:block" />
+          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider hidden sm:inline">Settings</span>
+        </div>
 
         {/* Search settings input */}
-        <div className="relative w-full sm:w-72">
+        <div className="relative w-full max-w-xs sm:w-72">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search settings (e.g. tax, logo, theme)..."
-            className="w-full h-8 pl-8 pr-7 text-xs rounded-xl bg-card border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all shadow-2xs"
+            className="w-full h-8.5 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
               title="Clear search"
             >
               <X className="h-3 w-3" />
             </button>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* 2. MAIN TWO-COLUMN CONTAINER: Independently scrollable left settings panel & top-loading content */}
-      <div className="flex flex-col lg:flex-row items-start gap-4 lg:gap-5 w-full">
-        {/* LEFT NAVIGATION PANEL (Scrollable, Sticky & Always in Visible Area) */}
+      {/* 2. MAIN TWO-COLUMN SPLIT CONTAINER: Fixed full height, separate scroll containers for left & right */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden w-full">
+        {/* LEFT NAVIGATION PANEL: Reaches all the way to bottom edge, fixed width, independent scroll */}
         <nav
-          aria-label="Settings categories"
-          className="w-full lg:w-60 xl:w-64 shrink-0 bg-card rounded-2xl border border-border/70 p-3 shadow-xs space-y-3 lg:sticky lg:top-2 max-h-[calc(100vh-100px)] overflow-y-auto select-none"
+          aria-label="Settings navigation"
+          className="w-full lg:w-64 xl:w-72 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden"
         >
-          {filteredGroups.length === 0 ? (
-            <div className="p-4 text-center space-y-2">
-              <p className="text-xs text-muted-foreground">No settings match "{searchQuery}"</p>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSearchQuery('')}
-                className="text-xs h-7 cursor-pointer"
-              >
-                Clear Search
-              </Button>
-            </div>
-          ) : (
-            filteredGroups.map((group) => (
-              <div key={group.group} className="space-y-1">
-                <h5 className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-2 py-0.5">
-                  {group.group}
-                </h5>
-                <div className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = currentSection === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => selectSection(item.id)}
-                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-left ${
-                          isActive
-                            ? 'bg-muted/80 text-foreground font-semibold shadow-2xs'
-                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/40'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Icon
-                            className={`h-4 w-4 shrink-0 ${
-                              isActive ? 'text-primary' : 'text-muted-foreground/70'
-                            }`}
-                          />
-                          <span className="truncate">{item.label}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+          <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 select-none">
+            {filteredGroups.length === 0 ? (
+              <div className="p-4 text-center space-y-2">
+                <p className="text-xs text-muted-foreground">No settings match "{searchQuery}"</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSearchQuery('')}
+                  className="text-xs h-7 cursor-pointer"
+                >
+                  Clear Search
+                </Button>
               </div>
-            ))
-          )}
+            ) : (
+              filteredGroups.map((group) => (
+                <div key={group.group} className="space-y-1">
+                  <h5 className="text-[10.5px] font-bold text-muted-foreground/80 uppercase tracking-wider px-2.5 py-0.5">
+                    {group.group}
+                  </h5>
+                  <div className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = currentSection === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectSection(item.id)}
+                          className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer text-left ${
+                            isActive
+                              ? 'bg-primary/10 text-primary font-semibold'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon
+                              className={`h-4 w-4 shrink-0 ${
+                                isActive ? 'text-primary' : 'text-muted-foreground/70'
+                              }`}
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            )}
 
-          {searchQuery && filteredGroups.length > 0 && (
-            <div className="pt-1 text-[11px] text-muted-foreground text-center border-t border-border/40">
-              Found {totalMatches} setting{totalMatches === 1 ? '' : 's'}
-            </div>
-          )}
+            {searchQuery && filteredGroups.length > 0 && (
+              <div className="pt-2 text-[11px] text-muted-foreground text-center border-t border-border/40">
+                Found {totalMatches} setting{totalMatches === 1 ? '' : 's'}
+              </div>
+            )}
+          </div>
         </nav>
 
-        {/* RIGHT CONTENT PANEL: Always displays at top when a setting is clicked */}
-        <main className="flex-1 min-w-0 w-full space-y-6">
-          {/* TAB 1: COMPANY DETAILS */}
-          {currentSection === 'company_details' && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                  Company Details
-                </h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Manage your brand identity, business registration, GST compliance, and billing address.
-                </p>
-              </div>
+        {/* RIGHT CONTENT PANEL: Fixed full height, independent scroll container */}
+        <div
+          ref={contentContainerRef}
+          className="flex-1 min-w-0 h-full overflow-y-auto bg-muted/20"
+        >
+          <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
+            {/* TAB 1: COMPANY DETAILS */}
+            {currentSection === 'company_details' && (
+              <div className="space-y-6 animate-in fade-in duration-100">
+                <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                      <Building2 className="h-6 w-6 text-primary" />
+                      Company Details
+                    </h1>
+                    <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                      Manage your brand identity, business registration, GST compliance, and billing address.
+                    </p>
+                  </div>
+                </div>
 
               <form onSubmit={handleSaveAllCompanyDetails} className="space-y-6">
                 {/* 1. BUSINESS SECTION */}
@@ -916,13 +928,16 @@ export function SettingsView({
           {/* TAB 2: COMPANY LOGO & BRANDING STUDIO */}
           {currentSection === 'logo' && activeCompany && token && (
             <div className="space-y-6 animate-in fade-in duration-100">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">
-                  Company Logo &amp; Branding Studio
-                </h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Upload, crop, adjust contrast, and preview your company logo across bills, thermal prints, and receipts.
-                </p>
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                    <ImageIcon className="h-6 w-6 text-primary" />
+                    Company Logo &amp; Branding Studio
+                  </h1>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                    Upload, crop, adjust contrast, and preview your company logo across bills, thermal prints, and receipts.
+                  </p>
+                </div>
               </div>
 
               <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
@@ -947,11 +962,16 @@ export function SettingsView({
           {/* TAB 3: USER PROFILE */}
           {currentSection === 'user_profile' && (
             <div className="space-y-6 animate-in fade-in duration-100">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">User Profile</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Manage your personal account credentials, display name, and password.
-                </p>
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                    <User className="h-6 w-6 text-primary" />
+                    User Profile
+                  </h1>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                    Manage your personal account credentials, display name, and password.
+                  </p>
+                </div>
               </div>
 
               <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
@@ -993,11 +1013,16 @@ export function SettingsView({
           {/* TAB 4: PREFERENCES */}
           {currentSection === 'preferences' && (
             <div className="space-y-6 animate-in fade-in duration-100">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Preferences</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Configure default cashier customer pre-selection and billing behavior.
-                </p>
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                    <Sliders className="h-6 w-6 text-primary" />
+                    Preferences
+                  </h1>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                    Configure default cashier customer pre-selection and billing behavior.
+                  </p>
+                </div>
               </div>
 
               <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
@@ -1083,11 +1108,16 @@ export function SettingsView({
           {/* TAB 5: DOCUMENT SEQUENCES */}
           {currentSection === 'sequences' && (
             <div className="space-y-6 animate-in fade-in duration-100">
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-foreground">Document Sequences</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Configure prefixes, padding widths, and atomic numbering locks for invoices, quotations, and orders.
-                </p>
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                    <Hash className="h-6 w-6 text-primary" />
+                    Document Sequences
+                  </h1>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                    Configure prefixes, padding widths, and atomic numbering locks for invoices, quotations, and orders.
+                  </p>
+                </div>
               </div>
 
               <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
@@ -1164,12 +1194,13 @@ export function SettingsView({
           {/* TAB 7: ALL USERS & ROLES */}
           {currentSection === 'users' && activeCompany && token && (
             <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="flex items-center justify-between">
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                    <Users className="h-6 w-6 text-primary" />
                     All Users &amp; Roles
                   </h1>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
                     Team memberships, role assignments, and access control for {activeCompany.displayName}.
                   </p>
                 </div>
@@ -1568,10 +1599,13 @@ export function SettingsView({
           {/* TAB 10: SYSTEM HEALTH */}
           {currentSection === 'health' && (
             <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="flex items-center justify-between">
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground">API &amp; System Health</h1>
-                  <p className="text-xs text-muted-foreground mt-1">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                    <Activity className="h-6 w-6 text-primary" />
+                    API &amp; System Health
+                  </h1>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
                     Live system probes and database telemetry.
                   </p>
                 </div>
@@ -1617,10 +1651,13 @@ export function SettingsView({
           {/* TAB 11: AUDIT TRAIL */}
           {currentSection === 'audit' && (
             <div className="space-y-6 animate-in fade-in duration-100">
-              <div className="flex items-center justify-between">
+              <div className="rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-xs flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-foreground">Security Audit Trail</h1>
-                  <p className="text-xs text-muted-foreground mt-1">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                    <ShieldCheck className="h-6 w-6 text-primary" />
+                    Security Audit Trail
+                  </h1>
+                  <p className="text-xs sm:text-sm text-muted-foreground mt-1">
                     Immutable event log persisted in PostgreSQL for {activeCompany?.displayName}.
                   </p>
                 </div>
@@ -1676,8 +1713,9 @@ export function SettingsView({
               </div>
             </div>
           )}
-        </main>
+        </div>
       </div>
     </div>
-  );
+  </div>
+);
 }
