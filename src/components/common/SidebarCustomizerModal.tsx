@@ -223,7 +223,9 @@ export function SidebarCustomizerModal({
               <Eye className="h-3.5 w-3.5 text-primary" /> Module Hover Highlight
             </label>
             <span className="text-[11px] text-muted-foreground font-mono">
-              {sidebarHoverStyle === 'theme'
+              {sidebarHoverStyle === 'gradient-curved-bar'
+                ? 'Theme Gradient Bar with Curved edge bar'
+                : sidebarHoverStyle === 'theme'
                 ? 'Theme Matched (Default)'
                 : sidebarHoverStyle === 'subtle'
                 ? 'Subtle Neutral'

@@ -85,6 +85,7 @@ function cn(...inputs: ClassValue[]) {
    ========================================================================== */
 
 export type SidebarActiveStyle =
+  | 'gradient-curved-bar'
   | 'soft-pill'
   | 'solid-pill'
   | 'border-bar'
@@ -94,7 +95,7 @@ export type SidebarActiveStyle =
   | 'elevated-card'
   | 'outline'
   | 'capsule-full';
-export type SidebarHoverStyle = 'theme' | 'subtle' | 'bordered' | 'glow' | 'custom';
+export type SidebarHoverStyle = 'gradient-curved-bar' | 'theme' | 'subtle' | 'bordered' | 'glow' | 'custom';
 export type SidebarIconStyle = 'themed' | 'semantic' | 'monochrome';
 export type SidebarHeaderStyle = 'line' | 'badge' | 'card' | 'subtle';
 
@@ -105,6 +106,7 @@ export interface SidebarHoverOption {
 }
 
 export const SIDEBAR_HOVER_STYLE_OPTIONS: SidebarHoverOption[] = [
+  { id: 'gradient-curved-bar', name: 'Theme Gradient Bar with Curved edge bar', sub: 'Curved edge accent bar with horizontal theme gradient wash' },
   { id: 'theme', name: 'Theme Matched (Default)', sub: 'Matches active theme primary color' },
   { id: 'subtle', name: 'Subtle Neutral', sub: 'Clean slate/gray wash' },
   { id: 'bordered', name: 'Left Accent Line', sub: 'Themed left strip on hover' },
@@ -120,6 +122,12 @@ export interface SidebarActiveOption {
 }
 
 export const SIDEBAR_ACTIVE_STYLE_OPTIONS: SidebarActiveOption[] = [
+  {
+    id: 'gradient-curved-bar',
+    name: 'Theme Gradient Bar with Curved edge bar',
+    preview: "relative pl-3.5 before:content-[''] before:absolute before:left-0.5 before:top-1 before:bottom-1 before:w-1.5 before:rounded-full before:bg-primary bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold",
+    sub: 'Curved edge bar with theme gradient',
+  },
   {
     id: 'gradient-glow',
     name: 'Theme Gradient Bar (Default)',
@@ -415,7 +423,9 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
   const iconStyle = itemIconStyle || context.iconStyle || 'themed';
 
   const activeClasses =
-    activeStyle === 'solid-pill'
+    activeStyle === 'gradient-curved-bar'
+      ? "relative pl-3.5 pr-2.5 aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/22 aria-[current=page]:via-primary/10 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:!text-primary aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-0.5 aria-[current=page]:before:top-1 aria-[current=page]:before:bottom-1 aria-[current=page]:before:w-1.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary"
+      : activeStyle === 'solid-pill'
       ? "aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:font-semibold aria-[current=page]:shadow-xs aria-[current=page]:[&_svg]:!text-primary-foreground"
       : activeStyle === 'border-bar'
       ? "border-l-[3.5px] border-transparent aria-[current=page]:border-primary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary aria-[current=page]:font-semibold"
@@ -432,7 +442,9 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
       : "relative pl-3.5 pr-2.5 aria-[current=page]:bg-gradient-to-r aria-[current=page]:from-primary/18 aria-[current=page]:via-primary/8 aria-[current=page]:to-transparent aria-[current=page]:text-primary aria-[current=page]:font-semibold aria-[current=page]:[&_svg]:!text-primary aria-[current=page]:before:content-[''] aria-[current=page]:before:absolute aria-[current=page]:before:left-1 aria-[current=page]:before:top-1.5 aria-[current=page]:before:bottom-1.5 aria-[current=page]:before:w-1.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-primary";
 
   const hoverClasses =
-    hoverStyle === 'subtle'
+    hoverStyle === 'gradient-curved-bar'
+      ? "hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary hover:before:content-[''] hover:before:absolute hover:before:left-0.5 hover:before:top-1 hover:before:bottom-1 hover:before:w-1.5 hover:before:rounded-full hover:before:bg-primary"
+      : hoverStyle === 'subtle'
       ? "hover:bg-slate-500/10 hover:text-foreground hover:[&_svg]:text-foreground"
       : hoverStyle === 'bordered'
       ? "border-l-[3.5px] border-transparent hover:border-primary hover:bg-[var(--sidebar-hover)] hover:text-foreground hover:[&_svg]:text-primary"

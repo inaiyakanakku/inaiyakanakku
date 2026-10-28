@@ -112,6 +112,8 @@ export interface SettingsViewProps {
   setSidebarStyle?: (style: any) => void;
   sidebarActiveStyle?: any;
   setSidebarActiveStyle?: (style: any) => void;
+  sidebarHoverStyle?: any;
+  setSidebarHoverStyle?: (style: any) => void;
   sidebarIconStyle?: any;
   setSidebarIconStyle?: (style: any) => void;
   sidebarWidthPreset?: any;
@@ -186,6 +188,8 @@ export function SettingsView({
   setSidebarStyle,
   sidebarActiveStyle = 'gradient-glow',
   setSidebarActiveStyle,
+  sidebarHoverStyle = 'gradient-curved-bar',
+  setSidebarHoverStyle,
   sidebarIconStyle = 'themed',
   setSidebarIconStyle,
   sidebarWidthPreset = 'balanced',
@@ -519,6 +523,7 @@ export function SettingsView({
     cancelButtonTheme,
     sidebarStyle,
     sidebarActiveStyle,
+    sidebarHoverStyle,
     sidebarIconStyle,
     sidebarWidthPreset,
     sidebarShowGroupLabels,
@@ -533,6 +538,7 @@ export function SettingsView({
     cancelButtonTheme,
     sidebarStyle,
     sidebarActiveStyle,
+    sidebarHoverStyle,
     sidebarIconStyle,
     sidebarWidthPreset,
     sidebarShowGroupLabels,
@@ -1185,8 +1191,8 @@ export function SettingsView({
                             onClick={() => selectSection(item.id)}
                             className={`w-full group/nav relative flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer text-left ${
                               isActive
-                                ? 'pl-3.5 bg-gradient-to-r from-primary/18 via-primary/8 to-transparent text-primary font-semibold before:content-[\'\'] before:absolute before:left-1 before:top-1.5 before:bottom-1.5 before:w-1.5 before:rounded-full before:bg-primary'
-                                : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/12 hover:via-primary/5 hover:to-transparent hover:before:content-[\'\'] hover:before:absolute hover:before:left-1 hover:before:top-2 hover:before:bottom-2 hover:before:w-1 hover:before:rounded-full hover:before:bg-primary/70'
+                                ? 'pl-3.5 bg-gradient-to-r from-primary/22 via-primary/10 to-transparent text-primary font-semibold before:content-[\'\'] before:absolute before:left-0.5 before:top-1 before:bottom-1 before:w-1.5 before:rounded-full before:bg-primary'
+                                : 'text-muted-foreground hover:text-primary hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:before:content-[\'\'] hover:before:absolute hover:before:left-0.5 hover:before:top-1 hover:before:bottom-1 hover:before:w-1.5 hover:before:rounded-full hover:before:bg-primary'
                             }`}
                           >
                             <div className="flex items-center gap-2 min-w-0">
@@ -2608,13 +2614,14 @@ export function SettingsView({
                   </div>
                 </div>
 
-                {/* Active Navigation Pill & Icon Controls */}
+                {/* Active Navigation Pill & Hover Highlight Controls */}
                 <div className="grid sm:grid-cols-2 gap-4 pt-1">
                   {/* Active Item Pill Style */}
                   <div className="space-y-2">
-                    <label className="text-xs font-semibold text-foreground block">Active Navigation Item Style</label>
+                    <label className="text-xs font-semibold text-foreground block">Active Module Highlight Style</label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
+                        { id: 'gradient-curved-bar', name: 'Theme Gradient Bar with Curved edge bar' },
                         { id: 'gradient-glow', name: 'Theme Gradient Bar (Default)' },
                         { id: 'soft-pill', name: 'Soft Rounded Pill' },
                         { id: 'outline', name: 'Subtle Bordered' },
@@ -2634,6 +2641,37 @@ export function SettingsView({
                             }`}
                           >
                             <span className="text-xs font-medium text-foreground">{aStyle.name}</span>
+                            {isSelected && <Check className="h-3 w-3 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Left Panel & Settings Hover Style */}
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-foreground block">Module &amp; Settings Hover Style</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { id: 'gradient-curved-bar', name: 'Theme Gradient Bar with Curved edge bar' },
+                        { id: 'theme', name: 'Theme Matched (Default)' },
+                        { id: 'subtle', name: 'Subtle Neutral' },
+                        { id: 'bordered', name: 'Left Accent Line' },
+                        { id: 'glow', name: 'Soft Glow' },
+                      ].map((hStyle) => {
+                        const isSelected = sidebarHoverStyle === hStyle.id;
+                        return (
+                          <button
+                            key={hStyle.id}
+                            type="button"
+                            onClick={() => setSidebarHoverStyle && setSidebarHoverStyle(hStyle.id)}
+                            className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
+                              isSelected
+                                ? 'border-primary ring-1 ring-primary bg-primary/5'
+                                : 'border-border/70 hover:border-border hover:bg-muted/30'
+                            }`}
+                          >
+                            <span className="text-xs font-medium text-foreground">{hStyle.name}</span>
                             {isSelected && <Check className="h-3 w-3 text-primary" />}
                           </button>
                         );

@@ -704,7 +704,9 @@ export default function App() {
 
     // Sidebar Hover Highlight customization (Matches active theme primary color by default)
     let hoverCalc = `color-mix(in srgb, var(--primary) 10%, transparent)`;
-    if (sidebarHoverStyle === 'subtle') {
+    if (sidebarHoverStyle === 'gradient-curved-bar') {
+      hoverCalc = `color-mix(in srgb, var(--primary) 18%, transparent)`;
+    } else if (sidebarHoverStyle === 'subtle') {
       hoverCalc = theme === 'dark' ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.05)';
     } else if (sidebarHoverStyle === 'bordered') {
       hoverCalc = `color-mix(in srgb, var(--primary) 8%, transparent)`;
@@ -748,7 +750,7 @@ export default function App() {
     localStorage.setItem('app-save-btn-custom', saveButtonCustom);
     localStorage.setItem('app-cancel-btn-theme', cancelButtonTheme);
     localStorage.setItem('app-cancel-btn-custom', cancelButtonCustom);
-  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle]);
+  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarHoverStyle, sidebarHoverColor, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle]);
   // SPA Browser History & Navigation
   const navigateToTab = useCallback(
     (tab: AppTab, subTab?: SettingsSubTab, options?: { replace?: boolean }) => {
@@ -2473,6 +2475,8 @@ export default function App() {
                 setSidebarStyle={setSidebarStyle}
                 sidebarActiveStyle={sidebarActiveStyle}
                 setSidebarActiveStyle={setSidebarActiveStyle}
+                sidebarHoverStyle={sidebarHoverStyle}
+                setSidebarHoverStyle={setSidebarHoverStyle}
                 sidebarIconStyle={sidebarIconStyle}
                 setSidebarIconStyle={setSidebarIconStyle}
                 sidebarWidthPreset={sidebarWidthPreset}

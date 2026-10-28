@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { MODULE_THEMES, getModuleTheme } from '../src/lib/moduleTheme';
+import {
+  SIDEBAR_ACTIVE_STYLE_OPTIONS,
+  SIDEBAR_HOVER_STYLE_OPTIONS,
+} from '../src/components/ui/sidebar';
 
 describe('Module Theme Uniformity Registry', () => {
   it('defines consistent theme tokens for all primary modules', () => {
@@ -77,5 +81,21 @@ describe('Module Theme Uniformity Registry', () => {
   it('falls back gracefully to overview for unknown modules', () => {
     const fallback = getModuleTheme('nonexistent_module_xyz');
     expect(fallback.id).toBe('overview');
+  });
+
+  it('provides "Theme Gradient Bar with Curved edge bar" in active highlight and hover styles', () => {
+    const activeCurved = SIDEBAR_ACTIVE_STYLE_OPTIONS.find(
+      (opt) => opt.id === 'gradient-curved-bar'
+    );
+    expect(activeCurved).toBeDefined();
+    expect(activeCurved?.name).toBe('Theme Gradient Bar with Curved edge bar');
+    expect(activeCurved?.preview).toContain('before:rounded-full');
+    expect(activeCurved?.preview).toContain('bg-gradient-to-r');
+
+    const hoverCurved = SIDEBAR_HOVER_STYLE_OPTIONS.find(
+      (opt) => opt.id === 'gradient-curved-bar'
+    );
+    expect(hoverCurved).toBeDefined();
+    expect(hoverCurved?.name).toBe('Theme Gradient Bar with Curved edge bar');
   });
 });
