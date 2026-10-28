@@ -226,7 +226,7 @@ export function LandingAndAuthView({
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-20">
         
         {/* HERO SECTION */}
-        <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-start">
           
           {/* Left Column: Heading, Value Proposition, Feature Highlights & Live Invoice Showcase */}
           <div className="lg:col-span-7 xl:col-span-7 space-y-6">
@@ -425,8 +425,8 @@ export function LandingAndAuthView({
           </div>
 
           {/* Right Column: Spacious, Professional Sign In / Sign Up Card */}
-          <div className="lg:col-span-5 xl:col-span-5 relative flex justify-center lg:justify-end">
-            <div className="bg-white dark:bg-card border border-slate-200/90 dark:border-border rounded-3xl shadow-2xl p-7 sm:p-9 max-w-[500px] w-full transition-all space-y-6">
+          <div className="lg:col-span-5 xl:col-span-5 relative flex justify-center lg:justify-end self-start">
+            <div className="bg-white dark:bg-card border border-slate-200/90 dark:border-border rounded-3xl shadow-2xl p-7 sm:p-9 max-w-[500px] w-full space-y-6">
               
               {/* Roomy Mode Switcher */}
               <div className="flex items-center p-1.5 bg-slate-100 dark:bg-muted/80 rounded-xl">
@@ -434,7 +434,7 @@ export function LandingAndAuthView({
                   type="button"
                   onClick={() => setAuthMode('login')}
                   className={cn(
-                    "flex-1 py-3 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
+                    "flex-1 py-3 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2",
                     authMode === 'login'
                       ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 shadow-xs"
                       : "text-slate-600 dark:text-muted-foreground hover:text-foreground"
@@ -447,7 +447,7 @@ export function LandingAndAuthView({
                   type="button"
                   onClick={() => setAuthMode('register')}
                   className={cn(
-                    "flex-1 py-3 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-2",
+                    "flex-1 py-3 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2",
                     authMode === 'register'
                       ? "bg-white dark:bg-card text-blue-600 dark:text-blue-400 shadow-xs"
                       : "text-slate-600 dark:text-muted-foreground hover:text-foreground"
