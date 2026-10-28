@@ -454,7 +454,7 @@ export function SettingsView({
           id: 'modules',
           label: 'Custom Modules & Studio',
           icon: Boxes,
-          keywords: 'custom modules studio builder fields layouts schema create detail quick view canvas zia workqueue home',
+          keywords: 'custom modules studio builder fields layouts schema create detail quick view canvas fields designer',
         },
         {
           id: 'templates',
