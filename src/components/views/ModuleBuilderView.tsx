@@ -1064,7 +1064,7 @@ export function ModuleBuilderView({
       {/* Main Studio Body: Left Field Palette + Center Canvas */}
       <div className="flex flex-1 overflow-hidden bg-background">
         {/* Left Palette: Layro Pro Field Types & Tools */}
-        <aside className="w-72 bg-card text-foreground border-r border-border flex flex-col shrink-0 overflow-y-auto select-none p-3.5 space-y-4">
+        <aside className="w-64 bg-card text-foreground border-r border-border flex flex-col shrink-0 overflow-y-auto select-none p-3 space-y-3">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
@@ -1089,7 +1089,7 @@ export function ModuleBuilderView({
           </div>
 
           {/* Categorized Field Types Grid */}
-          <div className="space-y-3.5 overflow-y-auto pr-1">
+          <div className="space-y-3 overflow-y-auto pr-1">
             {PALETTE_CATEGORIES.map((cat, cIdx) => {
               const visibleItems = cat.items.filter((item) =>
                 paletteSearch.trim() === ''
@@ -1102,7 +1102,7 @@ export function ModuleBuilderView({
 
               return (
                 <div key={cIdx} className="space-y-1.5">
-                  <span className="text-[10.5px] font-bold text-muted-foreground/80 uppercase tracking-wider block px-1">
+                  <span className="text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider block px-0.5">
                     {cat.name}
                   </span>
 
@@ -1113,12 +1113,12 @@ export function ModuleBuilderView({
                         <button
                           key={field.type}
                           onClick={() => handleAddFieldFromPalette(field)}
-                          className="flex items-center gap-2 p-2 rounded-lg bg-background hover:bg-muted/70 hover:border-primary/40 border border-border/80 text-left text-xs font-medium text-foreground transition-all cursor-pointer group shadow-2xs hover:shadow-xs"
+                          className="flex items-center gap-1.5 p-1.5 rounded-lg bg-background hover:bg-muted/70 hover:border-primary/40 border border-border/80 text-left text-xs font-medium text-foreground transition-all cursor-pointer group shadow-2xs hover:shadow-xs"
                         >
-                          <div className="h-6 w-6 rounded-md bg-muted/60 flex items-center justify-center shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
-                            <IconComp className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
+                          <div className="h-5.5 w-5.5 rounded-md bg-muted/60 flex items-center justify-center shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                            <IconComp className="h-3 w-3 text-muted-foreground group-hover:text-primary" />
                           </div>
-                          <span className="truncate text-[11.5px]">{field.label}</span>
+                          <span className="truncate text-[11px]">{field.label}</span>
                         </button>
                       );
                     })}
@@ -1129,10 +1129,10 @@ export function ModuleBuilderView({
           </div>
 
           {/* Studio Canvas Action Blocks */}
-          <div className="space-y-2 pt-3 border-t border-border">
+          <div className="space-y-1.5 pt-2.5 border-t border-border">
             <button
               onClick={handleAddSubform}
-              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-background hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer shadow-2xs"
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-background hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer shadow-2xs"
             >
               <TableIcon className="h-3.5 w-3.5 text-primary" />
               <span>+ Add Subform Line Items</span>
@@ -1140,7 +1140,7 @@ export function ModuleBuilderView({
 
             <button
               onClick={handleAddNewSection}
-              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-background hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer shadow-2xs"
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-background hover:bg-muted border border-border text-xs font-semibold text-foreground transition-colors cursor-pointer shadow-2xs"
             >
               <PlusSquare className="h-3.5 w-3.5 text-primary" />
               <span>+ Add Section Block</span>
@@ -1148,8 +1148,8 @@ export function ModuleBuilderView({
           </div>
 
           {/* Quota Progress Meter */}
-          <div className="mt-auto pt-3 border-t border-border space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+          <div className="mt-auto pt-2.5 border-t border-border space-y-1">
+            <div className="flex items-center justify-between text-[10.5px] font-medium text-muted-foreground">
               <span>Field Limit</span>
               <span className="font-semibold text-foreground">{activeFields.length} / 512</span>
             </div>
@@ -1162,66 +1162,43 @@ export function ModuleBuilderView({
           </div>
         </aside>
 
-        {/* Center Canvas Area */}
-        <main className="flex-1 overflow-y-auto p-6 lg:p-8 flex justify-center bg-muted/20">
-          <div className="w-full max-w-4xl space-y-6">
+        {/* Center Canvas Area: Compact & High Density */}
+        <main className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5 flex justify-center bg-muted/20">
+          <div className="w-full max-w-5xl space-y-3">
             {/* VIEW MODE 1: CREATE FORM BUILDER */}
             {viewMode === 'create' && (
               <>
-                {/* Form Top Banner Card */}
-                <div className="bg-card border border-border rounded-xl p-5 shadow-xs flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-bold text-foreground">
-                      Create {activeTitle} Form
-                    </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Configure standard form fields, column spans, mandatory constraints, and subform tables.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleSaveModule(false)}
-                      disabled={saving || !isModuleDirty}
-                      className="btn-save px-4 py-1.5 text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      Save Layout
-                    </button>
-                  </div>
-                </div>
-
                 {/* Module Image Upload Slot Card */}
-                <div className="bg-card border border-border rounded-xl p-5 shadow-xs space-y-3">
+                <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-semibold text-foreground">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-xs font-bold text-foreground">
                         {activeTitle} Image & Avatar Slot
                       </h3>
-                      <p className="text-[11px] text-muted-foreground">
-                        Allow users to attach a profile cover or photo when creating records in this module.
-                      </p>
+                      <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                        — Attach a photo or cover when creating records
+                      </span>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => setHasImageUpload(!hasImageUpload)}
-                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                      className={`relative inline-flex h-4.5 w-8 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
                         hasImageUpload ? 'bg-emerald-500' : 'bg-muted-foreground/30'
                       }`}
                     >
                       <span
-                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                          hasImageUpload ? 'translate-x-4' : 'translate-x-0'
+                        className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                          hasImageUpload ? 'translate-x-3.5' : 'translate-x-0'
                         }`}
                       />
                     </button>
                   </div>
 
                   {hasImageUpload && (
-                    <div className="relative h-24 w-24 rounded-lg border-2 border-dashed border-border flex flex-col items-center justify-center text-muted-foreground bg-muted/30 group">
-                      <ImageIcon className="h-8 w-8 text-muted-foreground/60 group-hover:text-muted-foreground transition-colors" />
-                      <span className="text-[10px] text-muted-foreground mt-1">Upload Photo</span>
+                    <div className="relative h-16 w-16 rounded-md border border-dashed border-border flex flex-col items-center justify-center text-muted-foreground bg-muted/30 group">
+                      <ImageIcon className="h-5 w-5 text-muted-foreground/60 group-hover:text-muted-foreground transition-colors" />
+                      <span className="text-[9px] text-muted-foreground mt-0.5">Photo</span>
                     </div>
                   )}
                 </div>
@@ -1230,12 +1207,12 @@ export function ModuleBuilderView({
                 {activeSections.map((sec) => (
                   <div
                     key={sec.id}
-                    className="bg-card border border-border rounded-xl p-6 shadow-xs space-y-4"
+                    className="bg-card border border-border rounded-lg p-3 sm:p-3.5 shadow-2xs space-y-2.5"
                   >
-                    <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                      <div className="flex items-center gap-2">
-                        <SlidersHorizontal className="h-4 w-4 text-primary" />
-                        <h3 className="text-sm font-bold text-foreground">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <div className="flex items-center gap-1.5">
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+                        <h3 className="text-xs font-bold text-foreground">
                           {sec.title}
                         </h3>
                       </div>
@@ -1249,15 +1226,15 @@ export function ModuleBuilderView({
                             );
                           }
                         }}
-                        className="text-xs text-muted-foreground hover:text-foreground cursor-pointer flex items-center gap-1"
+                        className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer flex items-center gap-1"
                       >
-                        <Edit2 className="h-3.5 w-3.5" />
+                        <Edit2 className="h-3 w-3" />
                         <span>Rename Section</span>
                       </button>
                     </div>
 
                     {/* 2-Column Responsive Grid */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                       {activeFields.map((field) => {
                         const isMandatory = field.is_required;
                         const isFullWidth = field.colSpan === 2;
@@ -1265,17 +1242,17 @@ export function ModuleBuilderView({
                         return (
                           <div
                             key={field.id}
-                            className={`relative bg-card hover:bg-muted/30 border rounded-lg p-3 flex items-center justify-between transition-all group shadow-2xs ${
+                            className={`relative bg-card hover:bg-muted/40 border rounded-md px-2.5 py-1.5 sm:py-2 flex items-center justify-between transition-all group shadow-2xs ${
                               isFullWidth ? 'md:col-span-2' : ''
                             } ${
                               isMandatory
-                                ? 'border-border border-l-4 border-l-red-500'
+                                ? 'border-border border-l-[3px] border-l-red-500'
                                 : 'border-border'
                             }`}
                           >
                             {/* Drag Handle & Field Icon & Label */}
-                            <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                              <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-muted-foreground cursor-grab shrink-0" />
+                            <div className="flex items-center gap-2 flex-1 min-w-0">
+                              <GripVertical className="h-3.5 w-3.5 text-muted-foreground/30 group-hover:text-muted-foreground cursor-grab shrink-0" />
                               <div className="shrink-0">{renderFieldIcon(field.field_type)}</div>
 
                               {editingFieldId === field.id ? (
@@ -1286,7 +1263,7 @@ export function ModuleBuilderView({
                                   onBlur={() => handleSaveRename(field.id)}
                                   onKeyDown={(e) => e.key === 'Enter' && handleSaveRename(field.id)}
                                   autoFocus
-                                  className="text-xs font-medium text-foreground bg-muted px-2 py-1 rounded-sm border border-primary focus:outline-hidden"
+                                  className="text-xs font-medium text-foreground bg-muted px-2 py-0.5 rounded-sm border border-primary focus:outline-hidden"
                                 />
                               ) : (
                                 <div className="flex items-center gap-1.5 truncate">
@@ -1296,7 +1273,7 @@ export function ModuleBuilderView({
                                   {isMandatory && (
                                     <span className="text-red-500 text-xs font-bold leading-none">*</span>
                                   )}
-                                  <span className="text-[10px] font-mono text-muted-foreground/70 ml-1">
+                                  <span className="text-[10px] font-mono text-muted-foreground/70 ml-0.5">
                                     ({field.field_type.toLowerCase()})
                                   </span>
                                 </div>
@@ -1312,7 +1289,7 @@ export function ModuleBuilderView({
                                 }
                                 className="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
                               >
-                                <MoreHorizontal className="h-4 w-4" />
+                                <MoreHorizontal className="h-3.5 w-3.5" />
                               </button>
 
                               {/* Dropdown Menu */}
@@ -1363,12 +1340,12 @@ export function ModuleBuilderView({
                 {activeSubforms.map((subform) => (
                   <div
                     key={subform.id}
-                    className="bg-card border border-border rounded-xl p-6 shadow-xs space-y-3"
+                    className="bg-card border border-border rounded-lg p-3 sm:p-3.5 shadow-2xs space-y-2.5"
                   >
-                    <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                      <div className="flex items-center gap-2">
-                        <TableIcon className="h-4 w-4 text-primary" />
-                        <h3 className="text-sm font-bold text-foreground">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <div className="flex items-center gap-1.5">
+                        <TableIcon className="h-3.5 w-3.5 text-primary" />
+                        <h3 className="text-xs font-bold text-foreground">
                           {subform.title}
                         </h3>
                       </div>
@@ -1382,13 +1359,13 @@ export function ModuleBuilderView({
                       </button>
                     </div>
 
-                    <div className="border border-border rounded-lg overflow-hidden text-xs">
-                      <div className="bg-muted/40 grid grid-cols-4 font-semibold text-foreground p-2.5 border-b border-border">
+                    <div className="border border-border rounded-md overflow-hidden text-xs">
+                      <div className="bg-muted/40 grid grid-cols-4 font-semibold text-foreground p-2 border-b border-border">
                         {subform.fields.map((f) => (
                           <div key={f.key}>{f.label}</div>
                         ))}
                       </div>
-                      <div className="p-3 text-muted-foreground text-center italic">
+                      <div className="p-2 text-muted-foreground text-center italic text-xs">
                         Subform rows dynamically entered by users during record creation.
                       </div>
                     </div>
@@ -1399,20 +1376,20 @@ export function ModuleBuilderView({
 
             {/* VIEW MODE 2: QUICK CREATE DRAWER */}
             {viewMode === 'quick-create' && (
-              <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
-                <div className="border-b border-border pb-4 flex items-center justify-between">
+              <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
+                <div className="border-b border-border pb-3 flex items-center justify-between">
                   <div>
-                    <h2 className="text-base font-bold text-foreground">
+                    <h2 className="text-sm font-bold text-foreground">
                       Quick Create Slide-Over Drawer
                     </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
                       High-density compact form preview triggered from table list views and global search.
                     </p>
                   </div>
                   <Badge tone="neutral" size="sm">Drawer Preview</Badge>
                 </div>
 
-                <div className="max-w-md mx-auto bg-muted/20 border border-border rounded-xl p-5 space-y-4 shadow-md">
+                <div className="max-w-md mx-auto bg-muted/20 border border-border rounded-lg p-4 space-y-3 shadow-xs">
                   <div className="flex items-center justify-between border-b border-border pb-2">
                     <span className="font-bold text-xs text-foreground">
                       Quick Create: {activeTitle}
@@ -1420,7 +1397,7 @@ export function ModuleBuilderView({
                     <X className="h-4 w-4 text-muted-foreground" />
                   </div>
 
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     {activeFields
                       .filter((f) => f.is_required || f.display_order <= 5)
                       .map((field) => (
@@ -1433,17 +1410,17 @@ export function ModuleBuilderView({
                             type="text"
                             placeholder={`Enter ${field.label.toLowerCase()}...`}
                             disabled
-                            className="w-full text-xs p-2 bg-background border border-border rounded-md text-foreground placeholder:text-muted-foreground"
+                            className="w-full text-xs px-2.5 py-1.5 bg-background border border-border rounded-md text-foreground placeholder:text-muted-foreground"
                           />
                         </div>
                       ))}
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-                    <button className="px-3 py-1.5 text-xs text-muted-foreground bg-background border border-border rounded-md hover:bg-muted cursor-pointer">
+                  <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-border">
+                    <button className="px-3 py-1 text-xs text-muted-foreground bg-background border border-border rounded-md hover:bg-muted cursor-pointer">
                       Cancel
                     </button>
-                    <button className="btn-save px-3 py-1.5 text-xs rounded-md font-semibold cursor-pointer">
+                    <button className="btn-save px-3 py-1 text-xs rounded-md font-semibold cursor-pointer">
                       Save Record
                     </button>
                   </div>
@@ -1453,42 +1430,42 @@ export function ModuleBuilderView({
 
             {/* VIEW MODE 3: DETAIL VIEW 360° */}
             {viewMode === 'detail-view' && (
-              <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
+              <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
                 {/* Header Banner */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-5">
-                  <div className="flex items-center gap-3.5">
-                    <div className="h-12 w-12 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
-                      <FolderKanban className="h-6 w-6" />
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-border pb-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+                      <FolderKanban className="h-5 w-5" />
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-bold text-foreground">
+                        <h2 className="text-sm font-bold text-foreground">
                           {activeTitle} Record Sample #001
                         </h2>
                         <Badge tone="success" size="sm" dot>Active</Badge>
                       </div>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-[11px] text-muted-foreground">
                         Detailed 360-degree overview layout with field groups, subforms, and audit history.
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button className="px-3 py-1.5 text-xs font-semibold bg-background border border-border rounded-md hover:bg-muted text-foreground cursor-pointer">
+                  <div className="flex items-center gap-1.5">
+                    <button className="px-2.5 py-1 text-xs font-semibold bg-background border border-border rounded-md hover:bg-muted text-foreground cursor-pointer">
                       Edit
                     </button>
-                    <button className="px-3 py-1.5 text-xs font-semibold bg-background border border-border rounded-md hover:bg-muted text-foreground cursor-pointer">
+                    <button className="px-2.5 py-1 text-xs font-semibold bg-background border border-border rounded-md hover:bg-muted text-foreground cursor-pointer">
                       Clone
                     </button>
-                    <button className="btn-save px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer">
+                    <button className="btn-save px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer">
                       More Actions
                     </button>
                   </div>
                 </div>
 
                 {/* Tabs */}
-                <div className="flex items-center gap-6 border-b border-border text-xs font-semibold text-muted-foreground pb-2">
-                  <span className="text-primary border-b-2 border-primary pb-2 -mb-2 cursor-pointer font-bold">
+                <div className="flex items-center gap-5 border-b border-border text-xs font-semibold text-muted-foreground pb-1.5">
+                  <span className="text-primary border-b-2 border-primary pb-1.5 -mb-1.5 cursor-pointer font-bold">
                     Overview
                   </span>
                   <span className="hover:text-foreground cursor-pointer">Subforms & Items</span>
@@ -1496,10 +1473,10 @@ export function ModuleBuilderView({
                 </div>
 
                 {/* 2-Column Key Value Display */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-8 bg-muted/20 p-5 rounded-xl border border-border">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-2.5 gap-x-6 bg-muted/20 p-3.5 rounded-lg border border-border">
                   {activeFields.map((field) => (
-                    <div key={field.id} className="flex flex-col space-y-1">
-                      <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                    <div key={field.id} className="flex flex-col space-y-0.5">
+                      <span className="text-[10.5px] font-semibold text-muted-foreground uppercase tracking-wider">
                         {field.label}
                       </span>
                       <span className="text-xs font-medium text-foreground">
@@ -1523,32 +1500,32 @@ export function ModuleBuilderView({
 
             {/* VIEW MODE 4: QUICK VIEW HOVER PEEK */}
             {viewMode === 'quick-view' && (
-              <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
-                <div className="border-b border-border pb-4">
-                  <h2 className="text-base font-bold text-foreground">
+              <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
+                <div className="border-b border-border pb-3">
+                  <h2 className="text-sm font-bold text-foreground">
                     Quick View Peek Card Layout
                   </h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
                     How records in this module appear when hovering or peeking from table lists.
                   </p>
                 </div>
 
-                <div className="max-w-md mx-auto bg-card border border-border rounded-xl p-5 shadow-xl space-y-4">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600">
-                      <FolderKanban className="h-5 w-5" />
+                <div className="max-w-md mx-auto bg-card border border-border rounded-lg p-4 shadow-lg space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-9 w-9 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600">
+                      <FolderKanban className="h-4.5 w-4.5" />
                     </div>
                     <div>
-                      <h4 className="font-bold text-sm text-foreground">
+                      <h4 className="font-bold text-xs text-foreground">
                         {activeTitle} #1004
                       </h4>
-                      <span className="text-xs text-muted-foreground">Created 2 hours ago</span>
+                      <span className="text-[11px] text-muted-foreground">Created 2 hours ago</span>
                     </div>
                   </div>
 
                   <div className="divide-y divide-border text-xs">
                     {activeFields.slice(0, 5).map((f) => (
-                      <div key={f.id} className="py-2 flex items-center justify-between">
+                      <div key={f.id} className="py-1.5 flex items-center justify-between">
                         <span className="text-muted-foreground">{f.label}</span>
                         <span className="font-semibold text-foreground">
                           Sample Entry
@@ -1557,7 +1534,7 @@ export function ModuleBuilderView({
                     ))}
                   </div>
 
-                  <button className="w-full btn-save py-2 font-semibold text-xs rounded-md shadow-xs transition-colors cursor-pointer">
+                  <button className="w-full btn-save py-1.5 font-semibold text-xs rounded-md shadow-xs transition-colors cursor-pointer">
                     Open Full Record
                   </button>
                 </div>
@@ -1566,13 +1543,13 @@ export function ModuleBuilderView({
 
             {/* VIEW MODE 5: CANVAS FREE FLOW VIEW */}
             {viewMode === 'canvas-free-flow' && (
-              <div className="bg-card border border-border rounded-2xl p-6 shadow-sm space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
+              <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
                   <div>
-                    <h2 className="text-base font-bold text-foreground">
+                    <h2 className="text-sm font-bold text-foreground">
                       Canvas Free Flow Visual Grid Designer
                     </h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
                       Freely compose modular rows, multi-column slots, stat cards, and dynamic widgets.
                     </p>
                   </div>
@@ -1592,7 +1569,7 @@ export function ModuleBuilderView({
                         setCanvasRows((prev) => [...prev, newRow]);
                         notifySuccess('Added new canvas row');
                       }}
-                      className="btn-save flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer shadow-xs"
+                      className="btn-save flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer shadow-xs"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>Add Row</span>
@@ -1601,11 +1578,11 @@ export function ModuleBuilderView({
                 </div>
 
                 {/* Canvas Rows */}
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {canvasRows.map((row, rIdx) => (
                     <div
                       key={row.id}
-                      className="border border-border rounded-xl p-4 bg-muted/20 space-y-3"
+                      className="border border-border rounded-lg p-3 bg-muted/20 space-y-2.5"
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-foreground">
@@ -1620,7 +1597,7 @@ export function ModuleBuilderView({
                                 prev.map((r) => (r.id === row.id ? { ...r, layout: newLayout } : r))
                               );
                             }}
-                            className="text-xs bg-background border border-border rounded-md px-2 py-1 text-foreground"
+                            className="text-xs bg-card border border-border rounded-md px-2 py-0.5 text-foreground"
                           >
                             <option value="1-col">1 Column</option>
                             <option value="2-col">2 Columns (50/50)</option>
@@ -1640,7 +1617,7 @@ export function ModuleBuilderView({
 
                       {/* Slots */}
                       <div
-                        className={`grid gap-3 ${
+                        className={`grid gap-2.5 ${
                           row.layout === '1-col'
                             ? 'grid-cols-1'
                             : row.layout === '3-col'
@@ -1655,7 +1632,7 @@ export function ModuleBuilderView({
                           return (
                             <div
                               key={slot.id}
-                              className={`bg-card border border-border rounded-lg p-3.5 flex flex-col justify-between shadow-2xs ${
+                              className={`bg-card border border-border rounded-lg p-3 flex flex-col justify-between shadow-2xs ${
                                 isAsymWide ? 'md:col-span-2' : ''
                               }`}
                             >

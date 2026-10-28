@@ -1147,10 +1147,10 @@ export function SettingsView({
         {currentSection === 'modules' ? (
           <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
             <div
-              className={`flex-1 min-w-0 overflow-y-auto bg-background ${
+              className={`flex-1 min-w-0 bg-background ${
                 moduleStudioMode === 'list'
-                  ? 'p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full'
-                  : 'w-full h-full'
+                  ? 'overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full'
+                  : 'w-full h-full overflow-hidden'
               }`}
             >
               {activeCompany && token && (
