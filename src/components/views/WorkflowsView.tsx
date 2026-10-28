@@ -496,7 +496,7 @@ export function WorkflowsView({ token, companyId, initialCreate = false }: Workf
               size="sm"
               onClick={handleCreateWorkflow}
               disabled={submitting || !isFormDirty || !name.trim()}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs gap-1.5 shadow-xs"
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs gap-1.5 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Check className="h-3.5 w-3.5" />
               {submitting ? 'Activating...' : 'Activate Workflow'}
@@ -740,8 +740,8 @@ export function WorkflowsView({ token, companyId, initialCreate = false }: Workf
               <Button
                 size="sm"
                 onClick={handleCreateWorkflow}
-                disabled={submitting || !name.trim()}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-xs"
+                disabled={submitting || !isFormDirty || !name.trim()}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {submitting ? 'Activating...' : 'Activate Automation'}
               </Button>

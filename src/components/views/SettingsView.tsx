@@ -281,12 +281,87 @@ export function SettingsView({
     if (gstForm.gstin?.trim() && handleSaveGst) {
       await handleSaveGst(e);
     }
+    setLocalProfileSnapshot(JSON.stringify(profileForm));
+    setLocalGstSnapshot(JSON.stringify(gstForm));
     showToast('Company details, tax profile and business address updated successfully!');
   };
 
-  const isCompanyDetailsDirty =
-    (initialProfileSnapshot && JSON.stringify(profileForm) !== initialProfileSnapshot) ||
-    (initialGstSnapshot && JSON.stringify(gstForm) !== initialGstSnapshot);
+  // Local fallback snapshots for company profile and GST
+  const [localProfileSnapshot, setLocalProfileSnapshot] = useState<string>(initialProfileSnapshot || '');
+  const [localGstSnapshot, setLocalGstSnapshot] = useState<string>(initialGstSnapshot || '');
+
+  useEffect(() => {
+    if (initialProfileSnapshot) {
+      setLocalProfileSnapshot(initialProfileSnapshot);
+    } else if (Object.keys(profileForm || {}).length > 0 && !localProfileSnapshot) {
+      setLocalProfileSnapshot(JSON.stringify(profileForm));
+    }
+  }, [initialProfileSnapshot, profileForm]);
+
+  useEffect(() => {
+    if (initialGstSnapshot) {
+      setLocalGstSnapshot(initialGstSnapshot);
+    } else if (Object.keys(gstForm || {}).length > 0 && !localGstSnapshot) {
+      setLocalGstSnapshot(JSON.stringify(gstForm));
+    }
+  }, [initialGstSnapshot, gstForm]);
+
+  const isCompanyDetailsDirty = useMemo(() => {
+    const profSnap = initialProfileSnapshot || localProfileSnapshot;
+    const gstSnap = initialGstSnapshot || localGstSnapshot;
+    const isProfDirty = Boolean(profSnap) && JSON.stringify(profileForm) !== profSnap;
+    const isGstDirty = Boolean(gstSnap) && JSON.stringify(gstForm) !== gstSnap;
+    return isProfDirty || isGstDirty;
+  }, [initialProfileSnapshot, localProfileSnapshot, profileForm, initialGstSnapshot, localGstSnapshot, gstForm]);
+
+  // User Profile state & dirty check
+  const [profileDisplayName, setProfileDisplayName] = useState(currentUser?.displayName || 'Administrator');
+  const [initialProfileDisplayName, setInitialProfileDisplayName] = useState(currentUser?.displayName || 'Administrator');
+  const isUserProfileDirty = profileDisplayName.trim() !== initialProfileDisplayName.trim();
+
+  const handleSaveUserProfile = () => {
+    if (!isUserProfileDirty) return;
+    setInitialProfileDisplayName(profileDisplayName.trim());
+    showToast('User profile details updated successfully!');
+  };
+
+  // Theme customizations snapshot & dirty check
+  const currentThemeSnapshot = useMemo(() => JSON.stringify({
+    theme,
+    themePreset,
+    customPrimary,
+    radiusPreset,
+    fontPreset,
+    saveButtonTheme,
+    saveButtonCustom,
+    cancelButtonTheme,
+    sidebarStyle,
+    sidebarIconStyle,
+    sidebarWidthPreset,
+    sidebarShowGroupLabels,
+  }), [
+    theme,
+    themePreset,
+    customPrimary,
+    radiusPreset,
+    fontPreset,
+    saveButtonTheme,
+    saveButtonCustom,
+    cancelButtonTheme,
+    sidebarStyle,
+    sidebarIconStyle,
+    sidebarWidthPreset,
+    sidebarShowGroupLabels,
+  ]);
+
+  const [initialThemeSnapshot, setInitialThemeSnapshot] = useState(currentThemeSnapshot);
+  const isThemeDirty = currentThemeSnapshot !== initialThemeSnapshot;
+
+  const handleSaveThemeSettings = () => {
+    if (!isThemeDirty) return;
+    setInitialThemeSnapshot(currentThemeSnapshot);
+    showToast('Application appearance & theme customizations saved!');
+  };
 
   const submitInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -469,8 +544,8 @@ export function SettingsView({
                   type="button"
                   size="sm"
                   onClick={handleSaveAllCompanyDetails}
-                  disabled={savingSettings}
-                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                  disabled={savingSettings || !isCompanyDetailsDirty}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>{savingSettings ? 'Saving...' : 'Save Changes'}</span>
@@ -500,11 +575,17 @@ export function SettingsView({
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
+                {isUserProfileDirty && (
+                  <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                    Unsaved changes
+                  </span>
+                )}
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => showToast('Profile details updated!')}
-                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                  onClick={handleSaveUserProfile}
+                  disabled={!isUserProfileDirty}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>Save Profile</span>
@@ -534,13 +615,18 @@ export function SettingsView({
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
+                {defaultCustomerMode !== initialCustomerMode && (
+                  <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                    Unsaved changes
+                  </span>
+                )}
                 <Button
                   type="button"
                   size="sm"
                   onClick={handleSaveCustomerSetting}
                   loading={savingCustomerSetting}
                   disabled={savingCustomerSetting || defaultCustomerMode === initialCustomerMode}
-                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>Save Preferences</span>
@@ -570,13 +656,18 @@ export function SettingsView({
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
+                {JSON.stringify(seqForm) !== initialSeqSnapshot && (
+                  <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                    Unsaved changes
+                  </span>
+                )}
                 <Button
                   type="button"
                   size="sm"
                   onClick={(e) => handleSaveSequence(e as any)}
                   loading={savingSettings}
                   disabled={savingSettings || JSON.stringify(seqForm) === initialSeqSnapshot || !seqForm.prefix?.trim()}
-                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>Save Sequence Settings</span>
@@ -655,6 +746,17 @@ export function SettingsView({
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>Reset to Defaults</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveThemeSettings}
+                  disabled={!isThemeDirty}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Theme Settings</span>
                 </Button>
               </div>
             </div>
@@ -1210,8 +1312,8 @@ export function SettingsView({
                 <div className="pt-2 flex items-center justify-between">
                   <Button
                     type="submit"
-                    disabled={savingSettings}
-                    className="btn-save h-9 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
+                    disabled={savingSettings || !isCompanyDetailsDirty}
+                    className="btn-save h-9 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {savingSettings ? (
                       <span>Saving...</span>
@@ -1259,11 +1361,11 @@ export function SettingsView({
               <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-5">
                 <div className="flex items-center gap-4">
                   <div className="w-14 h-14 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center text-primary font-bold text-lg">
-                    {currentUser?.displayName ? currentUser.displayName.charAt(0).toUpperCase() : 'U'}
+                    {profileDisplayName ? profileDisplayName.charAt(0).toUpperCase() : 'U'}
                   </div>
                   <div>
                     <h3 className="font-bold text-base text-foreground">
-                      {currentUser?.displayName || 'Administrator'}
+                      {profileDisplayName || 'Administrator'}
                     </h3>
                     <p className="text-xs text-muted-foreground">{currentUser?.email || 'admin@akmillets.com'}</p>
                     <Badge tone="primary" size="sm" className="mt-1">
@@ -1275,7 +1377,11 @@ export function SettingsView({
                 <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-border/50">
                   <div>
                     <label className="text-xs font-medium text-foreground block mb-1">Display Name</label>
-                    <Input defaultValue={currentUser?.displayName || 'Administrator'} className="h-9 text-xs rounded-lg" />
+                    <Input
+                      value={profileDisplayName}
+                      onChange={(e) => setProfileDisplayName(e.target.value)}
+                      className="h-9 text-xs rounded-lg"
+                    />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-foreground block mb-1">Email Address</label>
@@ -1283,10 +1389,20 @@ export function SettingsView({
                   </div>
                 </div>
 
-                <div className="pt-2">
-                  <Button size="sm" onClick={() => showToast('Profile details updated!')} className="btn-save h-8 text-xs font-semibold shadow-xs">
+                <div className="pt-2 flex items-center justify-between">
+                  <Button
+                    size="sm"
+                    onClick={handleSaveUserProfile}
+                    disabled={!isUserProfileDirty}
+                    className="btn-save h-8 text-xs font-semibold shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
                     Update Profile
                   </Button>
+                  {isUserProfileDirty && (
+                    <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse">
+                      Unsaved changes detected
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

@@ -435,7 +435,7 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
               size="sm"
               onClick={handleRecordExpense}
               disabled={submitting || !isFormDirty || !amount.trim()}
-              className="btn-save font-semibold text-xs gap-1.5 shadow-xs cursor-pointer"
+              className="btn-save font-semibold text-xs gap-1.5 shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Check className="h-3.5 w-3.5" />
               {submitting ? 'Saving...' : 'Save Expense'}
@@ -635,8 +635,8 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
               <Button
                 size="sm"
                 onClick={handleRecordExpense}
-                disabled={submitting || parseFloat(amount || '0') <= 0}
-                className="btn-save w-full font-semibold text-xs shadow-xs cursor-pointer"
+                disabled={submitting || !isFormDirty || parseFloat(amount || '0') <= 0}
+                className="btn-save w-full font-semibold text-xs shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {submitting ? 'Saving...' : 'Confirm & Save Expense'}
               </Button>

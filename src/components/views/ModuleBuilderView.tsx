@@ -236,6 +236,21 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
     },
   ]);
 
+  // Module Studio snapshot & dirty tracking
+  const [initialModuleSnapshot, setInitialModuleSnapshot] = useState<string>('');
+
+  const currentModuleSnapshot = useMemo(() => JSON.stringify({
+    title: activeTitle,
+    category: activeCategory,
+    hasImage: hasImageUpload,
+    sections: activeSections,
+    fields: activeFields,
+    subforms: activeSubforms,
+    canvasRows,
+  }), [activeTitle, activeCategory, hasImageUpload, activeSections, activeFields, activeSubforms, canvasRows]);
+
+  const isModuleDirty = Boolean(initialModuleSnapshot) && currentModuleSnapshot !== initialModuleSnapshot;
+
   // Modals & Menu Popovers
   const [fieldActionMenuId, setFieldActionMenuId] = useState<string | null>(null);
   const [showZiaModal, setShowZiaModal] = useState(false);
@@ -333,28 +348,40 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
   // Open Studio for a specific module
   const handleOpenStudio = (mod: CustomModule) => {
     setSelectedModule(mod);
-    setActiveTitle(mod.label_singular || 'Untitled');
-    setActiveCategory(mod.api_name === 'home' || mod.api_name === 'workqueue' ? 'Team Module' : 'Custom Module');
+    const targetTitle = mod.label_singular || 'Untitled';
+    const targetCategory = mod.api_name === 'home' || mod.api_name === 'workqueue' ? 'Team Module' : 'Custom Module';
+    setActiveTitle(targetTitle);
+    setActiveCategory(targetCategory);
     setViewMode('create');
 
     // Populate active fields
-    if (mod.fields && mod.fields.length > 0) {
-      setActiveFields(mod.fields);
-    } else {
-      setActiveFields([
-        { id: 'f-1', api_name: `${mod.api_name}_name`, label: `${mod.label_singular} Name`, field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
-        { id: 'f-2', api_name: `${mod.api_name}_owner`, label: `${mod.label_singular} Owner`, field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
-        { id: 'f-3', api_name: 'email', label: 'Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
-        { id: 'f-4', api_name: 'secondary_email', label: 'Secondary Email', field_type: 'EMAIL', is_required: false, display_order: 4, colSpan: 1 },
-        { id: 'f-5', api_name: 'created_by', label: 'Created By', field_type: 'SINGLE_LINE', is_required: false, display_order: 5, colSpan: 1 },
-        { id: 'f-6', api_name: 'modified_by', label: 'Modified By', field_type: 'SINGLE_LINE', is_required: false, display_order: 6, colSpan: 1 },
-        { id: 'f-7', api_name: 'email_opt_out', label: 'Email Opt Out', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
-      ]);
-    }
+    const initialFields: CustomField[] = (mod.fields && mod.fields.length > 0)
+      ? mod.fields
+      : [
+          { id: 'f-1', api_name: `${mod.api_name}_name`, label: `${mod.label_singular} Name`, field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
+          { id: 'f-2', api_name: `${mod.api_name}_owner`, label: `${mod.label_singular} Owner`, field_type: 'USER', is_required: false, display_order: 2, colSpan: 1 },
+          { id: 'f-3', api_name: 'email', label: 'Email', field_type: 'EMAIL', is_required: false, display_order: 3, colSpan: 1 },
+          { id: 'f-4', api_name: 'secondary_email', label: 'Secondary Email', field_type: 'EMAIL', is_required: false, display_order: 4, colSpan: 1 },
+          { id: 'f-5', api_name: 'created_by', label: 'Created By', field_type: 'SINGLE_LINE', is_required: false, display_order: 5, colSpan: 1 },
+          { id: 'f-6', api_name: 'modified_by', label: 'Modified By', field_type: 'SINGLE_LINE', is_required: false, display_order: 6, colSpan: 1 },
+          { id: 'f-7', api_name: 'email_opt_out', label: 'Email Opt Out', field_type: 'CHECKBOX', is_required: false, display_order: 7, colSpan: 1 },
+        ];
+    setActiveFields(initialFields);
 
-    setActiveSections([
+    const initialSections: CustomSection[] = [
       { id: 'sec-main', title: `${mod.label_singular} Information` },
-    ]);
+    ];
+    setActiveSections(initialSections);
+
+    setInitialModuleSnapshot(JSON.stringify({
+      title: targetTitle,
+      category: targetCategory,
+      hasImage: hasImageUpload,
+      sections: initialSections,
+      fields: initialFields,
+      subforms: activeSubforms,
+      canvasRows,
+    }));
   };
 
   // Create New Module button action
@@ -520,6 +547,7 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
       });
 
       notifySuccess(`Module '${activeTitle}' layout saved successfully!`);
+      setInitialModuleSnapshot(currentModuleSnapshot);
 
       if (closeAfter) {
         setSelectedModule(null);
@@ -970,16 +998,16 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
 
           <button
             onClick={() => handleSaveModule(true)}
-            disabled={saving}
-            className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-md transition-colors cursor-pointer"
+            disabled={saving || !isModuleDirty}
+            className="px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-md transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Save and Close
           </button>
 
           <button
             onClick={() => handleSaveModule(false)}
-            disabled={saving}
-            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-md shadow-xs transition-colors cursor-pointer"
+            disabled={saving || !isModuleDirty}
+            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-md shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
             <span>Save</span>
@@ -1097,13 +1125,17 @@ export function ModuleBuilderView({ token, companyId }: ModuleBuilderViewProps) 
                       </button>
                       <button
                         type="button"
-                        className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer"
+                        onClick={() => handleSaveModule(false)}
+                        disabled={saving || !isModuleDirty}
+                        className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Save and New
                       </button>
                       <button
                         type="button"
-                        className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-xs cursor-pointer"
+                        onClick={() => handleSaveModule(false)}
+                        disabled={saving || !isModuleDirty}
+                        className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-md shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Save
                       </button>
