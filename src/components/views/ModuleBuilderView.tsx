@@ -101,6 +101,16 @@ export interface CustomField {
   section?: string;
   status?: 'ACTIVE' | 'DEPRECATED' | 'ARCHIVED';
   options?: CustomFieldOption[];
+  placeholder?: string;
+  currency_symbol?: string;
+  min_value?: number;
+  max_value?: number;
+  auto_number_prefix?: string;
+  auto_number_starting?: number;
+  auto_number_digits?: number;
+  date_default_today?: boolean;
+  checkbox_default?: boolean;
+  lookup_target_module?: string;
 }
 
 export interface CustomSection {
@@ -626,9 +636,21 @@ export function ModuleBuilderView({
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
   const [editFieldLabel, setEditFieldLabel] = useState('');
 
+  // Field Properties Modal State
+  const [editingPropertiesField, setEditingPropertiesField] = useState<CustomField | null>(null);
+  const [propertiesForm, setPropertiesForm] = useState<Partial<CustomField>>({});
+  const [newOptionInput, setNewOptionInput] = useState('');
+
   // Close open action menus when clicking outside
   useEffect(() => {
-    const handleDocumentClick = () => {
+    const handleDocumentClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest('.field-action-menu-container') ||
+        target?.closest('.row-action-menu-container')
+      ) {
+        return;
+      }
       setRowActionMenuId(null);
       setFieldActionMenuId(null);
     };
@@ -1604,7 +1626,201 @@ export function ModuleBuilderView({
     const toggleReq = (f: CustomField) => (f.id === fieldId ? { ...f, is_required: !f.is_required } : f);
     if (viewMode === 'create') setCreateFields((prev) => prev.map(toggleReq));
     else if (viewMode === 'quick-create') setQuickCreateFields((prev) => prev.map(toggleReq));
+    else if (viewMode === 'detail-view') setDetailFields((prev) => prev.map(toggleReq));
+    else if (viewMode === 'quick-view') setQuickViewFields((prev) => prev.map(toggleReq));
+    setAllModuleFields((prev) => prev.map(toggleReq));
     setFieldActionMenuId(null);
+    notifySuccess('Field mandatory status updated');
+  };
+
+  const handleOpenFieldProperties = (field: CustomField) => {
+    setEditingPropertiesField(field);
+    setPropertiesForm({
+      ...field,
+      options: field.options ? field.options.map((o) => ({ ...o })) : [],
+    });
+    setNewOptionInput('');
+    setFieldActionMenuId(null);
+  };
+
+  const handleSaveFieldProperties = () => {
+    if (!editingPropertiesField) return;
+
+    const trimmedLabel = (propertiesForm.label || '').trim() || editingPropertiesField.label;
+    const finalApiSlug = (propertiesForm.api_name || '').trim() || editingPropertiesField.api_name;
+
+    const updatedField: CustomField = {
+      ...editingPropertiesField,
+      ...propertiesForm,
+      label: trimmedLabel,
+      api_name: finalApiSlug,
+    };
+
+    const updateInList = (list: CustomField[]) =>
+      list.map((f) => (f.id === updatedField.id ? updatedField : f));
+
+    if (viewMode === 'create') setCreateFields(updateInList);
+    else if (viewMode === 'quick-create') setQuickCreateFields(updateInList);
+    else if (viewMode === 'detail-view') setDetailFields(updateInList);
+    else if (viewMode === 'quick-view') setQuickViewFields(updateInList);
+
+    setAllModuleFields(updateInList);
+
+    setEditingPropertiesField(null);
+    setPropertiesForm({});
+    notifySuccess(`Field properties saved for "${updatedField.label}"`);
+  };
+
+  const handleRemoveFieldFromModal = () => {
+    if (!editingPropertiesField) return;
+    handleDeleteFieldFromActiveView(editingPropertiesField.id);
+    setEditingPropertiesField(null);
+    setPropertiesForm({});
+  };
+
+  const handleAddOptionToField = () => {
+    const trimmed = newOptionInput.trim();
+    if (!trimmed) return;
+    const currentOptions = propertiesForm.options || [];
+    const valSlug = trimmed.toLowerCase().replace(/[^a-z0-9]/g, '_');
+    const newOpt: CustomFieldOption = {
+      id: `opt-${Date.now()}`,
+      label: trimmed,
+      value: valSlug,
+      displayOrder: currentOptions.length + 1,
+      isDefault: currentOptions.length === 0,
+    };
+    setPropertiesForm((prev) => ({
+      ...prev,
+      options: [...currentOptions, newOpt],
+    }));
+    setNewOptionInput('');
+  };
+
+  const handleRemoveOptionFromField = (optIndex: number) => {
+    setPropertiesForm((prev) => ({
+      ...prev,
+      options: (prev.options || []).filter((_, idx) => idx !== optIndex),
+    }));
+  };
+
+  const handleSetDefaultOption = (optIndex: number) => {
+    setPropertiesForm((prev) => ({
+      ...prev,
+      options: (prev.options || []).map((opt, idx) => ({
+        ...opt,
+        isDefault: idx === optIndex,
+      })),
+    }));
+  };
+
+  // Reusable 3-dot dropdown menu for field cards across all studio views
+  const renderFieldActionMenu = (field: CustomField) => {
+    const isMandatory = field.is_required;
+    const span = field.colSpan || 1;
+    const isOpen = fieldActionMenuId === field.id;
+
+    return (
+      <div className="relative field-action-menu-container">
+        {/* Three dots button */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setFieldActionMenuId((prev) => (prev === field.id ? null : field.id));
+          }}
+          className={`p-1 rounded-md transition-all cursor-pointer ${
+            isOpen
+              ? 'bg-muted text-foreground ring-1 ring-border'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+          }`}
+          title="Field options & properties"
+        >
+          <MoreHorizontal className="h-3.5 w-3.5" />
+        </button>
+
+        {/* Dropdown Menu */}
+        {isOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute right-0 top-full mt-1 w-52 bg-card border border-border rounded-xl shadow-xl py-1 z-40 text-xs animate-in fade-in zoom-in-95"
+          >
+            {/* 1. Field Properties Modal Trigger */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenFieldProperties(field);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer font-medium"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-primary shrink-0" />
+              <span>Field Properties</span>
+            </button>
+
+            {/* 2. Mandatory / Optional Quick Toggle */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleMandatory(field.id);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between text-foreground cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <span className={`h-2 w-2 rounded-full ${isMandatory ? 'bg-red-500' : 'bg-muted-foreground/30'}`} />
+                <span>{isMandatory ? 'Make Optional' : 'Mark Mandatory'}</span>
+              </span>
+              {isMandatory && <Check className="h-3.5 w-3.5 text-red-500 shrink-0" />}
+            </button>
+
+            {/* 3. Column Width Quick Toggle */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleColSpan(field.id, 3);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer"
+            >
+              <Columns className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              <span>
+                Width: {span === 1 ? '1 Col' : span === 2 ? '2 Cols' : 'Full (Row)'}
+              </span>
+            </button>
+
+            {/* 4. Rename Field */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleStartRename(field);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer"
+            >
+              <Pencil className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              <span>Rename Field</span>
+            </button>
+
+            <div className="border-t border-border/60 my-1" />
+
+            {/* 5. Remove Field from View */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleDeleteFieldFromActiveView(field.id);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-destructive/10 text-destructive flex items-center gap-2 cursor-pointer font-medium"
+            >
+              <Trash2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Remove Field</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
   };
 
   const handleDeleteFieldFromActiveView = (fieldId: string) => {
@@ -1896,10 +2112,13 @@ export function ModuleBuilderView({
                           </span>
 
                           {/* Three-dot Action Menu after name (appears on hover or when open) */}
-                          <div className="relative inline-flex items-center" onClick={(e) => e.stopPropagation()}>
+                          <div className="relative inline-flex items-center row-action-menu-container" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
-                              onClick={() => setRowActionMenuId(rowActionMenuId === mod.id ? null : mod.id)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRowActionMenuId((prev) => (prev === mod.id ? null : mod.id));
+                              }}
                               className={`p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-all cursor-pointer ${
                                 rowActionMenuId === mod.id
                                   ? 'opacity-100 bg-muted text-foreground'
@@ -2728,6 +2947,7 @@ export function ModuleBuilderView({
                                 onDragEnd={handleDragEnd}
                                 onDragOver={(e) => handleFieldCardDragOver(e, field.id, sec.id)}
                                 onDrop={(e) => handleDropOnFieldCard(e, field.id, dropPlacement || 'after', sec.id)}
+                                onDoubleClick={() => handleOpenFieldProperties(field)}
                                 className={`relative bg-card hover:bg-muted/40 border rounded-md px-2.5 py-1.5 sm:py-2 flex items-center justify-between transition-all group shadow-2xs ${spanClass} ${
                                   isBeingDragged ? 'opacity-30 scale-95' : ''
                                 } ${
@@ -2756,7 +2976,11 @@ export function ModuleBuilderView({
                                       className="text-xs font-medium text-foreground bg-muted px-2 py-0.5 rounded-sm border border-primary focus:outline-hidden"
                                     />
                                   ) : (
-                                    <div className="flex items-center gap-1.5 truncate">
+                                    <div
+                                      onClick={() => handleOpenFieldProperties(field)}
+                                      className="flex items-center gap-1.5 truncate cursor-pointer hover:opacity-80 transition-opacity"
+                                      title="Click to view & edit field properties"
+                                    >
                                       <span className="text-xs font-medium text-foreground truncate">
                                         {field.label}
                                       </span>
@@ -2812,57 +3036,8 @@ export function ModuleBuilderView({
                                     </button>
                                   </div>
 
-                                  {/* Options Button (...) */}
-                                  <div className="relative">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setFieldActionMenuId(fieldActionMenuId === field.id ? null : field.id)
-                                      }
-                                      className="p-1 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted cursor-pointer"
-                                    >
-                                      <MoreHorizontal className="h-3.5 w-3.5" />
-                                    </button>
-
-                                    {/* Dropdown Menu */}
-                                    {fieldActionMenuId === field.id && (
-                                      <div className="absolute right-0 top-full mt-1 w-48 bg-card border border-border rounded-lg shadow-lg py-1 z-30 text-xs animate-in fade-in">
-                                        <button
-                                          onClick={() => handleToggleMandatory(field.id)}
-                                          className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between text-foreground cursor-pointer"
-                                        >
-                                          <span>{isMandatory ? 'Make Optional' : 'Mark Mandatory'}</span>
-                                          {isMandatory && <Check className="h-3.5 w-3.5 text-red-500" />}
-                                        </button>
-
-                                        <button
-                                          onClick={() => handleToggleColSpan(field.id, 3)}
-                                          className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground cursor-pointer"
-                                        >
-                                          <span>
-                                            Width: {span === 1 ? '1 Col' : span === 2 ? '2 Cols' : 'Full (Row)'} (Cycle)
-                                          </span>
-                                        </button>
-
-                                        <button
-                                          onClick={() => handleStartRename(field)}
-                                          className="w-full text-left px-3 py-1.5 hover:bg-muted text-foreground cursor-pointer"
-                                        >
-                                          <span>Rename Field</span>
-                                        </button>
-
-                                        <div className="border-t border-border my-1" />
-
-                                        <button
-                                          onClick={() => handleDeleteFieldFromActiveView(field.id)}
-                                          className="w-full text-left px-3 py-1.5 hover:bg-destructive/10 text-destructive flex items-center gap-1.5 cursor-pointer"
-                                        >
-                                          <Trash2 className="h-3.5 w-3.5" />
-                                          <span>Remove Field</span>
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
+                                  {/* Reusable Options Button & Menu (...) */}
+                                  {renderFieldActionMenu(field)}
                                 </div>
                               </div>
 
@@ -3055,7 +3230,8 @@ export function ModuleBuilderView({
                             onDragEnd={handleDragEnd}
                             onDragOver={(e) => handleFieldCardDragOver(e, field.id, 'quick-create')}
                             onDrop={(e) => handleDropOnFieldCard(e, field.id, dropPlacement || 'after')}
-                            className={`bg-card border border-border rounded-md px-2.5 py-1.5 flex items-center justify-between text-xs shadow-2xs transition-all ${
+                            onDoubleClick={() => handleOpenFieldProperties(field)}
+                            className={`bg-card hover:bg-muted/40 border border-border rounded-md px-2.5 py-1.5 flex items-center justify-between text-xs shadow-2xs transition-all ${
                               isBeingDragged ? 'opacity-30 scale-95' : ''
                             } ${
                               isDragTarget
@@ -3063,26 +3239,17 @@ export function ModuleBuilderView({
                                 : ''
                             }`}
                           >
-                            <div className="flex items-center gap-2 truncate">
+                            <div
+                              onClick={() => handleOpenFieldProperties(field)}
+                              className="flex items-center gap-2 truncate cursor-pointer hover:opacity-80 transition-opacity"
+                              title="Click to view & edit field properties"
+                            >
                               <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 cursor-grab shrink-0" />
                               <span className="font-medium truncate">{field.label}</span>
-                              {field.is_required && <span className="text-red-500">*</span>}
+                              {field.is_required && <span className="text-red-500 font-bold">*</span>}
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleToggleMandatory(field.id)}
-                                className="text-[10px] text-muted-foreground hover:text-foreground px-1"
-                              >
-                                {field.is_required ? 'Req' : 'Opt'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteFieldFromActiveView(field.id)}
-                                className="text-destructive hover:bg-destructive/10 p-0.5 rounded cursor-pointer"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
+                              {renderFieldActionMenu(field)}
                             </div>
                           </div>
 
@@ -3261,7 +3428,8 @@ export function ModuleBuilderView({
                                 onDragEnd={handleDragEnd}
                                 onDragOver={(e) => handleFieldCardDragOver(e, field.id, sec.id)}
                                 onDrop={(e) => handleDropOnFieldCard(e, field.id, dropPlacement || 'after', sec.id)}
-                                className={`bg-card border border-border rounded-lg p-2.5 space-y-1.5 shadow-2xs transition-all ${spanClass} ${
+                                onDoubleClick={() => handleOpenFieldProperties(field)}
+                                className={`bg-card hover:bg-muted/40 border border-border rounded-lg p-2.5 space-y-1.5 shadow-2xs transition-all ${spanClass} ${
                                   isBeingDragged ? 'opacity-30 scale-95' : ''
                                 } ${
                                   isDragTarget
@@ -3270,11 +3438,16 @@ export function ModuleBuilderView({
                                 }`}
                               >
                                 <div className="flex items-center justify-between">
-                                  <div className="flex items-center gap-1.5 min-w-0">
+                                  <div
+                                    onClick={() => handleOpenFieldProperties(field)}
+                                    className="flex items-center gap-1.5 min-w-0 cursor-pointer hover:opacity-80 transition-opacity"
+                                    title="Click to view & edit field properties"
+                                  >
                                     <GripVertical className="h-3 w-3 text-muted-foreground/40 cursor-grab shrink-0" />
                                     <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider truncate">
                                       {field.label}
                                     </span>
+                                    {field.is_required && <span className="text-red-500 font-bold">*</span>}
                                   </div>
 
                                   <div className="flex items-center gap-1.5 shrink-0">
@@ -3312,13 +3485,8 @@ export function ModuleBuilderView({
                                       </button>
                                     </div>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteFieldFromActiveView(field.id)}
-                                      className="text-muted-foreground hover:text-destructive cursor-pointer p-0.5"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
+                                    {/* Field Action Menu */}
+                                    {renderFieldActionMenu(field)}
                                   </div>
                                 </div>
 
@@ -3452,7 +3620,8 @@ export function ModuleBuilderView({
                             onDragEnd={handleDragEnd}
                             onDragOver={(e) => handleFieldCardDragOver(e, f.id, 'quick-view')}
                             onDrop={(e) => handleDropOnFieldCard(e, f.id, dropPlacement || 'after')}
-                            className={`py-1.5 flex items-center justify-between group transition-all ${
+                            onDoubleClick={() => handleOpenFieldProperties(f)}
+                            className={`py-1.5 px-2 rounded-lg hover:bg-muted/40 flex items-center justify-between group transition-all ${
                               isBeingDragged ? 'opacity-30' : ''
                             } ${
                               isDragTarget
@@ -3460,19 +3629,18 @@ export function ModuleBuilderView({
                                 : ''
                             }`}
                           >
-                            <div className="flex items-center gap-1.5 truncate">
+                            <div
+                              onClick={() => handleOpenFieldProperties(f)}
+                              className="flex items-center gap-1.5 truncate cursor-pointer hover:opacity-80 transition-opacity"
+                              title="Click to view & edit field properties"
+                            >
                               <GripVertical className="h-3 w-3 text-muted-foreground/40 cursor-grab" />
-                              <span className="text-muted-foreground">{f.label}</span>
+                              <span className="text-muted-foreground font-medium">{f.label}</span>
+                              {f.is_required && <span className="text-red-500 font-bold">*</span>}
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="font-semibold text-foreground">Sample Entry</span>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteFieldFromActiveView(f.id)}
-                                className="text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 cursor-pointer"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
+                              <span className="font-semibold text-foreground text-xs">Sample Entry</span>
+                              {renderFieldActionMenu(f)}
                             </div>
                           </div>
 
@@ -3753,6 +3921,492 @@ export function ModuleBuilderView({
           </div>
         </main>
       </div>
+
+      {/* =========================================================================
+          FIELD PROPERTIES MODAL: Configure Mandatory, Type-Specific Properties,
+          Options, Width, Placeholder, Default Value, and Field Removal
+      ========================================================================= */}
+      {editingPropertiesField && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-xl w-full flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0 bg-muted/20">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  {renderFieldIcon(propertiesForm.field_type || editingPropertiesField.field_type)}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-sm text-foreground truncate">
+                      Field Properties: {propertiesForm.label || editingPropertiesField.label}
+                    </h3>
+                    {propertiesForm.is_required && (
+                      <span className="text-red-500 font-bold text-sm leading-none" title="Mandatory Field">*</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
+                    <span className="font-mono bg-muted px-1.5 py-0.2 rounded text-[11px]">
+                      api: {propertiesForm.api_name || editingPropertiesField.api_name}
+                    </span>
+                    <span>•</span>
+                    <Badge tone="outline" className="text-[10px] uppercase font-semibold">
+                      {propertiesForm.field_type || editingPropertiesField.field_type}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingPropertiesField(null);
+                  setPropertiesForm({});
+                }}
+                className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-muted transition-colors cursor-pointer"
+                title="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Modal Scrollable Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs text-foreground">
+              {/* General Properties Grid */}
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Field Label */}
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-foreground flex items-center justify-between">
+                      <span>Field Label <span className="text-red-500">*</span></span>
+                    </label>
+                    <input
+                      type="text"
+                      value={propertiesForm.label || ''}
+                      onChange={(e) => setPropertiesForm((prev) => ({ ...prev, label: e.target.value }))}
+                      placeholder="e.g. Purchase Order Number"
+                      className="w-full h-8 px-3 rounded-lg border border-input bg-background text-xs font-medium focus:ring-1 focus:ring-primary focus:outline-none"
+                    />
+                  </div>
+
+                  {/* API Slug */}
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-foreground">
+                      API Field Slug
+                    </label>
+                    <input
+                      type="text"
+                      value={propertiesForm.api_name || ''}
+                      onChange={(e) => setPropertiesForm((prev) => ({ ...prev, api_name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') }))}
+                      placeholder="e.g. purchase_order_number"
+                      className="w-full h-8 px-3 rounded-lg border border-input bg-background font-mono text-xs text-muted-foreground focus:ring-1 focus:ring-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Field Type Selector */}
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-foreground">
+                      Field Data Type
+                    </label>
+                    <select
+                      value={propertiesForm.field_type || 'TEXT'}
+                      onChange={(e) => setPropertiesForm((prev) => ({ ...prev, field_type: e.target.value }))}
+                      className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-medium cursor-pointer focus:ring-1 focus:ring-primary focus:outline-none"
+                    >
+                      <option value="TEXT">Single Line Text</option>
+                      <option value="TEXTAREA">Multi-line Text (Textarea)</option>
+                      <option value="NUMBER">Number / Integer</option>
+                      <option value="DECIMAL">Decimal Number</option>
+                      <option value="CURRENCY">Currency Amount (₹)</option>
+                      <option value="PERCENT">Percentage (%)</option>
+                      <option value="DATE">Date</option>
+                      <option value="DATE_TIME">Date & Time</option>
+                      <option value="CHECKBOX">Checkbox (Boolean)</option>
+                      <option value="PICK_LIST">Pick List (Single Select)</option>
+                      <option value="MULTI_PICK_LIST">Multi-Select Pick List</option>
+                      <option value="EMAIL">Email Address</option>
+                      <option value="PHONE">Phone Number</option>
+                      <option value="URL">Web URL / Link</option>
+                      <option value="AUTO_NUMBER">Auto-Generated Sequence</option>
+                      <option value="LOOKUP">Lookup Relationship</option>
+                      <option value="USER">User / Staff Member</option>
+                    </select>
+                  </div>
+
+                  {/* Column Width / Span */}
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-foreground">
+                      Layout Column Span
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5 bg-muted/50 p-1 rounded-lg border border-border">
+                      <button
+                        type="button"
+                        onClick={() => setPropertiesForm((prev) => ({ ...prev, colSpan: 1 }))}
+                        className={`py-1 rounded text-center font-medium transition-all cursor-pointer ${
+                          (propertiesForm.colSpan || 1) === 1
+                            ? 'bg-background shadow-xs text-primary font-bold'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        1 Col (33%)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPropertiesForm((prev) => ({ ...prev, colSpan: 2 }))}
+                        className={`py-1 rounded text-center font-medium transition-all cursor-pointer ${
+                          propertiesForm.colSpan === 2
+                            ? 'bg-background shadow-xs text-primary font-bold'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        2 Cols (66%)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPropertiesForm((prev) => ({ ...prev, colSpan: 3 }))}
+                        className={`py-1 rounded text-center font-medium transition-all cursor-pointer ${
+                          propertiesForm.colSpan === 3
+                            ? 'bg-background shadow-xs text-primary font-bold'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Full (100%)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Mandatory / Required Toggle Card */}
+                <label className="flex items-start gap-3 p-3 rounded-xl border border-border bg-card/60 hover:bg-muted/40 transition-colors cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={!!propertiesForm.is_required}
+                    onChange={(e) => setPropertiesForm((prev) => ({ ...prev, is_required: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 rounded border-border text-primary cursor-pointer"
+                  />
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <span>Mandatory Field</span>
+                      <span className="text-red-500 font-bold">*</span>
+                      {propertiesForm.is_required ? (
+                        <span className="text-[10px] font-semibold text-red-600 bg-red-50 dark:bg-red-950/60 px-1.5 py-0.2 rounded border border-red-200 dark:border-red-800">Required</span>
+                      ) : (
+                        <span className="text-[10px] font-normal text-muted-foreground bg-muted px-1.5 py-0.2 rounded">Optional</span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Require users to fill this field before submitting or saving the form.
+                    </p>
+                  </div>
+                </label>
+
+                {/* Placeholder & Help Text */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-foreground">Placeholder Text</label>
+                    <input
+                      type="text"
+                      value={propertiesForm.placeholder || ''}
+                      onChange={(e) => setPropertiesForm((prev) => ({ ...prev, placeholder: e.target.value }))}
+                      placeholder="e.g. Enter PO number..."
+                      className="w-full h-8 px-3 rounded-lg border border-input bg-background text-xs font-medium focus:ring-1 focus:ring-primary focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-semibold text-foreground">Help Text / Tooltip</label>
+                    <input
+                      type="text"
+                      value={propertiesForm.help_text || ''}
+                      onChange={(e) => setPropertiesForm((prev) => ({ ...prev, help_text: e.target.value }))}
+                      placeholder="e.g. 10-digit alphanumeric code"
+                      className="w-full h-8 px-3 rounded-lg border border-input bg-background text-xs font-medium focus:ring-1 focus:ring-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Default Value */}
+                <div className="space-y-1.5">
+                  <label className="font-semibold text-foreground">Default Value</label>
+                  <input
+                    type="text"
+                    value={propertiesForm.default_value || ''}
+                    onChange={(e) => setPropertiesForm((prev) => ({ ...prev, default_value: e.target.value }))}
+                    placeholder="Initial value pre-filled for new records"
+                    className="w-full h-8 px-3 rounded-lg border border-input bg-background text-xs font-medium focus:ring-1 focus:ring-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* ============================================================= */}
+              {/* FIELD-TYPE SPECIFIC PROPERTIES */}
+              {/* ============================================================= */}
+
+              {/* 1. PICK_LIST / MULTI_PICK_LIST Options Editor */}
+              {(propertiesForm.field_type === 'PICK_LIST' || propertiesForm.field_type === 'MULTI_PICK_LIST') && (
+                <div className="p-4 rounded-xl border border-primary/20 bg-primary/5 dark:bg-primary/10 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
+                      <ListFilter className="h-4 w-4 text-primary" />
+                      <span>Picklist Options (Dropdown Choices)</span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground">
+                      {(propertiesForm.options || []).length} choices defined
+                    </span>
+                  </div>
+
+                  {/* Add Option Row */}
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newOptionInput}
+                      onChange={(e) => setNewOptionInput(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddOptionToField())}
+                      placeholder="Type option name and press Enter or Add..."
+                      className="flex-1 h-8 px-3 rounded-lg border border-input bg-background text-xs font-medium focus:ring-1 focus:ring-primary focus:outline-none"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleAddOptionToField}
+                      disabled={!newOptionInput.trim()}
+                      className="h-8 px-3 text-xs font-semibold gap-1 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Option</span>
+                    </Button>
+                  </div>
+
+                  {/* Options List */}
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                    {(propertiesForm.options || []).length === 0 ? (
+                      <div className="text-center py-4 text-xs text-muted-foreground italic border border-dashed border-border/80 rounded-lg bg-background/50">
+                        No choices added yet. Type an option above to add it.
+                      </div>
+                    ) : (
+                      (propertiesForm.options || []).map((opt, idx) => (
+                        <div
+                          key={opt.id || idx}
+                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-background border border-border text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-muted-foreground font-mono text-[10px] w-4 text-right">
+                              {idx + 1}.
+                            </span>
+                            <span className="font-semibold text-foreground truncate">{opt.label}</span>
+                            <span className="font-mono text-[10px] text-muted-foreground/70">
+                              ({opt.value})
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSetDefaultOption(idx)}
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
+                                opt.isDefault
+                                  ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 font-bold'
+                                  : 'text-muted-foreground hover:text-foreground'
+                              }`}
+                              title={opt.isDefault ? 'Default Option' : 'Click to make Default'}
+                            >
+                              {opt.isDefault ? '✓ Default' : 'Make Default'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveOptionFromField(idx)}
+                              className="text-muted-foreground hover:text-destructive p-1 rounded hover:bg-destructive/10 transition-colors cursor-pointer"
+                              title="Delete option"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* 2. Numeric / Currency / Percent Constraints */}
+              {['NUMBER', 'DECIMAL', 'CURRENCY', 'PERCENT', 'LONG_INTEGER'].includes(propertiesForm.field_type || '') && (
+                <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
+                    <Hash className="h-4 w-4 text-primary" />
+                    <span>Number & Precision Settings</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-muted-foreground">Currency / Unit Symbol</label>
+                      <input
+                        type="text"
+                        value={propertiesForm.currency_symbol || (propertiesForm.field_type === 'CURRENCY' ? '₹' : propertiesForm.field_type === 'PERCENT' ? '%' : '')}
+                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, currency_symbol: e.target.value }))}
+                        placeholder="e.g. ₹, $, %"
+                        className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-muted-foreground">Minimum Allowed</label>
+                      <input
+                        type="number"
+                        value={propertiesForm.min_value ?? ''}
+                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, min_value: e.target.value === '' ? undefined : Number(e.target.value) }))}
+                        placeholder="No limit"
+                        className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-muted-foreground">Maximum Allowed</label>
+                      <input
+                        type="number"
+                        value={propertiesForm.max_value ?? ''}
+                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, max_value: e.target.value === '' ? undefined : Number(e.target.value) }))}
+                        placeholder="No limit"
+                        className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. AUTO_NUMBER Sequence Settings */}
+              {propertiesForm.field_type === 'AUTO_NUMBER' && (
+                <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
+                    <Tag className="h-4 w-4 text-primary" />
+                    <span>Auto-Number Sequence Format</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-muted-foreground">Prefix</label>
+                      <input
+                        type="text"
+                        value={propertiesForm.auto_number_prefix || 'REC-'}
+                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, auto_number_prefix: e.target.value }))}
+                        placeholder="e.g. INV-, REC-"
+                        className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono font-bold"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-muted-foreground">Starting Number</label>
+                      <input
+                        type="number"
+                        value={propertiesForm.auto_number_starting || 1001}
+                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, auto_number_starting: Number(e.target.value) }))}
+                        placeholder="1001"
+                        className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-muted-foreground">Digit Width</label>
+                      <input
+                        type="number"
+                        value={propertiesForm.auto_number_digits || 5}
+                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, auto_number_digits: Number(e.target.value) }))}
+                        placeholder="5 (00001)"
+                        className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 4. DATE / DATE_TIME Default Setting */}
+              {(propertiesForm.field_type === 'DATE' || propertiesForm.field_type === 'DATE_TIME') && (
+                <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border bg-muted/20 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!!propertiesForm.date_default_today}
+                    onChange={(e) => setPropertiesForm((prev) => ({ ...prev, date_default_today: e.target.checked }))}
+                    className="h-4 w-4 rounded border-border text-primary cursor-pointer"
+                  />
+                  <div>
+                    <span className="font-semibold text-foreground text-xs block">Default to Current Date/Time</span>
+                    <span className="text-[11px] text-muted-foreground">Automatically pre-fills today&apos;s date when creating a new record.</span>
+                  </div>
+                </label>
+              )}
+
+              {/* 5. CHECKBOX Default Setting */}
+              {propertiesForm.field_type === 'CHECKBOX' && (
+                <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border bg-muted/20 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={!!propertiesForm.checkbox_default}
+                    onChange={(e) => setPropertiesForm((prev) => ({ ...prev, checkbox_default: e.target.checked }))}
+                    className="h-4 w-4 rounded border-border text-primary cursor-pointer"
+                  />
+                  <div>
+                    <span className="font-semibold text-foreground text-xs block">Checked by Default</span>
+                    <span className="text-[11px] text-muted-foreground">New records will start with this checkbox checked.</span>
+                  </div>
+                </label>
+              )}
+
+              {/* 6. LOOKUP Target Module */}
+              {propertiesForm.field_type === 'LOOKUP' && (
+                <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-2">
+                  <label className="font-semibold text-xs text-foreground block">Linked Target Module</label>
+                  <select
+                    value={propertiesForm.lookup_target_module || 'customers'}
+                    onChange={(e) => setPropertiesForm((prev) => ({ ...prev, lookup_target_module: e.target.value }))}
+                    className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-medium cursor-pointer"
+                  >
+                    <option value="customers">Customers Directory</option>
+                    <option value="products">Products & Pricing Catalog</option>
+                    <option value="invoices">Invoices & Bills</option>
+                    <option value="payments">Payment Receipts</option>
+                    <option value="orders">Sales Orders Queue</option>
+                    <option value="accounts">Chart of Accounts</option>
+                    {modules.map((cm) => (
+                      <option key={cm.id} value={cm.api_name}>{cm.label_plural || cm.label_singular}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3.5 border-t border-border bg-muted/20 flex items-center justify-between shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleRemoveFieldFromModal}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/20 gap-1.5 cursor-pointer text-xs"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Remove Field</span>
+              </Button>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEditingPropertiesField(null);
+                    setPropertiesForm({});
+                  }}
+                  className="cursor-pointer text-xs"
+                >
+                  Cancel
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleSaveFieldProperties}
+                  className="btn-save cursor-pointer text-xs font-semibold shadow-xs gap-1.5"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Save Properties</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* UNSAVED CHANGES ALERT MODAL: PROMPT BEFORE SWITCHING VIEWS */}
       {showUnsavedDialog && (
