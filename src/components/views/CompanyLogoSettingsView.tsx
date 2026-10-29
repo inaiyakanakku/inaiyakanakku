@@ -28,6 +28,7 @@ import {
   Moon,
   Info,
   Palette,
+  Save,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
@@ -531,8 +532,8 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
               disabled={saving || !isDirty || !processedImage}
               className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <Check className="h-3.5 w-3.5" />
-              <span>{saving ? 'Saving Logo...' : 'Save Company Logo'}</span>
+              <Save className="h-3.5 w-3.5" />
+              <span>{saving ? 'Saving...' : 'Save Changes'}</span>
             </Button>
 
             <Button
