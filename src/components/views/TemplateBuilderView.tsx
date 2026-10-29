@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   FileText,
   Plus,
@@ -78,6 +78,125 @@ export interface MergeFieldGroup {
   category_label?: string;
   description?: string;
   tokens: MergeFieldToken[];
+}
+
+const GALLERY_SAMPLE_DATA: Record<string, string> = {
+  '${Invoices.Invoice Number}': 'INV-2026-001',
+  '${Invoices.Invoice Date}': '27 Oct 2026',
+  '${Invoices.Due Date}': '10 Nov 2026',
+  '${Invoices.Contact Name}': 'Backiya Green Lakes',
+  '${Invoices.Customer Name}': 'Backiya Green Lakes',
+  '${Invoices.Billing Street}': 'No. 42 Main Avenue, Green Lakes',
+  '${Invoices.Billing City}': 'Chengalpattu',
+  '${Invoices.Billing State}': 'Tamil Nadu',
+  '${Invoices.Billing Code}': '603202',
+  '${Invoices.GSTIN}': '33AAAAA1234A1Z5',
+  '${Invoices.Purchase Order}': 'PO-88921',
+  '${Invoices.Place of Supply}': '33 - Tamil Nadu',
+  '${Invoices.Status}': 'CONFIRMED',
+  '${Invoices.Payment Terms}': 'Net 15 Days',
+  '${Invoices.Sub Total}': '12,450.00',
+  '${Invoices.Tax}': '622.50',
+  '${Invoices.Grand Total}': '13,072.50',
+  '${Invoices.Total}': '13,072.50',
+  '${Invoiced Items.Product Name}': 'Assorted sweets 250g',
+  '${Invoiced Items.List Price}': '225.00',
+  '${Invoiced Items.Quantity}': '2',
+  '${Invoiced Items.Tax Rate}': '5',
+  '${Invoiced Items.Amount}': '450.00',
+  '${Organization.Organization Name}': 'AK MILLET SNACKS',
+  '${Organization.Tax ID}': '33AAACK8842R1Z8',
+  '${Organization.Street}': 'No:2, Mailai Ramamurthy Street',
+  '${Organization.City}': 'Sembakkam, Chengalpattu',
+  '${Organization.State}': 'TAMIL NADU',
+  '${Organization.Phone}': '+91 9841788855',
+  '${Organization.Email}': 'akmilletsnacks@gmail.com',
+  '${Organization.Contact Person}': 'Karunakaran Srinivasan',
+};
+
+function generatePresetPreviewHtml(preset: GalleryTemplatePreset): string {
+  let html = preset.html || '<div style="padding:20px;text-align:center;color:#666;">Blank Template</div>';
+  for (const [token, val] of Object.entries(GALLERY_SAMPLE_DATA)) {
+    html = html.replaceAll(token, val);
+  }
+  // Generic cleanup for any unhandled ${Module.Field} tokens:
+  html = html.replace(/\$\{([^}]+)\}/g, (_match, p1) => {
+    const parts = p1.split('.');
+    return parts[parts.length - 1] || 'Sample';
+  });
+
+  const css = preset.css || '';
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    ${css}
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      overflow: hidden;
+      pointer-events: none;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+    * {
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+<body>
+  ${html}
+</body>
+</html>`;
+}
+
+function PresetThumbnail({ preset }: { preset: GalleryTemplatePreset }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.28);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const updateScale = () => {
+      if (containerRef.current) {
+        const width = containerRef.current.clientWidth;
+        if (width > 0) {
+          // Standard A4 width is ~800px; scale accordingly so it fits the thumbnail width
+          setScale(Math.min(0.4, Math.max(0.18, width / 800)));
+        }
+      }
+    };
+    updateScale();
+    const observer = new ResizeObserver(updateScale);
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const previewDoc = useMemo(() => generatePresetPreviewHtml(preset), [preset]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="w-full flex-1 bg-white rounded-lg border border-border/70 overflow-hidden relative shadow-2xs group-hover:border-primary/50 transition-colors min-h-[190px]"
+    >
+      <div className="absolute inset-0 pointer-events-none select-none overflow-hidden bg-white">
+        <iframe
+          srcDoc={previewDoc}
+          className="border-none pointer-events-none select-none origin-top-left absolute top-0 left-0 bg-white"
+          style={{
+            width: '800px',
+            height: '1130px',
+            transform: `scale(${scale})`,
+            transformOrigin: '0 0',
+          }}
+          tabIndex={-1}
+          title={preset.name}
+          loading="lazy"
+        />
+      </div>
+    </div>
+  );
 }
 
 interface TemplateBuilderViewProps {
@@ -916,59 +1035,8 @@ export function TemplateBuilderView({
                 onClick={() => handleSelectGalleryPreset(preset)}
                 className="group relative border border-border rounded-xl bg-card p-3 shadow-2xs hover:shadow-xl hover:border-primary transition-all cursor-pointer flex flex-col justify-between h-[310px]"
               >
-                {/* Miniature Document Thumbnail */}
-                <div className="w-full flex-1 bg-muted/30 rounded-lg border border-border/60 overflow-hidden p-3 flex flex-col justify-between text-[6px] select-none pointer-events-none relative shadow-2xs">
-                  {/* Thumbnail Header */}
-                  <div className="flex items-start justify-between border-b border-border/80 pb-2 mb-2">
-                    <div className="space-y-1">
-                      <div className="w-16 h-2 bg-foreground/80 rounded-xs" />
-                      <div className="w-10 h-1 bg-muted-foreground rounded-xs" />
-                    </div>
-                    <div className="text-right space-y-1">
-                      <div className="w-12 h-2 bg-primary rounded-xs ml-auto" />
-                      <div className="w-8 h-1 bg-muted-foreground rounded-xs ml-auto" />
-                    </div>
-                  </div>
-
-                  {/* Thumbnail Party Grid */}
-                  <div className="grid grid-cols-2 gap-1.5 mb-2">
-                    <div className="bg-background/90 p-1 rounded border border-border/40 space-y-0.5">
-                      <div className="w-8 h-1 bg-muted-foreground rounded-xs" />
-                      <div className="w-12 h-1 bg-foreground/70 rounded-xs" />
-                      <div className="w-10 h-0.5 bg-muted-foreground/70 rounded-xs" />
-                    </div>
-                    <div className="bg-background/90 p-1 rounded border border-border/40 space-y-0.5">
-                      <div className="w-8 h-1 bg-muted-foreground rounded-xs" />
-                      <div className="w-10 h-1 bg-foreground/70 rounded-xs" />
-                      <div className="w-12 h-0.5 bg-muted-foreground/70 rounded-xs" />
-                    </div>
-                  </div>
-
-                  {/* Thumbnail Table Lines */}
-                  <div className="w-full space-y-1 mb-2">
-                    <div className="w-full h-2 bg-foreground/85 rounded-xs flex items-center justify-between px-1">
-                      <div className="w-8 h-0.5 bg-background" />
-                      <div className="w-6 h-0.5 bg-background" />
-                    </div>
-                    <div className="w-full h-1.5 bg-muted rounded-xs flex items-center justify-between px-1">
-                      <div className="w-10 h-0.5 bg-muted-foreground" />
-                      <div className="w-4 h-0.5 bg-muted-foreground" />
-                    </div>
-                    <div className="w-full h-1.5 bg-background rounded-xs flex items-center justify-between px-1">
-                      <div className="w-8 h-0.5 bg-muted-foreground" />
-                      <div className="w-4 h-0.5 bg-muted-foreground" />
-                    </div>
-                  </div>
-
-                  {/* Thumbnail Totals */}
-                  <div className="border-t border-border/80 pt-1 flex justify-between items-end">
-                    <div className="w-12 h-1 bg-muted-foreground rounded-xs" />
-                    <div className="space-y-0.5 text-right">
-                      <div className="w-8 h-1 bg-muted-foreground rounded-xs ml-auto" />
-                      <div className="w-12 h-1.5 bg-primary rounded-xs ml-auto" />
-                    </div>
-                  </div>
-                </div>
+                {/* Real Document Thumbnail Preview showing what is inside */}
+                <PresetThumbnail preset={preset} />
 
                 {/* Card Title & Description */}
                 <div className="mt-2.5 text-center">
