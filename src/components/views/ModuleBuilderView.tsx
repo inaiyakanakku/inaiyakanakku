@@ -172,6 +172,7 @@ interface ModuleBuilderViewProps {
   permissions?: string[];
   mode?: 'list' | 'builder';
   onModeChange?: (mode: 'list' | 'builder') => void;
+  hideInnerBackButton?: boolean;
 }
 
 // 23 curated field types grouped by functional domain
@@ -395,7 +396,10 @@ export function ModuleBuilderView({
   companyId,
   mode,
   onModeChange,
+  hideInnerBackButton,
 }: ModuleBuilderViewProps) {
+  const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
+
   // Modules directory & active studio state
   const [modules, setModules] = useState<CustomModule[]>([]);
   const [selectedModule, setSelectedModule] = useState<CustomModule | null>(null);
@@ -2208,17 +2212,20 @@ export function ModuleBuilderView({
     <div className="flex flex-col h-full bg-background overflow-hidden text-foreground">
       {/* Studio Header Bar: NO Save and Close, Clean per-view save with dirty indicator */}
       <header className="h-14 bg-card text-foreground px-4 sm:px-5 flex items-center justify-between shrink-0 border-b border-border shadow-2xs select-none z-20">
-        {/* Left: Back button + Plural/Singular Configuration + System/Custom indicator */}
+        {/* Left: Back button (hidden when driven by parent settings view which has its own back bar) + Plural/Singular Configuration + System/Custom indicator */}
         <div className="flex items-center gap-3">
-          <button
-            onClick={() => setSelectedModule(null)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Modules</span>
-          </button>
-
-          <div className="h-4 w-px bg-border" />
+          {!shouldHideBack && (
+            <>
+              <button
+                onClick={() => setSelectedModule(null)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Modules</span>
+              </button>
+              <div className="h-4 w-px bg-border" />
+            </>
+          )}
 
           <div className="flex items-center gap-2">
             <input

@@ -206,6 +206,7 @@ interface TemplateBuilderViewProps {
   permissions: string[];
   mode?: 'manager' | 'gallery' | 'designer';
   onModeChange?: (mode: 'manager' | 'gallery' | 'designer') => void;
+  hideInnerBackButton?: boolean;
 }
 
 export function TemplateBuilderView({
@@ -214,7 +215,10 @@ export function TemplateBuilderView({
   permissions,
   mode,
   onModeChange,
+  hideInnerBackButton,
 }: TemplateBuilderViewProps) {
+  const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
+
   // Main tabs: Document Templates, Email Templates, Inventory Templates
   const [activeTab, setActiveTab] = useState<'templates' | 'email_templates' | 'inventory_templates'>('templates');
 
@@ -1002,16 +1006,20 @@ export function TemplateBuilderView({
           {/* Gallery Header Bar */}
           <div className="bg-card border border-border rounded-xl p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setTemplateViewMode('manager')}
-                className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span>Back to Templates</span>
-              </button>
+              {!shouldHideBack && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setTemplateViewMode('manager')}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span>Back to Templates</span>
+                  </button>
 
-              <div className="h-4 w-[1px] bg-border" />
+                  <div className="h-4 w-[1px] bg-border" />
+                </>
+              )}
 
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-foreground">
@@ -1082,19 +1090,23 @@ export function TemplateBuilderView({
         <div className="space-y-2 animate-in fade-in">
           {/* Streamlined Compact Designer Top Bar: Single 44px Row */}
           <div className="bg-card border border-border rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-            {/* Left: Back Arrow, Inline Editable Name, and LOCKED Module Badge */}
+            {/* Left: Back Arrow (hidden when parent header has back bar), Inline Editable Name, and LOCKED Module Badge */}
             <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setTemplateViewMode('manager')}
-                className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                title="Back to Templates Hub"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span className="hidden sm:inline">Templates</span>
-              </button>
+              {!shouldHideBack && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setTemplateViewMode('manager')}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    title="Back to Templates Hub"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    <span className="hidden sm:inline">Templates</span>
+                  </button>
 
-              <div className="h-4 w-[1px] bg-border mx-1" />
+                  <div className="h-4 w-[1px] bg-border mx-1" />
+                </>
+              )}
 
               <input
                 type="text"

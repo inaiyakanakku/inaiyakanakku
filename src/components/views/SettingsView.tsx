@@ -1331,6 +1331,7 @@ export function SettingsView({
                 companyId={activeCompany.id}
                 mode={moduleStudioMode}
                 onModeChange={setModuleStudioMode}
+                hideInnerBackButton
               />
             )}
           </div>
@@ -1343,6 +1344,7 @@ export function SettingsView({
                 permissions={permissions || []}
                 mode={templateStudioMode}
                 onModeChange={setTemplateStudioMode}
+                hideInnerBackButton
               />
             )}
           </div>
