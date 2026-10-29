@@ -2403,10 +2403,10 @@ export default function App() {
         {/* Workspace Body */}
         <main
           className={cn(
-            "flex-1 bg-background text-foreground [scrollbar-gutter:stable]",
+            "flex-1 bg-background text-foreground",
             currentTab === 'settings' || currentTab === 'template-builder' || currentTab === 'module-builder'
-              ? "overflow-hidden p-0 flex flex-col min-h-0 min-w-0"
-              : "overflow-y-auto p-4 md:p-6"
+              ? "overflow-hidden p-0 flex flex-col min-h-0 min-w-0 [scrollbar-gutter:auto]"
+              : "overflow-y-auto p-4 md:p-6 [scrollbar-gutter:stable]"
           )}
         >
           <ErrorBoundary>

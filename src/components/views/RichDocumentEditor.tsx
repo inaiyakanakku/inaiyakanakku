@@ -276,6 +276,84 @@ export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
   },
 ];
 
+/**
+ * Safely scopes template CSS so that rules only apply inside the visual canvas
+ * and never contaminate the application's root document.body, header, or sidebars.
+ */
+export function scopeCssToCanvas(css: string, scopeSelector: string = '[data-canvas-paper]'): string {
+  if (!css || typeof css !== 'string') return '';
+
+  const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+  function transformBlock(content: string): string {
+    let result = '';
+    let i = 0;
+    while (i < content.length) {
+      const openBrace = content.indexOf('{', i);
+      if (openBrace === -1) {
+        result += content.slice(i);
+        break;
+      }
+
+      const rawPrelude = content.slice(i, openBrace).trim();
+
+      // Find matching closing brace (handling nested blocks)
+      let depth = 1;
+      let j = openBrace + 1;
+      while (j < content.length && depth > 0) {
+        if (content[j] === '{') depth++;
+        else if (content[j] === '}') depth--;
+        j++;
+      }
+      const body = content.slice(openBrace + 1, j - 1);
+
+      if (rawPrelude.startsWith('@keyframes') || rawPrelude.startsWith('@font-face') || rawPrelude.startsWith('@page')) {
+        // Keep keyframes, font-face, and page definitions as-is
+        result += `${rawPrelude} { ${body} }\n`;
+      } else if (rawPrelude.startsWith('@media') || rawPrelude.startsWith('@supports')) {
+        // Recursively scope media and supports blocks
+        result += `${rawPrelude} {\n${transformBlock(body)}}\n`;
+      } else if (rawPrelude.length > 0) {
+        // Regular CSS selector list
+        const selectors = rawPrelude.split(',').map((s) => s.trim()).filter(Boolean);
+        const scopedSelectors = selectors.map((sel) => {
+          // If selector targets root body or html
+          if (sel === 'body' || sel === 'html' || sel === ':root') {
+            return scopeSelector;
+          }
+          if (
+            sel.startsWith('body ') ||
+            sel.startsWith('body>') ||
+            sel.startsWith('body.') ||
+            sel.startsWith('body:') ||
+            sel.startsWith('body[')
+          ) {
+            return sel.replace(/^body/, scopeSelector);
+          }
+          if (
+            sel.startsWith('html ') ||
+            sel.startsWith('html>') ||
+            sel.startsWith('html.') ||
+            sel.startsWith('html:') ||
+            sel.startsWith('html[')
+          ) {
+            return sel.replace(/^html/, scopeSelector);
+          }
+          if (sel.startsWith(scopeSelector)) {
+            return sel;
+          }
+          return `${scopeSelector} ${sel}`;
+        });
+        result += `${scopedSelectors.join(', ')} {\n${body}\n}\n`;
+      }
+      i = j;
+    }
+    return result;
+  }
+
+  return transformBlock(cleanCss);
+}
+
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
@@ -295,6 +373,12 @@ export function RichDocumentEditor({
 }: RichDocumentEditorProps) {
   const [htmlContent, setHtmlContent] = useState<string>(initialHtml || '');
   const [cssContent, setCssContent] = useState<string>(initialCss || '');
+
+  // Safely scope template CSS so it strictly targets data-canvas-paper without polluting document.body
+  const scopedCss = useMemo(() => {
+    return scopeCssToCanvas(cssContent, '[data-canvas-paper]');
+  }, [cssContent]);
+
   const [viewMode, setViewMode] = useState<'visual' | 'code' | 'split'>('visual');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoomLevel, setZoomLevel] = useState<number>(100);
@@ -1949,6 +2033,7 @@ export function RichDocumentEditor({
           <div className="min-w-full w-fit flex justify-center py-2">
             {viewMode === 'visual' ? (
               <div
+                data-canvas-paper="true"
                 className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text shrink-0"
                 style={{
                   width: `${canvasWidthPx}px`,
@@ -1964,14 +2049,15 @@ export function RichDocumentEditor({
                   <div className="absolute top-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
                 )}
 
-                {/* Injected custom CSS scoped to editable canvas */}
-                <style>{cssContent}</style>
+                {/* Injected custom CSS strictly scoped to editable canvas container */}
+                <style>{scopedCss}</style>
 
                 {/* 
                   THE WYSIWYG EDITABLE ROOT
                 */}
                 <div
                   ref={editableRef}
+                  data-canvas-root="true"
                   contentEditable
                   suppressContentEditableWarning
                   onInput={handleInput}
