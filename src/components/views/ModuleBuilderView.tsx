@@ -69,6 +69,7 @@ import {
   Building2,
   ShoppingBag,
   Lock,
+  Save,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -2278,37 +2279,57 @@ export function ModuleBuilderView({
 
         {/* Right: SAVE FIRST, CANCEL NEXT, then Preview */}
         <div className="flex items-center gap-2">
+          {isCurrentViewDirty && (
+            <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+              Unsaved changes
+            </span>
+          )}
+
           {/* Save button specific to the active view - ALWAYS FIRST */}
-          <button
+          <Button
+            type="button"
+            variant="save"
+            size="sm"
             onClick={handleSaveCurrentView}
             disabled={saving || !isCurrentViewDirty}
-            className="btn-save flex items-center justify-center min-w-[105px] gap-1.5 px-3.5 py-1.5 text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             title={isCurrentViewDirty ? `Save ${getViewModeLabel(viewMode)} layout` : 'No unsaved modifications in current view'}
           >
-            {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : null}
-            <span>Save View</span>
-          </button>
+            {saving ? (
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
+            <span>{saving ? 'Saving...' : 'Save Changes'}</span>
+          </Button>
 
           {/* Cancel button - ALWAYS NEXT */}
-          <button
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             onClick={() => setSelectedModule(null)}
-            className="px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted border border-border rounded-lg transition-colors cursor-pointer"
+            className="h-8 text-xs gap-1.5 cursor-pointer"
           >
-            Cancel
-          </button>
+            <X className="h-3.5 w-3.5" />
+            <span>Cancel</span>
+          </Button>
 
           {/* Live Preview Toggle */}
-          <button
+          <Button
+            type="button"
+            variant={isLivePreview ? 'primary' : 'outline'}
+            size="sm"
             onClick={() => setIsLivePreview(!isLivePreview)}
             title={isLivePreview ? 'Back to Editor Canvas' : 'Preview Interactive Form'}
-            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+            className={`h-8 w-8 p-0 cursor-pointer ${
               isLivePreview
                 ? 'bg-primary text-primary-foreground border-primary'
-                : 'bg-background hover:bg-muted border-border text-muted-foreground hover:text-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <Eye className="h-4 w-4" />
-          </button>
+            <Eye className="h-3.5 w-3.5" />
+          </Button>
         </div>
       </header>
 
