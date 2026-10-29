@@ -58,6 +58,7 @@ export interface DocumentTemplate {
   created_at: string;
   updated_at: string;
   creator_name?: string;
+  last_modified_by?: string;
   versions?: Array<{
     id: string;
     version_number: number;
@@ -848,7 +849,7 @@ export function TemplateBuilderView({
                     <th className="py-2.5 px-3 w-10 text-center">★</th>
                     <th className="py-2.5 px-4 font-bold text-foreground">Template Name</th>
                     <th className="py-2.5 px-4 font-bold text-foreground">Target Module</th>
-                    <th className="py-2.5 px-4 font-bold text-foreground">Modified</th>
+                    <th className="py-2.5 px-4 font-bold text-foreground">Last Modified By</th>
                     <th className="py-2.5 px-4 font-bold text-foreground">Status</th>
                     <th className="py-2.5 px-4 text-right">Actions</th>
                   </tr>
@@ -933,9 +934,9 @@ export function TemplateBuilderView({
                             </Badge>
                           </td>
 
-                          {/* Modified */}
+                          {/* Last Modified By */}
                           <td className="py-3 px-4 text-xs text-muted-foreground">
-                            <div>{tmpl.creator_name || 'Admin'}</div>
+                            <div className="font-medium text-foreground">{tmpl.last_modified_by || tmpl.creator_name || 'Admin'}</div>
                             <div className="text-[11px] text-muted-foreground/70">{modifiedDate}</div>
                           </td>
 

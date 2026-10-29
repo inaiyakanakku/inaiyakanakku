@@ -44,10 +44,14 @@ export function createCustomModulesRouter(db, authenticate) {
       let query = `
         SELECT cm.*,
                COUNT(DISTINCT cf.id) AS field_count,
-               COUNT(DISTINCT cr.id) AS record_count
+               COUNT(DISTINCT cr.id) AS record_count,
+               COALESCE(u_upd.display_name, u_cr.display_name, 'Admin') AS last_modified_by,
+               COALESCE(u_cr.display_name, 'Admin') AS creator_name
         FROM custom_modules cm
         LEFT JOIN custom_fields cf ON cm.id = cf.module_id AND cf.status != 'ARCHIVED'
         LEFT JOIN custom_records cr ON cm.id = cr.module_id AND cr.status != 'ARCHIVED'
+        LEFT JOIN users u_cr ON u_cr.id = cm.created_by
+        LEFT JOIN users u_upd ON u_upd.id = cm.updated_by
         WHERE cm.company_id = $1
       `;
       const params = [companyId];
@@ -57,7 +61,7 @@ export function createCustomModulesRouter(db, authenticate) {
         params.push(status);
       }
 
-      query += ` GROUP BY cm.id ORDER BY cm.label_singular ASC;`;
+      query += ` GROUP BY cm.id, u_upd.display_name, u_cr.display_name ORDER BY cm.label_singular ASC;`;
 
       const result = await db.query(query, params);
       return res.status(200).json({ data: result.rows });
@@ -113,8 +117,8 @@ export function createCustomModulesRouter(db, authenticate) {
         `INSERT INTO custom_modules (
           company_id, api_name, label_singular, label_plural, description,
           icon, has_owner, has_auto_number, auto_number_prefix, has_timeline,
-          has_attachments, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          has_attachments, created_by, updated_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
         RETURNING *;`,
         [
           companyId,
@@ -266,6 +270,8 @@ export function createCustomModulesRouter(db, authenticate) {
         updates.push(`status = $${pIdx++}`); params.push(status);
       }
 
+      updates.push(`updated_by = $${pIdx++}`);
+      params.push(req.user.id);
       updates.push(`version = version + 1`);
       updates.push(`updated_at = now()`);
 

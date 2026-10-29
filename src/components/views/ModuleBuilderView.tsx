@@ -242,6 +242,7 @@ export const SYSTEM_MODULES_CATALOG: CustomModule[] = [
     module_type: 'SYSTEM',
     shared_to: 'All Profiles',
     last_modified: 'Core System',
+    last_modified_by: 'System Core',
     field_count: 10,
     fields: [
       { id: 'inv-1', api_name: 'invoice_number', label: 'Invoice Number', field_type: 'AUTO_NUMBER', is_required: true, display_order: 1, colSpan: 1 },
@@ -269,6 +270,7 @@ export const SYSTEM_MODULES_CATALOG: CustomModule[] = [
     module_type: 'SYSTEM',
     shared_to: 'All Profiles',
     last_modified: 'Core System',
+    last_modified_by: 'System Core',
     field_count: 9,
     fields: [
       { id: 'cust-1', api_name: 'display_name', label: 'Customer / Trade Name', field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
@@ -295,6 +297,7 @@ export const SYSTEM_MODULES_CATALOG: CustomModule[] = [
     module_type: 'SYSTEM',
     shared_to: 'All Profiles',
     last_modified: 'Core System',
+    last_modified_by: 'System Core',
     field_count: 9,
     fields: [
       { id: 'prod-1', api_name: 'name', label: 'Product / Item Name', field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
@@ -321,6 +324,7 @@ export const SYSTEM_MODULES_CATALOG: CustomModule[] = [
     module_type: 'SYSTEM',
     shared_to: 'All Profiles',
     last_modified: 'Core System',
+    last_modified_by: 'System Core',
     field_count: 8,
     fields: [
       { id: 'pay-1', api_name: 'payment_number', label: 'Receipt #', field_type: 'AUTO_NUMBER', is_required: true, display_order: 1, colSpan: 1 },
@@ -346,6 +350,7 @@ export const SYSTEM_MODULES_CATALOG: CustomModule[] = [
     module_type: 'SYSTEM',
     shared_to: 'All Profiles',
     last_modified: 'Core System',
+    last_modified_by: 'System Core',
     field_count: 7,
     fields: [
       { id: 'acc-1', api_name: 'account_code', label: 'Account Code', field_type: 'SINGLE_LINE', is_required: true, display_order: 1, colSpan: 1 },
@@ -370,6 +375,7 @@ export const SYSTEM_MODULES_CATALOG: CustomModule[] = [
     module_type: 'SYSTEM',
     shared_to: 'All Profiles',
     last_modified: 'Core System',
+    last_modified_by: 'System Core',
     field_count: 7,
     fields: [
       { id: 'ord-1', api_name: 'order_number', label: 'Order #', field_type: 'AUTO_NUMBER', is_required: true, display_order: 1, colSpan: 1 },
@@ -641,6 +647,7 @@ export function ModuleBuilderView({
         module_type: 'CUSTOM',
         shared_to: 'All Profiles',
         last_modified: 'Oct 26, 2026',
+        last_modified_by: 'Admin',
         field_count: 8,
       },
       {
@@ -656,6 +663,7 @@ export function ModuleBuilderView({
         module_type: 'CUSTOM',
         shared_to: 'Logistics & Billing',
         last_modified: 'Oct 22, 2026',
+        last_modified_by: 'Admin',
         field_count: 10,
       },
     ],
@@ -677,6 +685,7 @@ export function ModuleBuilderView({
         is_system: false,
         module_type: 'CUSTOM',
         shared_to: m.shared_to || 'All Profiles',
+        last_modified_by: m.last_modified_by || m.creator_name || 'Admin',
         last_modified: m.updated_at
           ? new Date(m.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
           : 'Today',
@@ -1844,6 +1853,7 @@ export function ModuleBuilderView({
                   <th className="py-2.5 px-4">Type</th>
                   <th className="py-2.5 px-4">Fields</th>
                   <th className="py-2.5 px-4">Shared To</th>
+                  <th className="py-2.5 px-4 font-bold text-foreground">Last Modified By</th>
                   <th className="py-2.5 px-5 text-right">Status</th>
                 </tr>
               </thead>
@@ -1958,6 +1968,16 @@ export function ModuleBuilderView({
                     {/* Shared To */}
                     <td className="py-2 px-4 text-muted-foreground">
                       {mod.shared_to || 'All Profiles'}
+                    </td>
+
+                    {/* Last Modified By */}
+                    <td className="py-2 px-4 text-xs text-muted-foreground">
+                      <div className="font-medium text-foreground">
+                        {mod.last_modified_by || (mod.is_system ? 'System Core' : 'Admin')}
+                      </div>
+                      <div className="text-[11px] text-muted-foreground/70">
+                        {mod.last_modified || 'Recent'}
+                      </div>
                     </td>
 
                     {/* Status Toggle Switch */}

@@ -30,9 +30,11 @@ export function createTemplatesRouter(db, authenticate) {
                t.page_size, t.orientation, t.is_active, t.is_default, t.version,
                t.content_html, t.content_css, t.header_html, t.footer_html, t.sample_data,
                t.created_at, t.updated_at,
-               u.display_name as creator_name
+               u.display_name as creator_name,
+               COALESCE(u_upd.display_name, u.display_name, 'Admin') as last_modified_by
         FROM document_templates t
         LEFT JOIN users u ON u.id = t.created_by
+        LEFT JOIN users u_upd ON u_upd.id = t.updated_by
         WHERE t.company_id = $1 AND t.deleted_at IS NULL
       `;
       const params = [companyId];
@@ -116,9 +118,11 @@ export function createTemplatesRouter(db, authenticate) {
       const { id } = req.params;
 
       const result = await db.query(
-        `SELECT t.*, u.display_name as creator_name
+        `SELECT t.*, u.display_name as creator_name,
+                COALESCE(u_upd.display_name, u.display_name, 'Admin') as last_modified_by
          FROM document_templates t
          LEFT JOIN users u ON u.id = t.created_by
+         LEFT JOIN users u_upd ON u_upd.id = t.updated_by
          WHERE t.id = $1 AND t.company_id = $2 AND t.deleted_at IS NULL`,
         [id, companyId]
       );
