@@ -1450,21 +1450,11 @@ export function CreateInvoiceView({
 
         {/* Section 2: Products & Services Line Items Table */}
         <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-3.5 shadow-2xs space-y-3">
-          {/* Header on top of search: Title & prominent Create Product button */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-border/50">
-            <div className="flex items-center gap-2">
-              <ShoppingBag className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-foreground">Products &amp; Services</h2>
-              <span className="text-[11px] text-slate-400 hidden sm:inline">• Frequently billed items prioritized</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setProductDrawerOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Create Product</span>
-            </button>
+          {/* Header */}
+          <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-border/50">
+            <ShoppingBag className="h-4 w-4 text-blue-600" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-foreground">Products &amp; Services</h2>
+            <span className="text-[11px] text-slate-400 hidden sm:inline">• Frequently billed items prioritized</span>
           </div>
 
           {/* Product Fast Search & Autocomplete Bar - Compact & Smaller */}
@@ -1480,7 +1470,7 @@ export function CreateInvoiceView({
               <option value="Beverages">Beverages</option>
             </select>
 
-            {/* Smaller, constrained search box */}
+            {/* Smaller, constrained search box + Create Product link */}
             <div className="relative w-64 sm:w-80">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
               <input
@@ -1556,6 +1546,15 @@ export function CreateInvoiceView({
                 </>
               )}
             </div>
+
+            {/* Create Product link — right next to search */}
+            <button
+              type="button"
+              onClick={() => setProductDrawerOpen(true)}
+              className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="h-3 w-3" /> Create Product
+            </button>
 
             <input
               type="number"
