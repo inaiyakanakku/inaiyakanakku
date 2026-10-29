@@ -1347,49 +1347,76 @@ export function RichDocumentEditor({
       )}
 
       {/* =========================================================================
-          TOOLBAR ROW 1: Character Formatting, Fonts, Sizes, Colors & Text Case
+          UNIFIED SINGLE TOOLBAR: Complete Rich Document Controls in One Rule Bar
       ========================================================================= */}
-      <div className="shrink-0 bg-card border-b border-border/70 px-3 py-1.5 flex flex-wrap items-center gap-1.5 select-none text-foreground">
-        {/* Bold, Italic, Underline, Strikethrough */}
-        <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50">
+      <div className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex items-center gap-1 select-none text-foreground overflow-x-auto [scrollbar-width:none]">
+        {/* History: Undo, Redo */}
+        <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
             type="button"
-            onClick={handleBold}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted font-bold text-sm transition-colors text-foreground"
-            title="Bold (Ctrl+B)"
+            onClick={handleUndo}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
+            title="Undo (Ctrl+Z)"
           >
-            <Bold className="h-4 w-4" />
+            <Undo className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={handleItalic}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted italic text-sm transition-colors text-foreground"
-            title="Italic (Ctrl+I)"
+            onClick={handleRedo}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
+            title="Redo (Ctrl+Y)"
           >
-            <Italic className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleUnderline}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted underline text-sm transition-colors text-foreground"
-            title="Underline (Ctrl+U)"
-          >
-            <Underline className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleStrikethrough}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted line-through text-sm transition-colors text-foreground"
-            title="Strikethrough"
-          >
-            <Strikethrough className="h-4 w-4" />
+            <Redo className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="h-5 w-[1px] bg-border mx-1" />
+        <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
+
+        {/* Paragraph / Heading Format Dropdown */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              saveSelection();
+              setBlockDropdownOpen(!blockDropdownOpen);
+              setAlignDropdownOpen(false);
+              setFontDropdownOpen(false);
+              setSizeDropdownOpen(false);
+              setColorPickerOpen(false);
+              setHighlightPickerOpen(false);
+            }}
+            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1.5 min-w-[95px] justify-between shadow-2xs cursor-pointer"
+          >
+            <span>{currentBlock}</span>
+            <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+          </button>
+
+          {blockDropdownOpen && (
+            <div className="absolute top-full left-0 mt-1 w-44 bg-popover border border-border rounded-lg shadow-xl z-50 py-1 text-xs">
+              {[
+                { label: 'Paragraph', tag: 'p' },
+                { label: 'Heading 1 (24pt)', tag: 'h1' },
+                { label: 'Heading 2 (20pt)', tag: 'h2' },
+                { label: 'Heading 3 (16pt)', tag: 'h3' },
+                { label: 'Blockquote', tag: 'blockquote' },
+                { label: 'Preformatted', tag: 'pre' },
+              ].map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  onClick={() => handleFormatBlock(b.tag, b.label)}
+                  className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer"
+                >
+                  <span>{b.label}</span>
+                  {currentBlock === b.label && <Check className="h-3 w-3 text-primary" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Font Family Dropdown */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1401,10 +1428,10 @@ export function RichDocumentEditor({
               setAlignDropdownOpen(false);
               setBlockDropdownOpen(false);
             }}
-            className="h-8 px-2.5 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-2 min-w-[110px] justify-between shadow-2xs"
+            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1.5 min-w-[100px] justify-between shadow-2xs cursor-pointer"
           >
             <span className="truncate">{currentFont}</span>
-            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
           </button>
 
           {fontDropdownOpen && (
@@ -1423,7 +1450,7 @@ export function RichDocumentEditor({
                   key={f}
                   type="button"
                   onClick={() => handleFontFamily(f)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between"
+                  className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer"
                   style={{ fontFamily: f }}
                 >
                   <span>{f}</span>
@@ -1435,7 +1462,7 @@ export function RichDocumentEditor({
         </div>
 
         {/* Font Size Dropdown */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1447,10 +1474,10 @@ export function RichDocumentEditor({
               setAlignDropdownOpen(false);
               setBlockDropdownOpen(false);
             }}
-            className="h-8 px-2.5 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1.5 min-w-[75px] justify-between shadow-2xs"
+            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1 min-w-[65px] justify-between shadow-2xs cursor-pointer"
           >
             <span>{currentFontSize}</span>
-            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
           </button>
 
           {sizeDropdownOpen && (
@@ -1468,7 +1495,7 @@ export function RichDocumentEditor({
                   key={s.label}
                   type="button"
                   onClick={() => handleFontSize(s.label, s.val)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between"
+                  className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer"
                 >
                   <span>{s.label}</span>
                   {currentFontSize === s.label && <Check className="h-3 w-3 text-primary" />}
@@ -1478,10 +1505,46 @@ export function RichDocumentEditor({
           )}
         </div>
 
-        <div className="h-5 w-[1px] bg-border mx-1" />
+        <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
+
+        {/* Bold, Italic, Underline, Strikethrough */}
+        <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
+          <button
+            type="button"
+            onClick={handleBold}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted font-bold text-xs transition-colors text-foreground cursor-pointer"
+            title="Bold (Ctrl+B)"
+          >
+            <Bold className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleItalic}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted italic text-xs transition-colors text-foreground cursor-pointer"
+            title="Italic (Ctrl+I)"
+          >
+            <Italic className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleUnderline}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted underline text-xs transition-colors text-foreground cursor-pointer"
+            title="Underline (Ctrl+U)"
+          >
+            <Underline className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleStrikethrough}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted line-through text-xs transition-colors text-foreground cursor-pointer"
+            title="Strikethrough"
+          >
+            <Strikethrough className="h-3.5 w-3.5" />
+          </button>
+        </div>
 
         {/* Text Color Picker */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1491,15 +1554,16 @@ export function RichDocumentEditor({
               setFontDropdownOpen(false);
               setSizeDropdownOpen(false);
               setAlignDropdownOpen(false);
+              setBlockDropdownOpen(false);
             }}
-            className="h-8 px-2 rounded hover:bg-muted flex items-center gap-0.5 transition-colors border border-transparent hover:border-border/60"
+            className="h-7.5 px-1.5 rounded hover:bg-muted flex items-center gap-0.5 transition-colors border border-transparent hover:border-border/60 cursor-pointer"
             title="Text Color"
           >
             <div className="flex flex-col items-center">
-              <span className="font-bold text-sm leading-tight text-foreground">A</span>
-              <div className="w-4 h-1 rounded-full mt-0.5" style={{ backgroundColor: textColor }} />
+              <span className="font-bold text-xs leading-tight text-foreground">A</span>
+              <div className="w-3.5 h-1 rounded-full mt-0.5" style={{ backgroundColor: textColor }} />
             </div>
-            <ChevronDown className="h-3 w-3 text-muted-foreground ml-1" />
+            <ChevronDown className="h-2.5 w-2.5 text-muted-foreground ml-0.5" />
           </button>
 
           {colorPickerOpen && (
@@ -1522,7 +1586,7 @@ export function RichDocumentEditor({
                     key={c}
                     type="button"
                     onClick={() => handleTextColor(c)}
-                    className="w-6 h-6 rounded border border-border shadow-2xs hover:scale-110 transition-transform"
+                    className="w-6 h-6 rounded border border-border shadow-2xs hover:scale-110 transition-transform cursor-pointer"
                     style={{ backgroundColor: c }}
                   />
                 ))}
@@ -1532,7 +1596,7 @@ export function RichDocumentEditor({
         </div>
 
         {/* Highlight / Background Color Picker */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1542,15 +1606,16 @@ export function RichDocumentEditor({
               setFontDropdownOpen(false);
               setSizeDropdownOpen(false);
               setAlignDropdownOpen(false);
+              setBlockDropdownOpen(false);
             }}
-            className="h-8 px-2 rounded hover:bg-muted flex items-center gap-0.5 transition-colors border border-transparent hover:border-border/60"
+            className="h-7.5 px-1.5 rounded hover:bg-muted flex items-center gap-0.5 transition-colors border border-transparent hover:border-border/60 cursor-pointer"
             title="Highlight Color"
           >
             <div className="flex flex-col items-center">
-              <PaintBucket className="h-3.5 w-3.5 text-foreground" />
-              <div className="w-4 h-1 rounded-full mt-0.5" style={{ backgroundColor: highlightColor }} />
+              <PaintBucket className="h-3 w-3 text-foreground" />
+              <div className="w-3.5 h-1 rounded-full mt-0.5" style={{ backgroundColor: highlightColor }} />
             </div>
-            <ChevronDown className="h-3 w-3 text-muted-foreground ml-1" />
+            <ChevronDown className="h-2.5 w-2.5 text-muted-foreground ml-0.5" />
           </button>
 
           {highlightPickerOpen && (
@@ -1571,7 +1636,7 @@ export function RichDocumentEditor({
                     key={c}
                     type="button"
                     onClick={() => handleHighlightColor(c)}
-                    className="w-6 h-6 rounded border border-border shadow-2xs hover:scale-110 transition-transform flex items-center justify-center text-[10px]"
+                    className="w-6 h-6 rounded border border-border shadow-2xs hover:scale-110 transition-transform flex items-center justify-center text-[10px] cursor-pointer"
                     style={{ backgroundColor: c === 'transparent' ? '#fff' : c }}
                     title={c}
                   >
@@ -1583,14 +1648,12 @@ export function RichDocumentEditor({
           )}
         </div>
 
-        <div className="h-5 w-[1px] bg-border mx-1" />
-
         {/* Letter Case Actions */}
-        <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50">
+        <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
             type="button"
             onClick={() => handleTransformCase('lower')}
-            className="px-2 h-7 rounded hover:bg-muted text-xs font-mono font-medium text-foreground"
+            className="px-1.5 h-6.5 rounded hover:bg-muted text-[11px] font-mono font-medium text-foreground cursor-pointer"
             title="Lowercase (tt)"
           >
             tt
@@ -1598,7 +1661,7 @@ export function RichDocumentEditor({
           <button
             type="button"
             onClick={() => handleTransformCase('upper')}
-            className="px-2 h-7 rounded hover:bg-muted text-xs font-mono font-bold text-foreground"
+            className="px-1.5 h-6.5 rounded hover:bg-muted text-[11px] font-mono font-bold text-foreground cursor-pointer"
             title="UPPERCASE (TT)"
           >
             TT
@@ -1606,61 +1669,17 @@ export function RichDocumentEditor({
           <button
             type="button"
             onClick={() => handleTransformCase('capitalize')}
-            className="px-2 h-7 rounded hover:bg-muted text-xs font-mono font-medium text-foreground"
+            className="px-1.5 h-6.5 rounded hover:bg-muted text-[11px] font-mono font-medium text-foreground cursor-pointer"
             title="Capitalize Each Word (Tt)"
           >
             Tt
           </button>
         </div>
-      </div>
 
-      {/* =========================================================================
-          TOOLBAR ROW 2: Headings, Alignment, Lists, Customizable Inserters & Tokens
-      ========================================================================= */}
-      <div className="shrink-0 bg-card/80 border-b border-border/70 px-3 py-1.5 flex flex-wrap items-center gap-1.5 select-none text-foreground">
-        {/* Paragraph / Heading Format Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              saveSelection();
-              setBlockDropdownOpen(!blockDropdownOpen);
-              setAlignDropdownOpen(false);
-              setFontDropdownOpen(false);
-              setSizeDropdownOpen(false);
-            }}
-            className="h-8 px-2.5 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-2 min-w-[105px] justify-between shadow-2xs"
-          >
-            <span>{currentBlock}</span>
-            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-          </button>
-
-          {blockDropdownOpen && (
-            <div className="absolute top-full left-0 mt-1 w-44 bg-popover border border-border rounded-lg shadow-xl z-50 py-1 text-xs">
-              {[
-                { label: 'Paragraph', tag: 'p' },
-                { label: 'Heading 1 (24pt)', tag: 'h1' },
-                { label: 'Heading 2 (20pt)', tag: 'h2' },
-                { label: 'Heading 3 (16pt)', tag: 'h3' },
-                { label: 'Blockquote', tag: 'blockquote' },
-                { label: 'Preformatted', tag: 'pre' },
-              ].map((b) => (
-                <button
-                  key={b.label}
-                  type="button"
-                  onClick={() => handleFormatBlock(b.tag, b.label)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between"
-                >
-                  <span>{b.label}</span>
-                  {currentBlock === b.label && <Check className="h-3 w-3 text-primary" />}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
 
         {/* Alignment Dropdown */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1669,19 +1688,21 @@ export function RichDocumentEditor({
               setBlockDropdownOpen(false);
               setFontDropdownOpen(false);
               setSizeDropdownOpen(false);
+              setColorPickerOpen(false);
+              setHighlightPickerOpen(false);
             }}
-            className={`h-8 px-2.5 rounded border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+            className={`h-7.5 px-2 rounded border text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer ${
               alignDropdownOpen
                 ? 'bg-slate-700 text-white border-slate-700 shadow-sm dark:bg-slate-700 dark:text-white'
                 : 'border-border/60 bg-background hover:bg-muted/50 text-foreground'
             }`}
             title="Text Alignment"
           >
-            {currentAlign === 'left' && <AlignLeft className="h-4 w-4" />}
-            {currentAlign === 'center' && <AlignCenter className="h-4 w-4" />}
-            {currentAlign === 'right' && <AlignRight className="h-4 w-4" />}
-            {currentAlign === 'justify' && <AlignJustify className="h-4 w-4" />}
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
+            {currentAlign === 'left' && <AlignLeft className="h-3.5 w-3.5" />}
+            {currentAlign === 'center' && <AlignCenter className="h-3.5 w-3.5" />}
+            {currentAlign === 'right' && <AlignRight className="h-3.5 w-3.5" />}
+            {currentAlign === 'justify' && <AlignJustify className="h-3.5 w-3.5" />}
+            <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
           </button>
 
           {alignDropdownOpen && (
@@ -1689,33 +1710,33 @@ export function RichDocumentEditor({
               <button
                 type="button"
                 onClick={() => handleAlign('left')}
-                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2"
+                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
               >
-                <AlignLeft className="h-4 w-4" />
+                <AlignLeft className="h-3.5 w-3.5" />
                 <span>Align Left</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleAlign('center')}
-                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2"
+                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
               >
-                <AlignCenter className="h-4 w-4" />
+                <AlignCenter className="h-3.5 w-3.5" />
                 <span>Align Center</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleAlign('right')}
-                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2"
+                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
               >
-                <AlignRight className="h-4 w-4" />
+                <AlignRight className="h-3.5 w-3.5" />
                 <span>Align Right</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleAlign('justify')}
-                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2"
+                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
               >
-                <AlignJustify className="h-4 w-4" />
+                <AlignJustify className="h-3.5 w-3.5" />
                 <span>Justify</span>
               </button>
             </div>
@@ -1723,45 +1744,45 @@ export function RichDocumentEditor({
         </div>
 
         {/* Lists & Indentation */}
-        <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50">
+        <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
             type="button"
             onClick={handleListNumbered}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
+            className="w-7 h-7 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
             title="Numbered List"
           >
-            <ListOrdered className="h-4 w-4" />
+            <ListOrdered className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={handleListBullet}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
+            className="w-7 h-7 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
             title="Bulleted List"
           >
-            <List className="h-4 w-4" />
+            <List className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={handleOutdent}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
+            className="w-7 h-7 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
             title="Decrease Indent"
           >
-            <Outdent className="h-4 w-4" />
+            <Outdent className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={handleIndent}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
+            className="w-7 h-7 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
             title="Increase Indent"
           >
-            <Indent className="h-4 w-4" />
+            <Indent className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="h-5 w-[1px] bg-border mx-1" />
+        <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
 
-        {/* Customizable Property Inserters: Link, Image, Table */}
-        <div className="flex items-center gap-1">
+        {/* Customizable Property Inserters: Link, Image, Table, Pre-Designed Sections, Clear Format */}
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1772,121 +1793,94 @@ export function RichDocumentEditor({
               }
               setLinkModalOpen(true);
             }}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
             title="Insert Link (Configure URL & style)"
           >
-            <Link className="h-4 w-4 text-blue-600" />
+            <Link className="h-3.5 w-3.5 text-blue-600" />
           </button>
+
           <button
             type="button"
             onClick={() => {
               saveSelection();
               setImageModalOpen(true);
             }}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
             title="Insert Image (Configure dimensions, alignment & style)"
           >
-            <ImageIcon className="h-4 w-4 text-emerald-600" />
+            <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
           </button>
+
           <button
             type="button"
             onClick={() => {
               saveSelection();
               setTableModalOpen(true);
             }}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
             title="Insert Table (Choose rows, columns, borders & padding)"
           >
-            <Table className="h-4 w-4 text-indigo-600" />
+            <Table className="h-3.5 w-3.5 text-indigo-600" />
           </button>
-          <button
-            type="button"
-            onClick={handleClearFormat}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground group"
-            title="Clear Formatting (Tx)"
-          >
-            <div className="relative flex items-baseline select-none font-serif font-bold text-sm leading-none">
-              <span>T</span>
-              <span className="text-[10px] font-sans font-semibold -ml-0.5 text-muted-foreground group-hover:text-foreground">x</span>
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
-            title="Print Canvas"
-          >
-            <Printer className="h-4 w-4" />
-          </button>
-        </div>
 
-        <div className="h-5 w-[1px] bg-border mx-1" />
-
-        {/* Source Code, Fullscreen Studio, Undo, Redo */}
-        <div className="flex items-center gap-1">
+          {/* Pre-Designed Sections icon button in toolbar */}
           <button
             type="button"
-            onClick={() => setViewMode(viewMode === 'code' ? 'visual' : 'code')}
-            className={`w-8 h-8 rounded flex items-center justify-center transition-colors ${
-              viewMode === 'code' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted text-foreground'
-            }`}
-            title="Toggle HTML Source Code (</>)"
-          >
-            <Code className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsFullscreen(!isFullscreen)}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
-            title={isFullscreen ? 'Exit Fullscreen' : 'Spacious Fullscreen Studio'}
-          >
-            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={handleUndo}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
-            title="Undo (Ctrl+Z)"
-          >
-            <Undo className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleRedo}
-            className="w-8 h-8 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground"
-            title="Redo (Ctrl+Y)"
-          >
-            <Redo className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Unified Token Autocomplete & Design Block Triggers */}
-        <div className="flex items-center gap-2 ml-auto">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={triggerTokenAutocomplete}
-            className="h-8 gap-1.5 text-xs font-semibold border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 shadow-2xs"
-            title="Insert merge token at cursor (Or type '#' anywhere in the document)"
-          >
-            <Hash className="h-3.5 w-3.5" />
-            <span>Insert Token (#)</span>
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
             onClick={() => {
               saveSelection();
               setBlockModalOpen(true);
             }}
-            className="h-8 gap-1.5 text-xs font-medium border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors text-foreground cursor-pointer"
+            title="Pre-Designed Sections (Invoice headers, totals, signatures, grids)"
           >
             <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-            <span className="hidden sm:inline">Pre-Designed Sections</span>
-          </Button>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleClearFormat}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground group cursor-pointer"
+            title="Clear Formatting (Tx)"
+          >
+            <div className="relative flex items-baseline select-none font-serif font-bold text-xs leading-none">
+              <span>T</span>
+              <span className="text-[9px] font-sans font-semibold -ml-0.5 text-muted-foreground group-hover:text-foreground">x</span>
+            </div>
+          </button>
+        </div>
+
+        <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
+
+        {/* Source Code, Print, Fullscreen */}
+        <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode(viewMode === 'code' ? 'visual' : 'code')}
+            className={`w-7.5 h-7.5 rounded flex items-center justify-center transition-colors cursor-pointer ${
+              viewMode === 'code' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted text-foreground'
+            }`}
+            title="Toggle HTML Source Code (</>)"
+          >
+            <Code className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
+            title="Print Canvas"
+          >
+            <Printer className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen(!isFullscreen)}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
+            title={isFullscreen ? 'Exit Fullscreen' : 'Spacious Fullscreen Studio'}
+          >
+            {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
         </div>
       </div>
 
