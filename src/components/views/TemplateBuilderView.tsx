@@ -790,24 +790,27 @@ export function TemplateBuilderView({
 
             <div className="flex flex-wrap items-center gap-2.5">
               {activeTab === 'templates' && (
-                <select
-                  value={moduleFilter}
-                  onChange={(e) => setModuleFilter(e.target.value)}
-                  className="h-8 px-2.5 rounded-lg border border-border bg-card text-xs font-medium text-foreground focus:ring-1 focus:ring-primary cursor-pointer"
-                >
-                  <option value="">All Document Modules</option>
-                  <option value="invoices">Invoices</option>
-                  <option value="quotations">Quotations</option>
-                  <option value="orders">Orders</option>
-                  <option value="payments">Payments</option>
-                  <option value="customers">Customers</option>
-                  <option value="products">Products</option>
-                  {customModules.map((cm) => (
-                    <option key={cm.api_name} value={cm.api_name}>
-                      {cm.label_plural || cm.api_name}
-                    </option>
-                  ))}
-                </select>
+                <div className="relative inline-flex items-center">
+                  <select
+                    value={moduleFilter}
+                    onChange={(e) => setModuleFilter(e.target.value)}
+                    className="h-8 pl-3 pr-8 appearance-none rounded-lg border border-border bg-card text-xs font-medium text-foreground focus:ring-1 focus:ring-primary cursor-pointer shadow-2xs"
+                  >
+                    <option value="">All Document Modules</option>
+                    <option value="invoices">Invoices</option>
+                    <option value="quotations">Quotations</option>
+                    <option value="orders">Orders</option>
+                    <option value="payments">Payments</option>
+                    <option value="customers">Customers</option>
+                    <option value="products">Products</option>
+                    {customModules.map((cm) => (
+                      <option key={cm.api_name} value={cm.api_name}>
+                        {cm.label_plural || cm.api_name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                </div>
               )}
 
               <div className="relative">
@@ -1129,25 +1132,31 @@ export function TemplateBuilderView({
 
             {/* Right: Page Size, Orientation, Default Checkbox, Cancel, PDF Preview, Save */}
             <div className="flex items-center gap-2 shrink-0">
-              <select
-                value={editorData.page_size}
-                onChange={(e) => setEditorData((prev) => ({ ...prev, page_size: e.target.value }))}
-                className="h-8 px-2 rounded-lg border border-input bg-background font-mono text-xs text-foreground cursor-pointer"
-              >
-                <option value="A4">A4 (210 x 297 mm)</option>
-                <option value="A5">A5 (148 x 210 mm)</option>
-                <option value="LETTER">Letter (8.5 x 11 in)</option>
-                <option value="THERMAL_80MM">Thermal 80mm</option>
-              </select>
+              <div className="relative inline-flex items-center">
+                <select
+                  value={editorData.page_size}
+                  onChange={(e) => setEditorData((prev) => ({ ...prev, page_size: e.target.value }))}
+                  className="h-8 pl-3 pr-8 appearance-none rounded-lg border border-input bg-background font-mono text-xs text-foreground cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary shadow-2xs"
+                >
+                  <option value="A4">A4 (210 x 297 mm)</option>
+                  <option value="A5">A5 (148 x 210 mm)</option>
+                  <option value="LETTER">Letter (8.5 x 11 in)</option>
+                  <option value="THERMAL_80MM">Thermal 80mm</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              </div>
 
-              <select
-                value={editorData.orientation}
-                onChange={(e) => setEditorData((prev) => ({ ...prev, orientation: e.target.value }))}
-                className="h-8 px-2 rounded-lg border border-input bg-background text-xs text-foreground cursor-pointer"
-              >
-                <option value="PORTRAIT">Portrait</option>
-                <option value="LANDSCAPE">Landscape</option>
-              </select>
+              <div className="relative inline-flex items-center">
+                <select
+                  value={editorData.orientation}
+                  onChange={(e) => setEditorData((prev) => ({ ...prev, orientation: e.target.value }))}
+                  className="h-8 pl-3 pr-8 appearance-none rounded-lg border border-input bg-background text-xs font-medium text-foreground cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary shadow-2xs"
+                >
+                  <option value="PORTRAIT">Portrait</option>
+                  <option value="LANDSCAPE">Landscape</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              </div>
 
               <label className="flex items-center gap-1.5 text-xs font-medium text-foreground cursor-pointer px-1">
                 <input
@@ -1265,38 +1274,41 @@ export function TemplateBuilderView({
                 <label className="text-xs font-semibold text-foreground">
                   Target Module <span className="text-destructive">*</span>
                 </label>
-                <select
-                  required
-                  value={createModalModule}
-                  onChange={(e) => setCreateModalModule(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary cursor-pointer"
-                >
-                  <optgroup label="Commercial & Billing">
-                    <option value="invoices">Invoices (Tax invoices &amp; bills)</option>
-                    <option value="quotations">Quotations &amp; Estimates</option>
-                    <option value="orders">Sales Orders</option>
-                    <option value="payments">Payments &amp; Receipts</option>
-                  </optgroup>
-                  <optgroup label="Inventory & Logistics">
-                    <option value="delivery_challans">Delivery Challans &amp; Dispatch Slips</option>
-                    <option value="products">Products &amp; Items</option>
-                  </optgroup>
-                  <optgroup label="Messaging & Notifications">
-                    <option value="email_templates">Email Notification Templates</option>
-                  </optgroup>
-                  <optgroup label="Parties">
-                    <option value="customers">Customers</option>
-                  </optgroup>
-                  {customModules.length > 0 && (
-                    <optgroup label="Custom Studio Modules">
-                      {customModules.map((cm) => (
-                        <option key={cm.api_name} value={cm.api_name}>
-                          {cm.label_plural} ({cm.api_name})
-                        </option>
-                      ))}
+                <div className="relative flex items-center">
+                  <select
+                    required
+                    value={createModalModule}
+                    onChange={(e) => setCreateModalModule(e.target.value)}
+                    className="w-full h-10 pl-3 pr-9 appearance-none rounded-xl border border-border bg-background text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary cursor-pointer"
+                  >
+                    <optgroup label="Commercial & Billing">
+                      <option value="invoices">Invoices (Tax invoices &amp; bills)</option>
+                      <option value="quotations">Quotations &amp; Estimates</option>
+                      <option value="orders">Sales Orders</option>
+                      <option value="payments">Payments &amp; Receipts</option>
                     </optgroup>
-                  )}
-                </select>
+                    <optgroup label="Inventory & Logistics">
+                      <option value="delivery_challans">Delivery Challans &amp; Dispatch Slips</option>
+                      <option value="products">Products &amp; Items</option>
+                    </optgroup>
+                    <optgroup label="Messaging & Notifications">
+                      <option value="email_templates">Email Notification Templates</option>
+                    </optgroup>
+                    <optgroup label="Parties">
+                      <option value="customers">Customers</option>
+                    </optgroup>
+                    {customModules.length > 0 && (
+                      <optgroup label="Custom Studio Modules">
+                        {customModules.map((cm) => (
+                          <option key={cm.api_name} value={cm.api_name}>
+                            {cm.label_plural} ({cm.api_name})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" />
+                </div>
                 <p className="text-[11px] text-muted-foreground">
                   Pre-designs matching this module will be presented in the next gallery step.
                 </p>
