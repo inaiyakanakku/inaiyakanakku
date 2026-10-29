@@ -1231,19 +1231,7 @@ export function CreateInvoiceView({
                 )}
               </div>
               <div className="flex items-center gap-2">
-                {!selectedCustomer && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleSetCounterLoginCustomer();
-                      clearFieldError('customer');
-                    }}
-                    className="text-[11px] font-medium text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 inline-flex items-center gap-1 cursor-pointer"
-                    title="Quickly fill active counter login cashier as customer"
-                  >
-                    <User className="h-3 w-3" /> Counter Cashier
-                  </button>
-                )}
+
                 <button
                   type="button"
                   onClick={() => setCustomerDrawerOpen(true)}
