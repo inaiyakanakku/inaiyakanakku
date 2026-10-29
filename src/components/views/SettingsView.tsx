@@ -39,6 +39,7 @@ import {
   Columns,
   Sparkles,
   Camera,
+  Tag,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -219,6 +220,20 @@ export function SettingsView({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [gstFetchLoading, setGstFetchLoading] = useState(false);
   const [gstSuccessNotice, setGstSuccessNotice] = useState<string | null>(null);
+
+  // User Customizable Search Keywords & Tags (stored per company in localStorage)
+  const KEYWORDS_STORAGE_KEY = `kanakku_custom_search_keywords_${activeCompany?.id || 'default'}`;
+  const [customKeywords, setCustomKeywords] = useState<Record<string, string>>(() => {
+    try {
+      const saved = localStorage.getItem(KEYWORDS_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : {};
+    } catch (e) {
+      return {};
+    }
+  });
+  const [showKeywordModal, setShowKeywordModal] = useState(false);
+  const [draftKeywords, setDraftKeywords] = useState<Record<string, string>>({});
+  const [keywordModalSearch, setKeywordModalSearch] = useState('');
 
   // Invite modal state
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -687,25 +702,48 @@ export function SettingsView({
     },
   ];
 
-  // Search Filtering
+  // Search Filtering with custom keywords and multi-token matching
   const filteredGroups = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return ALL_IMPLEMENTED_GROUPS;
+    const rawQ = searchQuery.trim().toLowerCase();
+    if (!rawQ) return ALL_IMPLEMENTED_GROUPS;
+
+    const terms = rawQ.split(/\s+/).filter(Boolean);
 
     return ALL_IMPLEMENTED_GROUPS.map((group) => {
-      const matchingItems = group.items.filter(
-        (item) =>
-          item.label.toLowerCase().includes(q) ||
-          item.id.toLowerCase().includes(q) ||
-          item.keywords.toLowerCase().includes(q)
-      );
+      const matchingItems = group.items
+        .filter((item) => {
+          const userCustom = (customKeywords[item.id] || '').toLowerCase();
+          const defaultKeywords = item.keywords.toLowerCase();
+          const label = item.label.toLowerCase();
+          const id = item.id.toLowerCase();
+          const groupName = group.group.toLowerCase();
+
+          const searchable = `${label} ${groupName} ${id} ${defaultKeywords} ${userCustom}`;
+          const matchesAllTerms = terms.every((term) => searchable.includes(term));
+          const matchesPhrase = searchable.includes(rawQ);
+
+          return matchesAllTerms || matchesPhrase;
+        })
+        .map((item) => {
+          const userCustom = (customKeywords[item.id] || '').toLowerCase();
+          const matchedTag = userCustom && terms.find((t) => userCustom.includes(t));
+          return {
+            ...item,
+            matchedCustomKeyword: matchedTag || null,
+          };
+        });
+
       return { ...group, items: matchingItems };
     }).filter((group) => group.items.length > 0);
-  }, [searchQuery]);
+  }, [searchQuery, customKeywords]);
 
   const totalMatches = useMemo(() => {
     return filteredGroups.reduce((acc, g) => acc + g.items.length, 0);
   }, [filteredGroups]);
+
+  const activeCustomKeywordCount = useMemo(() => {
+    return Object.values(customKeywords).filter((v) => v && v.trim()).length;
+  }, [customKeywords]);
 
   // FIXED HEADER BAR: Rendered statically at the top of the settings content area
   // so the header title, badge, description, and save/action buttons remain permanently pinned
@@ -1126,30 +1164,52 @@ export function SettingsView({
             aria-label="Settings navigation"
             className="w-full lg:w-56 xl:w-60 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden"
           >
-            {/* Search box integrated directly in settings left panel */}
-            <div className="p-2.5 border-b border-border/80 shrink-0 bg-card">
-              <div className="relative w-full">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search settings..."
-                  className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
-                    title="Clear search"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
+            {/* Search box and Tag/Keywords customization button */}
+            <div className="p-2.5 border-b border-border/80 shrink-0 bg-card space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search settings..."
+                    className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-background border border-border focus:outline-none focus:ring-2 focus:ring-primary/20 placeholder:text-muted-foreground transition-all"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs p-0.5 cursor-pointer"
+                      title="Clear search"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Customizable search keywords / tags button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftKeywords({ ...customKeywords });
+                    setKeywordModalSearch('');
+                    setShowKeywordModal(true);
+                  }}
+                  className={`h-8 px-2 flex items-center gap-1 rounded-lg border text-xs transition-colors cursor-pointer shrink-0 ${
+                    activeCustomKeywordCount > 0
+                      ? 'border-primary/40 bg-primary/10 text-primary font-medium'
+                      : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/60'
+                  }`}
+                  title={`Configure Search Keywords / Tags (${activeCustomKeywordCount} custom)`}
+                >
+                  <Tag className="h-3.5 w-3.5" />
+                  <span className="text-[11px]">Tags</span>
+                </button>
               </div>
+
               {searchQuery && (
-                <div className="mt-1 px-0.5 flex items-center justify-between text-[10.5px] text-muted-foreground">
+                <div className="px-0.5 flex items-center justify-between text-[10.5px] text-muted-foreground">
                   <span>{totalMatches} {totalMatches === 1 ? 'match' : 'matches'}</span>
                   <button
                     type="button"
@@ -1165,14 +1225,29 @@ export function SettingsView({
               {filteredGroups.length === 0 ? (
                 <div className="p-4 text-center space-y-2">
                   <p className="text-xs text-muted-foreground">No settings match "{searchQuery}"</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSearchQuery('')}
-                    className="text-xs h-7 cursor-pointer"
-                  >
-                    Clear Search
-                  </Button>
+                  <div className="flex items-center justify-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSearchQuery('')}
+                      className="text-xs h-7 cursor-pointer"
+                    >
+                      Clear Search
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setDraftKeywords({ ...customKeywords });
+                        setKeywordModalSearch(searchQuery);
+                        setShowKeywordModal(true);
+                      }}
+                      className="text-xs h-7 cursor-pointer text-primary gap-1"
+                    >
+                      <Tag className="h-3 w-3" />
+                      <span>Add Tag</span>
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 filteredGroups.map((group) => (
@@ -1232,6 +1307,11 @@ export function SettingsView({
                               />
                               <span className="truncate">{item.label}</span>
                             </div>
+                            {(item as any).matchedCustomKeyword && (
+                              <span className="text-[9.5px] text-primary/80 font-mono bg-primary/10 px-1.5 py-0.2 rounded border border-primary/20 shrink-0">
+                                {(item as any).matchedCustomKeyword}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -3010,6 +3090,175 @@ export function SettingsView({
           </Button>
         </div>
       </form>
+    </div>
+  )}
+
+  {/* MODAL: CUSTOMIZE SEARCH KEYWORDS & TAGS */}
+  {showKeywordModal && (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+      <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
+        {/* Modal Header */}
+        <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between gap-3 bg-muted/30">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-primary/10 text-primary rounded-xl">
+              <Tag className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-foreground">Customize Search Keywords & Tags</h3>
+              <p className="text-xs text-muted-foreground">
+                Add custom keywords, tags, or aliases. Searching any term will match and list that feature.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowKeywordModal(false)}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Modal Filter */}
+        <div className="px-5 py-2.5 border-b border-border/80 bg-background/50">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Filter settings list..."
+              value={keywordModalSearch}
+              onChange={(e) => setKeywordModalSearch(e.target.value)}
+              className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-border bg-background focus:outline-hidden focus:ring-1 focus:ring-primary"
+            />
+          </div>
+        </div>
+
+        {/* Modal Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {ALL_IMPLEMENTED_GROUPS.map((group) => {
+            const filteredItems = group.items.filter((item) => {
+              if (!keywordModalSearch.trim()) return true;
+              const q = keywordModalSearch.toLowerCase();
+              return (
+                item.label.toLowerCase().includes(q) ||
+                group.group.toLowerCase().includes(q) ||
+                item.keywords.toLowerCase().includes(q) ||
+                (draftKeywords[item.id] || '').toLowerCase().includes(q)
+              );
+            });
+
+            if (filteredItems.length === 0) return null;
+
+            return (
+              <div key={group.group} className="space-y-3">
+                <h5 className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                  {group.group}
+                </h5>
+
+                <div className="space-y-3">
+                  {filteredItems.map((item) => {
+                    const Icon = item.icon;
+                    const currentVal = draftKeywords[item.id] ?? (customKeywords[item.id] || '');
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3.5 rounded-xl border border-border bg-card/60 hover:bg-card space-y-2.5 transition-colors"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Icon className="h-4 w-4 text-primary" />
+                            <span className="text-xs font-bold text-foreground">{item.label}</span>
+                          </div>
+                          <span className="text-[10px] text-muted-foreground font-mono bg-muted/60 px-2 py-0.5 rounded">
+                            id: {item.id}
+                          </span>
+                        </div>
+
+                        {/* Built-in default keywords */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-semibold text-muted-foreground/80 uppercase">
+                            Default tags:
+                          </span>
+                          {item.keywords.split(' ').map((kw) => (
+                            <span
+                              key={kw}
+                              className="text-[10.5px] px-1.5 py-0.5 rounded bg-muted/50 text-muted-foreground font-mono"
+                            >
+                              {kw}
+                            </span>
+                          ))}
+                        </div>
+
+                        {/* Custom keyword input */}
+                        <div>
+                          <label className="text-[11px] font-medium text-foreground block mb-1">
+                            Custom Search Keywords (comma or space separated):
+                          </label>
+                          <Input
+                            value={currentVal}
+                            onChange={(e) =>
+                              setDraftKeywords((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. tin, vat, trade license, challan..."
+                            className="h-8.5 text-xs rounded-lg"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Modal Footer */}
+        <div className="p-4 sm:p-5 border-t border-border flex items-center justify-between gap-3 bg-muted/30">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setDraftKeywords({});
+              setCustomKeywords({});
+              localStorage.removeItem(KEYWORDS_STORAGE_KEY);
+              showToast('Custom search keywords reset to defaults.');
+            }}
+            className="text-xs h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200 cursor-pointer"
+          >
+            Reset All to Defaults
+          </Button>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowKeywordModal(false)}
+              className="text-xs h-8 cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setCustomKeywords(draftKeywords);
+                localStorage.setItem(KEYWORDS_STORAGE_KEY, JSON.stringify(draftKeywords));
+                setShowKeywordModal(false);
+                showToast('Search keywords updated! Search will now match your custom terms.');
+              }}
+              className="btn-save text-xs h-8 font-semibold shadow-xs gap-1.5 cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>Save Keywords</span>
+            </Button>
+          </div>
+        </div>
+      </div>
     </div>
   )}
 </div>
