@@ -1222,24 +1222,14 @@ export function CreateInvoiceView({
           {/* Left: Customer Selection */}
           <div className="lg:col-span-5 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-2">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-900 dark:text-foreground">Select Customer</span>
-                {!selectedCustomer && (
-                  <span className="text-[10px] text-slate-400 bg-slate-100 dark:bg-muted px-1.5 py-0.2 rounded font-medium">
-                    Default: Empty
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-
-                <button
-                  type="button"
-                  onClick={() => setCustomerDrawerOpen(true)}
-                  className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="h-3 w-3" /> Create Customer
-                </button>
-              </div>
+              <span className="text-xs font-bold text-slate-900 dark:text-foreground">Select Customer</span>
+              <button
+                type="button"
+                onClick={() => setCustomerDrawerOpen(true)}
+                className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="h-3 w-3" /> Create Customer
+              </button>
             </div>
 
             {selectedCustomer ? (
@@ -1303,6 +1293,31 @@ export function CreateInvoiceView({
                   <>
                     <div className="fixed inset-0 z-30" onClick={() => setCustomerDropdownOpen(false)} />
                     <div className="absolute left-0 top-full mt-1 w-full bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-40 max-h-56 overflow-y-auto p-1 text-xs">
+                      {/* Shop Sales — always first */}
+                      <div
+                        onClick={() => {
+                          setSelectedCustomer({
+                            id: 'SHOP_SALES',
+                            display_name: 'Shop Sales',
+                            customer_code: 'SHOP',
+                            phone: '',
+                            email: '',
+                            gstin: '',
+                            billing_address: '',
+                            customer_type: 'RETAIL',
+                            image_url: null,
+                          } as any);
+                          setCustomerDropdownOpen(false);
+                          clearFieldError('customer');
+                        }}
+                        className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center gap-2.5 border-b border-slate-100 dark:border-border mb-1"
+                      >
+                        <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center shrink-0">S</div>
+                        <div>
+                          <div className="font-semibold text-slate-900 dark:text-foreground">Shop Sales</div>
+                          <div className="text-[11px] text-slate-400">Walk-in / General counter sale</div>
+                        </div>
+                      </div>
                       {customers
                         .filter(
                           (c) =>
