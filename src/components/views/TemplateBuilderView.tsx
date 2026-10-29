@@ -1388,7 +1388,7 @@ export function TemplateBuilderView({
                   type="button"
                   size="sm"
                   onClick={() => window.print()}
-                  className="h-8 text-xs bg-slate-900 text-white hover:bg-slate-800 cursor-pointer"
+                  className="h-8 text-xs bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
                 >
                   <Printer className="h-3.5 w-3.5 mr-1" /> Print / Save as PDF
                 </Button>

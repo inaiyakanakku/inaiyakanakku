@@ -684,9 +684,9 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
             size="sm"
             variant="outline"
             onClick={() => setIsDocumentSettingsOpen(true)}
-            className="h-8 gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+            className="h-8 gap-1.5 text-xs font-semibold bg-card border-border text-foreground hover:bg-accent shadow-2xs"
           >
-            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <Settings className="h-3.5 w-3.5 text-muted-foreground" />
             <span>Document Settings</span>
           </Button>
 

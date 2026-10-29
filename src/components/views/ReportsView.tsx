@@ -423,7 +423,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
   if (isBuildingReport) {
     return (
       <div className="max-w-4xl mx-auto space-y-6 animate-in fade-in duration-200 py-4">
-        <div className="flex items-center justify-between border-b border-slate-200 dark:border-border pb-4">
+        <div className="flex items-center justify-between border-b border-border pb-4">
           <div className="flex items-center gap-3">
             <Button
               variant="outline"
@@ -435,10 +435,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               <span>Back to Reports</span>
             </Button>
             <div>
-              <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-foreground">
+              <h2 className="text-xl font-bold tracking-tight text-foreground">
                 Custom Report Studio
               </h2>
-              <p className="text-xs text-slate-500 dark:text-muted-foreground mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Define reusable queries, schema projections, and KPI calculations without SQL overhead.
               </p>
             </div>
@@ -447,7 +447,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
 
         {/* Builder Alert Banners */}
         {error && (
-          <div className="p-3 bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 rounded-lg text-xs text-rose-900 dark:text-rose-100 flex items-center justify-between shadow-sm animate-in fade-in">
+          <div className="p-3 bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 rounded-lg text-xs text-rose-900 dark:text-rose-100 flex items-center justify-between shadow-2xs animate-in fade-in">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
               <span className="font-medium">{error}</span>
@@ -459,7 +459,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
         )}
 
         {successMessage && (
-          <div className="p-3 bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-emerald-900 dark:text-emerald-100 flex items-center justify-between shadow-sm animate-in fade-in">
+          <div className="p-3 bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-emerald-900 dark:text-emerald-100 flex items-center justify-between shadow-2xs animate-in fade-in">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span className="font-medium">{successMessage}</span>
@@ -470,10 +470,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
           </div>
         )}
 
-        <form onSubmit={handleSaveCustomReport} className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-6 shadow-sm space-y-5">
+        <form onSubmit={handleSaveCustomReport} className="bg-card border border-border rounded-xl p-6 shadow-2xs space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="text-xs font-semibold text-foreground">
                 Report Identifier Key *
               </label>
               <Input
@@ -483,11 +483,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 required
                 className="mt-1 font-mono text-xs uppercase"
               />
-              <span className="text-[11px] text-slate-400">Unique alphanumeric key</span>
+              <span className="text-[11px] text-muted-foreground">Unique alphanumeric key</span>
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="text-xs font-semibold text-foreground">
                 Display Title *
               </label>
               <Input
@@ -502,13 +502,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="text-xs font-semibold text-foreground">
                 Category
               </label>
               <select
                 value={newReportForm.category}
                 onChange={(e) => setNewReportForm({ ...newReportForm, category: e.target.value })}
-                className="w-full mt-1 border border-slate-200 dark:border-border rounded-md px-3 py-2 text-xs bg-white dark:bg-card text-foreground"
+                className="w-full mt-1 border border-border rounded-md px-3 py-2 text-xs bg-card text-foreground"
               >
                 <option value="FINANCIAL">Financial &amp; Revenue</option>
                 <option value="GST">GST &amp; Tax Compliance</option>
@@ -518,13 +518,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <label className="text-xs font-semibold text-foreground">
                 Primary Dataset Entity *
               </label>
               <select
                 value={newReportForm.targetEntity}
                 onChange={(e) => setNewReportForm({ ...newReportForm, targetEntity: e.target.value })}
-                className="w-full mt-1 border border-slate-200 dark:border-border rounded-md px-3 py-2 text-xs bg-white dark:bg-card text-foreground"
+                className="w-full mt-1 border border-border rounded-md px-3 py-2 text-xs bg-card text-foreground"
               >
                 <option value="INVOICES">Sales Invoices (with items &amp; taxes)</option>
                 <option value="PAYMENTS">Payment Settlements &amp; Bank Collections</option>
@@ -535,7 +535,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label className="text-xs font-semibold text-foreground">
               Description &amp; Objective
             </label>
             <textarea
@@ -543,11 +543,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               value={newReportForm.description}
               onChange={(e) => setNewReportForm({ ...newReportForm, description: e.target.value })}
               placeholder="Outline what insights or reconciliations this custom report provides..."
-              className="w-full mt-1 border border-slate-200 dark:border-border rounded-md p-3 text-xs bg-white dark:bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full mt-1 border border-border rounded-md p-3 text-xs bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-border">
+          <div className="flex justify-end gap-3 pt-3 border-t border-border">
             <Button
               type="submit"
               disabled={!isReportFormDirty}
@@ -576,22 +576,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
   return (
     <div className="max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300 py-3">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-border pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div>
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-lg">
               <BarChart3 className="h-5 w-5" />
             </div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-foreground">
+            <h1 className="text-xl font-bold tracking-tight text-foreground">
               Financial, GST &amp; Operations Center
             </h1>
             <Badge tone="outline" className="font-mono text-xs bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200/60 dark:border-blue-800/40">
               Phase 10 Hardened
             </Badge>
           </div>
-          <p className="text-xs text-slate-500 dark:text-muted-foreground mt-1">
+          <p className="text-xs text-muted-foreground mt-1">
             Reconciled collections, GSTR-1 &amp; HSN return outputs, dry-run bulk importer, and SHA-256 system backups for{' '}
-            <strong className="text-slate-700 dark:text-slate-200">{activeCompany?.displayName || 'Active Tenant'}</strong>.
+            <strong className="text-foreground">{activeCompany?.displayName || 'Active Tenant'}</strong>.
           </p>
         </div>
 
@@ -627,7 +627,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
 
       {/* Banner Notifications */}
       {error && (
-        <div className="p-3 bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 rounded-lg text-xs text-rose-900 dark:text-rose-100 flex items-center justify-between shadow-sm animate-in fade-in">
+        <div className="p-3 bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 rounded-lg text-xs text-rose-900 dark:text-rose-100 flex items-center justify-between shadow-2xs animate-in fade-in">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
             <span className="font-medium">{error}</span>
@@ -639,7 +639,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
       )}
 
       {successMessage && (
-        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-emerald-900 dark:text-emerald-100 flex items-center justify-between shadow-sm animate-in fade-in">
+        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-emerald-900 dark:text-emerald-100 flex items-center justify-between shadow-2xs animate-in fade-in">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span className="font-medium">{successMessage}</span>
@@ -685,17 +685,17 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
         {/* ==================================================== */}
         <TabsContent value="financial" className="space-y-6 pt-4">
           {/* Date Filter Toolbar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-card border border-slate-200 dark:border-border p-3.5 rounded-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border p-3.5 rounded-xl">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Period:</span>
-              <div className="inline-flex rounded-lg border border-slate-200 dark:border-border p-0.5 bg-slate-50 dark:bg-muted text-xs">
+              <span className="text-xs font-semibold text-foreground">Period:</span>
+              <div className="inline-flex rounded-lg border border-border p-0.5 bg-muted text-xs">
                 <button
                   type="button"
                   onClick={() => applyPreset('ALL')}
                   className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === 'ALL'
                       ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-slate-600 dark:text-muted-foreground hover:text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   All Time
@@ -706,7 +706,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                   className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === 'THIS_MONTH'
                       ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-slate-600 dark:text-muted-foreground hover:text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   This Month
@@ -717,7 +717,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                   className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === 'LAST_30'
                       ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-slate-600 dark:text-muted-foreground hover:text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Last 30 Days
@@ -728,7 +728,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                   className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
                     dateFilterPreset === 'CUSTOM'
                       ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-slate-600 dark:text-muted-foreground hover:text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Custom
@@ -744,7 +744,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                   onChange={(e) => setStartDate(e.target.value)}
                   className="h-8 text-xs w-36"
                 />
-                <span className="text-xs text-slate-400">to</span>
+                <span className="text-xs text-muted-foreground">to</span>
                 <Input
                   type="date"
                   value={endDate}
@@ -886,32 +886,32 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
           </div>
 
           {/* Collections by Payment Method Breakdown */}
-          <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-muted-foreground mb-4">
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-4">
               Collections Settlement by Payment Channel
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div className="p-3 bg-slate-50 dark:bg-muted/50 rounded-lg border border-slate-100 dark:border-border">
-                <span className="text-xs text-slate-500">UPI / QR Code</span>
-                <div className="text-lg font-bold text-slate-900 dark:text-foreground mt-1">
+              <div className="p-3 bg-muted/50 rounded-lg border border-border">
+                <span className="text-xs text-muted-foreground">UPI / QR Code</span>
+                <div className="text-lg font-bold text-foreground mt-1">
                   ₹{Number(salesSummary?.paymentsByMode?.upi || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </div>
               </div>
-              <div className="p-3 bg-slate-50 dark:bg-muted/50 rounded-lg border border-slate-100 dark:border-border">
-                <span className="text-xs text-slate-500">Bank Transfer / NEFT</span>
-                <div className="text-lg font-bold text-slate-900 dark:text-foreground mt-1">
+              <div className="p-3 bg-muted/50 rounded-lg border border-border">
+                <span className="text-xs text-muted-foreground">Bank Transfer / NEFT</span>
+                <div className="text-lg font-bold text-foreground mt-1">
                   ₹{Number(salesSummary?.paymentsByMode?.bankTransfer || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </div>
               </div>
-              <div className="p-3 bg-slate-50 dark:bg-muted/50 rounded-lg border border-slate-100 dark:border-border">
-                <span className="text-xs text-slate-500">Cash Register</span>
-                <div className="text-lg font-bold text-slate-900 dark:text-foreground mt-1">
+              <div className="p-3 bg-muted/50 rounded-lg border border-border">
+                <span className="text-xs text-muted-foreground">Cash Register</span>
+                <div className="text-lg font-bold text-foreground mt-1">
                   ₹{Number(salesSummary?.paymentsByMode?.cash || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </div>
               </div>
-              <div className="p-3 bg-slate-50 dark:bg-muted/50 rounded-lg border border-slate-100 dark:border-border">
-                <span className="text-xs text-slate-500">Card / POS</span>
-                <div className="text-lg font-bold text-slate-900 dark:text-foreground mt-1">
+              <div className="p-3 bg-muted/50 rounded-lg border border-border">
+                <span className="text-xs text-muted-foreground">Card / POS</span>
+                <div className="text-lg font-bold text-foreground mt-1">
                   ₹{Number(salesSummary?.paymentsByMode?.card || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </div>
               </div>
@@ -919,13 +919,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
           </div>
 
           {/* Sales Register Detailed Table with ViewModeBar */}
-          <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xs overflow-hidden">
-            <div className="p-4 border-b border-slate-200 dark:border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+            <div className="p-4 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">
+                <h3 className="font-bold text-sm text-foreground">
                   Detailed Sales Register
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Itemized listing of issued invoices with tax breakdowns and settlement state.
                 </p>
               </div>
@@ -952,7 +952,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
 
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 dark:bg-muted/50 border-b border-slate-200 dark:border-border text-slate-600 dark:text-muted-foreground font-semibold">
+                <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
                   <tr>
                     {visibleColumns.includes('invoice_number') && <th className="p-3">Invoice #</th>}
                     {visibleColumns.includes('issue_date') && <th className="p-3">Date</th>}
@@ -966,7 +966,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                     {visibleColumns.includes('balance_due') && <th className="p-3 text-right">Balance Due (₹)</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-border">
+                <tbody className="divide-y divide-border">
                   {filteredSalesRows.length === 0 ? (
                     <tr>
                       <td colSpan={10} className="p-8">
@@ -991,7 +991,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                     </tr>
                   ) : (
                     filteredSalesRows.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-muted/30">
+                      <tr key={row.id} className="hover:bg-accent/70 dark:hover:bg-muted/30">
                         {visibleColumns.includes('invoice_number') && (
                           <td className="p-3 font-mono font-medium text-primary">{row.invoice_number}</td>
                         )}
@@ -1007,7 +1007,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                         )}
                         {visibleColumns.includes('customer_gstin') && (
                           <td className="p-3 font-mono text-[11px] text-muted-foreground">
-                            {row.customer_gstin || <span className="text-slate-400">B2C</span>}
+                            {row.customer_gstin || <span className="text-muted-foreground">B2C</span>}
                           </td>
                         )}
                         {visibleColumns.includes('place_of_supply') && (
@@ -1066,15 +1066,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
         {/* TAB 2: GSTR-1 MONTHLY RETURN & HSN/SAC SUMMARY */}
         {/* ==================================================== */}
         <TabsContent value="gst" className="space-y-6 pt-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-card border border-slate-200 dark:border-border p-4 rounded-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border p-4 rounded-xl">
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                 <span>GSTR-1 Monthly Return Filing Workspace</span>
                 <Badge tone="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
                   Ready for CA
                 </Badge>
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Pre-categorized B2B Table 4, B2C Table 7, and HSN Table 12 summaries aligned with GSTN return specs.
               </p>
             </div>
@@ -1102,28 +1102,28 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
 
           {/* GSTR-1 High-Level Metric Tiles */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs">
-              <span className="text-xs text-slate-500 font-medium">Table 4: B2B Invoiced</span>
-              <div className="text-xl font-bold text-slate-900 dark:text-foreground mt-1">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+              <span className="text-xs text-muted-foreground font-medium">Table 4: B2B Invoiced</span>
+              <div className="text-xl font-bold text-foreground mt-1">
                 {gstr1Data?.summary?.extra?.b2bCount || 0} bills
               </div>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-muted-foreground">
                 Taxable: ₹{Number(gstr1Data?.summary?.extra?.b2bTaxable || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </span>
             </div>
 
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs">
-              <span className="text-xs text-slate-500 font-medium">Table 7: B2C Invoiced</span>
-              <div className="text-xl font-bold text-slate-900 dark:text-foreground mt-1">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+              <span className="text-xs text-muted-foreground font-medium">Table 7: B2C Invoiced</span>
+              <div className="text-xl font-bold text-foreground mt-1">
                 {gstr1Data?.summary?.extra?.b2cCount || 0} bills
               </div>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-muted-foreground">
                 Taxable: ₹{Number(gstr1Data?.summary?.extra?.b2cTaxable || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </span>
             </div>
 
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs">
-              <span className="text-xs text-slate-500 font-medium">Table 9B: Credit Notes</span>
+            <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+              <span className="text-xs text-muted-foreground font-medium">Table 9B: Credit Notes</span>
               <div className="text-xl font-bold text-rose-600 mt-1">
                 {gstr1Data?.summary?.extra?.creditNotesCount || 0} notes
               </div>
@@ -1132,25 +1132,25 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               </span>
             </div>
 
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs">
-              <span className="text-xs text-slate-500 font-medium">Total GST Liability</span>
+            <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+              <span className="text-xs text-muted-foreground font-medium">Total GST Liability</span>
               <div className="text-xl font-bold text-blue-600 mt-1">
                 ₹{Number(gstr1Data?.summary?.reconciliation?.totalTax || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </div>
-              <span className="text-[11px] text-slate-400">CGST + SGST + IGST</span>
+              <span className="text-[11px] text-muted-foreground">CGST + SGST + IGST</span>
             </div>
           </div>
 
           {/* Subtabs for GSTR-1 Sections */}
-          <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs space-y-4">
-            <div className="flex border-b border-slate-200 dark:border-border gap-6 text-xs font-semibold">
+          <div className="bg-card border border-border rounded-xl p-4 shadow-2xs space-y-4">
+            <div className="flex border-b border-border gap-6 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setGstr1SubTab('b2b')}
                 className={`pb-2.5 transition-colors border-b-2 -mb-px ${
                   gstr1SubTab === 'b2b'
                     ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Table 4: B2B Invoices ({gstr1Data?.rows?.b2bInvoices?.length || 0})
@@ -1161,7 +1161,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 className={`pb-2.5 transition-colors border-b-2 -mb-px ${
                   gstr1SubTab === 'b2c'
                     ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Table 7: B2C Invoices ({gstr1Data?.rows?.b2cInvoices?.length || 0})
@@ -1172,7 +1172,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 className={`pb-2.5 transition-colors border-b-2 -mb-px ${
                   gstr1SubTab === 'hsn'
                     ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Table 12: HSN/SAC Summary ({hsnRows.length})
@@ -1183,7 +1183,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 className={`pb-2.5 transition-colors border-b-2 -mb-px ${
                   gstr1SubTab === 'rates'
                     ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
                 }`}
               >
                 Rate-Wise Tax Buckets
@@ -1194,7 +1194,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
             {gstr1SubTab === 'b2b' && (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-muted/50 border-b border-slate-200 dark:border-border font-semibold text-slate-600">
+                  <thead className="bg-muted/50 border-b border-border font-semibold text-muted-foreground">
                     <tr>
                       <th className="p-2.5">Invoice #</th>
                       <th className="p-2.5">Date</th>
@@ -1206,18 +1206,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                       <th className="p-2.5 text-right">Invoice Value (₹)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-border">
+                  <tbody className="divide-y divide-border">
                     {(gstr1Data?.rows?.b2bInvoices || []).length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="p-6 text-center text-slate-400">
+                        <td colSpan={8} className="p-6 text-center text-muted-foreground">
                           No registered B2B invoices found in this period.
                         </td>
                       </tr>
                     ) : (
                       (gstr1Data?.rows?.b2bInvoices || []).map((inv: any, idx: number) => (
-                        <tr key={idx} className="hover:bg-slate-50/70">
+                        <tr key={idx} className="hover:bg-accent/70">
                           <td className="p-2.5 font-mono text-blue-600 font-medium">{inv.invoice_number}</td>
-                          <td className="p-2.5 text-slate-600">{inv.issue_date}</td>
+                          <td className="p-2.5 text-muted-foreground">{inv.issue_date}</td>
                           <td className="p-2.5 font-medium">{inv.customer_name}</td>
                           <td className="p-2.5 font-mono text-[11px] text-emerald-700 bg-emerald-50/50 rounded">
                             {inv.customer_gstin}
@@ -1244,7 +1244,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
             {gstr1SubTab === 'b2c' && (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-muted/50 border-b border-slate-200 dark:border-border font-semibold text-slate-600">
+                  <thead className="bg-muted/50 border-b border-border font-semibold text-muted-foreground">
                     <tr>
                       <th className="p-2.5">Invoice #</th>
                       <th className="p-2.5">Date</th>
@@ -1255,21 +1255,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                       <th className="p-2.5 text-right">Total Value (₹)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-border">
+                  <tbody className="divide-y divide-border">
                     {(gstr1Data?.rows?.b2cInvoices || []).length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="p-6 text-center text-slate-400">
+                        <td colSpan={7} className="p-6 text-center text-muted-foreground">
                           No B2C transactions recorded.
                         </td>
                       </tr>
                     ) : (
                       (gstr1Data?.rows?.b2cInvoices || []).map((inv: any, idx: number) => (
-                        <tr key={idx} className="hover:bg-slate-50/70">
-                          <td className="p-2.5 font-mono text-slate-700">{inv.invoice_number}</td>
-                          <td className="p-2.5 text-slate-600">{inv.issue_date}</td>
+                        <tr key={idx} className="hover:bg-accent/70">
+                          <td className="p-2.5 font-mono text-foreground">{inv.invoice_number}</td>
+                          <td className="p-2.5 text-muted-foreground">{inv.issue_date}</td>
                           <td className="p-2.5 font-medium">{inv.customer_name}</td>
                           <td className="p-2.5">
-                            <Badge tone="outline" className="text-[10px] bg-slate-50 text-slate-600">
+                            <Badge tone="outline" className="text-[10px] bg-muted/40 text-muted-foreground">
                               B2C Small / Consumer
                             </Badge>
                           </td>
@@ -1305,7 +1305,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                   </Button>
                 </div>
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 dark:bg-muted/50 border-b border-slate-200 dark:border-border font-semibold text-slate-600">
+                  <thead className="bg-muted/50 border-b border-border font-semibold text-muted-foreground">
                     <tr>
                       <th className="p-2.5">HSN/SAC Code</th>
                       <th className="p-2.5">UOM</th>
@@ -1317,27 +1317,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                       <th className="p-2.5 text-right">Total GST (₹)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-border">
+                  <tbody className="divide-y divide-border">
                     {hsnRows.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="p-6 text-center text-slate-400">
+                        <td colSpan={8} className="p-6 text-center text-muted-foreground">
                           No HSN items aggregated for this period.
                         </td>
                       </tr>
                     ) : (
                       hsnRows.map((hsn: any, idx: number) => (
-                        <tr key={idx} className="hover:bg-slate-50/70">
+                        <tr key={idx} className="hover:bg-accent/70">
                           <td className="p-2.5 font-mono font-semibold text-blue-600">{hsn.hsn_code}</td>
-                          <td className="p-2.5 text-slate-600">{hsn.uom}</td>
+                          <td className="p-2.5 text-muted-foreground">{hsn.uom}</td>
                           <td className="p-2.5 text-right font-mono">{Number(hsn.total_quantity || 0).toLocaleString()}</td>
                           <td className="p-2.5 text-right font-mono font-medium">
                             ₹{Number(hsn.total_taxable_value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </td>
                           <td className="p-2.5 text-center font-medium">{hsn.tax_percent}%</td>
-                          <td className="p-2.5 text-right font-mono text-slate-600">
+                          <td className="p-2.5 text-right font-mono text-muted-foreground">
                             ₹{Number(hsn.cgst_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </td>
-                          <td className="p-2.5 text-right font-mono text-slate-600">
+                          <td className="p-2.5 text-right font-mono text-muted-foreground">
                             ₹{Number(hsn.sgst_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </td>
                           <td className="p-2.5 text-right font-mono font-semibold text-blue-600">
@@ -1355,22 +1355,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
             {gstr1SubTab === 'rates' && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {(gstr1Data?.summary?.extra?.rateBuckets || []).map((b: any, idx: number) => (
-                  <div key={idx} className="p-4 bg-slate-50 dark:bg-muted/40 rounded-xl border border-slate-200 dark:border-border">
+                  <div key={idx} className="p-4 bg-muted/40 rounded-xl border border-border">
                     <div className="flex items-center justify-between">
                       <Badge tone="outline" className="text-xs font-bold bg-blue-50 text-blue-700 border-blue-200">
                         {b.tax_percent}% GST Slab
                       </Badge>
-                      <span className="text-xs text-slate-400">Rate Category</span>
+                      <span className="text-xs text-muted-foreground">Rate Category</span>
                     </div>
                     <div className="mt-3 space-y-1">
                       <div className="flex justify-between text-xs">
-                        <span className="text-slate-500">Taxable Sales:</span>
+                        <span className="text-muted-foreground">Taxable Sales:</span>
                         <strong className="font-mono">
                           ₹{Number(b.taxable_value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </strong>
                       </div>
                       <div className="flex justify-between text-xs">
-                        <span className="text-slate-500">Tax Payable:</span>
+                        <span className="text-muted-foreground">Tax Payable:</span>
                         <strong className="font-mono text-blue-600">
                           ₹{Number(b.tax_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </strong>
@@ -1387,9 +1387,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
         {/* TAB 3: GST COMPLIANCE & EXCEPTION SCANNER */}
         {/* ==================================================== */}
         <TabsContent value="exceptions" className="space-y-6 pt-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-card border border-slate-200 dark:border-border p-4 rounded-xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border p-4 rounded-xl">
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                 <span>Tax Compliance &amp; Exception Scanner</span>
                 {exceptions.length === 0 ? (
                   <Badge tone="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
@@ -1401,7 +1401,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                   </Badge>
                 )}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Proactively audits missing buyer GSTINs, unclassified HSN item codes, and malformed tax identifiers.
               </p>
             </div>
@@ -1430,7 +1430,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               exceptions.map((ex, idx) => (
                 <div
                   key={idx}
-                  className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+                  className="bg-card border border-border rounded-xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-start justify-between gap-4"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
@@ -1444,21 +1444,21 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                       >
                         {ex.severity} RISK
                       </Badge>
-                      <span className="font-mono text-xs font-semibold text-slate-800 dark:text-foreground">
+                      <span className="font-mono text-xs font-semibold text-foreground dark:text-foreground">
                         {ex.type}
                       </span>
-                      <span className="text-xs text-slate-400">Target: {ex.entityNumber}</span>
+                      <span className="text-xs text-muted-foreground">Target: {ex.entityNumber}</span>
                     </div>
-                    <p className="text-xs font-medium text-slate-900 dark:text-foreground">
+                    <p className="text-xs font-medium text-foreground">
                       {ex.description}
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-muted-foreground">
+                    <p className="text-[11px] text-muted-foreground">
                       <strong>Recommended Action:</strong> {ex.advice}
                     </p>
                   </div>
 
                   <div className="shrink-0 flex items-center gap-2">
-                    <Badge tone="outline" className="text-[10px] text-slate-500">
+                    <Badge tone="outline" className="text-[10px] text-muted-foreground">
                       Entity: {ex.entityType}
                     </Badge>
                   </div>
@@ -1474,20 +1474,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
         <TabsContent value="data" className="space-y-6 pt-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Left: Dry-Run Bulk Importer */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div>
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">
+                  <h3 className="font-bold text-sm text-foreground">
                     Dry-Run Bulk Importer
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted-foreground">
                     Safe two-phase import engine: Dry-run validates row-by-row before committing.
                   </p>
                 </div>
                 <select
                   value={importTarget}
                   onChange={(e: any) => setImportTarget(e.target.value)}
-                  className="border border-slate-200 dark:border-border rounded-md px-2.5 py-1 text-xs bg-white dark:bg-card text-foreground"
+                  className="border border-border rounded-md px-2.5 py-1 text-xs bg-card text-foreground"
                 >
                   <option value="CUSTOMERS">Customers Master</option>
                   <option value="PRODUCTS">Products &amp; Inventory</option>
@@ -1495,14 +1495,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               </div>
 
               <div>
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="text-xs font-semibold text-foreground">
                   Import Payload (JSON Array format)
                 </label>
                 <textarea
                   rows={8}
                   value={importJsonText}
                   onChange={(e) => setImportJsonText(e.target.value)}
-                  className="w-full mt-1.5 font-mono text-[11px] p-3 border border-slate-200 dark:border-border rounded-lg bg-slate-50/50 dark:bg-muted/40 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  className="w-full mt-1.5 font-mono text-[11px] p-3 border border-border rounded-lg bg-muted/40/50 dark:bg-muted/40 text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                 />
               </div>
 
@@ -1559,23 +1559,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
             </div>
 
             {/* Right: Quick Bulk Export Center */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="border-b border-slate-100 dark:border-border pb-3">
-                <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="border-b border-border pb-3">
+                <h3 className="font-bold text-sm text-foreground">
                   Bulk Data Export Center
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Export transactional and tax ledgers in standardized formats for audit and analytics.
                 </p>
               </div>
 
               <div className="space-y-3">
-                <div className="p-3 bg-slate-50 dark:bg-muted/40 rounded-lg border border-slate-100 dark:border-border flex items-center justify-between">
+                <div className="p-3 bg-muted/40 rounded-lg border border-border flex items-center justify-between">
                   <div>
-                    <h4 className="text-xs font-semibold text-slate-800 dark:text-foreground">
+                    <h4 className="text-xs font-semibold text-foreground dark:text-foreground">
                       Full Sales Register &amp; Invoices
                     </h4>
-                    <p className="text-[11px] text-slate-500">Includes customer GSTIN, place of supply, and settlements.</p>
+                    <p className="text-[11px] text-muted-foreground">Includes customer GSTIN, place of supply, and settlements.</p>
                   </div>
                   <div className="flex gap-1.5">
                     <Button
@@ -1597,12 +1597,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                   </div>
                 </div>
 
-                <div className="p-3 bg-slate-50 dark:bg-muted/40 rounded-lg border border-slate-100 dark:border-border flex items-center justify-between">
+                <div className="p-3 bg-muted/40 rounded-lg border border-border flex items-center justify-between">
                   <div>
-                    <h4 className="text-xs font-semibold text-slate-800 dark:text-foreground">
+                    <h4 className="text-xs font-semibold text-foreground dark:text-foreground">
                       GSTR-1 Monthly Return Table
                     </h4>
-                    <p className="text-[11px] text-slate-500">Categorized Table 4 (B2B) and Table 7 (B2C) for filing.</p>
+                    <p className="text-[11px] text-muted-foreground">Categorized Table 4 (B2B) and Table 7 (B2C) for filing.</p>
                   </div>
                   <div className="flex gap-1.5">
                     <Button
@@ -1624,12 +1624,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                   </div>
                 </div>
 
-                <div className="p-3 bg-slate-50 dark:bg-muted/40 rounded-lg border border-slate-100 dark:border-border flex items-center justify-between">
+                <div className="p-3 bg-muted/40 rounded-lg border border-border flex items-center justify-between">
                   <div>
-                    <h4 className="text-xs font-semibold text-slate-800 dark:text-foreground">
+                    <h4 className="text-xs font-semibold text-foreground dark:text-foreground">
                       Table 12 HSN / SAC Aggregate
                     </h4>
-                    <p className="text-[11px] text-slate-500">HSN code, UOM, total quantity and rate-wise GST taxes.</p>
+                    <p className="text-[11px] text-muted-foreground">HSN code, UOM, total quantity and rate-wise GST taxes.</p>
                   </div>
                   <div className="flex gap-1.5">
                     <Button
@@ -1653,7 +1653,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               </div>
 
               {exportHistory.length > 0 && (
-                <div className="pt-2 text-xs text-slate-500">
+                <div className="pt-2 text-xs text-muted-foreground">
                   <span className="font-semibold">Recent Downloads:</span>{' '}
                   {exportHistory.slice(0, 3).map((job: any, i: number) => (
                     <span key={i} className="inline-block ml-2 text-[11px] font-mono text-blue-600">
@@ -1672,56 +1672,56 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
         <TabsContent value="operations" className="space-y-6 pt-4">
           {/* Production Diagnostics Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-500 font-medium">Database Engine</span>
+                <span className="text-xs text-muted-foreground font-medium">Database Engine</span>
                 <Badge tone="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
                   {healthMetrics?.database?.status || 'HEALTHY'}
                 </Badge>
               </div>
-              <div className="text-base font-bold text-slate-900 dark:text-foreground mt-1">
+              <div className="text-base font-bold text-foreground mt-1">
                 {healthMetrics?.database?.engine || 'PostgreSQL (PGlite)'}
               </div>
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-muted-foreground">
                 Active Migrations: {healthMetrics?.database?.activeMigrations || 13}
               </span>
             </div>
 
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs">
-              <span className="text-xs text-slate-500 font-medium">Query Latency</span>
+            <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+              <span className="text-xs text-muted-foreground font-medium">Query Latency</span>
               <div className="text-2xl font-bold text-blue-600 mt-1">
                 {healthMetrics?.database?.queryLatencyMs || 1} ms
               </div>
               <span className="text-[11px] text-emerald-600 font-medium">Sub-millisecond probe</span>
             </div>
 
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs">
-              <span className="text-xs text-slate-500 font-medium">System Uptime</span>
-              <div className="text-xl font-bold text-slate-900 dark:text-foreground mt-1">
+            <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+              <span className="text-xs text-muted-foreground font-medium">System Uptime</span>
+              <div className="text-xl font-bold text-foreground mt-1">
                 {Math.floor((healthMetrics?.uptimeSeconds || 300) / 60)} mins
               </div>
-              <span className="text-[11px] text-slate-400">Node {healthMetrics?.nodeVersion || 'v20+'}</span>
+              <span className="text-[11px] text-muted-foreground">Node {healthMetrics?.nodeVersion || 'v20+'}</span>
             </div>
 
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-4 shadow-2xs">
-              <span className="text-xs text-slate-500 font-medium">Backup Snapshots</span>
+            <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+              <span className="text-xs text-muted-foreground font-medium">Backup Snapshots</span>
               <div className="text-xl font-bold text-emerald-600 mt-1">
                 {backupLogs.length + (healthMetrics?.backups?.totalBackups || 0)} created
               </div>
-              <span className="text-[11px] text-slate-400">SHA-256 Verified</span>
+              <span className="text-[11px] text-muted-foreground">SHA-256 Verified</span>
             </div>
           </div>
 
           {/* Backup Snapshot Generator */}
-          <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-foreground flex items-center gap-2">
+              <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
                 <span>Production Integrity Snapshot Engine</span>
                 <Badge tone="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-[10px]">
                   SHA-256 Hashing
                 </Badge>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-muted-foreground mt-0.5">
                 Generates a point-in-time state ledger across invoices, payments, customers, and products with cryptographic verification.
               </p>
             </div>
@@ -1738,15 +1738,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
           </div>
 
           {/* Backup History Table */}
-          <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xs overflow-hidden">
-            <div className="p-4 border-b border-slate-200 dark:border-border">
-              <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">
+          <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+            <div className="p-4 border-b border-border">
+              <h3 className="font-bold text-sm text-foreground">
                 Snapshot Integrity Audit Log
               </h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 dark:bg-muted/50 border-b border-slate-200 dark:border-border font-semibold text-slate-600">
+                <thead className="bg-muted/50 border-b border-border font-semibold text-muted-foreground">
                   <tr>
                     <th className="p-3">Snapshot #</th>
                     <th className="p-3">Created Timestamp</th>
@@ -1755,18 +1755,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                     <th className="p-3">SHA-256 Integrity Hash</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-border">
+                <tbody className="divide-y divide-border">
                   {backupLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="p-6 text-center text-slate-400">
+                      <td colSpan={5} className="p-6 text-center text-muted-foreground">
                         No manual backups generated yet in this session. Click &quot;Create Verified Snapshot&quot; above.
                       </td>
                     </tr>
                   ) : (
                     backupLogs.map((b, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/70">
+                      <tr key={idx} className="hover:bg-accent/70">
                         <td className="p-3 font-mono font-semibold text-blue-600">{b.backup_number}</td>
-                        <td className="p-3 text-slate-600">
+                        <td className="p-3 text-muted-foreground">
                           {b.created_at ? new Date(b.created_at).toLocaleString() : new Date().toLocaleString()}
                         </td>
                         <td className="p-3">
@@ -1774,12 +1774,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                             {b.status}
                           </Badge>
                         </td>
-                        <td className="p-3 font-mono text-[11px] text-slate-500">
+                        <td className="p-3 font-mono text-[11px] text-muted-foreground">
                           {typeof b.table_stats === 'string'
                             ? b.table_stats
                             : JSON.stringify(b.table_stats || {})}
                         </td>
-                        <td className="p-3 font-mono text-[10px] text-slate-600 select-all">
+                        <td className="p-3 font-mono text-[10px] text-muted-foreground select-all">
                           {b.integrity_hash}
                         </td>
                       </tr>

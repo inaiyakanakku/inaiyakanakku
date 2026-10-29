@@ -2017,7 +2017,7 @@ export function SettingsView({
                     >
                       <div className="flex items-center justify-between mb-1.5">
                         <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
+                          <span className="w-2.5 h-2.5 rounded-full bg-muted-foreground/60" />
                           <span>Empty (No Default Customer)</span>
                         </div>
                         {defaultCustomerMode === 'EMPTY' && <Check className="h-4 w-4 text-primary" />}

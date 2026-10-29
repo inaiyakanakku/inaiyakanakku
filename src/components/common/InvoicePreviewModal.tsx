@@ -536,25 +536,25 @@ export function InvoicePreviewModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-150">
       {/* Backdrop */}
-      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs" onClick={onClose} />
+      <div className="fixed inset-0 bg-background/80 backdrop-blur-xs" onClick={onClose} />
 
       {/* Main Modal Card */}
-      <div className="relative w-full max-w-5xl bg-white dark:bg-card border border-slate-200 dark:border-border rounded-2xl shadow-2xl flex flex-col h-[94vh] max-h-[900px] z-10 overflow-hidden animate-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-5xl bg-card border border-border rounded-2xl shadow-2xl flex flex-col h-[94vh] max-h-[900px] z-10 overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Top Header */}
-        <div className="px-5 py-3 border-b border-slate-200 dark:border-border flex items-center justify-between bg-white dark:bg-card">
-          <h2 className="font-bold text-base text-slate-900 dark:text-foreground">Invoice Preview</h2>
+        <div className="px-5 py-3 border-b border-border flex items-center justify-between bg-card">
+          <h2 className="font-bold text-base text-foreground">Invoice Preview</h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-muted transition-colors cursor-pointer"
+            className="p-1 rounded-md text-slate-400 hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Promo Banner (Matches Screenshot 1) */}
-        <div className="px-5 py-2.5 bg-slate-50/90 dark:bg-muted/40 border-b border-slate-200/80 dark:border-border flex items-center justify-between text-xs">
-          <div className="flex items-center gap-1.5 text-slate-700 dark:text-foreground">
+        <div className="px-5 py-2.5 bg-muted/40 border-b border-border flex items-center justify-between text-xs">
+          <div className="flex items-center gap-1.5 text-foreground">
             <span className="font-medium">Enjoy 15+ Templates, Remove Watermark &amp; more</span>
             <button
               type="button"
@@ -579,9 +579,9 @@ export function InvoicePreviewModal({
         </div>
 
         {/* Action Toolbar & Copy Selectors */}
-        <div className="px-5 py-2.5 border-b border-slate-200 dark:border-border flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-card">
+        <div className="px-5 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-card">
           {/* Checkboxes: Customer, Transport, Supplier, Delivery Challan */}
-          <div className="flex items-center gap-4 text-xs font-medium text-slate-700 dark:text-foreground">
+          <div className="flex items-center gap-4 text-xs font-medium text-foreground">
             {[
               { id: 'Customer', label: 'Customer' },
               { id: 'Transport', label: 'Transport' },
@@ -602,7 +602,7 @@ export function InvoicePreviewModal({
                   className={`inline-flex items-center gap-2 cursor-pointer select-none px-2 py-1 rounded-md transition-colors ${
                     isCurrent
                       ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 font-semibold'
-                      : 'hover:bg-slate-100 dark:hover:bg-muted font-normal'
+                      : 'hover:bg-accent font-normal'
                   }`}
                 >
                   <Checkbox
@@ -682,7 +682,7 @@ export function InvoicePreviewModal({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-64">
-                  <DropdownMenuLabel className="text-[10px] font-bold text-slate-400 dark:text-muted-foreground uppercase tracking-wider px-2 py-1">
+                  <DropdownMenuLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1">
                     PDF Copy Downloads
                   </DropdownMenuLabel>
                   <DropdownMenuItem onClick={() => handleDownloadPdf('Customer')}>
@@ -723,7 +723,7 @@ export function InvoicePreviewModal({
 
                   <DropdownMenuSeparator />
 
-                  <DropdownMenuLabel className="text-[10px] font-bold text-slate-400 dark:text-muted-foreground uppercase tracking-wider px-2 py-1">
+                  <DropdownMenuLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1">
                     Data Exports
                   </DropdownMenuLabel>
                   <DropdownMenuItem onClick={handleDownloadCsv}>
@@ -748,7 +748,7 @@ export function InvoicePreviewModal({
               variant="outline"
               size="sm"
               onClick={handlePrint}
-              className="h-8 w-8 p-0 text-slate-700 hover:bg-slate-100 dark:text-foreground cursor-pointer"
+              className="h-8 w-8 p-0 text-foreground hover:bg-accent cursor-pointer"
               title="Print document"
             >
               <Printer className="h-4 w-4" />

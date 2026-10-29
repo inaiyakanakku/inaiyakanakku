@@ -258,26 +258,26 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
   // -------------------------------------------------------------
   if (isCreating) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-background pb-20">
+      <div className="min-h-screen bg-background pb-20">
         {/* Top Sticky Bar */}
-        <div className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-3 shadow-2xs">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
           <div className="max-w-5xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setIsCreating(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back to Chart of Accounts</span>
               </button>
-              <div className="h-4 w-px bg-slate-200 dark:bg-border" />
+              <div className="h-4 w-px bg-border" />
               <div>
-                <h1 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+                <h1 className="text-base font-bold text-foreground flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-indigo-600" />
                   New General Ledger Account
                 </h1>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-muted-foreground">
                   Configure GL code, category classification, and opening balance
                 </p>
               </div>
@@ -330,8 +330,8 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
           )}
 
           <form onSubmit={handleCreateAccount} className="space-y-6">
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-blue-600" />
                   <h3 className="font-bold text-sm text-foreground">Account Classification &amp; Identifiers</h3>
@@ -424,8 +424,8 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
             </div>
 
             {/* Account Photo / Bank Logo Upload Card */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <Camera className="h-4 w-4 text-emerald-600" />
                   <h3 className="font-bold text-sm text-foreground">Account Photo or Bank / Branch Logo</h3>
@@ -443,7 +443,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
             </div>
 
             {/* Bottom Save Bar */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-border">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
               <Button
                 type="submit"
                 disabled={submitting || !isFormDirty || !newName.trim()}
@@ -659,7 +659,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
                           <img
                             src={acc.image_url}
                             alt={acc.account_name}
-                            className="w-8 h-8 rounded-lg object-contain border border-border mx-auto shrink-0 bg-white dark:bg-card p-0.5 shadow-2xs"
+                            className="w-8 h-8 rounded-lg object-contain border border-border mx-auto shrink-0 bg-card p-0.5 shadow-2xs"
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
@@ -681,7 +681,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
                               <img
                                 src={acc.image_url}
                                 alt=""
-                                className="w-6 h-6 rounded-md object-contain border border-border shrink-0 bg-white dark:bg-card p-0.5"
+                                className="w-6 h-6 rounded-md object-contain border border-border shrink-0 bg-card p-0.5"
                               />
                             ) : (
                               <div className="w-6 h-6 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold flex items-center justify-center shrink-0">
@@ -784,7 +784,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
           {accounts.map((acc) => (
             <div
               key={acc.id}
-              className="p-4 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -792,7 +792,7 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
                     <img
                       src={acc.image_url}
                       alt={acc.account_name}
-                      className="h-10 w-10 rounded-xl object-contain border border-border shrink-0 bg-white dark:bg-card p-1 shadow-2xs"
+                      className="h-10 w-10 rounded-xl object-contain border border-border shrink-0 bg-card p-1 shadow-2xs"
                     />
                   ) : (
                     <div className="h-10 w-10 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold shrink-0">
@@ -804,12 +804,12 @@ export function AccountsView({ token, companyId, initialCreate = false }: Accoun
                     <h4 className="font-bold text-sm text-foreground truncate max-w-[170px]">{acc.account_name}</h4>
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-muted text-slate-700">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-foreground">
                   {acc.account_type}
                 </span>
               </div>
 
-              <div className="bg-slate-50 dark:bg-muted/40 p-2.5 rounded-lg flex items-center justify-between text-xs font-mono">
+              <div className="bg-muted/40 p-2.5 rounded-lg flex items-center justify-between text-xs font-mono">
                 <span className="text-muted-foreground">Balance:</span>
                 <span className="font-bold text-foreground text-sm">
                   ₹{Number(acc.balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}

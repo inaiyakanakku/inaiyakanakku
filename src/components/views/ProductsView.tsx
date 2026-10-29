@@ -770,26 +770,26 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
   // -------------------------------------------------------------
   if (isCreating) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-background pb-20">
+      <div className="min-h-screen bg-background pb-20">
         {/* Sticky Top Header Bar */}
-        <div className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-3 shadow-2xs">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
           <div className="max-w-5xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setIsCreating(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back to Products</span>
               </button>
-              <div className="h-4 w-px bg-slate-200 dark:bg-border" />
+              <div className="h-4 w-px bg-border" />
               <div>
-                <h1 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+                <h1 className="text-base font-bold text-foreground flex items-center gap-2">
                   <Package className="h-4 w-4 text-blue-600" />
                   Add Item
                 </h1>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-muted-foreground">
                   Configure product SKU, GST rate, unit pricing, and inventory
                 </p>
               </div>
@@ -838,18 +838,18 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
 
           <form onSubmit={handleCreateProduct} className="space-y-6">
             {/* Card 1: Basic Details (Image 5) */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   {/* Product / Service toggle pill */}
-                  <div className="inline-flex rounded-lg bg-slate-100 dark:bg-muted p-0.5">
+                  <div className="inline-flex rounded-lg bg-muted p-0.5">
                     <button
                       type="button"
                       onClick={() => setItemType('product')}
                       className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${
                         itemType === 'product'
                           ? 'pill-active-theme shadow-xs'
-                          : 'text-slate-600 hover:text-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       Product
@@ -860,7 +860,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                       className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${
                         itemType === 'service'
                           ? 'pill-active-theme shadow-xs'
-                          : 'text-slate-600 hover:text-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
                       Service
@@ -960,8 +960,8 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
             </div>
 
             {/* Card 2: Additional Information (HSN, Barcode, Purchase, Category) */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <Barcode className="h-4 w-4 text-emerald-600" />
                   <h3 className="font-bold text-sm text-foreground">Inventory &amp; Codes (Optional)</h3>
@@ -1068,8 +1068,8 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
             </div>
 
             {/* Card 3: Product Image & Media */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <ImageIcon className="h-4 w-4 text-primary" />
                   <h3 className="font-bold text-sm text-foreground">Product Image &amp; Media</h3>
@@ -1084,7 +1084,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
             </div>
 
             {/* Bottom Save Bar */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-border">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
               <Button
                 type="submit"
                 disabled={savingItem || !isItemFormDirty}
@@ -1310,7 +1310,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                                   <img
                                     src={p.image_url}
                                     alt={p.name}
-                                    className="w-10 h-10 rounded-lg object-contain border border-border bg-white dark:bg-card p-0.5 shadow-2xs"
+                                    className="w-10 h-10 rounded-lg object-contain border border-border bg-card p-0.5 shadow-2xs"
                                   />
                                 ) : (
                                   <div className="w-10 h-10 rounded-lg bg-muted/40 border border-border flex items-center justify-center text-muted-foreground/60">
@@ -1353,7 +1353,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                                     <img
                                       src={p.image_url}
                                       alt=""
-                                      className="w-7 h-7 rounded-md object-contain border border-border shrink-0 bg-white dark:bg-card p-0.5"
+                                      className="w-7 h-7 rounded-md object-contain border border-border shrink-0 bg-card p-0.5"
                                     />
                                   )}
                                   <span>{p.name}</span>
@@ -1369,7 +1369,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                           case 'measurement_type':
                             return (
                               <td key={colKey} className="py-3 px-4">
-                                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-muted text-slate-700 dark:text-foreground">
+                                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-foreground">
                                   {p.measurement_type}
                                 </span>
                               </td>
@@ -1401,7 +1401,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                                       ? 'bg-emerald-500/10 text-emerald-600'
                                       : p.sale_status === 'UNAVAILABLE'
                                       ? 'bg-amber-500/10 text-amber-600'
-                                      : 'bg-slate-100 text-slate-500'
+                                      : 'bg-muted text-muted-foreground'
                                   }`}
                                 >
                                   {p.sale_status}
@@ -1529,7 +1529,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
             <div
               key={p.id}
               onClick={() => setDrawerProduct(p)}
-              className="p-4 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-2xs hover:shadow-md hover:border-amber-500/40 transition-all space-y-3 cursor-pointer group"
+              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md hover:border-amber-500/40 transition-all space-y-3 cursor-pointer group"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -1537,7 +1537,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                     <img
                       src={p.image_url}
                       alt={p.name}
-                      className="h-10 w-10 rounded-xl object-contain bg-white dark:bg-card border border-border p-1 shadow-2xs shrink-0"
+                      className="h-10 w-10 rounded-xl object-contain bg-card border border-border p-1 shadow-2xs shrink-0"
                     />
                   ) : (
                     <div className="h-10 w-10 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold group-hover:bg-amber-600 group-hover:text-white transition-colors shrink-0">
@@ -1559,7 +1559,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                       ? 'bg-emerald-500/10 text-emerald-600'
                       : p.sale_status === 'UNAVAILABLE'
                       ? 'bg-amber-500/10 text-amber-600'
-                      : 'bg-slate-100 text-slate-500'
+                      : 'bg-muted text-muted-foreground'
                   }`}
                 >
                   {p.sale_status}
@@ -1576,7 +1576,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                 </div>
               )}
 
-              <div className="bg-slate-50 dark:bg-muted/40 p-2.5 rounded-lg flex items-center justify-between text-xs font-mono">
+              <div className="bg-muted/40 p-2.5 rounded-lg flex items-center justify-between text-xs font-mono">
                 <span className="text-muted-foreground">Price:</span>
                 <span className="font-bold text-foreground text-sm">
                   ₹{Number(p.unit_rate || p.per_kg_rate || 0).toFixed(2)}
@@ -1622,7 +1622,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
             <div className="space-y-6 pt-2">
               {/* Product Photo Banner */}
               {drawerProduct.image_url ? (
-                <div className="w-full h-48 rounded-xl border border-border bg-white dark:bg-card p-2 shadow-2xs flex items-center justify-center overflow-hidden">
+                <div className="w-full h-48 rounded-xl border border-border bg-card p-2 shadow-2xs flex items-center justify-center overflow-hidden">
                   <img
                     src={drawerProduct.image_url}
                     alt={drawerProduct.name}

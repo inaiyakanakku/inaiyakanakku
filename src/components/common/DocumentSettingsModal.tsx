@@ -242,7 +242,7 @@ function ToggleSwitch({
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-        checked ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+        checked ? 'bg-blue-600' : 'bg-muted-foreground/30'
       }`}
     >
       <span
@@ -269,15 +269,15 @@ function ImageUploadCard({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-1.5">
-        <label className="font-semibold text-xs text-slate-800 dark:text-foreground">{label}</label>
-        <Icon className="h-3 w-3 text-slate-400" />
+        <label className="font-semibold text-xs text-foreground dark:text-foreground">{label}</label>
+        <Icon className="h-3 w-3 text-muted-foreground" />
       </div>
-      <div className="flex items-center justify-between p-2.5 rounded-lg border border-slate-200 dark:border-border bg-slate-50/50 dark:bg-muted/30">
-        <p className="text-[10px] text-slate-500 max-w-[200px] leading-tight">{description}</p>
+      <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-muted/40/50 dark:bg-muted/30">
+        <p className="text-[10px] text-muted-foreground max-w-[200px] leading-tight">{description}</p>
         <button
           type="button"
           onClick={() => notifySuccess(`${label} upload selected.`)}
-          className="h-12 w-14 rounded-lg border-2 border-dashed border-slate-300 dark:border-border hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/20 flex flex-col items-center justify-center text-[10px] text-slate-500 hover:text-blue-600 cursor-pointer transition-colors"
+          className="h-12 w-14 rounded-lg border-2 border-dashed border-border hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/20 flex flex-col items-center justify-center text-[10px] text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
         >
           <Upload className="h-3.5 w-3.5 mb-0.5" />
           <span className="font-semibold text-[9px]">Upload</span>
@@ -465,21 +465,21 @@ export function DocumentLayoutSettingsContent({
   };
 
   return (
-    <div className={`flex flex-col h-full bg-white dark:bg-card ${isEmbedded ? 'rounded-xl border border-slate-200 dark:border-border overflow-hidden' : ''}`}>
+    <div className={`flex flex-col h-full bg-card ${isEmbedded ? 'rounded-xl border border-border overflow-hidden' : ''}`}>
       {/* Top Header Bar (Matching Screenshot) */}
-      <div className="px-6 py-3 border-b border-slate-200 dark:border-border flex items-center justify-between bg-white dark:bg-card">
+      <div className="px-6 py-3 border-b border-border flex items-center justify-between bg-card">
         <div className="flex items-center gap-3">
           {!isEmbedded && onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="p-1 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-muted cursor-pointer transition-colors"
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors"
             >
               <X className="h-5 w-5" />
             </button>
           )}
           <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-foreground">Document settings</h2>
+            <h2 className="text-base font-bold text-foreground">Document settings</h2>
             {isEmbedded && (
               <p className="text-[11px] text-muted-foreground">
                 Configure PDF layout, margins, branding, and templates for {currentModObj.label}.
@@ -494,7 +494,7 @@ export function DocumentLayoutSettingsContent({
             <select
               value={activeModuleKey}
               onChange={(e) => handleModuleChange(e.target.value)}
-              className="h-8 px-2.5 pr-8 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-muted border border-slate-200 dark:border-border text-slate-800 dark:text-foreground cursor-pointer focus:outline-hidden"
+              className="h-8 px-2.5 pr-8 rounded-lg text-xs font-semibold bg-muted dark:bg-muted border border-border text-foreground dark:text-foreground cursor-pointer focus:outline-hidden"
             >
               {SUPPORTED_MODULES.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -542,12 +542,12 @@ export function DocumentLayoutSettingsContent({
       </div>
 
       {/* Sub-bar: Customisation (Matches Screenshot) */}
-      <div className="px-6 py-2 bg-slate-50/80 dark:bg-muted/30 border-b border-slate-200/80 dark:border-border">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Customisation</span>
+      <div className="px-6 py-2 bg-muted/40/80 dark:bg-muted/30 border-b border-border">
+        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Customisation</span>
       </div>
 
       {/* Tab Navigation Bar (Display | Layout & Fonts | Repeat | Branding | Customise Labels | Email, TXT&WhatsApp templates) */}
-      <div className="px-6 border-b border-slate-200 dark:border-border bg-white dark:bg-card flex items-center justify-between overflow-x-auto gap-4">
+      <div className="px-6 border-b border-border bg-card flex items-center justify-between overflow-x-auto gap-4">
         <div className="flex items-center gap-1 sm:gap-2">
           {[
             { id: 'display', label: 'Display' },
@@ -566,7 +566,7 @@ export function DocumentLayoutSettingsContent({
                 className={`py-3 px-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
                   isActive
                     ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
-                    : 'border-transparent text-slate-600 dark:text-muted-foreground hover:text-slate-900 dark:hover:text-foreground'
+                    : 'border-transparent text-muted-foreground dark:text-muted-foreground hover:text-foreground dark:hover:text-foreground'
                 }`}
               >
                 {tab.label}
@@ -576,27 +576,27 @@ export function DocumentLayoutSettingsContent({
         </div>
 
         <div className="relative shrink-0 hidden sm:block">
-          <Search className="h-3.5 w-3.5 absolute left-2.5 top-2 text-slate-400" />
+          <Search className="h-3.5 w-3.5 absolute left-2.5 top-2 text-muted-foreground" />
           <input
             type="text"
             placeholder="Search settings..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-7 pl-8 pr-3 text-xs rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted/40 w-36 focus:w-48 transition-all focus:outline-hidden"
+            className="h-7 pl-8 pr-3 text-xs rounded-md border border-border bg-muted/40 w-36 focus:w-48 transition-all focus:outline-hidden"
           />
         </div>
       </div>
 
       {/* Drawer Scrollable Content */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-8 text-xs text-slate-800 dark:text-foreground bg-white dark:bg-card">
+      <div className="flex-1 overflow-y-auto p-6 space-y-8 text-xs text-foreground dark:text-foreground bg-card">
         {/* TAB 1: LAYOUT & FONTS (Matches User Uploaded Screenshot Exactly) */}
         {activeTab === 'layout' && (
           <div className="space-y-7 animate-in fade-in duration-150">
             {/* 1. PDF font size */}
             <div className="space-y-2">
               <div className="flex items-baseline justify-between">
-                <label className="font-bold text-xs text-slate-900 dark:text-foreground">PDF font size</label>
-                <span className="text-[11px] text-slate-400">All PDFs.</span>
+                <label className="font-bold text-xs text-foreground">PDF font size</label>
+                <span className="text-[11px] text-muted-foreground">All PDFs.</span>
               </div>
               <div className="flex items-center gap-6 pt-1">
                 {[
@@ -620,21 +620,21 @@ export function DocumentLayoutSettingsContent({
             </div>
 
             {/* 2. Page Setup */}
-            <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-border">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Page Setup</h4>
+            <div className="space-y-3 pt-2 border-t border-border">
+              <h4 className="font-bold text-xs text-foreground">Page Setup</h4>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* PDF Orientation */}
                 <div className="space-y-1">
-                  <label className="font-semibold text-xs text-slate-800 dark:text-foreground">PDF Orientation</label>
-                  <p className="text-[11px] text-slate-400">All PDF templates except Landscape (CH4)</p>
+                  <label className="font-semibold text-xs text-foreground dark:text-foreground">PDF Orientation</label>
+                  <p className="text-[11px] text-muted-foreground">All PDF templates except Landscape (CH4)</p>
                   <div className="pt-1">
                     <select
                       value={settings.pdfOrientation}
                       onChange={(e) =>
                         setSettings((prev) => ({ ...prev, pdfOrientation: e.target.value as any }))
                       }
-                      className="w-full h-8 px-3 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card text-xs font-medium cursor-pointer"
+                      className="w-full h-8 px-3 rounded-lg border border-border bg-card text-xs font-medium cursor-pointer"
                     >
                       <option value="default">PDF default</option>
                       <option value="portrait">PDF A4 (Portrait)</option>
@@ -646,20 +646,20 @@ export function DocumentLayoutSettingsContent({
                 {/* Repeat Header */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <label className="font-semibold text-xs text-slate-800 dark:text-foreground">Repeat Header</label>
+                    <label className="font-semibold text-xs text-foreground dark:text-foreground">Repeat Header</label>
                     <ToggleSwitch
                       checked={settings.repeatHeader}
                       onChange={(v) => setSettings((prev) => ({ ...prev, repeatHeader: v }))}
                     />
                   </div>
-                  <p className="text-[11px] text-slate-400">Repeat the PDF Header on every page.</p>
+                  <p className="text-[11px] text-muted-foreground">Repeat the PDF Header on every page.</p>
                 </div>
               </div>
             </div>
 
             {/* 3. Table Content */}
-            <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-border">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Table Content</h4>
+            <div className="space-y-3 pt-2 border-t border-border">
+              <h4 className="font-bold text-xs text-foreground">Table Content</h4>
 
               <div className="space-y-3">
                 {/* Enable Item Headers */}
@@ -669,7 +669,7 @@ export function DocumentLayoutSettingsContent({
                       <span>Enable Item Headers</span>
                       <AlertTriangle className="h-3 w-3 text-amber-500" />
                     </div>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-muted-foreground">
                       Item list titles showed like groups on PDFs. Turn on to put it on separate column.
                     </p>
                   </div>
@@ -680,10 +680,10 @@ export function DocumentLayoutSettingsContent({
                 </div>
 
                 {/* Show %/Page */}
-                <div className="flex items-center justify-between py-1 border-t border-slate-100 dark:border-border/60">
+                <div className="flex items-center justify-between py-1 border-t border-border/60">
                   <div>
                     <div className="font-semibold text-xs">Show %/page</div>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-muted-foreground">
                       Vintage, Evergreen, Compact, or Ragdoll PDFs only.
                     </p>
                   </div>
@@ -694,10 +694,10 @@ export function DocumentLayoutSettingsContent({
                 </div>
 
                 {/* Show Striped Rows */}
-                <div className="flex items-center justify-between py-1 border-t border-slate-100 dark:border-border/60">
+                <div className="flex items-center justify-between py-1 border-t border-border/60">
                   <div>
                     <div className="font-semibold text-xs">Show Striped Rows</div>
-                    <p className="text-[11px] text-slate-400">Stripe rows in the PDF table.</p>
+                    <p className="text-[11px] text-muted-foreground">Stripe rows in the PDF table.</p>
                   </div>
                   <ToggleSwitch
                     checked={settings.showStripedRows}
@@ -708,8 +708,8 @@ export function DocumentLayoutSettingsContent({
             </div>
 
             {/* 4. Margins */}
-            <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-border">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Margins</h4>
+            <div className="space-y-3 pt-2 border-t border-border">
+              <h4 className="font-bold text-xs text-foreground">Margins</h4>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Margin Top */}
@@ -725,10 +725,10 @@ export function DocumentLayoutSettingsContent({
                           margins: { ...prev.margins, top: Number(e.target.value) || 0 },
                         }))
                       }
-                      className="w-20 h-7 text-right px-2 rounded border border-slate-200 dark:border-border font-mono text-xs"
+                      className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
                     />
                   </div>
-                  <p className="text-[10px] text-slate-400">Top space on the PDF. T16 allow 20, max 250.</p>
+                  <p className="text-[10px] text-muted-foreground">Top space on the PDF. T16 allow 20, max 250.</p>
                 </div>
 
                 {/* Margin Bottom */}
@@ -744,10 +744,10 @@ export function DocumentLayoutSettingsContent({
                           margins: { ...prev.margins, bottom: Number(e.target.value) || 0 },
                         }))
                       }
-                      className="w-20 h-7 text-right px-2 rounded border border-slate-200 dark:border-border font-mono text-xs"
+                      className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
                     />
                   </div>
-                  <p className="text-[10px] text-slate-400">Bottom space on the PDF. T16 allow 170 max 250.</p>
+                  <p className="text-[10px] text-muted-foreground">Bottom space on the PDF. T16 allow 170 max 250.</p>
                 </div>
 
                 {/* Margin Left */}
@@ -763,10 +763,10 @@ export function DocumentLayoutSettingsContent({
                           margins: { ...prev.margins, left: Number(e.target.value) || 0 },
                         }))
                       }
-                      className="w-20 h-7 text-right px-2 rounded border border-slate-200 dark:border-border font-mono text-xs"
+                      className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
                     />
                   </div>
-                  <p className="text-[10px] text-slate-400">Left PDF margin. 15 to 40; default 24.</p>
+                  <p className="text-[10px] text-muted-foreground">Left PDF margin. 15 to 40; default 24.</p>
                 </div>
 
                 {/* Margin Right */}
@@ -782,23 +782,23 @@ export function DocumentLayoutSettingsContent({
                           margins: { ...prev.margins, right: Number(e.target.value) || 0 },
                         }))
                       }
-                      className="w-20 h-7 text-right px-2 rounded border border-slate-200 dark:border-border font-mono text-xs"
+                      className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
                     />
                   </div>
-                  <p className="text-[10px] text-slate-400">Right PDF margin. 15 to 40; default 24.</p>
+                  <p className="text-[10px] text-muted-foreground">Right PDF margin. 15 to 40; default 24.</p>
                 </div>
               </div>
             </div>
 
             {/* 5. Export */}
-            <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-border">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Export</h4>
+            <div className="space-y-3 pt-2 border-t border-border">
+              <h4 className="font-bold text-xs text-foreground">Export</h4>
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="font-semibold text-xs">Show conversation on PDF</div>
-                    <p className="text-[11px] text-slate-400">Show conversation text on export PDFs.</p>
+                    <p className="text-[11px] text-muted-foreground">Show conversation text on export PDFs.</p>
                   </div>
                   <ToggleSwitch
                     checked={settings.export.showConversionRate}
@@ -808,10 +808,10 @@ export function DocumentLayoutSettingsContent({
                   />
                 </div>
 
-                <div className="flex items-center justify-between border-t border-slate-100 dark:border-border/60 pt-2">
+                <div className="flex items-center justify-between border-t border-border/60 pt-2">
                   <div>
                     <div className="font-semibold text-xs">Show in Print</div>
-                    <p className="text-[11px] text-slate-400">Also show INR on export PDFs.</p>
+                    <p className="text-[11px] text-muted-foreground">Also show INR on export PDFs.</p>
                   </div>
                   <ToggleSwitch
                     checked={settings.export.showInPrint}
@@ -824,18 +824,18 @@ export function DocumentLayoutSettingsContent({
             </div>
 
             {/* 6. Branding & Watermark */}
-            <div className="space-y-4 pt-2 border-t border-slate-200/80 dark:border-border">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Branding</h4>
+            <div className="space-y-4 pt-2 border-t border-border">
+              <h4 className="font-bold text-xs text-foreground">Branding</h4>
 
               {/* Color & Watermark */}
               <div className="space-y-3">
-                <div className="text-[11px] font-semibold text-slate-500 uppercase">Color &amp; Watermark</div>
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase">Color &amp; Watermark</div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* PDF Accent Color */}
                   <div className="space-y-1.5">
                     <label className="font-semibold text-xs">PDF accent color (default #2196F3)</label>
-                    <p className="text-[10px] text-slate-400">Also used for PDF accent on templates that support tinting.</p>
+                    <p className="text-[10px] text-muted-foreground">Also used for PDF accent on templates that support tinting.</p>
                     <div className="flex items-center gap-2 pt-1">
                       <input
                         type="color"
@@ -846,7 +846,7 @@ export function DocumentLayoutSettingsContent({
                             branding: { ...prev.branding, accentColor: e.target.value },
                           }))
                         }
-                        className="h-8 w-12 rounded cursor-pointer border border-slate-300 dark:border-border p-0"
+                        className="h-8 w-12 rounded cursor-pointer border border-border p-0"
                       />
                       <Input
                         value={settings.branding.accentColor}
@@ -881,12 +881,12 @@ export function DocumentLayoutSettingsContent({
                   {/* Watermark */}
                   <div className="space-y-1.5">
                     <label className="font-semibold text-xs">Watermark</label>
-                    <p className="text-[10px] text-slate-400">PNG or JPEG, 150*150 square. Transparency is handled for you.</p>
+                    <p className="text-[10px] text-muted-foreground">PNG or JPEG, 150*150 square. Transparency is handled for you.</p>
                     <div className="flex items-center gap-3 pt-1">
-                      <div className="h-16 w-28 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted flex items-center justify-center relative overflow-hidden">
+                      <div className="h-16 w-28 rounded-lg border border-border bg-muted flex items-center justify-center relative overflow-hidden">
                         <span
                           style={{ transform: 'rotate(-25deg)' }}
-                          className="text-xs font-black text-slate-300 dark:text-slate-600 tracking-widest font-mono select-none"
+                          className="text-xs font-black text-muted-foreground/50 tracking-widest font-mono select-none"
                         >
                           {settings.branding.watermarkText || 'SWIPE'}
                         </span>
@@ -903,7 +903,7 @@ export function DocumentLayoutSettingsContent({
                           }
                           className="h-7 text-xs"
                         />
-                        <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer text-slate-600 dark:text-muted-foreground">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer text-muted-foreground dark:text-muted-foreground">
                           <input
                             type="checkbox"
                             checked={settings.branding.showWatermark}
@@ -925,7 +925,7 @@ export function DocumentLayoutSettingsContent({
 
               {/* Footer Text */}
               <div className="space-y-3 pt-2">
-                <div className="text-[11px] font-semibold text-slate-500 uppercase">Footer Text</div>
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase">Footer Text</div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* PDF Footer */}
@@ -946,7 +946,7 @@ export function DocumentLayoutSettingsContent({
                       className="text-xs resize-none"
                       maxLength={150}
                     />
-                    <p className="text-[10px] text-slate-400 text-right">
+                    <p className="text-[10px] text-muted-foreground text-right">
                       {settings.branding.pdfFooter.length}/150 characters on PDFs.
                     </p>
                   </div>
@@ -966,7 +966,7 @@ export function DocumentLayoutSettingsContent({
                       className="text-xs resize-none"
                       maxLength={250}
                     />
-                    <p className="text-[10px] text-slate-400 text-right">
+                    <p className="text-[10px] text-muted-foreground text-right">
                       {settings.branding.thermalFooter.length}/250 characters on PDFs.
                     </p>
                   </div>
@@ -975,7 +975,7 @@ export function DocumentLayoutSettingsContent({
 
               {/* Header & Footer Images */}
               <div className="space-y-3 pt-2">
-                <div className="text-[11px] font-semibold text-slate-500 uppercase">Header &amp; Footer Images</div>
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase">Header &amp; Footer Images</div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <ImageUploadCard
@@ -993,7 +993,7 @@ export function DocumentLayoutSettingsContent({
 
               {/* Banner Images */}
               <div className="space-y-3 pt-2">
-                <div className="text-[11px] font-semibold text-slate-500 uppercase">Banner Images</div>
+                <div className="text-[11px] font-semibold text-muted-foreground uppercase">Banner Images</div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <ImageUploadCard
@@ -1029,7 +1029,7 @@ export function DocumentLayoutSettingsContent({
               <div className="font-mono text-base font-bold tracking-tight text-white break-all">
                 {previewFilename}
               </div>
-              <p className="text-[10px] text-slate-400">
+              <p className="text-[10px] text-muted-foreground">
                 Target Document: <span className="font-semibold text-slate-200">{currentModObj.label}</span>
               </p>
             </div>
@@ -1051,7 +1051,7 @@ export function DocumentLayoutSettingsContent({
                       className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
                         isSelected
                           ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 shadow-xs ring-1 ring-blue-600'
-                          : 'border-slate-200 dark:border-border hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-card'
+                          : 'border-border hover:border-primary/50 bg-card'
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -1081,7 +1081,7 @@ export function DocumentLayoutSettingsContent({
                     display: { ...prev.display, filenameFormula: e.target.value },
                   }))
                 }
-                className="font-mono text-xs h-9 bg-white dark:bg-card"
+                className="font-mono text-xs h-9 bg-card"
                 placeholder="{invoice_number}_{company_name}"
               />
             </div>
@@ -1095,7 +1095,7 @@ export function DocumentLayoutSettingsContent({
                     key={v.key}
                     type="button"
                     onClick={() => handleInsertToken(v.token)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-muted hover:bg-blue-50 dark:hover:bg-blue-950/50 text-[11px] font-medium transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-muted dark:bg-muted hover:bg-blue-50 dark:hover:bg-blue-950/50 text-[11px] font-medium transition-colors cursor-pointer"
                   >
                     <span className="font-mono text-blue-600 font-bold">{v.token}</span>
                     <span className="text-muted-foreground">({v.label})</span>
@@ -1105,26 +1105,26 @@ export function DocumentLayoutSettingsContent({
             </div>
 
             {/* Separators */}
-            <div className="flex items-center gap-2 pt-1 border-t border-slate-200 dark:border-border">
+            <div className="flex items-center gap-2 pt-1 border-t border-border">
               <span className="text-[11px] font-semibold text-muted-foreground">Add Separator:</span>
               <button
                 type="button"
                 onClick={() => handleAddSeparator('_')}
-                className="h-6 px-2 rounded bg-slate-100 dark:bg-muted font-mono font-bold hover:bg-slate-200"
+                className="h-6 px-2 rounded bg-muted dark:bg-muted font-mono font-bold hover:bg-accent"
               >
                 _ Underscore
               </button>
               <button
                 type="button"
                 onClick={() => handleAddSeparator('-')}
-                className="h-6 px-2 rounded bg-slate-100 dark:bg-muted font-mono font-bold hover:bg-slate-200"
+                className="h-6 px-2 rounded bg-muted dark:bg-muted font-mono font-bold hover:bg-accent"
               >
                 - Hyphen
               </button>
             </div>
 
             {/* Date Format */}
-            <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-border">
+            <div className="space-y-2 pt-2 border-t border-border">
               <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5 text-emerald-600" />
                 <span>Date Format for {`{date}`}</span>
@@ -1136,7 +1136,7 @@ export function DocumentLayoutSettingsContent({
                     className={`flex items-center gap-2 p-2 rounded-xl border cursor-pointer ${
                       settings.display.dateFormat === opt.key
                         ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
-                        : 'border-slate-200 dark:border-border'
+                        : 'border-border'
                     }`}
                   >
                     <input
@@ -1162,7 +1162,7 @@ export function DocumentLayoutSettingsContent({
             </div>
 
             {/* Document Numbering */}
-            <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-border">
+            <div className="space-y-3 pt-2 border-t border-border">
               <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <Hash className="h-3.5 w-3.5 text-blue-600" />
                 <span>Document Sequence &amp; Numbering</span>
@@ -1217,11 +1217,11 @@ export function DocumentLayoutSettingsContent({
         {(activeTab === 'repeat' || (activeTab as any) === 'print') && (
           <div className="space-y-6 animate-in fade-in duration-150">
             {/* Repeat Header */}
-            <div className="space-y-3 p-4 rounded-xl border border-slate-200 dark:border-border bg-slate-50/50 dark:bg-muted/20">
+            <div className="space-y-3 p-4 rounded-xl border border-border bg-muted/40/50 dark:bg-muted/20">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Repeat PDF Header</h4>
-                  <p className="text-[11px] text-slate-500">
+                  <h4 className="font-bold text-xs text-foreground">Repeat PDF Header</h4>
+                  <p className="text-[11px] text-muted-foreground">
                     Automatically duplicate company title, tax info, and customer billing address on every subsequent page.
                   </p>
                 </div>
@@ -1233,7 +1233,7 @@ export function DocumentLayoutSettingsContent({
             </div>
 
             <div className="space-y-3">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Default Paper Format</h4>
+              <h4 className="font-bold text-xs text-foreground">Default Paper Format</h4>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
                   { id: 'A4', label: 'Standard A4', desc: 'Full page sheet' },
@@ -1250,23 +1250,23 @@ export function DocumentLayoutSettingsContent({
                     className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
                       settings.print.pageSize === fmt.id
                         ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 ring-1 ring-blue-600'
-                        : 'border-slate-200 dark:border-border hover:bg-slate-50'
+                        : 'border-border hover:bg-accent'
                     }`}
                   >
                     <div className="font-bold text-xs">{fmt.label}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">{fmt.desc}</div>
+                    <div className="text-[10px] text-muted-foreground mt-0.5">{fmt.desc}</div>
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-border">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Thermal POS Peripherals</h4>
+            <div className="space-y-3 pt-3 border-t border-border">
+              <h4 className="font-bold text-xs text-foreground">Thermal POS Peripherals</h4>
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="font-semibold text-xs">Auto-cut paper</div>
-                    <p className="text-[11px] text-slate-400">Trigger printer guillotine cut command after receipt print.</p>
+                    <p className="text-[11px] text-muted-foreground">Trigger printer guillotine cut command after receipt print.</p>
                   </div>
                   <ToggleSwitch
                     checked={settings.print.autoCut}
@@ -1276,10 +1276,10 @@ export function DocumentLayoutSettingsContent({
                   />
                 </div>
 
-                <div className="flex items-center justify-between border-t border-slate-100 dark:border-border/60 pt-2">
+                <div className="flex items-center justify-between border-t border-border/60 pt-2">
                   <div>
                     <div className="font-semibold text-xs">Open cash drawer on print</div>
-                    <p className="text-[11px] text-slate-400">Send RJ11/RJ12 drawer kick pulse to cash register drawer.</p>
+                    <p className="text-[11px] text-muted-foreground">Send RJ11/RJ12 drawer kick pulse to cash register drawer.</p>
                   </div>
                   <ToggleSwitch
                     checked={settings.print.openCashDrawer}
@@ -1289,10 +1289,10 @@ export function DocumentLayoutSettingsContent({
                   />
                 </div>
 
-                <div className="flex items-center justify-between border-t border-slate-100 dark:border-border/60 pt-2">
+                <div className="flex items-center justify-between border-t border-border/60 pt-2">
                   <div>
                     <div className="font-semibold text-xs">Print Duplicate Copy</div>
-                    <p className="text-[11px] text-slate-400">Print an extra copy labeled 'Merchant Duplicate' automatically.</p>
+                    <p className="text-[11px] text-muted-foreground">Print an extra copy labeled 'Merchant Duplicate' automatically.</p>
                   </div>
                   <ToggleSwitch
                     checked={settings.print.printDuplicate}
@@ -1310,21 +1310,21 @@ export function DocumentLayoutSettingsContent({
         {activeTab === 'branding' && (
           <div className="space-y-6 animate-in fade-in duration-150">
             <div className="space-y-3">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Authorized Signature &amp; Stamp</h4>
+              <h4 className="font-bold text-xs text-foreground">Authorized Signature &amp; Stamp</h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-border space-y-2">
+                <div className="p-4 rounded-xl border border-border space-y-2">
                   <span className="font-semibold text-xs">Digital Signature</span>
-                  <p className="text-[11px] text-slate-400">Will be printed at the bottom right signature section.</p>
-                  <div className="h-20 border-2 border-dashed border-slate-200 rounded-lg flex items-center justify-center text-slate-400 gap-1.5 cursor-pointer hover:bg-slate-50">
+                  <p className="text-[11px] text-muted-foreground">Will be printed at the bottom right signature section.</p>
+                  <div className="h-20 border-2 border-dashed border-border rounded-lg flex items-center justify-center text-muted-foreground gap-1.5 cursor-pointer hover:bg-accent">
                     <Upload className="h-4 w-4" />
                     <span>Upload Signature Image</span>
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-border space-y-2">
+                <div className="p-4 rounded-xl border border-border space-y-2">
                   <span className="font-semibold text-xs">Rubber Stamp / Seal</span>
-                  <p className="text-[11px] text-slate-400">Semi-transparent overlay placed over the signature line.</p>
-                  <div className="h-20 border-2 border-dashed border-slate-200 rounded-lg flex items-center justify-center text-slate-400 gap-1.5 cursor-pointer hover:bg-slate-50">
+                  <p className="text-[11px] text-muted-foreground">Semi-transparent overlay placed over the signature line.</p>
+                  <div className="h-20 border-2 border-dashed border-border rounded-lg flex items-center justify-center text-muted-foreground gap-1.5 cursor-pointer hover:bg-accent">
                     <Upload className="h-4 w-4" />
                     <span>Upload Stamp PNG</span>
                   </div>
@@ -1338,7 +1338,7 @@ export function DocumentLayoutSettingsContent({
         {activeTab === 'labels' && (
           <div className="space-y-6 animate-in fade-in duration-150">
             <div className="space-y-3">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Customise Header &amp; Table Labels</h4>
+              <h4 className="font-bold text-xs text-foreground">Customise Header &amp; Table Labels</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <span className="text-[11px] text-muted-foreground font-semibold">Document Header Title</span>
@@ -1421,7 +1421,7 @@ export function DocumentLayoutSettingsContent({
               </div>
             </div>
 
-            <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-border">
+            <div className="space-y-2 pt-3 border-t border-border">
               <span className="text-xs font-bold text-foreground">Terms &amp; Conditions Default Text</span>
               <Textarea
                 value={settings.labels.termsConditions}
@@ -1442,7 +1442,7 @@ export function DocumentLayoutSettingsContent({
         {activeTab === 'email' && (
           <div className="space-y-6 animate-in fade-in duration-150">
             <div className="space-y-3">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">Email Sharing Template</h4>
+              <h4 className="font-bold text-xs text-foreground">Email Sharing Template</h4>
               <div>
                 <span className="text-[11px] text-muted-foreground font-semibold">Subject Line</span>
                 <Input
@@ -1472,8 +1472,8 @@ export function DocumentLayoutSettingsContent({
               </div>
             </div>
 
-            <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-border">
-              <h4 className="font-bold text-xs text-slate-900 dark:text-foreground">WhatsApp Instant Message</h4>
+            <div className="space-y-3 pt-3 border-t border-border">
+              <h4 className="font-bold text-xs text-foreground">WhatsApp Instant Message</h4>
               <Textarea
                 value={settings.email.whatsappTemplate}
                 onChange={(e) =>
@@ -1491,14 +1491,14 @@ export function DocumentLayoutSettingsContent({
       </div>
 
       {/* Drawer Footer (Action First, Cancel / Reset Second) */}
-      <div className="p-4 border-t border-slate-200 dark:border-border flex items-center justify-between bg-slate-50/80 dark:bg-muted/40">
+      <div className="p-4 border-t border-border flex items-center justify-between bg-muted/40">
         <div>
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={handleResetDefaults}
-            className="h-8 px-3 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-foreground gap-1"
+            className="h-8 px-3 text-xs text-muted-foreground hover:text-foreground gap-1"
           >
             <RotateCcw className="h-3 w-3" />
             <span>Reset Defaults</span>
@@ -1532,7 +1532,7 @@ export function DocumentLayoutSettingsContent({
               variant="outline"
               size="sm"
               onClick={onClose}
-              className="h-8 px-4 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground cursor-pointer"
+              className="h-8 px-4 text-xs font-semibold bg-card border-border text-foreground cursor-pointer"
             >
               Cancel
             </Button>
@@ -1558,10 +1558,10 @@ export function DocumentSettingsModal({
   return (
     <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-200">
       {/* Backdrop */}
-      <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={onClose} />
+      <div className="fixed inset-0 bg-background/80 backdrop-blur-xs" onClick={onClose} />
 
       {/* Slide-over Drawer (Matching User Screenshot) */}
-      <div className="relative w-full max-w-4xl bg-white dark:bg-card border-l border-slate-200 dark:border-border shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-300 overflow-hidden">
+      <div className="relative w-full max-w-4xl bg-card border-l border-border shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-300 overflow-hidden">
         <DocumentLayoutSettingsContent
           moduleKey={moduleKey}
           companyName={companyName}

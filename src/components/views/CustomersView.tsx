@@ -625,9 +625,9 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
   // -------------------------------------------------------------
   if (isCreating) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-background pb-20">
+      <div className="min-h-screen bg-background pb-20">
         {/* Sticky Top Header Bar */}
-        <div className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-3 shadow-2xs">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
           <div className="max-w-5xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-3">
               <button
@@ -636,18 +636,18 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                   setIsCreating(false);
                   setEditingCustomerId(null);
                 }}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back to Customers</span>
               </button>
-              <div className="h-4 w-px bg-slate-200 dark:bg-border" />
+              <div className="h-4 w-px bg-border" />
               <div>
-                <h1 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+                <h1 className="text-base font-bold text-foreground flex items-center gap-2">
                   <User className="h-4 w-4 text-blue-600" />
                   {editingCustomerId ? 'Edit Customer' : 'Add Customer'}
                 </h1>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-muted-foreground">
                   {editingCustomerId
                     ? 'Update customer profile details, tax identifiers, and addresses'
                     : 'Create customer profile for tax invoicing, ledger statements, and payments'}
@@ -701,8 +701,8 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
 
           <form onSubmit={handleCreateCustomer} className="space-y-6">
             {/* Card 1: Basic Details */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <User className="h-4 w-4 text-blue-600" />
                   <h3 className="font-bold text-sm text-foreground">Basic Details</h3>
@@ -780,8 +780,8 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             </div>
 
             {/* Card: Customer Profile Photo / Logo */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <Camera className="h-4 w-4 text-blue-600" />
                   <h3 className="font-bold text-sm text-foreground">Customer Profile Photo or Logo</h3>
@@ -799,8 +799,8 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             </div>
 
             {/* Card 2: Company Details (Optional) */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <Building className="h-4 w-4 text-indigo-600" />
                   <h3 className="font-bold text-sm text-foreground">Company &amp; Tax Details (Optional)</h3>
@@ -857,8 +857,8 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             </div>
 
             {/* Card 3: Billing & Shipping Address */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-emerald-600" />
                   <h3 className="font-bold text-sm text-foreground">Address Information</h3>
@@ -880,7 +880,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                     checked={sameAsBilling}
                     onCheckedChange={(checked) => handleToggleSameAddress(Boolean(checked))}
                   />
-                  <label htmlFor="sameAddress" className="text-xs text-slate-700 dark:text-foreground cursor-pointer font-medium select-none">
+                  <label htmlFor="sameAddress" className="text-xs text-foreground cursor-pointer font-medium select-none">
                     Shipping address is the same as billing address
                   </label>
                 </div>
@@ -899,8 +899,8 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             </div>
 
             {/* Card 4: More Details & Notes */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center gap-2 border-b border-border pb-3">
                 <Tag className="h-4 w-4 text-amber-600" />
                 <h3 className="font-bold text-sm text-foreground">Notes &amp; Internal Remarks</h3>
               </div>
@@ -918,7 +918,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             </div>
 
             {/* Sticky Bottom Bar */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-border">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
               <Button
                 type="submit"
                 disabled={saving || !isFormDirty}
@@ -1157,7 +1157,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                           <img
                             src={cust.image_url}
                             alt={cust.display_name}
-                            className="w-8 h-8 rounded-full object-cover border border-border mx-auto shrink-0 bg-white dark:bg-card shadow-2xs"
+                            className="w-8 h-8 rounded-full object-cover border border-border mx-auto shrink-0 bg-card shadow-2xs"
                           />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
@@ -1179,7 +1179,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                               <img
                                 src={cust.image_url}
                                 alt=""
-                                className="w-6 h-6 rounded-full object-cover border border-border shrink-0 bg-white dark:bg-card"
+                                className="w-6 h-6 rounded-full object-cover border border-border shrink-0 bg-card"
                               />
                             ) : (
                               <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 text-[10px] font-bold flex items-center justify-center shrink-0">
@@ -1235,7 +1235,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                           className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
                             cust.status === 'ACTIVE'
                               ? 'bg-emerald-500/10 text-emerald-600'
-                              : 'bg-slate-200 dark:bg-muted text-slate-600'
+                              : 'bg-muted text-muted-foreground'
                           }`}
                         >
                           {cust.status}
@@ -1325,7 +1325,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
           {displayedCustomers.map((cust) => (
             <div
               key={cust.id}
-              className="p-4 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -1333,7 +1333,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                     <img
                       src={cust.image_url}
                       alt={cust.display_name}
-                      className="h-10 w-10 rounded-xl object-cover border border-border shrink-0 bg-white dark:bg-card shadow-2xs"
+                      className="h-10 w-10 rounded-xl object-cover border border-border shrink-0 bg-card shadow-2xs"
                     />
                   ) : (
                     <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold text-sm shrink-0">
@@ -1362,17 +1362,17 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
 
               <div className="space-y-1 text-xs text-muted-foreground pt-1">
                 <div className="flex items-center gap-2">
-                  <Phone className="h-3.5 w-3.5 text-slate-400" />
+                  <Phone className="h-3.5 w-3.5 text-muted-foreground" />
                   <span className="font-mono text-foreground font-medium">{cust.phone}</span>
                 </div>
                 {cust.email && (
                   <div className="flex items-center gap-2">
-                    <Mail className="h-3.5 w-3.5 text-slate-400" />
+                    <Mail className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="truncate">{cust.email}</span>
                   </div>
                 )}
                 {cust.gstin && (
-                  <div className="text-[10px] font-mono bg-slate-50 dark:bg-muted p-1 rounded text-slate-600">
+                  <div className="text-[10px] font-mono bg-muted p-1 rounded text-muted-foreground">
                     GSTIN: {cust.gstin}
                   </div>
                 )}

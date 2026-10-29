@@ -25,6 +25,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
 import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
@@ -392,26 +393,26 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
     const totalVal = Math.round((subtotalVal + taxVal) * 100) / 100;
 
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-background pb-20">
+      <div className="min-h-screen bg-background pb-20">
         {/* Top Sticky Bar */}
-        <div className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-3 shadow-2xs">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
           <div className="max-w-5xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setIsCreating(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold"
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back to Orders</span>
               </button>
-              <div className="h-4 w-px bg-slate-200 dark:bg-border" />
+              <div className="h-4 w-px bg-border" />
               <div>
-                <h1 className="text-base font-bold text-slate-900 dark:text-foreground flex items-center gap-2">
+                <h1 className="text-base font-bold text-foreground flex items-center gap-2">
                   <ShoppingBag className="h-4 w-4 text-pink-600" />
                   Create Sales Order
                 </h1>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-muted-foreground">
                   Book customer order, reserve inventory, and set delivery schedule
                 </p>
               </div>
@@ -464,8 +465,8 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
           )}
 
           <form onSubmit={handleCreateOrder} className="space-y-6">
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <User className="h-4 w-4 text-blue-600" />
                   <h3 className="font-bold text-sm text-foreground">Order Information</h3>
@@ -526,8 +527,8 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             </div>
 
             {/* Pricing Summary Card */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-border pb-3">
+            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <DollarSign className="h-4 w-4 text-emerald-600" />
                   <h3 className="font-bold text-sm text-foreground">Order Valuation</h3>
@@ -551,7 +552,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                   />
                 </div>
 
-                <div className="bg-slate-50 dark:bg-muted/40 p-4 rounded-xl flex items-center justify-between text-xs font-mono">
+                <div className="bg-muted/40 p-4 rounded-xl flex items-center justify-between text-xs font-mono">
                   <div>
                     <div className="text-muted-foreground text-[11px]">GST ({newTaxRate}%): ₹{taxVal.toFixed(2)}</div>
                     <div className="text-xs font-bold text-foreground mt-0.5">Total Order Value:</div>
@@ -573,7 +574,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             </div>
 
             {/* Bottom Save Bar */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-border">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
               <Button
                 type="submit"
                 disabled={submitting || !isFormDirty || !newCustomerName.trim()}
@@ -635,9 +636,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             size="sm"
             variant="outline"
             onClick={() => setIsDocumentSettingsOpen(true)}
-            className="h-8 gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+            className="h-8 gap-1.5 text-xs font-semibold bg-card border-border text-foreground hover:bg-accent shadow-2xs"
           >
-            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <Settings className="h-3.5 w-3.5 text-muted-foreground" />
             <span>Document Settings</span>
           </Button>
 
@@ -861,30 +862,32 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                     )}
                     {visibleColumns.includes('payment_status') && (
                       <td className="py-3 px-4 text-center">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                        <Badge
+                          tone="outline"
+                          className={`text-[10px] font-bold ${
                             ord.payment_status === 'PAID'
-                              ? 'bg-emerald-500/10 text-emerald-600'
-                              : 'bg-amber-500/10 text-amber-600'
+                              ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                              : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
                           }`}
                         >
                           {ord.payment_status}
-                        </span>
+                        </Badge>
                       </td>
                     )}
                     {visibleColumns.includes('status') && (
                       <td className="py-3 px-4 text-center">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                        <Badge
+                          tone="outline"
+                          className={`text-[10px] font-bold ${
                             ord.status === 'DELIVERED'
-                              ? 'bg-emerald-500/10 text-emerald-600'
+                              ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
                               : ord.status === 'SHIPPED'
-                              ? 'bg-blue-500/10 text-blue-600'
-                              : 'bg-purple-500/10 text-purple-600'
+                              ? 'bg-blue-500/10 text-blue-600 border-blue-500/20'
+                              : 'bg-purple-500/10 text-purple-600 border-purple-500/20'
                           }`}
                         >
                           {ord.status}
-                        </span>
+                        </Badge>
                       </td>
                     )}
                     {visibleColumns.includes('actions') && (
@@ -959,7 +962,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
           {displayedOrders.map((ord) => (
             <div
               key={ord.id}
-              className="p-4 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -976,7 +979,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                 </span>
               </div>
 
-              <div className="bg-slate-50 dark:bg-muted/40 p-2.5 rounded-lg flex items-center justify-between text-xs font-mono">
+              <div className="bg-muted/40 p-2.5 rounded-lg flex items-center justify-between text-xs font-mono">
                 <span className="text-muted-foreground">{ord.items_count} items</span>
                 <span className="font-bold text-foreground">₹{Number(ord.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
               </div>

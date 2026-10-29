@@ -603,7 +603,7 @@ export function QuotationsView({
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'DRAFT':
-        return <Badge tone="outline" className="text-slate-600 bg-slate-50 dark:bg-muted font-mono text-[11px]">DRAFT</Badge>;
+        return <Badge tone="outline" className="text-muted-foreground bg-muted font-mono text-[11px]">DRAFT</Badge>;
       case 'SENT':
         return <Badge className="bg-blue-600 text-white font-mono text-[11px]">SENT</Badge>;
       case 'ACCEPTED':
@@ -1119,9 +1119,9 @@ export function QuotationsView({
             size="sm"
             variant="outline"
             onClick={() => setIsDocumentSettingsOpen(true)}
-            className="h-8 gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+            className="h-8 gap-1.5 text-xs font-semibold bg-card border-border text-foreground hover:bg-accent shadow-2xs"
           >
-            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <Settings className="h-3.5 w-3.5 text-muted-foreground" />
             <span>Document Settings</span>
           </Button>
 

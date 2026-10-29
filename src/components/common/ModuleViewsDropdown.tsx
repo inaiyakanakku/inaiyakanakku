@@ -289,8 +289,8 @@ export function ModuleViewsDropdown({
         );
       case 'PRIVATE':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-slate-500/10 text-slate-400 border border-slate-500/20">
-            <Lock className="w-3 h-3 text-slate-400" />
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-muted text-muted-foreground border border-border">
+            <Lock className="w-3 h-3 text-muted-foreground" />
             Private
           </span>
         );
@@ -772,7 +772,7 @@ export function ModuleViewsDropdown({
                   <label
                     className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
                       formVisibility === 'PRIVATE'
-                        ? 'border-slate-500 bg-slate-500/10 text-foreground ring-1 ring-slate-500/40'
+                        ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary/40'
                         : 'border-border bg-card hover:bg-muted/40 text-foreground'
                     }`}
                   >
@@ -782,10 +782,10 @@ export function ModuleViewsDropdown({
                       value="PRIVATE"
                       checked={formVisibility === 'PRIVATE'}
                       onChange={() => setFormVisibility('PRIVATE')}
-                      className="mt-0.5 text-slate-500 focus:ring-slate-500"
+                      className="mt-0.5 text-primary focus:ring-primary"
                     />
                     <div>
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground">
                         <Lock className="w-3.5 h-3.5" />
                         Only Me (Private)
                       </div>

@@ -1113,20 +1113,20 @@ export function CreateInvoiceView({
   return (
     <div className="min-h-screen bg-background text-foreground pb-6 animate-in fade-in duration-200">
       {/* 1. Full-page Top Action Header */}
-      <header className="sticky top-0 z-30 bg-white dark:bg-card border-b border-slate-200 dark:border-border px-4 py-2 flex items-center justify-between shadow-2xs">
+      <header className="sticky top-0 z-30 bg-card border-b border-border px-4 py-2 flex items-center justify-between shadow-2xs">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-border hover:bg-slate-100 dark:hover:bg-muted transition-colors text-slate-600 dark:text-foreground cursor-pointer"
+            className="p-1.5 rounded-lg border border-border hover:bg-accent transition-colors text-foreground cursor-pointer"
             title="Back to Invoices"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-bold text-slate-900 dark:text-foreground">Create Invoice</h1>
-              <div className="hidden sm:flex items-center gap-1 bg-slate-100 dark:bg-muted px-2 py-0.5 rounded text-xs font-mono font-semibold text-slate-700 dark:text-foreground">
+              <h1 className="text-base font-bold text-foreground">Create Invoice</h1>
+              <div className="hidden sm:flex items-center gap-1 bg-muted px-2 py-0.5 rounded text-xs font-mono font-semibold text-foreground">
                 <span>Invoice-</span>
                 <input
                   type="text"
@@ -1136,13 +1136,13 @@ export function CreateInvoiceView({
                 />
               </div>
             </div>
-            <p className="text-[11px] text-slate-400 font-medium uppercase tracking-wider">{companyName}</p>
+            <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider">{companyName}</p>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-slate-100 dark:bg-muted border border-slate-200/80 dark:border-border">
-            <span className="text-xs text-slate-500 dark:text-muted-foreground font-medium">Total payable:</span>
+          <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-muted border border-border">
+            <span className="text-xs text-muted-foreground font-medium">Total payable:</span>
             <span className="text-sm font-bold font-mono text-blue-600 dark:text-primary">
               {baseCurrency}{roundedTotal.toFixed(2)}
             </span>
@@ -1202,13 +1202,13 @@ export function CreateInvoiceView({
       {/* Main Form Body */}
       <div className="max-w-6xl mx-auto mt-2 px-3 sm:px-4 space-y-2.5">
         {/* Sub-bar: Type selector */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg px-3 py-1.5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-card border border-border rounded-lg px-3 py-1.5 shadow-2xs">
           <div className="flex items-center gap-2">
-            <span className="text-slate-500 dark:text-muted-foreground font-medium">Type:</span>
+            <span className="text-muted-foreground font-medium">Type:</span>
             <select
               value={invoiceType}
               onChange={(e: any) => setInvoiceType(e.target.value)}
-              className="h-7 px-2 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted font-semibold text-slate-800 dark:text-foreground text-xs focus:outline-none"
+              className="h-7 px-2 rounded-md border border-border bg-muted/50 font-semibold text-foreground text-xs focus:outline-none"
             >
               <option value="Regular">Regular Tax Invoice</option>
               <option value="Bill of Supply">Bill of Supply</option>
@@ -1220,9 +1220,9 @@ export function CreateInvoiceView({
         {/* Section 1: Customer Selection & Dates */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
           {/* Left: Customer Selection */}
-          <div className="lg:col-span-5 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-2">
+          <div className="lg:col-span-5 bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-900 dark:text-foreground">Select Customer</span>
+              <span className="text-xs font-bold text-foreground">Select Customer</span>
               <button
                 type="button"
                 onClick={() => setCustomerDrawerOpen(true)}
@@ -1239,7 +1239,7 @@ export function CreateInvoiceView({
                     <img
                       src={selectedCustomer.image_url}
                       alt=""
-                      className="w-9 h-9 rounded-full object-cover border border-blue-200 shrink-0 bg-white dark:bg-card shadow-2xs"
+                      className="w-9 h-9 rounded-full object-cover border border-blue-200 shrink-0 bg-card shadow-2xs"
                     />
                   ) : (
                     <div className="w-9 h-9 rounded-full bg-blue-200 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 font-bold text-xs flex items-center justify-center shrink-0">
@@ -1254,10 +1254,10 @@ export function CreateInvoiceView({
                       {selectedCustomer.phone} {selectedCustomer.email ? `• ${selectedCustomer.email}` : ''}
                     </div>
                     {selectedCustomer.gstin && (
-                      <div className="text-[10px] font-mono text-slate-500 mt-0.5">GSTIN: {selectedCustomer.gstin}</div>
+                      <div className="text-[10px] font-mono text-muted-foreground mt-0.5">GSTIN: {selectedCustomer.gstin}</div>
                     )}
                     {selectedCustomer.billing_address && (
-                      <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{selectedCustomer.billing_address}</div>
+                      <div className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">{selectedCustomer.billing_address}</div>
                     )}
                   </div>
                 </div>
@@ -1271,7 +1271,7 @@ export function CreateInvoiceView({
               </div>
             ) : (
               <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <input
                   type="text"
                   placeholder="Search customers by name, company, GSTIN, phone..."
@@ -1285,14 +1285,14 @@ export function CreateInvoiceView({
                   className={`w-full h-8 pl-8 pr-3 rounded-md border ${
                     fieldErrors.customer
                       ? 'border-destructive ring-1 ring-destructive/40 bg-destructive/5'
-                      : 'border-slate-200 dark:border-border bg-slate-50 dark:bg-muted'
+                      : 'border-border bg-muted/50'
                   } text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500`}
                 />
 
                 {customerDropdownOpen && (
                   <>
                     <div className="fixed inset-0 z-30" onClick={() => setCustomerDropdownOpen(false)} />
-                    <div className="absolute left-0 top-full mt-1 w-full bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-40 max-h-56 overflow-y-auto p-1 text-xs">
+                    <div className="absolute left-0 top-full mt-1 w-full bg-card border border-border rounded-xl shadow-xl z-40 max-h-56 overflow-y-auto p-1 text-xs">
                       {/* Shop Sales — always first */}
                       <div
                         onClick={() => {
@@ -1310,12 +1310,12 @@ export function CreateInvoiceView({
                           setCustomerDropdownOpen(false);
                           clearFieldError('customer');
                         }}
-                        className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center gap-2.5 border-b border-slate-100 dark:border-border mb-1"
+                        className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center gap-2.5 border-b border-border mb-1"
                       >
                         <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center shrink-0">S</div>
                         <div>
-                          <div className="font-semibold text-slate-900 dark:text-foreground">Shop Sales</div>
-                          <div className="text-[11px] text-slate-400">Walk-in / General counter sale</div>
+                          <div className="font-semibold text-foreground">Shop Sales</div>
+                          <div className="text-[11px] text-muted-foreground">Walk-in / General counter sale</div>
                         </div>
                       </div>
                       {customers
@@ -1340,7 +1340,7 @@ export function CreateInvoiceView({
                                 <img
                                   src={c.image_url}
                                   alt=""
-                                  className="w-7 h-7 rounded-full object-cover border border-border shrink-0 bg-white dark:bg-card shadow-2xs"
+                                  className="w-7 h-7 rounded-full object-cover border border-border shrink-0 bg-card shadow-2xs"
                                 />
                               ) : (
                                 <div className="w-7 h-7 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-[10px] flex items-center justify-center shrink-0">
@@ -1348,11 +1348,11 @@ export function CreateInvoiceView({
                                 </div>
                               )}
                               <div>
-                                <div className="font-semibold text-slate-900 dark:text-foreground">{c.display_name}</div>
-                                <div className="text-[11px] text-slate-400">{c.phone || c.email}</div>
+                                <div className="font-semibold text-foreground">{c.display_name}</div>
+                                <div className="text-[11px] text-muted-foreground">{c.phone || c.email}</div>
                               </div>
                             </div>
-                            <span className="text-[10px] font-mono text-slate-400 uppercase">{c.customer_type}</span>
+                            <span className="text-[10px] font-mono text-muted-foreground uppercase">{c.customer_type}</span>
                           </div>
                         ))}
                       <div
@@ -1360,7 +1360,7 @@ export function CreateInvoiceView({
                           setCustomerDropdownOpen(false);
                           setCustomerDrawerOpen(true);
                         }}
-                        className="p-2 text-center text-blue-600 font-semibold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-t border-slate-100 dark:border-border rounded-b-lg"
+                        className="p-2 text-center text-blue-600 font-semibold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-t border-border rounded-b-lg"
                       >
                         + Add New Customer
                       </div>
@@ -1373,10 +1373,10 @@ export function CreateInvoiceView({
           </div>
 
           {/* Right: Dates & Sales Person */}
-          <div className="lg:col-span-7 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs">
+          <div className="lg:col-span-7 bg-card border border-border rounded-lg p-3 shadow-2xs">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
-                <label className="text-[11px] font-semibold text-slate-600 dark:text-muted-foreground block mb-1">
+                <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
                   Invoice Date
                 </label>
                 <input
@@ -1389,14 +1389,14 @@ export function CreateInvoiceView({
                   className={`w-full h-8 px-2.5 rounded-md border ${
                     fieldErrors.invoiceDate
                       ? 'border-destructive ring-1 ring-destructive/40 bg-destructive/5'
-                      : 'border-slate-200 dark:border-border bg-slate-50 dark:bg-muted'
+                      : 'border-border bg-muted/50'
                   } text-xs font-mono focus:bg-white focus:outline-none`}
                 />
                 <InlineError message={fieldErrors.invoiceDate} />
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-600 dark:text-muted-foreground block mb-1">
+                <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
                   Due Date
                 </label>
                 <input
@@ -1409,7 +1409,7 @@ export function CreateInvoiceView({
                   className={`w-full h-8 px-2.5 rounded-md border ${
                     fieldErrors.dueDate
                       ? 'border-destructive ring-1 ring-destructive/40 bg-destructive/5'
-                      : 'border-slate-200 dark:border-border bg-slate-50 dark:bg-muted'
+                      : 'border-border bg-muted/50'
                   } text-xs font-mono focus:bg-white focus:outline-none`}
                 />
                 <InlineError message={fieldErrors.dueDate} />
@@ -1417,7 +1417,7 @@ export function CreateInvoiceView({
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-600 dark:text-muted-foreground block">
+                  <label className="text-[11px] font-semibold text-muted-foreground block">
                     Sales Person
                   </label>
                   <button
@@ -1431,7 +1431,7 @@ export function CreateInvoiceView({
                 <select
                   value={salesPerson}
                   onChange={(e) => setSalesPerson(e.target.value)}
-                  className="w-full h-8 px-2.5 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs focus:bg-white focus:outline-none cursor-pointer"
+                  className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs focus:bg-white focus:outline-none cursor-pointer"
                 >
                   <option value="">Select Sales Person...</option>
                   {salesPersonsList.map((sp) => (
@@ -1449,12 +1449,12 @@ export function CreateInvoiceView({
         </div>
 
         {/* Section 2: Products & Services Line Items Table */}
-        <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl p-3.5 shadow-2xs space-y-3">
+        <div className="bg-card border border-border rounded-xl p-3.5 shadow-2xs space-y-3">
           {/* Header */}
-          <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-border/50">
+          <div className="flex items-center gap-2 pb-2 border-b border-border/50">
             <ShoppingBag className="h-4 w-4 text-blue-600" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-foreground">Products &amp; Services</h2>
-            <span className="text-[11px] text-slate-400 hidden sm:inline">• Frequently billed items prioritized</span>
+            <h2 className="text-sm font-bold text-foreground">Products &amp; Services</h2>
+            <span className="text-[11px] text-muted-foreground hidden sm:inline">• Frequently billed items prioritized</span>
           </div>
 
           {/* Product Fast Search & Autocomplete Bar - Compact & Smaller */}
@@ -1462,7 +1462,7 @@ export function CreateInvoiceView({
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-32 h-8 px-2 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs text-slate-700 dark:text-foreground focus:outline-none cursor-pointer"
+              className="w-32 h-8 px-2 rounded-md border border-border bg-muted/50 text-xs text-foreground focus:outline-none cursor-pointer"
             >
               <option value="ALL">All Categories</option>
               <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
@@ -1472,7 +1472,7 @@ export function CreateInvoiceView({
 
             {/* Smaller, constrained search box + Create Product link */}
             <div className="relative w-64 sm:w-80">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <input
                 type="text"
                 placeholder="Search or scan barcode..."
@@ -1482,30 +1482,30 @@ export function CreateInvoiceView({
                   setProductDropdownOpen(true);
                 }}
                 onFocus={() => setProductDropdownOpen(true)}
-                className="w-full h-8 pl-8 pr-3 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full h-8 pl-8 pr-3 rounded-md border border-border bg-muted/50 text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
 
               {/* Inline Autocomplete popover (Frequent Billing Priority) */}
               {productDropdownOpen && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setProductDropdownOpen(false)} />
-                  <div className="absolute left-0 top-full mt-1 w-80 sm:w-96 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-40 max-h-72 overflow-y-auto p-1.5 text-xs">
-                    <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between border-b border-slate-100 dark:border-border/40 mb-1">
+                  <div className="absolute left-0 top-full mt-1 w-80 sm:w-96 bg-card border border-border rounded-xl shadow-xl z-40 max-h-72 overflow-y-auto p-1.5 text-xs">
+                    <div className="px-2 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/40 mb-1">
                       <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400">
                         <Sparkles className="h-3 w-3" />
                         {productSearchQuery ? 'Matching Products' : 'Frequently Billed Products'}
                       </span>
-                      <span className="font-normal text-slate-400">Click to add</span>
+                      <span className="font-normal text-muted-foreground">Click to add</span>
                     </div>
 
                     {filteredProducts.map((p) => (
                       <div
                         key={p.id}
                         onClick={() => addItemFromProduct(p)}
-                        className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between border-b border-slate-50 dark:border-border/30 last:border-0"
+                        className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between border-b border-border/40 last:border-0"
                       >
                         <div>
-                          <div className="font-semibold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                          <div className="font-semibold text-foreground flex items-center gap-1.5">
                             <span>{p.product_name || p.name}</span>
                             {Number(p.billing_frequency || 0) > 0 && (
                               <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-medium">
@@ -1513,7 +1513,7 @@ export function CreateInvoiceView({
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                          <div className="text-[11px] text-muted-foreground flex items-center gap-2 mt-0.5">
                             <span className="text-emerald-600 font-medium">
                               Avail qty: {p.stock || 82} {p.unit_of_measure || p.unit_label || 'BOX'}
                             </span>
@@ -1521,7 +1521,7 @@ export function CreateInvoiceView({
                           </div>
                         </div>
                         <div className="text-right">
-                          <div className="font-bold text-slate-900 dark:text-foreground font-mono">
+                          <div className="font-bold text-foreground font-mono">
                             {baseCurrency}
                             {Number(p.selling_price || p.unit_rate || 0).toFixed(2)}
                           </div>
@@ -1529,7 +1529,7 @@ export function CreateInvoiceView({
                       </div>
                     ))}
                     {filteredProducts.length === 0 && (
-                      <div className="p-3 text-center text-slate-400 text-xs">
+                      <div className="p-3 text-center text-muted-foreground text-xs">
                         No product matching "{productSearchQuery}"
                       </div>
                     )}
@@ -1538,7 +1538,7 @@ export function CreateInvoiceView({
                         setProductDropdownOpen(false);
                         setProductDrawerOpen(true);
                       }}
-                      className="p-2 text-center text-blue-600 font-bold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-t border-slate-100 dark:border-border rounded-b-lg flex items-center justify-center gap-1 mt-1"
+                      className="p-2 text-center text-blue-600 font-bold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-t border-border rounded-b-lg flex items-center justify-center gap-1 mt-1"
                     >
                       <Plus className="h-3 w-3" /> Create New Product &rarr;
                     </div>
@@ -1551,9 +1551,10 @@ export function CreateInvoiceView({
             <button
               type="button"
               onClick={() => setProductDrawerOpen(true)}
-              className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <Plus className="h-3 w-3" /> Create Product
+              <Plus className="h-3 w-3" />
+              <span>Create Product</span>
             </button>
 
             <input
@@ -1561,7 +1562,7 @@ export function CreateInvoiceView({
               min="1"
               value={quickQty}
               onChange={(e) => setQuickQty(Math.max(1, parseInt(e.target.value) || 1))}
-              className="w-14 h-8 px-1.5 text-center rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs font-semibold"
+              className="w-14 h-8 px-1.5 text-center rounded-md border border-border bg-muted/50 text-xs font-semibold"
               title="Default Quantity"
             />
 
@@ -1585,11 +1586,11 @@ export function CreateInvoiceView({
 
           {/* Line Items Table */}
           <div className={`rounded-lg border ${
-            fieldErrors.items ? 'border-destructive ring-1 ring-destructive/40' : 'border-slate-200 dark:border-border'
+            fieldErrors.items ? 'border-destructive ring-1 ring-destructive/40' : 'border-border'
           } overflow-x-auto`}>
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50 dark:bg-muted/40 border-b border-slate-200 dark:border-border text-slate-500 font-medium">
+                <tr className="bg-muted/50/40 border-b border-border text-muted-foreground font-medium">
                   <th className="py-2 px-2.5">Product Name</th>
                   <th className="py-2 px-2.5 w-24">Quantity</th>
                   <th className="py-2 px-2.5 w-24">Unit Price</th>
@@ -1598,9 +1599,9 @@ export function CreateInvoiceView({
                   <th className="py-2 px-1.5 w-8 text-center"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-border/40">
+              <tbody className="divide-y divide-border/40">
                 {items.map((item, idx) => (
-                  <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-muted/20">
+                  <tr key={item.id} className="hover:bg-accent/50 dark:hover:bg-muted/20">
                     <td className="py-2 px-2.5">
                       {/* Product Name - Link + Quickview Button */}
                       <div className="flex items-center gap-2">
@@ -1612,7 +1613,7 @@ export function CreateInvoiceView({
                             <img
                               src={matched.image_url}
                               alt=""
-                              className="w-7 h-7 rounded-md object-contain border border-slate-200 dark:border-border shrink-0 bg-white dark:bg-card p-0.5"
+                              className="w-7 h-7 rounded-md object-contain border border-border shrink-0 bg-card p-0.5"
                             />
                           ) : null;
                         })()}
@@ -1646,12 +1647,12 @@ export function CreateInvoiceView({
                           value={item.description || ''}
                           onChange={(e) => updateItem(idx, { description: e.target.value })}
                           placeholder="Add description (optional)..."
-                          className="w-full text-[11px] text-slate-500 dark:text-muted-foreground bg-transparent border-b border-transparent hover:border-slate-200 dark:hover:border-border/60 focus:border-blue-400 focus:bg-white/60 dark:focus:bg-muted/40 rounded px-1 py-0.5 focus:outline-none transition-colors placeholder:text-slate-400/60"
+                          className="w-full text-[11px] text-muted-foreground bg-transparent border-b border-transparent hover:border-border dark:hover:border-border/60 focus:border-blue-400 focus:bg-white/60 dark:focus:bg-muted/40 rounded px-1 py-0.5 focus:outline-none transition-colors placeholder:text-muted-foreground/60"
                         />
                       </div>
 
                       {/* Stock & HSN badge */}
-                      <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5 px-1">
+                      <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5 px-1">
                         <span className="text-emerald-600 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded">
                           Stock: {item.stock || 82} {item.unit || 'BOX'}
                         </span>
@@ -1665,9 +1666,9 @@ export function CreateInvoiceView({
                           min="1"
                           value={item.quantity}
                           onChange={(e) => updateItem(idx, { quantity: Math.max(1, parseFloat(e.target.value) || 1) })}
-                          className="w-14 h-7 px-1.5 text-center rounded border border-slate-200 dark:border-border bg-white dark:bg-muted font-semibold text-xs"
+                          className="w-14 h-7 px-1.5 text-center rounded border border-border bg-white dark:bg-muted font-semibold text-xs"
                         />
-                        <span className="text-[11px] text-slate-400">{item.unit}</span>
+                        <span className="text-[11px] text-muted-foreground">{item.unit}</span>
                       </div>
                     </td>
                     <td className="py-2 px-2.5">
@@ -1677,7 +1678,7 @@ export function CreateInvoiceView({
                         step="0.01"
                         value={item.unitPrice}
                         onChange={(e) => updateItem(idx, { unitPrice: Math.max(0, parseFloat(e.target.value) || 0) })}
-                        className="w-20 h-7 px-1.5 text-right rounded border border-slate-200 dark:border-border bg-white dark:bg-muted font-mono text-xs"
+                        className="w-20 h-7 px-1.5 text-right rounded border border-border bg-white dark:bg-muted font-mono text-xs"
                       />
                     </td>
                     <td className="py-2 px-2.5">
@@ -1689,10 +1690,10 @@ export function CreateInvoiceView({
                         onChange={(e) =>
                           updateItem(idx, { discountPercent: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)) })
                         }
-                        className="w-14 h-7 px-1.5 text-center rounded border border-slate-200 dark:border-border bg-white dark:bg-muted text-xs"
+                        className="w-14 h-7 px-1.5 text-center rounded border border-border bg-white dark:bg-muted text-xs"
                       />
                     </td>
-                    <td className="py-2 px-2.5 text-right font-mono font-bold text-slate-900 dark:text-foreground">
+                    <td className="py-2 px-2.5 text-right font-mono font-bold text-foreground">
                       {baseCurrency}
                       {item.total.toFixed(2)}
                     </td>
@@ -1700,7 +1701,7 @@ export function CreateInvoiceView({
                       <button
                         type="button"
                         onClick={() => removeItem(idx)}
-                        className="p-1 rounded text-slate-400 hover:text-destructive transition-colors cursor-pointer"
+                        className="p-1 rounded text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
                         title="Remove Item"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1710,7 +1711,7 @@ export function CreateInvoiceView({
                 ))}
                 {items.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-slate-400">
+                    <td colSpan={6} className="py-6 text-center text-muted-foreground">
                       No items added yet. Use the search bar above to add products to this bill.
                     </td>
                   </tr>
@@ -1719,10 +1720,10 @@ export function CreateInvoiceView({
             </table>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 pt-3 border-t border-slate-100 dark:border-border/40">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-muted-foreground pt-3 border-t border-border/40">
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-slate-700 dark:text-foreground">Items in Bill:</span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-muted font-bold text-slate-800 dark:text-foreground text-[11px]">
+              <span className="font-semibold text-foreground">Items in Bill:</span>
+              <span className="px-2 py-0.5 rounded-full bg-muted font-bold text-foreground text-[11px]">
                 {items.length}
               </span>
             </div>
@@ -1731,7 +1732,7 @@ export function CreateInvoiceView({
             <div className="flex items-center gap-2 bg-blue-50/70 dark:bg-blue-950/20 px-3 py-1.5 rounded-lg border border-blue-200/80 dark:border-blue-900/40">
               <label
                 htmlFor="apply-bulk-discount-input"
-                className="font-semibold text-slate-800 dark:text-foreground flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="font-semibold text-foreground flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Tag className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                 <span>Apply discount(%) to all items:</span>
@@ -1746,16 +1747,16 @@ export function CreateInvoiceView({
                   placeholder="0"
                   value={bulkDiscount}
                   onChange={(e) => handleBulkDiscountChange(e.target.value)}
-                  className="w-20 h-7 pl-2.5 pr-6 text-right rounded border border-slate-300 dark:border-border bg-white dark:bg-card font-semibold text-xs text-slate-900 dark:text-foreground focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  className="w-20 h-7 pl-2.5 pr-6 text-right rounded border border-border bg-card font-semibold text-xs text-foreground focus:ring-1 focus:ring-blue-500 focus:outline-none"
                 />
-                <span className="absolute right-2 text-[11px] font-bold text-slate-400 pointer-events-none">%</span>
+                <span className="absolute right-2 text-[11px] font-bold text-muted-foreground pointer-events-none">%</span>
               </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 onClick={() => applyBulkDiscountToAll(bulkDiscount)}
-                className="h-7 px-2.5 text-[11px] font-semibold bg-white dark:bg-card text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200 dark:border-blue-900/50 shadow-2xs cursor-pointer"
+                className="h-7 px-2.5 text-[11px] font-semibold bg-card text-blue-600 hover:text-blue-700 hover:bg-blue-50 border-blue-200 dark:border-blue-900/50 shadow-2xs cursor-pointer"
               >
                 Apply
               </Button>
@@ -1768,15 +1769,15 @@ export function CreateInvoiceView({
           {/* Left: Notes, Terms, E-waybill, E-invoice */}
           <div className="lg:col-span-6 space-y-2.5">
             {/* Notes Accordion */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+            <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-1.5">
               <div
                 onClick={() => setNotesOpen(!notesOpen)}
                 className="flex items-center justify-between cursor-pointer"
               >
-                <span className="text-xs font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <FileText className="h-3.5 w-3.5 text-blue-600" /> Customer Notes
                 </span>
-                <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${notesOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${notesOpen ? 'rotate-180' : ''}`} />
               </div>
               {notesOpen && (
                 <Textarea
@@ -1789,15 +1790,15 @@ export function CreateInvoiceView({
             </div>
 
             {/* Terms & Conditions */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+            <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-1.5">
               <div
                 onClick={() => setTermsOpen(!termsOpen)}
                 className="flex items-center justify-between cursor-pointer"
               >
-                <span className="text-xs font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" /> Terms &amp; Conditions
                 </span>
-                <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${termsOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${termsOpen ? 'rotate-180' : ''}`} />
               </div>
               {termsOpen && (
                 <Textarea
@@ -1810,8 +1811,8 @@ export function CreateInvoiceView({
             </div>
 
             {/* Compliance Toggles */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-2.5 shadow-2xs flex items-center justify-between gap-4">
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-foreground">
+            <div className="bg-card border border-border rounded-lg p-2.5 shadow-2xs flex items-center justify-between gap-4">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-foreground">
                 <Checkbox
                   checked={ewayBill}
                   onCheckedChange={(checked) => setEwayBill(Boolean(checked))}
@@ -1819,7 +1820,7 @@ export function CreateInvoiceView({
                 <span>Generate E-Waybill</span>
               </label>
 
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700 dark:text-foreground">
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-foreground">
                 <Checkbox
                   checked={einvoice}
                   onCheckedChange={(checked) => setEinvoice(Boolean(checked))}
@@ -1832,16 +1833,16 @@ export function CreateInvoiceView({
           {/* Right: Totals, Banking Account, Payment Record, Digital Signature */}
           <div className="lg:col-span-6 space-y-2.5">
             {/* Totals Summary Card */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-2 text-xs">
-              <div className="flex items-center justify-between text-slate-500">
+            <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2 text-xs">
+              <div className="flex items-center justify-between text-muted-foreground">
                 <span>Taxable Amount</span>
-                <span className="font-mono font-semibold text-slate-800 dark:text-foreground">
+                <span className="font-mono font-semibold text-foreground">
                   {baseCurrency}
                   {taxableAmount.toFixed(2)}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between text-slate-500">
+              <div className="flex items-center justify-between text-muted-foreground">
                 <span>Extra Discount</span>
                 <div className="flex items-center gap-1">
                   <span>- {baseCurrency}</span>
@@ -1850,7 +1851,7 @@ export function CreateInvoiceView({
                     min="0"
                     value={extraDiscount}
                     onChange={(e) => setExtraDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-16 h-6 px-1.5 text-right rounded border border-slate-200 dark:border-border bg-slate-50 font-mono text-xs"
+                    className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs"
                   />
                 </div>
               </div>
@@ -1859,30 +1860,30 @@ export function CreateInvoiceView({
               {isRegisteredGst && (
                 !isInterState ? (
                   <>
-                    <div className="flex items-center justify-between text-slate-500">
+                    <div className="flex items-center justify-between text-muted-foreground">
                       <span>Central GST (CGST)</span>
-                      <span className="font-mono font-semibold text-slate-800 dark:text-foreground">
+                      <span className="font-mono font-semibold text-foreground">
                         {baseCurrency}{(taxTotal / 2).toFixed(2)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-slate-500">
+                    <div className="flex items-center justify-between text-muted-foreground">
                       <span>State GST (SGST)</span>
-                      <span className="font-mono font-semibold text-slate-800 dark:text-foreground">
+                      <span className="font-mono font-semibold text-foreground">
                         {baseCurrency}{(taxTotal / 2).toFixed(2)}
                       </span>
                     </div>
                   </>
                 ) : (
-                  <div className="flex items-center justify-between text-slate-500">
+                  <div className="flex items-center justify-between text-muted-foreground">
                     <span>Integrated GST (IGST 100%)</span>
-                    <span className="font-mono font-semibold text-slate-800 dark:text-foreground">
+                    <span className="font-mono font-semibold text-foreground">
                       {baseCurrency}{taxTotal.toFixed(2)}
                     </span>
                   </div>
                 )
               )}
 
-              <div className="flex items-center justify-between text-slate-500 pt-0.5">
+              <div className="flex items-center justify-between text-muted-foreground pt-0.5">
                 <div className="flex items-center gap-1.5">
                   <span>Round Off</span>
                   <Checkbox
@@ -1893,8 +1894,8 @@ export function CreateInvoiceView({
                 <span className="font-mono">{roundOffAmount >= 0 ? `+${roundOffAmount}` : roundOffAmount}</span>
               </div>
 
-              <div className="pt-1.5 border-t border-slate-200 dark:border-border flex items-center justify-between">
-                <span className="font-bold text-sm text-slate-900 dark:text-foreground">Total Amount</span>
+              <div className="pt-1.5 border-t border-border flex items-center justify-between">
+                <span className="font-bold text-sm text-foreground">Total Amount</span>
                 <span className="font-mono font-extrabold text-base text-blue-600 dark:text-primary">
                   {baseCurrency}
                   {roundedTotal.toFixed(2)}
@@ -1903,16 +1904,16 @@ export function CreateInvoiceView({
             </div>
 
             {/* Bank Account Selection */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+            <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                <span className="font-bold text-foreground flex items-center gap-1.5">
                   <Building className="h-3.5 w-3.5 text-blue-600" /> Deposit Bank Account
                 </span>
               </div>
               <select
                 value={selectedBankId}
                 onChange={(e) => setSelectedBankId(e.target.value)}
-                className="w-full h-8 px-2.5 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs font-medium focus:bg-white focus:outline-none"
+                className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs font-medium focus:bg-white focus:outline-none"
               >
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>
@@ -1923,9 +1924,9 @@ export function CreateInvoiceView({
             </div>
 
             {/* Add Payment Box */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-2">
+            <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                   <CreditCard className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" /> Add Payment
                 </span>
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 cursor-pointer">
@@ -1939,32 +1940,32 @@ export function CreateInvoiceView({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                 <div>
-                  <label className="text-[10px] text-slate-500 block mb-0.5">Amount Paid</label>
+                  <label className="text-[10px] text-muted-foreground block mb-0.5">Amount Paid</label>
                   <input
                     type="number"
                     min="0"
                     value={paymentAmount}
                     onChange={(e) => setPaymentAmount(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-full h-7 px-2 text-right rounded border border-slate-200 dark:border-border bg-slate-50 font-mono text-xs"
+                    className="w-full h-7 px-2 text-right rounded border border-border bg-muted/40 font-mono text-xs"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] text-slate-500 block mb-0.5">Payment Date</label>
+                  <label className="text-[10px] text-muted-foreground block mb-0.5">Payment Date</label>
                   <input
                     type="date"
                     value={paymentDate}
                     onChange={(e) => setPaymentDate(e.target.value)}
-                    className="w-full h-7 px-2 rounded border border-slate-200 dark:border-border bg-slate-50 text-xs font-mono"
+                    className="w-full h-7 px-2 rounded border border-border bg-muted/40 text-xs font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] text-slate-500 block mb-0.5">Payment Mode</label>
+                  <label className="text-[10px] text-muted-foreground block mb-0.5">Payment Mode</label>
                   <select
                     value={paymentMode}
                     onChange={(e) => setPaymentMode(e.target.value)}
-                    className="w-full h-7 px-2 rounded border border-slate-200 dark:border-border bg-slate-50 text-xs font-medium"
+                    className="w-full h-7 px-2 rounded border border-border bg-muted/40 text-xs font-medium"
                   >
                     <option value="UPI">UPI / QR Code</option>
                     <option value="CASH">Cash on Hand</option>
@@ -1976,16 +1977,16 @@ export function CreateInvoiceView({
             </div>
 
             {/* Select Signature Box */}
-            <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+            <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                <span className="font-bold text-foreground flex items-center gap-1.5">
                   <PenTool className="h-3.5 w-3.5 text-purple-600" /> Authorized Signature
                 </span>
               </div>
               <select
                 value={selectedSignatureId}
                 onChange={(e) => setSelectedSignatureId(e.target.value)}
-                className="w-full h-8 px-2.5 rounded-md border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs font-medium focus:bg-white focus:outline-none"
+                className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs font-medium focus:bg-white focus:outline-none"
               >
                 {signatures.map((sig) => (
                   <option key={sig.id} value={sig.id}>
@@ -2008,9 +2009,9 @@ export function CreateInvoiceView({
         </div>
 
         {/* Bottom Form Actions (Static, not floating over content when scrolling) */}
-        <div className="mt-4 p-3 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-lg flex items-center justify-between">
+        <div className="mt-4 p-3 bg-card border border-border rounded-lg flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="text-xs text-slate-500 dark:text-muted-foreground">Total payable:</span>
+            <span className="text-xs text-muted-foreground">Total payable:</span>
             <span className="text-lg font-bold font-mono text-blue-600 dark:text-primary">
               {baseCurrency}
               {roundedTotal.toFixed(2)}
@@ -2049,11 +2050,11 @@ export function CreateInvoiceView({
               top: `${quickViewCoords.top}px`,
               left: `${quickViewCoords.left}px`,
             }}
-            className="z-50 w-80 sm:w-96 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xl p-4 text-xs animate-in fade-in zoom-in-95 duration-150 space-y-3"
+            className="z-50 w-80 sm:w-96 bg-card border border-border rounded-xl shadow-2xl p-4 text-xs animate-in fade-in zoom-in-95 duration-150 space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Popover Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-border/60 pb-2">
+            <div className="flex items-center justify-between border-b border-border/60 pb-2">
               <div className="flex items-center gap-2 min-w-0 pr-2">
                 {(() => {
                   const matched = products.find(
@@ -2063,11 +2064,11 @@ export function CreateInvoiceView({
                     <img
                       src={matched.image_url}
                       alt=""
-                      className="w-7 h-7 rounded-md object-contain border border-slate-200 dark:border-border shrink-0 bg-white dark:bg-card p-0.5"
+                      className="w-7 h-7 rounded-md object-contain border border-border shrink-0 bg-card p-0.5"
                     />
                   ) : null;
                 })()}
-                <span className="font-bold text-slate-900 dark:text-foreground text-sm truncate">
+                <span className="font-bold text-foreground text-sm truncate">
                   {items[quickViewItemIndex].productName || 'Product Glance'}
                 </span>
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold border border-blue-200/60 dark:border-blue-800/60 shrink-0">
@@ -2088,7 +2089,7 @@ export function CreateInvoiceView({
                 <button
                   type="button"
                   onClick={() => setQuickViewItemIndex(null)}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md hover:bg-slate-100 dark:hover:bg-muted transition-colors cursor-pointer"
+                  className="text-muted-foreground hover:text-muted-foreground dark:hover:text-foreground p-1 rounded-md hover:bg-accent transition-colors cursor-pointer"
                   title="Close quick view"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -2101,12 +2102,12 @@ export function CreateInvoiceView({
               {getProductQuickViewFields(items[quickViewItemIndex]).map((field) => (
                 <div
                   key={field.key}
-                  className="py-1.5 px-1 flex items-start justify-between gap-3 text-xs hover:bg-slate-50/60 dark:hover:bg-muted/30 rounded transition-colors"
+                  className="py-1.5 px-1 flex items-start justify-between gap-3 text-xs hover:bg-accent/60 dark:hover:bg-muted/30 rounded transition-colors"
                 >
-                  <span className="text-slate-500 dark:text-muted-foreground font-medium shrink-0">
+                  <span className="text-muted-foreground font-medium shrink-0">
                     {field.label}:
                   </span>
-                  <span className="font-semibold text-slate-900 dark:text-foreground text-right break-words font-mono">
+                  <span className="font-semibold text-foreground text-right break-words font-mono">
                     {field.value}
                   </span>
                 </div>
@@ -2119,18 +2120,18 @@ export function CreateInvoiceView({
       {/* Slide-over Drawer 1: Add Customer (Reference Image 4) */}
       {customerDrawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-150">
-          <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-2xs" onClick={() => setCustomerDrawerOpen(false)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-card h-full shadow-2xl z-10 flex flex-col overflow-hidden border-l border-slate-200 dark:border-border animate-in slide-in-from-right duration-200">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-border flex items-center justify-between">
+          <div className="fixed inset-0 bg-background/80 backdrop-blur-2xs" onClick={() => setCustomerDrawerOpen(false)} />
+          <div className="relative w-full max-w-md bg-card h-full shadow-2xl z-10 flex flex-col overflow-hidden border-l border-border animate-in slide-in-from-right duration-200">
+            <div className="px-5 py-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setCustomerDrawerOpen(false)}
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600"
+                  className="p-1 rounded-md text-muted-foreground hover:text-muted-foreground"
                 >
                   <X className="h-4 w-4" />
                 </button>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">Add Customer</h3>
+                <h3 className="font-bold text-sm text-foreground">Add Customer</h3>
               </div>
               <Button size="sm" onClick={handleCreateCustomerSubmit} className="btn-save text-xs cursor-pointer">
                 Save &rarr;
@@ -2139,7 +2140,7 @@ export function CreateInvoiceView({
 
             <form onSubmit={handleCreateCustomerSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   * Customer Name
                 </label>
                 <Input
@@ -2157,7 +2158,7 @@ export function CreateInvoiceView({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Phone</label>
+                  <label className="font-semibold text-foreground block mb-1">Phone</label>
                   <Input
                     placeholder="+91 9876543210"
                     value={newCustomerForm.phone}
@@ -2170,7 +2171,7 @@ export function CreateInvoiceView({
                   <InlineError message={newCustomerErrors.phone} />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Email</label>
+                  <label className="font-semibold text-foreground block mb-1">Email</label>
                   <Input
                     type="email"
                     placeholder="name@example.com"
@@ -2186,11 +2187,11 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Customer Type</label>
+                <label className="font-semibold text-foreground block mb-1">Customer Type</label>
                 <select
                   value={newCustomerForm.customerType}
                   onChange={(e) => setNewCustomerForm({ ...newCustomerForm, customerType: e.target.value })}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                  className="w-full h-9 px-3 rounded-lg border border-border bg-muted/50 text-xs"
                 >
                   <option value="RETAIL">Retail Customer</option>
                   <option value="WHOLESALE">Wholesale / Trade Client</option>
@@ -2198,7 +2199,7 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   GSTIN (Optional)
                 </label>
                 <div className="flex gap-2">
@@ -2219,7 +2220,7 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Company / Legal Name
                 </label>
                 <Input
@@ -2230,7 +2231,7 @@ export function CreateInvoiceView({
               </div>
 
               <div className="space-y-1 pt-1">
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Customer Photo / Logo (Optional)
                 </label>
                 <ProductImageUpload
@@ -2266,7 +2267,7 @@ export function CreateInvoiceView({
                       }
                     }}
                   />
-                  <label htmlFor="drawerSameAddress" className="text-xs text-slate-700 dark:text-foreground cursor-pointer font-medium select-none">
+                  <label htmlFor="drawerSameAddress" className="text-xs text-foreground cursor-pointer font-medium select-none">
                     Shipping address is the same as billing address
                   </label>
                 </div>
@@ -2284,7 +2285,7 @@ export function CreateInvoiceView({
               </div>
             </form>
 
-            <div className="p-4 border-t border-slate-200 dark:border-border flex items-center justify-end gap-2 bg-slate-50 dark:bg-muted/40">
+            <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/50/40">
               <Button
                 size="sm"
                 onClick={handleCreateCustomerSubmit}
@@ -2304,18 +2305,18 @@ export function CreateInvoiceView({
       {/* Slide-over Drawer 2: Add Product / Item (Reference Image 5) */}
       {productDrawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-150">
-          <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-2xs" onClick={() => setProductDrawerOpen(false)} />
-          <div className="relative w-full max-w-md bg-white dark:bg-card h-full shadow-2xl z-10 flex flex-col overflow-hidden border-l border-slate-200 dark:border-border animate-in slide-in-from-right duration-200">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-border flex items-center justify-between">
+          <div className="fixed inset-0 bg-background/80 backdrop-blur-2xs" onClick={() => setProductDrawerOpen(false)} />
+          <div className="relative w-full max-w-md bg-card h-full shadow-2xl z-10 flex flex-col overflow-hidden border-l border-border animate-in slide-in-from-right duration-200">
+            <div className="px-5 py-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setProductDrawerOpen(false)}
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600"
+                  className="p-1 rounded-md text-muted-foreground hover:text-muted-foreground"
                 >
                   <X className="h-4 w-4" />
                 </button>
-                <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">Add Item</h3>
+                <h3 className="font-bold text-sm text-foreground">Add Item</h3>
               </div>
               <Button size="sm" onClick={handleCreateProductSubmit} className="btn-save text-xs cursor-pointer">
                 Add Item
@@ -2324,14 +2325,14 @@ export function CreateInvoiceView({
 
             <form onSubmit={handleCreateProductSubmit} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               {/* Product / Service toggle */}
-              <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-muted rounded-lg w-fit">
+              <div className="flex items-center gap-2 p-1 bg-muted rounded-lg w-fit">
                 {['Product', 'Service'].map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setNewItemForm({ ...newItemForm, itemType: t })}
                     className={`px-3 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
-                      newItemForm.itemType === t ? 'pill-active-theme shadow-2xs' : 'text-slate-600 dark:text-muted-foreground'
+                      newItemForm.itemType === t ? 'pill-active-theme shadow-2xs' : 'text-muted-foreground'
                     }`}
                   >
                     {t}
@@ -2340,7 +2341,7 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   * Item Name
                 </label>
                 <Input
@@ -2358,7 +2359,7 @@ export function CreateInvoiceView({
 
               <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Selling Price</label>
+                  <label className="font-semibold text-foreground block mb-1">Selling Price</label>
                   <Input
                     type="number"
                     min="0"
@@ -2374,11 +2375,11 @@ export function CreateInvoiceView({
                 </div>
                 {isRegisteredGst && (
                   <div>
-                    <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Tax Rate (%)</label>
+                    <label className="font-semibold text-foreground block mb-1">Tax Rate (%)</label>
                     <select
                       value={newItemForm.taxPercent}
                       onChange={(e) => setNewItemForm({ ...newItemForm, taxPercent: e.target.value })}
-                      className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                      className="w-full h-9 px-2 rounded-lg border border-border bg-muted/50 text-xs"
                     >
                       <option value="0">0% (Zero Rated)</option>
                       <option value="5">5% GST</option>
@@ -2392,11 +2393,11 @@ export function CreateInvoiceView({
 
               <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Primary Unit</label>
+                  <label className="font-semibold text-foreground block mb-1">Primary Unit</label>
                   <select
                     value={newItemForm.unit}
                     onChange={(e) => setNewItemForm({ ...newItemForm, unit: e.target.value })}
-                    className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                    className="w-full h-9 px-2 rounded-lg border border-border bg-muted/50 text-xs"
                   >
                     <option value="BOX">BOX</option>
                     <option value="PAC">PAC (Packet)</option>
@@ -2406,7 +2407,7 @@ export function CreateInvoiceView({
                 </div>
                 {isRegisteredGst && (
                   <div>
-                    <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">HSN / SAC</label>
+                    <label className="font-semibold text-foreground block mb-1">HSN / SAC</label>
                     <Input
                       placeholder="1904"
                       value={newItemForm.hsnSac}
@@ -2417,11 +2418,11 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Category</label>
+                <label className="font-semibold text-foreground block mb-1">Category</label>
                 <select
                   value={newItemForm.category}
                   onChange={(e) => setNewItemForm({ ...newItemForm, category: e.target.value })}
-                  className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                  className="w-full h-9 px-2 rounded-lg border border-border bg-muted/50 text-xs"
                 >
                   <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
                   <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
@@ -2431,7 +2432,7 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">Purchase Price</label>
+                <label className="font-semibold text-foreground block mb-1">Purchase Price</label>
                 <Input
                   type="number"
                   placeholder="85.00"
@@ -2441,7 +2442,7 @@ export function CreateInvoiceView({
               </div>
             </form>
 
-            <div className="p-4 border-t border-slate-200 dark:border-border flex items-center justify-end gap-2 bg-slate-50 dark:bg-muted/40">
+            <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/50/40">
               <Button
                 size="sm"
                 onClick={handleCreateProductSubmit}
@@ -2460,27 +2461,27 @@ export function CreateInvoiceView({
 
       {/* Right Panel Product Update Drawer */}
       {productEditDrawerOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex justify-end animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-card w-full max-w-md h-full shadow-2xl flex flex-col border-l border-slate-200 dark:border-border animate-in slide-in-from-right duration-200">
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex justify-end animate-in fade-in duration-150">
+          <div className="bg-card w-full max-w-md h-full shadow-2xl flex flex-col border-l border-border animate-in slide-in-from-right duration-200">
             {/* Drawer Header */}
-            <div className="p-4 border-b border-slate-200 dark:border-border flex items-center justify-between bg-slate-50/60 dark:bg-muted/30">
+            <div className="p-4 border-b border-border flex items-center justify-between bg-muted/40/60 dark:bg-muted/30">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-base text-slate-900 dark:text-foreground">
+                  <h3 className="font-bold text-base text-foreground">
                     Update Product
                   </h3>
                   <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
                     Catalog Master
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-muted-foreground mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   Update product details in catalog and synchronize with invoice line item
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setProductEditDrawerOpen(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-muted cursor-pointer"
+                className="text-muted-foreground hover:text-muted-foreground dark:hover:text-foreground p-1 rounded-lg hover:bg-accent cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2489,7 +2490,7 @@ export function CreateInvoiceView({
             {/* Drawer Form Body */}
             <form onSubmit={handleSaveProductMasterUpdate} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Product Name *
                 </label>
                 <Input
@@ -2507,7 +2508,7 @@ export function CreateInvoiceView({
 
               <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  <label className="font-semibold text-foreground block mb-1">
                     Selling Price ({baseCurrency}) *
                   </label>
                   <Input
@@ -2527,13 +2528,13 @@ export function CreateInvoiceView({
                 </div>
                 {isRegisteredGst && (
                   <div>
-                    <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                    <label className="font-semibold text-foreground block mb-1">
                       GST Rate (%)
                     </label>
                     <select
                       value={String(editProductForm.taxPercent)}
                       onChange={(e) => setEditProductForm({ ...editProductForm, taxPercent: e.target.value })}
-                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                      className="w-full h-9 px-2.5 rounded-lg border border-border bg-muted/50 text-xs"
                     >
                       <option value="0">0% (Zero Rated)</option>
                       <option value="5">5% GST</option>
@@ -2547,13 +2548,13 @@ export function CreateInvoiceView({
 
               <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  <label className="font-semibold text-foreground block mb-1">
                     Primary Unit
                   </label>
                   <select
                     value={editProductForm.unit}
                     onChange={(e) => setEditProductForm({ ...editProductForm, unit: e.target.value })}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                    className="w-full h-9 px-2.5 rounded-lg border border-border bg-muted/50 text-xs"
                   >
                     <option value="BOX">BOX</option>
                     <option value="PAC">PAC (Packet)</option>
@@ -2565,7 +2566,7 @@ export function CreateInvoiceView({
                 </div>
                 {isRegisteredGst && (
                   <div>
-                    <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                    <label className="font-semibold text-foreground block mb-1">
                       HSN / SAC Code
                     </label>
                     <Input
@@ -2579,7 +2580,7 @@ export function CreateInvoiceView({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  <label className="font-semibold text-foreground block mb-1">
                     SKU / Item Code
                   </label>
                   <Input
@@ -2589,13 +2590,13 @@ export function CreateInvoiceView({
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  <label className="font-semibold text-foreground block mb-1">
                     Category
                   </label>
                   <select
                     value={editProductForm.category}
                     onChange={(e) => setEditProductForm({ ...editProductForm, category: e.target.value })}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-border bg-slate-50 dark:bg-muted text-xs"
+                    className="w-full h-9 px-2.5 rounded-lg border border-border bg-muted/50 text-xs"
                   >
                     <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
                     <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
@@ -2606,7 +2607,7 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Item Description
                 </label>
                 <Textarea
@@ -2619,7 +2620,7 @@ export function CreateInvoiceView({
 
               {/* Product Photo Upload */}
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Product Image / Photo
                 </label>
                 <ProductImageUpload
@@ -2631,7 +2632,7 @@ export function CreateInvoiceView({
               {/* Barcode Display */}
               {editProductForm.sku && (
                 <div>
-                  <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                  <label className="font-semibold text-foreground block mb-1">
                     Generated Barcode
                   </label>
                   <BarcodeDisplay
@@ -2644,7 +2645,7 @@ export function CreateInvoiceView({
             </form>
 
             {/* Drawer Footer */}
-            <div className="p-4 border-t border-slate-200 dark:border-border flex items-center justify-end gap-2 bg-slate-50 dark:bg-muted/40">
+            <div className="p-4 border-t border-border flex items-center justify-end gap-2 bg-muted/50/40">
               <Button
                 type="button"
                 variant="save"
@@ -2673,13 +2674,13 @@ export function CreateInvoiceView({
       {/* Floating Confirmation Toast */}
       {successToastMessage && (
         <div className="fixed bottom-6 right-6 z-50 animate-in fade-in slide-in-from-bottom-4 duration-300">
-          <div className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-xs max-w-md border border-slate-700/50">
+          <div className="bg-popover text-popover-foreground px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 text-xs max-w-md border border-border">
             <CheckCircle2 className="h-4 w-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
             <span className="font-medium flex-1">{successToastMessage}</span>
             <button
               type="button"
               onClick={() => setSuccessToastMessage(null)}
-              className="text-slate-400 hover:text-white dark:hover:text-black font-bold text-sm ml-2 cursor-pointer"
+              className="text-muted-foreground hover:text-white dark:hover:text-black font-bold text-sm ml-2 cursor-pointer"
             >
               ✕
             </button>
@@ -2689,16 +2690,16 @@ export function CreateInvoiceView({
 
       {/* Quick Add Sales Person Modal */}
       {quickAddSalesPersonOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xl max-w-sm w-full p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-border pb-2.5">
-              <h3 className="font-bold text-sm text-slate-900 dark:text-foreground">
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-sm w-full p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h3 className="font-bold text-sm text-foreground">
                 Add New Sales Person
               </h3>
               <button
                 type="button"
                 onClick={() => setQuickAddSalesPersonOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1"
+                className="text-muted-foreground hover:text-muted-foreground p-1"
               >
                 ✕
               </button>
@@ -2706,7 +2707,7 @@ export function CreateInvoiceView({
 
             <form onSubmit={handleQuickAddSalesPerson} className="space-y-3 text-xs">
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Full Name *
                 </label>
                 <Input
@@ -2719,7 +2720,7 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 dark:text-foreground block mb-1">
+                <label className="font-semibold text-foreground block mb-1">
                   Rep Code / Identifier (Optional)
                 </label>
                 <Input
@@ -2730,7 +2731,7 @@ export function CreateInvoiceView({
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-border">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
                 <Button
                   type="submit"
                   variant="save"

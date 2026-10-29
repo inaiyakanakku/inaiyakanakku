@@ -1018,7 +1018,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                   {/* CONTEXT 1: INVOICE DOCUMENT HEADER */}
                   {previewContext === 'invoice' && (
                     <div className="space-y-4 animate-in fade-in duration-150">
-                      <div className="flex items-start justify-between border-b pb-4 border-slate-200 dark:border-slate-800">
+                      <div className="flex items-start justify-between border-b pb-4 border-border">
                         {/* Company Logo in Invoice Header */}
                         <div className="space-y-2">
                           <img
@@ -1029,7 +1029,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                           <div className="text-xs font-bold leading-tight">
                             {activeCompany.legalName || activeCompany.displayName || 'AK Enterprises Pvt Ltd'}
                           </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 space-y-0.5">
+                          <div className="text-[10px] text-muted-foreground space-y-0.5">
                             <div>GSTIN: 33AAACA1234A1Z5</div>
                             <div>124 Millet Harvest Lane, Chennai, TN - 600017</div>
                             <div>Phone: +91 98401 23456</div>
@@ -1042,17 +1042,17 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                             TAX INVOICE
                           </div>
                           <div className="font-mono text-xs font-semibold">INV-2026-0089</div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">Date: 26 Oct 2026</div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400">Place of Supply: 33-Tamil Nadu</div>
+                          <div className="text-[10px] text-muted-foreground">Date: 26 Oct 2026</div>
+                          <div className="text-[10px] text-muted-foreground">Place of Supply: 33-Tamil Nadu</div>
                         </div>
                       </div>
 
                       {/* Billed To Mock */}
-                      <div className="grid grid-cols-2 gap-4 text-[10px] p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800">
+                      <div className="grid grid-cols-2 gap-4 text-[10px] p-2.5 rounded-lg bg-muted border border-border">
                         <div>
                           <span className="font-bold text-slate-400 block mb-0.5">BILLED TO:</span>
                           <span className="font-semibold block">Madurai Wholesale Supermarket</span>
-                          <span className="text-slate-500 dark:text-slate-400 block">GSTIN: 33BBAAC9988C1Z2</span>
+                          <span className="text-muted-foreground block">GSTIN: 33BBAAC9988C1Z2</span>
                         </div>
                         <div className="text-right">
                           <span className="font-bold text-slate-400 block mb-0.5">TOTAL DUE:</span>
@@ -1067,21 +1067,21 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                   {/* CONTEXT 2: APP NAVIGATION SIDEBAR / HEADER */}
                   {previewContext === 'header' && (
                     <div className="space-y-4 animate-in fade-in duration-150">
-                      <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+                      <div className="p-3 rounded-xl bg-muted border border-border space-y-3">
                         <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                           Application Sidebar Header
                         </div>
-                        <div className="flex items-center gap-3 p-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                        <div className="flex items-center gap-3 p-2 rounded-lg bg-card border border-border shadow-2xs">
                           <img
                             src={processedImage}
                             alt="Logo"
-                            className="w-9 h-9 object-contain rounded-lg shrink-0 border border-slate-200/60 dark:border-slate-800 bg-white/40 dark:bg-black/20"
+                            className="w-9 h-9 object-contain rounded-lg shrink-0 border border-border bg-white/40 dark:bg-black/20"
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold truncate text-slate-900 dark:text-slate-100">
+                            <div className="text-xs font-bold truncate text-foreground">
                               Billing + CRM
                             </div>
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1 truncate font-medium">
+                            <div className="text-[10px] text-muted-foreground flex items-center gap-1 truncate font-medium">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
                               {activeCompany.displayName}
                             </div>
@@ -1092,10 +1092,10 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                         <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider pt-2">
                           Workspace Top Breadcrumb
                         </div>
-                        <div className="flex items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-xs font-medium">
+                        <div className="flex items-center gap-2 p-2 rounded-lg bg-card border border-border text-xs font-medium">
                           <img src={processedImage} alt="Logo" className="w-5 h-5 object-contain rounded shrink-0" />
                           <span className="text-slate-400">/</span>
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">{activeCompany.displayName}</span>
+                          <span className="font-semibold text-foreground">{activeCompany.displayName}</span>
                           <span className="text-slate-400">/</span>
                           <span className="text-slate-500">Invoices</span>
                         </div>
@@ -1156,7 +1156,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                           <img
                             src={processedImage}
                             alt="64x64"
-                            className="w-16 h-16 object-contain rounded-2xl mx-auto border border-slate-300 dark:border-slate-700 p-1 shadow-xs"
+                            className="w-16 h-16 object-contain rounded-2xl mx-auto border border-border p-1 shadow-xs"
                           />
                           <span className="text-[10px] font-mono text-slate-400 block">64×64</span>
                         </div>
@@ -1166,7 +1166,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                           <img
                             src={processedImage}
                             alt="40x40"
-                            className="w-10 h-10 object-contain rounded-xl mx-auto border border-slate-300 dark:border-slate-700 p-0.5 shadow-xs"
+                            className="w-10 h-10 object-contain rounded-xl mx-auto border border-border p-0.5 shadow-xs"
                           />
                           <span className="text-[10px] font-mono text-slate-400 block">40×40</span>
                         </div>
@@ -1176,7 +1176,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                           <img
                             src={processedImage}
                             alt="24x24"
-                            className="w-6 h-6 object-contain rounded-md mx-auto border border-slate-300 dark:border-slate-700 p-0.5"
+                            className="w-6 h-6 object-contain rounded-md mx-auto border border-border p-0.5"
                           />
                           <span className="text-[10px] font-mono text-slate-400 block">24×24</span>
                         </div>
@@ -1186,7 +1186,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
                           <img
                             src={processedImage}
                             alt="16x16"
-                            className="w-4 h-4 object-contain rounded-xs mx-auto border border-slate-300 dark:border-slate-700"
+                            className="w-4 h-4 object-contain rounded-xs mx-auto border border-border"
                           />
                           <span className="text-[10px] font-mono text-slate-400 block">16×16</span>
                         </div>

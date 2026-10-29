@@ -441,8 +441,6 @@ export default function App() {
     }
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    const routeTab = parseRouteFromLocation().tab;
-    if (routeTab === 'settings') return true;
     try {
       return localStorage.getItem('app-sidebar-manual-collapsed') === 'true';
     } catch {
@@ -452,13 +450,11 @@ export default function App() {
 
   const handleSidebarCollapsedChange = (collapsed: boolean) => {
     setSidebarCollapsed(collapsed);
-    if (currentTab !== 'settings') {
-      setUserManualCollapsed(collapsed);
-      try {
-        localStorage.setItem('app-sidebar-manual-collapsed', String(collapsed));
-      } catch {
-        // ignore
-      }
+    setUserManualCollapsed(collapsed);
+    try {
+      localStorage.setItem('app-sidebar-manual-collapsed', String(collapsed));
+    } catch {
+      // ignore
     }
   };
   const [searchOpen, setSearchOpen] = useState(false);
@@ -849,14 +845,10 @@ export default function App() {
     }
   }, [token]);
 
-  // Automatically shrink left navigation panel when on settings; for other pages open by default unless user manually shrank
+  // Respect user manual sidebar collapse preference across all tabs
   useEffect(() => {
-    if (currentTab === 'settings') {
-      setSidebarCollapsed(true);
-    } else {
-      setSidebarCollapsed(userManualCollapsed);
-    }
-  }, [currentTab, userManualCollapsed]);
+    setSidebarCollapsed(userManualCollapsed);
+  }, [userManualCollapsed]);
 
   // Global Keyboard Shortcuts (Ctrl/Cmd + K for Search, Esc to close overlays)
   useEffect(() => {
@@ -1842,7 +1834,7 @@ export default function App() {
           {/* Left: Global Search Input with Popover Dropdown (no freeze layer) */}
           <div className="relative flex-1 max-w-md z-30">
             <div className="relative flex items-center">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -1859,7 +1851,7 @@ export default function App() {
                   }
                 }}
                 placeholder="Search invoices, customers, products, settings... (Ctrl + K)"
-                className="w-full h-8.5 pl-9 pr-8 bg-slate-50 hover:bg-slate-100/80 focus:bg-white dark:bg-muted/60 dark:hover:bg-muted dark:focus:bg-card border border-slate-200/90 dark:border-border rounded-lg text-xs text-slate-800 dark:text-foreground placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-2xs"
+                className="w-full h-8.5 pl-9 pr-8 bg-muted/50 hover:bg-muted focus:bg-card border border-border rounded-lg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-2xs"
               />
               {searchQuery ? (
                 <button
@@ -1868,12 +1860,12 @@ export default function App() {
                     setSearchQuery('');
                     searchInputRef.current?.focus();
                   }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-foreground"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-muted-foreground dark:hover:text-foreground"
                 >
                   <X className="h-3 w-3" />
                 </button>
               ) : (
-                <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center px-1.5 py-0.5 text-[9px] font-mono font-semibold bg-white dark:bg-background border border-slate-200 dark:border-border rounded text-slate-400">
+                <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center px-1.5 py-0.5 text-[9px] font-mono font-semibold bg-white dark:bg-background border border-border rounded text-muted-foreground">
                   Ctrl+K
                 </kbd>
               )}
@@ -1886,9 +1878,9 @@ export default function App() {
                   className="fixed inset-0 z-40 bg-transparent"
                   onClick={() => setSearchOpen(false)}
                 />
-                <div className="absolute left-0 top-full mt-1.5 w-full min-w-[360px] max-w-lg bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                <div className="absolute left-0 top-full mt-1.5 w-full min-w-[360px] max-w-lg bg-card border border-border rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100">
                   <div className="max-h-84 overflow-y-auto p-1.5 space-y-1 text-xs">
-                    <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+                    <div className="px-3 py-1.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center justify-between">
                       <span>Quick Navigation &amp; Records</span>
                       {searchQuery && (
                         <span className="text-[10px] font-normal text-blue-600 font-mono">
@@ -1924,13 +1916,13 @@ export default function App() {
                             setSearchOpen(false);
                             setSearchQuery('');
                           }}
-                          className="p-2.5 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between text-slate-800 dark:text-foreground transition-colors"
+                          className="p-2.5 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between text-foreground transition-colors"
                         >
                           <div>
                             <div className="font-semibold">{item.label}</div>
-                            <div className="text-[11px] text-slate-400 dark:text-muted-foreground">{item.sub}</div>
+                            <div className="text-[11px] text-muted-foreground dark:text-muted-foreground">{item.sub}</div>
                           </div>
-                          <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                          <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                         </div>
                       ))}
                   </div>
@@ -1942,10 +1934,10 @@ export default function App() {
           {/* Right: Company selector, + Create action, Notifications, User */}
           <div className="flex items-center gap-2 sm:gap-3">
             {/* Company / Workspace Switcher */}
-            <div className="hidden lg:flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-foreground bg-slate-50 dark:bg-muted border border-slate-200 dark:border-border rounded-lg px-2.5 py-1.5 shadow-2xs relative">
+            <div className="hidden lg:flex items-center gap-1.5 text-xs font-semibold text-foreground bg-muted border border-border rounded-lg px-2.5 py-1.5 shadow-2xs relative">
               <Building2 className="h-3.5 w-3.5 text-blue-600" />
               <span className="truncate max-w-[130px]">{activeCompany?.displayName || 'Acme Technologies'}</span>
-              <ChevronDown className="h-3 w-3 text-slate-400" />
+              <ChevronDown className="h-3 w-3 text-muted-foreground" />
               {companies.length > 1 && (
                 <select
                   value={activeCompany?.id}
@@ -1977,14 +1969,14 @@ export default function App() {
               {createMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setCreateMenuOpen(false)} />
-                  <div className="absolute right-0 top-10 w-56 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="absolute right-0 top-10 w-56 bg-card rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                       Quick Create
                     </div>
                     <button
                       type="button"
                       onClick={() => { navigateToTab('invoices'); setInitialCreateTab('invoices'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Receipt className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                       <span>New invoice</span>
@@ -1992,7 +1984,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('quotations'); setInitialCreateTab('quotations'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                       <span>New quotation</span>
@@ -2000,7 +1992,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('customers'); setInitialCreateTab('customers'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <UserPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>Add customer</span>
@@ -2008,7 +2000,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('products'); setInitialCreateTab('products'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Package className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                       <span>Add product</span>
@@ -2016,7 +2008,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('payments'); setInitialCreateTab('payments'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <CreditCard className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
                       <span>Record payment</span>
@@ -2024,7 +2016,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('expenses'); setInitialCreateTab('expenses'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Receipt className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
                       <span>Record expense</span>
@@ -2032,7 +2024,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('inventory'); setInitialCreateTab('inventory'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Boxes className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                       <span>Stock movement</span>
@@ -2040,7 +2032,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('orders'); setInitialCreateTab('orders'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <ShoppingBag className="h-3.5 w-3.5 text-pink-600 dark:text-pink-400" />
                       <span>New order</span>
@@ -2048,7 +2040,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('accounts'); setInitialCreateTab('accounts'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Building2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                       <span>New account</span>
@@ -2056,7 +2048,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('workflows'); setInitialCreateTab('workflows'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-amber-50 dark:hover:bg-primary/10 hover:text-amber-600 transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-amber-50 dark:hover:bg-primary/10 hover:text-amber-600 transition-colors text-left"
                     >
                       <Workflow className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                       <span>New workflow</span>
@@ -2064,7 +2056,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('communications'); setInitialCreateTab('communications'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-foreground hover:bg-sky-50 dark:hover:bg-primary/10 hover:text-sky-600 transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-sky-50 dark:hover:bg-primary/10 hover:text-sky-600 transition-colors text-left"
                     >
                       <Send className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
                       <span>Send message</span>
@@ -2084,7 +2076,7 @@ export default function App() {
                     loadNotifications();
                   }
                 }}
-                className="relative p-2 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors cursor-pointer"
+                className="relative p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
                 title={`Notifications (${unreadNotificationsCount} unread)`}
               >
                 <Bell className="h-4 w-4" />
@@ -2098,10 +2090,10 @@ export default function App() {
               {notificationsOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setNotificationsOpen(false)} />
-                  <div className="absolute right-0 top-10 w-80 sm:w-96 bg-white dark:bg-card rounded-2xl border border-slate-200 dark:border-border shadow-2xl p-4 z-50 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-border">
+                  <div className="absolute right-0 top-10 w-80 sm:w-96 bg-card rounded-2xl border border-border shadow-2xl p-4 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="flex items-center justify-between pb-3 border-b border-border">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-slate-900 dark:text-foreground">Notifications</span>
+                        <span className="text-sm font-bold text-foreground">Notifications</span>
                         {unreadNotificationsCount > 0 && (
                           <span className="text-[10px] text-rose-600 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-full font-semibold border border-rose-200/50">
                             {unreadNotificationsCount} Unread
@@ -2134,29 +2126,29 @@ export default function App() {
                               setNotificationsOpen(false);
                             }}
                             className={`p-3 rounded-xl border text-xs cursor-pointer transition-all ${notif.is_read
-                                ? 'bg-slate-50/60 dark:bg-muted/40 border-slate-100 dark:border-border/40 opacity-75 hover:opacity-100'
+                                ? 'bg-muted/40 border-border/40 opacity-75 hover:opacity-100'
                                 : 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200/60 dark:border-indigo-800/40 shadow-sm'
                               }`}
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <div className="font-semibold text-slate-900 dark:text-foreground">
+                              <div className="font-semibold text-foreground">
                                 {notif.title}
                               </div>
                               {!notif.is_read && (
                                 <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0 mt-1" />
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                            <div className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
                               {notif.message}
                             </div>
-                            <div className="text-[10px] text-slate-400 mt-1.5 flex items-center justify-between">
+                            <div className="text-[10px] text-muted-foreground mt-1.5 flex items-center justify-between">
                               <span>{new Date(notif.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                               <span className="font-mono text-[9px] uppercase tracking-wider">{notif.type || 'SYSTEM'}</span>
                             </div>
                           </div>
                         ))
                       ) : (
-                        <div className="py-8 text-center text-xs text-slate-400 italic">
+                        <div className="py-8 text-center text-xs text-muted-foreground italic">
                           No notifications at this time.
                         </div>
                       )}
@@ -2170,7 +2162,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => showToast('Billing + CRM Help Center & User Guides')}
-              className="p-2 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
               title="Help & Support"
             >
               <HelpCircle className="h-4 w-4" />
@@ -2181,7 +2173,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
-                className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-muted transition-colors cursor-pointer"
+                className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg hover:bg-accent transition-colors cursor-pointer"
               >
                 {user?.imageUrl || (user as any)?.image_url ? (
                   <img
@@ -2195,21 +2187,21 @@ export default function App() {
                   </div>
                 )}
                 <div className="text-left hidden md:block">
-                  <div className="text-xs font-bold text-slate-900 dark:text-foreground leading-tight">
+                  <div className="text-xs font-bold text-foreground leading-tight">
                     {user?.displayName || 'Sundharesan'}
                   </div>
-                  <div className="text-[10px] text-slate-500 dark:text-muted-foreground capitalize">
+                  <div className="text-[10px] text-muted-foreground capitalize">
                     {activeCompany?.role || 'Admin'}
                   </div>
                 </div>
-                <ChevronDown className="h-3 w-3 text-slate-400 hidden sm:inline" />
+                <ChevronDown className="h-3 w-3 text-muted-foreground hidden sm:inline" />
               </button>
 
               {userMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
-                  <div className="absolute right-0 top-11 w-56 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="px-3 py-2 border-b border-slate-100 dark:border-border flex items-center gap-2.5">
+                  <div className="absolute right-0 top-11 w-56 bg-card rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="px-3 py-2 border-b border-border flex items-center gap-2.5">
                       {user?.imageUrl || (user as any)?.image_url ? (
                         <img
                           src={user.imageUrl || (user as any).image_url}
@@ -2222,27 +2214,27 @@ export default function App() {
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-slate-900 dark:text-foreground truncate">{user?.displayName}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{user?.email}</div>
+                        <div className="text-xs font-bold text-foreground truncate">{user?.displayName}</div>
+                        <div className="text-[11px] text-muted-foreground truncate">{user?.email}</div>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => { navigateToTab('settings', 'profile'); setUserMenuOpen(false); }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-700 dark:text-foreground hover:bg-slate-100 dark:hover:bg-muted text-left"
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left"
                     >
-                      <Building2 className="h-3.5 w-3.5 text-slate-500" />
+                      <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
                       <span>Company Profile</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => { navigateToTab('settings', 'appearance'); setUserMenuOpen(false); }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-700 dark:text-foreground hover:bg-slate-100 dark:hover:bg-muted text-left"
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left"
                     >
                       <Palette className="h-3.5 w-3.5 text-primary" />
                       <span>Themes &amp; Appearance</span>
                     </button>
-                    <div className="h-px bg-slate-100 dark:bg-border my-1" />
+                    <div className="h-px bg-border my-1" />
                     <button
                       type="button"
                       onClick={() => { handleLogout(); setUserMenuOpen(false); }}

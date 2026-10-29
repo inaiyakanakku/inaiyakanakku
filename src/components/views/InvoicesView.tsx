@@ -1123,7 +1123,7 @@ export function InvoicesView({
     return (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute left-0 top-full mt-1.5 w-64 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-50 p-3 text-xs space-y-3 animate-in fade-in zoom-in-95 font-normal text-slate-800 dark:text-foreground text-left"
+        className="absolute left-0 top-full mt-1.5 w-64 bg-card border border-border rounded-xl shadow-xl z-50 p-3 text-xs space-y-3 animate-in fade-in zoom-in-95 font-normal text-foreground text-left"
       >
         <div className="flex items-center justify-between pb-2 border-b border-border">
           <span className="font-bold text-xs flex items-center gap-1.5">
@@ -1136,7 +1136,7 @@ export function InvoicesView({
               e.stopPropagation();
               setActiveFilterPopover(null);
             }}
-            className="p-1 hover:bg-slate-100 dark:hover:bg-muted rounded text-muted-foreground cursor-pointer"
+            className="p-1 hover:bg-accent rounded text-muted-foreground cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -1149,7 +1149,7 @@ export function InvoicesView({
             {(['PAID', 'ISSUED', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED', 'DRAFT'] as const).map((st) => {
               const isChecked = columnFilters.status.includes(st);
               return (
-                <label key={st} className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-muted/50 p-1 rounded">
+                <label key={st} className="flex items-center gap-2 cursor-pointer hover:bg-accent/50 p-1 rounded">
                   <Checkbox
                     checked={isChecked}
                     onCheckedChange={(checked) => {
@@ -1173,7 +1173,7 @@ export function InvoicesView({
             {['UPI', 'CASH', 'BANK_TRANSFER', 'CARD', 'CHEQUE'].map((m) => {
               const isChecked = columnFilters.mode.includes(m);
               return (
-                <label key={m} className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-muted/50 p-1 rounded">
+                <label key={m} className="flex items-center gap-2 cursor-pointer hover:bg-accent/50 p-1 rounded">
                   <Checkbox
                     checked={isChecked}
                     onCheckedChange={(checked) => {
@@ -1334,7 +1334,7 @@ export function InvoicesView({
     switch (colKey) {
       case 'amount':
         return (
-          <td key={colKey} className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-foreground text-xs whitespace-nowrap">
+          <td key={colKey} className="py-3 px-4 font-mono font-bold text-foreground text-xs whitespace-nowrap">
             ₹ {Number(inv.grand_total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </td>
         );
@@ -1347,7 +1347,7 @@ export function InvoicesView({
                 inv.status === 'PAID'
                   ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
                   : inv.status === 'CANCELLED'
-                  ? 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground'
+                  ? 'bg-muted text-muted-foreground dark:bg-muted dark:text-muted-foreground'
                   : inv.status === 'PARTIALLY_PAID'
                   ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                   : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
@@ -1369,7 +1369,7 @@ export function InvoicesView({
 
       case 'bill_no':
         return (
-          <td key={colKey} className="py-3 px-4 font-mono font-semibold text-xs text-slate-900 dark:text-foreground whitespace-nowrap">
+          <td key={colKey} className="py-3 px-4 font-mono font-semibold text-xs text-foreground whitespace-nowrap">
             <button
               type="button"
               onClick={() => setSelectedInvoice(inv)}
@@ -1398,7 +1398,7 @@ export function InvoicesView({
           >
             <div>
               <div
-                className="font-semibold text-slate-900 dark:text-foreground cursor-pointer hover:underline"
+                className="font-semibold text-foreground cursor-pointer hover:underline"
                 onClick={() => setSelectedInvoice(inv)}
               >
                 {inv.customer_name}
@@ -1409,12 +1409,12 @@ export function InvoicesView({
             </div>
 
             {isHovered && (
-              <div className="absolute left-4 top-full mt-1 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-40 p-3 w-56 flex items-center gap-3 animate-in fade-in zoom-in-95">
+              <div className="absolute left-4 top-full mt-1 bg-card border border-border rounded-xl shadow-xl z-40 p-3 w-56 flex items-center gap-3 animate-in fade-in zoom-in-95">
                 <div className="h-10 w-10 rounded-full bg-pink-100 text-pink-700 dark:bg-pink-950/70 dark:text-pink-300 flex items-center justify-center font-bold text-xs shrink-0">
                   {customerInitials}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-bold text-xs text-slate-900 dark:text-foreground truncate">
+                  <div className="font-bold text-xs text-foreground truncate">
                     {inv.customer_name}
                   </div>
                   <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1.5 mt-0.5">
@@ -1446,7 +1446,7 @@ export function InvoicesView({
         const dayFormatted = dateObj.toLocaleDateString('en-IN', { weekday: 'short' });
         return (
           <td key={colKey} className="py-3 px-4 whitespace-nowrap">
-            <div className="text-xs text-slate-800 dark:text-foreground font-medium">
+            <div className="text-xs text-foreground font-medium">
               {dateFormatted}
             </div>
             <div className="text-[10px] text-muted-foreground">
@@ -1458,14 +1458,14 @@ export function InvoicesView({
 
       case 'subtotal':
         return (
-          <td key={colKey} className="py-3 px-4 text-xs font-mono text-right text-slate-700 dark:text-foreground whitespace-nowrap">
+          <td key={colKey} className="py-3 px-4 text-xs font-mono text-right text-foreground whitespace-nowrap">
             ₹ {Number(inv.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </td>
         );
 
       case 'tax':
         return (
-          <td key={colKey} className="py-3 px-4 text-xs font-mono text-right text-slate-700 dark:text-foreground whitespace-nowrap">
+          <td key={colKey} className="py-3 px-4 text-xs font-mono text-right text-foreground whitespace-nowrap">
             ₹ {Number(inv.tax_total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
           </td>
         );
@@ -1496,14 +1496,14 @@ export function InvoicesView({
   return (
     <div className="space-y-6">
       {/* Top Banner (Screenshot 2) */}
-      <div className="bg-slate-50 dark:bg-muted/40 border border-slate-200 dark:border-border rounded-xl px-4 py-2 flex items-center justify-between text-xs animate-in fade-in">
-        <span className="text-slate-700 dark:text-foreground font-medium">
+      <div className="bg-muted/40 border border-border rounded-xl px-4 py-2 flex items-center justify-between text-xs animate-in fade-in">
+        <span className="text-foreground font-medium">
           Get GSTR-1, Sales, P&amp;L and 40+ Reports
         </span>
         <button
           type="button"
           onClick={() => setIsDocumentSettingsOpen(true)}
-          className="text-xs bg-white dark:bg-card border border-slate-200 dark:border-border px-3 py-1 rounded-full font-semibold shadow-2xs hover:bg-slate-50 dark:hover:bg-muted flex items-center gap-1 cursor-pointer transition-colors"
+          className="text-xs bg-card border border-border px-3 py-1 rounded-full font-semibold shadow-2xs hover:bg-accent flex items-center gap-1 cursor-pointer transition-colors"
         >
           <span>Subscribe Now</span>
           <span>🚀</span>
@@ -1537,9 +1537,9 @@ export function InvoicesView({
             size="sm"
             variant="outline"
             onClick={() => setIsDocumentSettingsOpen(true)}
-            className="gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+            className="gap-1.5 text-xs font-semibold bg-card border-border text-foreground hover:bg-accent shadow-2xs"
           >
-            <Settings className="h-3.5 w-3.5 text-slate-500" />
+            <Settings className="h-3.5 w-3.5 text-muted-foreground" />
             <span>Document Settings</span>
           </Button>
 
@@ -1598,7 +1598,7 @@ export function InvoicesView({
                 className={`pb-2.5 px-3 text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1.5 border-b-2 cursor-pointer ${
                   isActive
                     ? 'border-primary text-primary'
-                    : 'border-transparent text-muted-foreground hover:text-foreground hover:border-slate-300'
+                    : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
                 }`}
               >
                 <span>{tab.label}</span>
@@ -1607,7 +1607,7 @@ export function InvoicesView({
                     className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
                       isActive
                         ? 'pill-active-subtle'
-                        : 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground'
+                        : 'bg-muted text-muted-foreground dark:bg-muted dark:text-muted-foreground'
                     }`}
                   >
                     {tab.count}
@@ -1627,7 +1627,7 @@ export function InvoicesView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by transaction, customers, invoice etc.."
-            className="pl-8 h-9 text-xs w-full bg-slate-50 dark:bg-muted"
+            className="pl-8 h-9 text-xs w-full bg-muted/50"
           />
         </div>
 
@@ -1636,7 +1636,7 @@ export function InvoicesView({
           <select
             value={dateRangeFilter}
             onChange={(e) => setDateRangeFilter(e.target.value as any)}
-            className="h-9 px-3 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card text-xs font-semibold text-slate-700 dark:text-foreground cursor-pointer shadow-2xs"
+            className="h-9 px-3 rounded-lg border border-border bg-card text-xs font-semibold text-foreground cursor-pointer shadow-2xs"
           >
             <option value="THIS_YEAR">This Year</option>
             <option value="THIS_MONTH">This Month</option>
@@ -1649,7 +1649,7 @@ export function InvoicesView({
             <button
               type="button"
               onClick={() => setOpenBulkActions((prev) => !prev)}
-              className="h-9 px-3 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card text-xs font-semibold text-slate-700 dark:text-foreground flex items-center gap-1.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+              className="h-9 px-3 rounded-lg border border-border bg-card text-xs font-semibold text-foreground flex items-center gap-1.5 cursor-pointer hover:bg-accent shadow-2xs"
             >
               <span>Actions</span>
               {selectedInvoiceIds.size > 0 && (
@@ -1657,12 +1657,12 @@ export function InvoicesView({
                   {selectedInvoiceIds.size}
                 </span>
               )}
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
             </button>
             {openBulkActions && (
               <>
                 <div className="fixed inset-0 z-20" onClick={() => setOpenBulkActions(false)} />
-                <div className="absolute right-0 mt-1 w-56 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-30 p-1 text-xs space-y-0.5 animate-in fade-in">
+                <div className="absolute right-0 mt-1 w-56 bg-card border border-border rounded-xl shadow-xl z-30 p-1 text-xs space-y-0.5 animate-in fade-in">
                   {selectedInvoiceIds.size > 0 ? (
                     <>
                       <div className="px-2.5 py-1.5 font-bold text-[11px] text-muted-foreground border-b border-border/60">
@@ -1674,7 +1674,7 @@ export function InvoicesView({
                           handleBulkMarkAsPaid();
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer text-emerald-600 font-medium"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer text-emerald-600 font-medium"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>Mark as Paid</span>
@@ -1685,7 +1685,7 @@ export function InvoicesView({
                           setShowBulkUpdateModal(true);
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer text-blue-600 font-medium"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer text-blue-600 font-medium"
                       >
                         <Edit className="h-3.5 w-3.5" />
                         <span>Bulk Update Fields</span>
@@ -1696,7 +1696,7 @@ export function InvoicesView({
                           setShowBulkDeleteConfirm(true);
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer text-rose-600 font-medium"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer text-rose-600 font-medium"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>Bulk Delete</span>
@@ -1707,9 +1707,9 @@ export function InvoicesView({
                           handleBulkExportCSV();
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                       >
-                        <Download className="h-3.5 w-3.5 text-slate-500" />
+                        <Download className="h-3.5 w-3.5 text-muted-foreground" />
                         <span>Export Selected (CSV)</span>
                       </button>
                       <div className="border-t border-border/60 my-1" />
@@ -1719,7 +1719,7 @@ export function InvoicesView({
                           setSelectedInvoiceIds(new Set());
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer text-muted-foreground"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer text-muted-foreground"
                       >
                         <X className="h-3.5 w-3.5" />
                         <span>Deselect All</span>
@@ -1733,7 +1733,7 @@ export function InvoicesView({
                           toggleSelectAll();
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                       >
                         <Check className="h-3.5 w-3.5 text-blue-600" />
                         <span>Select All ({filteredAndSortedInvoices.length})</span>
@@ -1744,9 +1744,9 @@ export function InvoicesView({
                           handleBulkExportCSV();
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                       >
-                        <Download className="h-3.5 w-3.5 text-slate-500" />
+                        <Download className="h-3.5 w-3.5 text-muted-foreground" />
                         <span>Export All to CSV</span>
                       </button>
                       <button
@@ -1755,9 +1755,9 @@ export function InvoicesView({
                           setIsColumnConfigOpen(true);
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                       >
-                        <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
                         <span>Configure Fields Order</span>
                       </button>
                       <button
@@ -1766,9 +1766,9 @@ export function InvoicesView({
                           setIsDocumentSettingsOpen(true);
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                       >
-                        <Settings className="h-3.5 w-3.5 text-slate-500" />
+                        <Settings className="h-3.5 w-3.5 text-muted-foreground" />
                         <span>Download File Name Formula</span>
                       </button>
                       <button
@@ -1777,9 +1777,9 @@ export function InvoicesView({
                           loadInvoices();
                           setOpenBulkActions(false);
                         }}
-                        className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                       >
-                        <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
+                        <RefreshCw className="h-3.5 w-3.5 text-muted-foreground" />
                         <span>Refresh Invoices</span>
                       </button>
                     </>
@@ -1793,7 +1793,7 @@ export function InvoicesView({
           <button
             type="button"
             onClick={() => setIsColumnConfigOpen(true)}
-            className="h-9 w-9 rounded-lg border border-slate-200 dark:border-border bg-white dark:bg-card flex items-center justify-center text-slate-600 hover:text-blue-600 dark:text-muted-foreground dark:hover:text-foreground cursor-pointer shadow-2xs hover:bg-slate-50 transition-colors"
+            className="h-9 w-9 rounded-lg border border-border bg-card flex items-center justify-center text-muted-foreground hover:text-blue-600 dark:text-muted-foreground dark:hover:text-foreground cursor-pointer shadow-2xs hover:bg-accent transition-colors"
             title="Configure Field Order & Columns"
           >
             <SlidersHorizontal className="h-4 w-4" />
@@ -1820,7 +1820,7 @@ export function InvoicesView({
             <span>Active Filters:</span>
           </span>
           {columnFilters.status.length > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
               <strong>Status:</strong> {columnFilters.status.map((s) => s.toLowerCase()).join(', ')}
               <button
                 type="button"
@@ -1833,7 +1833,7 @@ export function InvoicesView({
             </span>
           )}
           {columnFilters.mode.length > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
               <strong>Mode:</strong> {columnFilters.mode.join(', ')}
               <button
                 type="button"
@@ -1846,7 +1846,7 @@ export function InvoicesView({
             </span>
           )}
           {Boolean(columnFilters.amountMin || columnFilters.amountMax) && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
               <strong>Amount:</strong> {columnFilters.amountMin ? `≥ ₹${columnFilters.amountMin}` : ''} {columnFilters.amountMax ? `≤ ₹${columnFilters.amountMax}` : ''}
               <button
                 type="button"
@@ -1859,7 +1859,7 @@ export function InvoicesView({
             </span>
           )}
           {Boolean(columnFilters.billNo.trim()) && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
               <strong>Bill #:</strong> {columnFilters.billNo}
               <button
                 type="button"
@@ -1872,7 +1872,7 @@ export function InvoicesView({
             </span>
           )}
           {Boolean(columnFilters.customer.trim()) && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
               <strong>Customer:</strong> {columnFilters.customer}
               <button
                 type="button"
@@ -1885,7 +1885,7 @@ export function InvoicesView({
             </span>
           )}
           {Boolean(columnFilters.dateFrom || columnFilters.dateTo) && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white dark:bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-card border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200 text-[11px] font-medium shadow-2xs">
               <strong>Date:</strong> {columnFilters.dateFrom ? `From ${columnFilters.dateFrom}` : ''} {columnFilters.dateTo ? `To ${columnFilters.dateTo}` : ''}
               <button
                 type="button"
@@ -1959,9 +1959,9 @@ export function InvoicesView({
                           }`}
                           title="Drag and drop to reorder column"
                         >
-                          <GripVertical className="h-3.5 w-3.5 text-slate-300 dark:text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                          <GripVertical className="h-3.5 w-3.5 text-muted-foreground/60 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                           <div className="flex flex-col">
-                            <span className="font-semibold text-slate-700 dark:text-foreground text-xs whitespace-nowrap">
+                            <span className="font-semibold text-foreground text-xs whitespace-nowrap">
                               {col.label}
                             </span>
                             {col.key === 'date' && (
@@ -1979,8 +1979,8 @@ export function InvoicesView({
                                 e.stopPropagation();
                                 toggleSort(col.key);
                               }}
-                              className={`p-0.5 rounded hover:bg-slate-200 dark:hover:bg-muted cursor-pointer transition-colors ${
-                                isSorted ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'
+                              className={`p-0.5 rounded hover:bg-accent cursor-pointer transition-colors ${
+                                isSorted ? 'text-blue-600' : 'text-muted-foreground hover:text-muted-foreground'
                               }`}
                               title={`Sort by ${col.label}`}
                             >
@@ -2005,10 +2005,10 @@ export function InvoicesView({
                                   e.stopPropagation();
                                   setActiveFilterPopover(activeFilterPopover === col.key ? null : col.key);
                                 }}
-                                className={`p-0.5 rounded hover:bg-slate-200 dark:hover:bg-muted cursor-pointer transition-colors ${
+                                className={`p-0.5 rounded hover:bg-accent cursor-pointer transition-colors ${
                                   hasFilter
                                     ? 'text-blue-600 bg-blue-100 dark:bg-blue-950/60'
-                                    : 'text-slate-400 hover:text-slate-600'
+                                    : 'text-muted-foreground hover:text-muted-foreground'
                                 }`}
                                 title={`Filter ${col.label}`}
                               >
@@ -2064,9 +2064,9 @@ export function InvoicesView({
                             size="sm"
                             variant="outline"
                             onClick={() => handleOpenPreview(inv)}
-                            className="h-7 px-2.5 text-[11px] font-semibold gap-1 text-slate-700 dark:text-foreground cursor-pointer"
+                            className="h-7 px-2.5 text-[11px] font-semibold gap-1 text-foreground cursor-pointer"
                           >
-                            <Eye className="h-3 w-3 text-slate-500" />
+                            <Eye className="h-3 w-3 text-muted-foreground" />
                             <span>View</span>
                           </Button>
 
@@ -2077,9 +2077,9 @@ export function InvoicesView({
                               const cleanPhone = String(inv.customer_phone || '8973645044').replace(/[^0-9]/g, '');
                               window.open(`https://wa.me/${cleanPhone}`, '_blank');
                             }}
-                            className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-muted dark:hover:bg-muted/80 text-slate-700 dark:text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
+                            className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-muted hover:bg-accent dark:bg-muted dark:hover:bg-muted/80 text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
                           >
-                            <Send className="h-3 w-3 text-slate-500" />
+                            <Send className="h-3 w-3 text-muted-foreground" />
                             <span>Send</span>
                           </button>
 
@@ -2088,7 +2088,7 @@ export function InvoicesView({
                             <button
                               type="button"
                               onClick={() => setOpenRowActionId(isMenuOpen ? null : inv.id)}
-                              className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-muted text-slate-500 cursor-pointer"
+                              className="p-1.5 rounded-md hover:bg-accent text-muted-foreground cursor-pointer"
                             >
                               <MoreHorizontal className="h-4 w-4" />
                             </button>
@@ -2099,14 +2099,14 @@ export function InvoicesView({
                                   className="fixed inset-0 z-20"
                                   onClick={() => setOpenRowActionId(null)}
                                 />
-                                <div className="absolute right-0 mt-1 w-48 bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-xl z-30 p-1 text-xs space-y-0.5 text-left animate-in fade-in">
+                                <div className="absolute right-0 mt-1 w-48 bg-card border border-border rounded-xl shadow-xl z-30 p-1 text-xs space-y-0.5 text-left animate-in fade-in">
                                   <button
                                     type="button"
                                     onClick={() => {
                                       handleOpenPreview(inv);
                                       setOpenRowActionId(null);
                                     }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                                   >
                                     <Eye className="h-3.5 w-3.5 text-blue-600" />
                                     <span>Preview &amp; Share</span>
@@ -2118,7 +2118,7 @@ export function InvoicesView({
                                       handleDownloadInvoiceDirectly(inv);
                                       setOpenRowActionId(null);
                                     }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                                   >
                                     <Download className="h-3.5 w-3.5 text-emerald-600" />
                                     <span>Download PDF</span>
@@ -2130,7 +2130,7 @@ export function InvoicesView({
                                       setSelectedInvoice(inv);
                                       setOpenRowActionId(null);
                                     }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer font-medium text-foreground"
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer font-medium text-foreground"
                                   >
                                     <Edit className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                                     <span>Edit Invoice</span>
@@ -2142,9 +2142,9 @@ export function InvoicesView({
                                       setSelectedInvoice(inv);
                                       setOpenRowActionId(null);
                                     }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 cursor-pointer"
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                                   >
-                                    <FileText className="h-3.5 w-3.5 text-slate-500" />
+                                    <FileText className="h-3.5 w-3.5 text-muted-foreground" />
                                     <span>Full Invoice Record</span>
                                   </button>
 
@@ -2155,7 +2155,7 @@ export function InvoicesView({
                                         handleMarkAsPaid(inv);
                                         setOpenRowActionId(null);
                                       }}
-                                      className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 text-emerald-600 cursor-pointer"
+                                      className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 text-emerald-600 cursor-pointer"
                                     >
                                       <Check className="h-3.5 w-3.5" />
                                       <span>Mark as Paid</span>
@@ -2169,7 +2169,7 @@ export function InvoicesView({
                                         setInvoiceToCancel(inv);
                                         setOpenRowActionId(null);
                                       }}
-                                      className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 text-rose-600 cursor-pointer"
+                                      className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 text-rose-600 cursor-pointer"
                                     >
                                       <X className="h-3.5 w-3.5" />
                                       <span>Cancel Invoice</span>
@@ -2182,7 +2182,7 @@ export function InvoicesView({
                                       handleDeleteInvoice(inv);
                                       setOpenRowActionId(null);
                                     }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-muted rounded-md flex items-center gap-2 text-rose-600 cursor-pointer"
+                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 text-rose-600 cursor-pointer"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                     <span>Delete Invoice</span>
@@ -2264,7 +2264,7 @@ export function InvoicesView({
           {invoices.map((inv) => (
             <div
               key={inv.id}
-              className="p-4 bg-white dark:bg-card rounded-xl border border-slate-200 dark:border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -2293,7 +2293,7 @@ export function InvoicesView({
                 </span>
               </div>
 
-              <div className="bg-slate-50 dark:bg-muted/40 p-2.5 rounded-lg space-y-1 text-xs font-mono">
+              <div className="bg-muted/40 p-2.5 rounded-lg space-y-1 text-xs font-mono">
                 <div className="flex justify-between text-muted-foreground">
                   <span>Grand Total:</span>
                   <span className="font-bold text-foreground">₹{Number(inv.grand_total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
@@ -2313,7 +2313,7 @@ export function InvoicesView({
                     onClick={() => handleOpenPreview(inv)}
                     className="h-7 px-2 text-xs gap-1 cursor-pointer"
                   >
-                    <Eye className="h-3 w-3 text-slate-500" />
+                    <Eye className="h-3 w-3 text-muted-foreground" />
                     <span>View</span>
                   </Button>
                   <Button
@@ -2543,8 +2543,8 @@ export function InvoicesView({
 
       {/* 6. Floating Bulk Action Bar (Prompt: Check box by selecting he is able to do Bulk update, Bulk delete and bulk mark as paid, etc) */}
       {selectedInvoiceIds.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white dark:bg-card dark:text-foreground border border-slate-800 dark:border-border rounded-2xl shadow-2xl px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-200">
-          <div className="flex items-center gap-2 pr-3 border-r border-slate-700 dark:border-border">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-popover text-popover-foreground border border-border rounded-2xl shadow-2xl px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-5 duration-200">
+          <div className="flex items-center gap-2 pr-3 border-r border-border">
             <span className="h-6 w-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold font-mono">
               {selectedInvoiceIds.size}
             </span>
@@ -2580,7 +2580,7 @@ export function InvoicesView({
             <button
               type="button"
               onClick={handleBulkExportCSV}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 dark:bg-muted dark:hover:bg-muted/80 flex items-center gap-1.5 cursor-pointer border border-slate-700 dark:border-border transition-colors"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-muted hover:bg-muted/80 text-foreground flex items-center gap-1.5 cursor-pointer border border-border transition-colors"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export CSV</span>
@@ -2588,7 +2588,7 @@ export function InvoicesView({
             <button
               type="button"
               onClick={() => setSelectedInvoiceIds(new Set())}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white dark:hover:text-foreground hover:bg-slate-800 cursor-pointer transition-colors"
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-white dark:hover:text-foreground hover:bg-accent cursor-pointer transition-colors"
               title="Deselect all"
             >
               <X className="h-4 w-4" />
@@ -2647,12 +2647,12 @@ export function InvoicesView({
                     }}
                     className={`flex items-center justify-between p-2.5 rounded-lg border transition-all select-none ${
                       isVisible
-                        ? 'bg-white dark:bg-card border-slate-200 dark:border-border shadow-2xs'
-                        : 'bg-slate-50 dark:bg-muted/30 border-dashed border-slate-300 dark:border-border opacity-60'
+                        ? 'bg-card border-border shadow-2xs'
+                        : 'bg-muted/50/30 border-dashed border-border opacity-60'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 p-0.5">
+                      <div className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-muted-foreground p-0.5">
                         <GripVertical className="h-4 w-4" />
                       </div>
                       <Checkbox
@@ -2668,7 +2668,7 @@ export function InvoicesView({
                         type="button"
                         disabled={index === 0}
                         onClick={() => moveColumn(colKey, 'up')}
-                        className="p-1 hover:bg-slate-100 dark:hover:bg-muted rounded text-slate-500 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        className="p-1 hover:bg-accent rounded text-muted-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                         title="Move Up"
                       >
                         <ArrowUp className="h-3.5 w-3.5" />
@@ -2677,7 +2677,7 @@ export function InvoicesView({
                         type="button"
                         disabled={index === columnOrder.length - 1}
                         onClick={() => moveColumn(colKey, 'down')}
-                        className="p-1 hover:bg-slate-100 dark:hover:bg-muted rounded text-slate-500 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                        className="p-1 hover:bg-accent rounded text-muted-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                         title="Move Down"
                       >
                         <ArrowDown className="h-3.5 w-3.5" />
