@@ -504,13 +504,13 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
       : "[&_svg]:transition-colors";
 
   const cls = cn(
-    "group/item relative flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-[13px] font-medium transition-colors duration-150 border-0",
+    "group/item relative flex h-10 w-full cursor-pointer items-center gap-3 rounded-[9px] px-2.5 text-[14px] font-medium transition-colors duration-150 border-0",
     "text-foreground/75",
     hoverClasses,
     activeClasses,
     iconClasses,
     "aria-disabled:pointer-events-none aria-disabled:opacity-50",
-    "[&_svg]:size-4 [&_svg]:shrink-0 transition-colors",
+    "[&_svg]:size-[18px] [&_svg]:shrink-0 transition-colors",
     collapsed && "justify-center px-0 aria-[current=page]:pl-0 aria-[current=page]:before:hidden hover:before:hidden",
     FOCUS,
     SQUIRCLE,
