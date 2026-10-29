@@ -494,73 +494,81 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
   };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
       {/* Hidden processing canvas */}
       <canvas ref={canvasRef} className="hidden" />
 
-      {/* Main Header with Actions: Strictly Save First, Cancel Next (Fixed & Sticky) */}
-      <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-md pt-2 pb-4 border-b border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 -mt-2">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-primary/10 text-primary rounded-xl">
-              <ImageIcon className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-bold tracking-tight text-foreground">Company Logo &amp; Branding Studio</h2>
-                <Badge tone="primary" size="sm">Brand Customizer</Badge>
+      {/* FIXED HEADER: Matches Company Details canonical design */}
+      <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-lg">
+                <ImageIcon className="h-5 w-5" />
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Upload your official brand mark, apply in-browser edits (crop, rotation, zoom, brightness, grayscale), and preview across invoices and navigation.
-              </p>
+              <h1 className="text-xl font-bold tracking-tight text-foreground">Company Logo &amp; Branding</h1>
+              <Badge tone="outline" className="font-mono text-xs bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200/60 dark:border-blue-800/40">
+                Brand Customizer
+              </Badge>
             </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Upload your official brand mark, apply in-browser edits (crop, rotation, zoom, brightness, grayscale), and preview across invoices and navigation.
+            </p>
           </div>
-        </div>
 
-        {/* Action Button Cluster: Save is First, Cancel is Next */}
-        <div className="flex items-center gap-2.5 self-end sm:self-center">
-          <Button
-            type="button"
-            variant="save"
-            size="sm"
-            onClick={handleSaveLogo}
-            disabled={saving || !isDirty || !processedImage}
-            className="gap-1.5 text-xs h-9 shadow-xs"
-          >
-            <Check className="h-4 w-4" />
-            <span>{saving ? 'Saving Logo...' : 'Save Company Logo'}</span>
-          </Button>
+          {/* Action Button Cluster: Save is First, Cancel is Next */}
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            {isDirty && (
+              <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                Unsaved changes
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="save"
+              size="sm"
+              onClick={handleSaveLogo}
+              disabled={saving || !isDirty || !processedImage}
+              className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>{saving ? 'Saving Logo...' : 'Save Company Logo'}</span>
+            </Button>
 
-          <Button
-            type="button"
-            variant="cancel"
-            size="sm"
-            onClick={handleCancelChanges}
-            disabled={saving || !isDirty}
-            className="gap-1.5 text-xs h-9"
-          >
-            <X className="h-4 w-4" />
-            <span>Cancel</span>
-          </Button>
-
-          {currentSavedLogo && (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={handleRemoveLogo}
-              disabled={removing || saving}
-              className="text-xs h-9 text-destructive border-destructive/30 hover:bg-destructive/10 gap-1.5"
-              title="Remove existing logo"
+              onClick={handleCancelChanges}
+              disabled={saving || !isDirty}
+              className="h-8 text-xs gap-1.5 cursor-pointer"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>{removing ? 'Removing...' : 'Delete Logo'}</span>
+              <X className="h-3.5 w-3.5" />
+              <span>Cancel</span>
             </Button>
-          )}
+
+            {currentSavedLogo && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleRemoveLogo}
+                disabled={removing || saving}
+                className="h-8 text-xs text-destructive border-destructive/30 hover:bg-destructive/10 gap-1.5 cursor-pointer"
+                title="Remove existing logo"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{removing ? 'Removing...' : 'Delete Logo'}</span>
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Notifications */}
+      {/* INDEPENDENT SCROLLABLE BODY */}
+      <div className="flex-1 min-w-0 overflow-y-auto bg-background">
+        <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
+          {/* Notifications */}
       {successNotice && (
         <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center gap-2 animate-in fade-in duration-150">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -1216,5 +1224,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
         </div>
       </div>
     </div>
+  </div>
+  </div>
   );
 };

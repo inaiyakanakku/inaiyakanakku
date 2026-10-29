@@ -670,70 +670,80 @@ export function TemplateBuilderView({
   }, [galleryModule]);
 
   return (
-    <div className="space-y-4">
+    <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
       {/* 
-        TOP HEADER: Rendered ONLY in Manager or Gallery mode.
+        TOP HEADER: Matches Company Details canonical design.
+        Rendered ONLY in Manager or Gallery mode.
         When in 'designer' mode, this entire stacked header is hidden to maximize vertical visible space!
       */}
       {templateViewMode !== 'designer' && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-foreground">
-                Templates Studio
-              </h1>
-              <Badge tone="outline" className="font-mono text-xs bg-muted/60 text-foreground border-border/80">
-                Layouts &amp; PDF
-              </Badge>
+        <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <h1 className="text-xl font-bold tracking-tight text-foreground">
+                  Templates &amp; PDF Studio
+                </h1>
+                <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
+                  Layouts &amp; PDF
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Configure dynamic document layouts, email dispatch formats, and print designs
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Configure dynamic document layouts, email dispatch formats, and print designs
-            </p>
-          </div>
 
-          {/* Sub-tab navigation: Document Templates | Email Templates | Inventory Templates */}
-          <div className="flex items-center gap-1.5 bg-muted p-1 rounded-lg border border-border self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => { setActiveTab('templates'); setTemplateViewMode('manager'); }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'templates'
-                  ? 'pill-active-theme shadow-xs font-bold'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-background'
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>Document Templates</span>
-            </button>
+            {/* Sub-tab navigation: Document Templates | Email Templates | Inventory Templates */}
+            <div className="flex items-center gap-1.5 bg-muted p-1 rounded-lg border border-border self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('templates'); setTemplateViewMode('manager'); }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'templates'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-background'
+                }`}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>Document Templates</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => { setActiveTab('email_templates'); setTemplateViewMode('manager'); }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'email_templates'
-                  ? 'pill-active-theme shadow-xs font-bold'
-                  : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
-              }`}
-            >
-              <Mail className="h-3.5 w-3.5" />
-              <span>Email Templates</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('email_templates'); setTemplateViewMode('manager'); }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'email_templates'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
+                }`}
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>Email Templates</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => { setActiveTab('inventory_templates'); setTemplateViewMode('manager'); }}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'inventory_templates'
-                  ? 'pill-active-theme shadow-xs font-bold'
-                  : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
-              }`}
-            >
-              <Boxes className="h-3.5 w-3.5" />
-              <span>Inventory Templates</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('inventory_templates'); setTemplateViewMode('manager'); }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'inventory_templates'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
+                }`}
+              >
+                <Boxes className="h-3.5 w-3.5" />
+                <span>Inventory Templates</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      {/* INDEPENDENT SCROLLABLE BODY / DESIGNER CANVAS */}
+      <div className={`flex-1 min-w-0 ${templateViewMode === 'designer' ? 'overflow-hidden p-2 sm:p-3' : 'overflow-y-auto bg-background'}`}>
+        <div className={templateViewMode === 'designer' ? 'h-full flex flex-col' : 'p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200'}>
 
       {/* Alert Banners */}
       {successMessage && (
@@ -1191,6 +1201,8 @@ export function TemplateBuilderView({
           />
         </div>
       )}
+        </div>
+      </div>
 
       {/* =========================================================================
           STEP 1 MODAL: CREATE NEW TEMPLATE (Name + Target Module Selection)

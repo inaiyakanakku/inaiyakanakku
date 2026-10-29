@@ -1733,46 +1733,54 @@ export function ModuleBuilderView({
   // -------------------------------------------------------------
   if (!selectedModule) {
     return (
-      <div className="flex-1 bg-background space-y-6 overflow-y-auto">
-        {/* Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-foreground">
-                Modules
-              </h1>
-              <Badge tone="outline" className="font-mono text-xs bg-muted/60 text-foreground border-border/80">
-                Architecture
-              </Badge>
+      <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
+        {/* FIXED HEADER: Matches Company Details canonical design */}
+        <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-lg">
+                  <Boxes className="h-5 w-5" />
+                </div>
+                <h1 className="text-xl font-bold tracking-tight text-foreground">
+                  Modules
+                </h1>
+                <Badge tone="outline" className="font-mono text-xs bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200/60 dark:border-indigo-800/40">
+                  Architecture
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Configure system modules and custom business entities, customize fields, and design view layouts.
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Configure system modules and custom business entities, customize fields, and design view layouts.
-            </p>
-          </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={loadModules}
-              className="text-xs h-8 gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </Button>
-            <Button
-              variant="save"
-              size="sm"
-              onClick={handleCreateNewModule}
-              className="btn-save flex items-center gap-1.5 h-8 text-xs font-semibold shadow-xs transition-all cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>New Custom Module</span>
-            </Button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={loadModules}
+                className="text-xs h-8 gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </Button>
+              <Button
+                variant="save"
+                size="sm"
+                onClick={handleCreateNewModule}
+                className="btn-save flex items-center gap-1.5 h-8 text-xs font-semibold shadow-xs transition-all cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>New Custom Module</span>
+              </Button>
+            </div>
           </div>
         </div>
 
-        {/* Filter Toolbar */}
+        {/* INDEPENDENT SCROLLABLE BODY */}
+        <div className="flex-1 min-w-0 overflow-y-auto bg-background">
+          <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
+            {/* Filter Toolbar */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-card border border-border rounded-xl p-3 shadow-2xs">
           <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
             <div className="relative w-full sm:w-72">
@@ -1982,6 +1990,8 @@ export function ModuleBuilderView({
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
           </div>
         </div>
 

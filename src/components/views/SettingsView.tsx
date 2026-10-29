@@ -1325,42 +1325,45 @@ export function SettingsView({
         {/* CONTENT PANEL: Fullscreen if isFullScreenSection, else Right Content Panel with Fixed Header */}
         {currentSection === 'modules' ? (
           <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
-            <div
-              className={`flex-1 min-w-0 bg-background ${
-                moduleStudioMode === 'list'
-                  ? 'overflow-y-auto p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full'
-                  : 'w-full h-full overflow-hidden'
-              }`}
-            >
-              {activeCompany && token && (
-                <ModuleBuilderView
-                  token={token}
-                  companyId={activeCompany.id}
-                  mode={moduleStudioMode}
-                  onModeChange={setModuleStudioMode}
-                />
-              )}
-            </div>
+            {activeCompany && token && (
+              <ModuleBuilderView
+                token={token}
+                companyId={activeCompany.id}
+                mode={moduleStudioMode}
+                onModeChange={setModuleStudioMode}
+              />
+            )}
           </div>
         ) : currentSection === 'templates' ? (
           <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
-            <div
-              className={`flex-1 min-w-0 overflow-y-auto bg-background ${
-                templateStudioMode === 'manager'
-                  ? 'p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full'
-                  : 'p-3 sm:p-4 w-full h-full'
-              }`}
-            >
-              {activeCompany && token && (
-                <TemplateBuilderView
-                  token={token}
-                  companyId={activeCompany.id}
-                  permissions={permissions || []}
-                  mode={templateStudioMode}
-                  onModeChange={setTemplateStudioMode}
-                />
-              )}
-            </div>
+            {activeCompany && token && (
+              <TemplateBuilderView
+                token={token}
+                companyId={activeCompany.id}
+                permissions={permissions || []}
+                mode={templateStudioMode}
+                onModeChange={setTemplateStudioMode}
+              />
+            )}
+          </div>
+        ) : currentSection === 'logo' ? (
+          <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
+            {activeCompany && token && (
+              <CompanyLogoSettingsView
+                activeCompany={activeCompany}
+                token={token}
+                companyProfile={companyProfile}
+                onLogoUpdated={(newLogoUrl) => {
+                  if (setCompanyProfile) {
+                    setCompanyProfile((prev: any) =>
+                      prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
+                    );
+                  }
+                  if (onLogoUpdated) onLogoUpdated(newLogoUrl);
+                }}
+                onCancel={() => selectSection('company_details')}
+              />
+            )}
           </div>
         ) : (
           <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
@@ -1746,26 +1749,6 @@ export function SettingsView({
                   )}
                 </div>
               </form>
-            </div>
-          )}
-
-          {/* TAB 2: COMPANY LOGO & BRANDING STUDIO */}
-          {currentSection === 'logo' && activeCompany && token && (
-            <div className="space-y-6 animate-in fade-in duration-200">
-              <CompanyLogoSettingsView
-                activeCompany={activeCompany}
-                token={token}
-                companyProfile={companyProfile}
-                onLogoUpdated={(newLogoUrl) => {
-                  if (setCompanyProfile) {
-                    setCompanyProfile((prev: any) =>
-                      prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
-                    );
-                  }
-                  if (onLogoUpdated) onLogoUpdated(newLogoUrl);
-                }}
-                onCancel={() => selectSection('company_details')}
-              />
             </div>
           )}
 
