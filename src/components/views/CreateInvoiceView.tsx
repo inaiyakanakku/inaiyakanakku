@@ -115,9 +115,6 @@ export function CreateInvoiceView({
   });
   const [salesPerson, setSalesPerson] = useState('Anand Kumar');
   const [salesPersonsList, setSalesPersonsList] = useState<any[]>([]);
-  const [quickAddSalesPersonOpen, setQuickAddSalesPersonOpen] = useState(false);
-  const [quickRepName, setQuickRepName] = useState('');
-  const [quickRepCode, setQuickRepCode] = useState('');
   const [reference, setReference] = useState('');
   const [placeOfSupply, setPlaceOfSupply] = useState('33-Tamil Nadu');
 
@@ -420,18 +417,28 @@ export function CreateInvoiceView({
           }
         }
 
-        // Fetch sales persons from settings
-        const spRes = await fetch('/api/v1/sales-persons?activeOnly=true', { headers });
-        if (spRes.ok) {
-          const spData = await spRes.json();
-          const sps = spData.data || [];
-          setSalesPersonsList(sps);
-          const defaultSp = sps.find((s: any) => s.is_default);
-          if (defaultSp) {
-            setSalesPerson(defaultSp.name);
-          } else if (sps.length > 0) {
-            setSalesPerson(sps[0].name);
+        // Fetch company users for sales person assignment (users with Sales role prioritized)
+        try {
+          const usersRes = await fetch(`/api/v1/companies/${companyId}/users`, { headers });
+          if (usersRes.ok) {
+            const uData = await usersRes.json();
+            const members = (uData.data || []).map((u: any) => ({
+              id: u.id,
+              name: u.full_name || u.email,
+              role_name: u.role_name || u.role || 'Member',
+            }));
+            if (members.length > 0) {
+              setSalesPersonsList(members);
+              const salesUser = members.find((m: any) => String(m.role_name).toLowerCase().includes('sales'));
+              if (salesUser) {
+                setSalesPerson(salesUser.name);
+              } else {
+                setSalesPerson(members[0].name);
+              }
+            }
           }
+        } catch (uErr) {
+          console.warn('Failed to load company users for sales person selection:', uErr);
         }
       } catch (err) {
         console.error('Error fetching invoice master data:', err);
@@ -441,37 +448,6 @@ export function CreateInvoiceView({
     }
     fetchMasterData();
   }, [token, companyId]);
-
-  const handleQuickAddSalesPerson = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quickRepName.trim()) return;
-    try {
-      const res = await fetch('/api/v1/sales-persons', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          name: quickRepName.trim(),
-          code: quickRepCode.trim() || null,
-          isActive: true,
-          isDefault: salesPersonsList.length === 0,
-        }),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        const newSp = json.data;
-        setSalesPersonsList((prev) => [...prev, newSp]);
-        setSalesPerson(newSp.name);
-        setQuickAddSalesPersonOpen(false);
-        setQuickRepName('');
-        setQuickRepCode('');
-      }
-    } catch (err) {
-      console.error('Failed to quick add sales person:', err);
-    }
-  };
 
   // Recalculate item total when item fields change
   const updateItem = (index: number, updates: Partial<InvoiceItem>) => {
@@ -1416,27 +1392,18 @@ export function CreateInvoiceView({
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-muted-foreground block">
-                    Sales Person
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setQuickAddSalesPersonOpen(true)}
-                    className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-semibold cursor-pointer"
-                  >
-                    + Add Rep
-                  </button>
-                </div>
+                <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
+                  Sales Person (User)
+                </label>
                 <select
                   value={salesPerson}
                   onChange={(e) => setSalesPerson(e.target.value)}
                   className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs focus:bg-white focus:outline-none cursor-pointer"
                 >
-                  <option value="">Select Sales Person...</option>
+                  <option value="">Select Sales Person (User)...</option>
                   {salesPersonsList.map((sp) => (
                     <option key={sp.id || sp.name} value={sp.name}>
-                      {sp.name} {sp.code ? `(${sp.code})` : ''} {sp.is_default ? '★' : ''}
+                      {sp.name} {sp.role_name ? `(${sp.role_name})` : ''}
                     </option>
                   ))}
                   {salesPerson && !salesPersonsList.some((s) => s.name === salesPerson) && (
@@ -2684,74 +2651,6 @@ export function CreateInvoiceView({
             >
               ✕
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Add Sales Person Modal */}
-      {quickAddSalesPersonOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-sm w-full p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-border pb-2.5">
-              <h3 className="font-bold text-sm text-foreground">
-                Add New Sales Person
-              </h3>
-              <button
-                type="button"
-                onClick={() => setQuickAddSalesPersonOpen(false)}
-                className="text-muted-foreground hover:text-muted-foreground p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleQuickAddSalesPerson} className="space-y-3 text-xs">
-              <div>
-                <label className="font-semibold text-foreground block mb-1">
-                  Full Name *
-                </label>
-                <Input
-                  required
-                  placeholder="e.g. Kavitha M., Suresh Raina"
-                  value={quickRepName}
-                  onChange={(e) => setQuickRepName(e.target.value)}
-                  className="text-xs h-8"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-foreground block mb-1">
-                  Rep Code / Identifier (Optional)
-                </label>
-                <Input
-                  placeholder="e.g. SP-005"
-                  value={quickRepCode}
-                  onChange={(e) => setQuickRepCode(e.target.value)}
-                  className="text-xs h-8 font-mono"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-                <Button
-                  type="submit"
-                  variant="save"
-                  size="sm"
-                  disabled={!quickRepName.trim()}
-                  className="text-xs h-8"
-                >
-                  Save &amp; Select
-                </Button>
-                <Button
-                  type="button"
-                  variant="cancel"
-                  size="sm"
-                  onClick={() => setQuickAddSalesPersonOpen(false)}
-                  className="text-xs h-8"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
           </div>
         </div>
       )}

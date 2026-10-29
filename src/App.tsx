@@ -118,7 +118,6 @@ import { WorkflowsView } from '@/components/views/WorkflowsView';
 import { CommunicationsView } from '@/components/views/CommunicationsView';
 import { ReportsView } from '@/components/views/ReportsView';
 import { LandingAndAuthView } from '@/components/views/LandingAndAuthView';
-import { SalesPersonsSettingsView } from '@/components/views/SalesPersonsSettingsView';
 import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { applyButtonThemes, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
@@ -278,7 +277,6 @@ export type SettingsSubTab =
   | 'logo'
   | 'gst'
   | 'sequences'
-  | 'sales_persons'
   | 'appearance'
   | 'layouts'
   | 'modules'
@@ -441,6 +439,8 @@ export default function App() {
     }
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    const routeTab = parseRouteFromLocation().tab;
+    if (routeTab === 'settings') return true;
     try {
       return localStorage.getItem('app-sidebar-manual-collapsed') === 'true';
     } catch {
@@ -450,11 +450,13 @@ export default function App() {
 
   const handleSidebarCollapsedChange = (collapsed: boolean) => {
     setSidebarCollapsed(collapsed);
-    setUserManualCollapsed(collapsed);
-    try {
-      localStorage.setItem('app-sidebar-manual-collapsed', String(collapsed));
-    } catch {
-      // ignore
+    if (currentTab !== 'settings') {
+      setUserManualCollapsed(collapsed);
+      try {
+        localStorage.setItem('app-sidebar-manual-collapsed', String(collapsed));
+      } catch {
+        // ignore
+      }
     }
   };
   const [searchOpen, setSearchOpen] = useState(false);
@@ -845,10 +847,14 @@ export default function App() {
     }
   }, [token]);
 
-  // Respect user manual sidebar collapse preference across all tabs
+  // When on settings, collapse left navigation panel; when navigating to other modules, restore open unless manually collapsed
   useEffect(() => {
-    setSidebarCollapsed(userManualCollapsed);
-  }, [userManualCollapsed]);
+    if (currentTab === 'settings') {
+      setSidebarCollapsed(true);
+    } else {
+      setSidebarCollapsed(userManualCollapsed);
+    }
+  }, [currentTab, userManualCollapsed]);
 
   // Global Keyboard Shortcuts (Ctrl/Cmd + K for Search, Esc to close overlays)
   useEffect(() => {

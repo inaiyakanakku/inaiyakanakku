@@ -676,33 +676,30 @@ export function TemplateBuilderView({
         When in 'designer' mode, this entire stacked header is hidden to maximize vertical visible space!
       */}
       {templateViewMode !== 'designer' && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-primary/10 text-primary rounded-lg">
-                <FileSpreadsheet className="h-5 w-5" />
-              </div>
+            <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold tracking-tight text-foreground">
                 Templates Studio
               </h1>
               <Badge tone="outline" className="font-mono text-xs bg-muted/60 text-foreground border-border/80">
-                Phase 6
+                Layouts &amp; PDF
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Configure dynamic document layouts, email dispatch formats, and inventory delivery challans.
+              Configure dynamic document layouts, email dispatch formats, and print designs
             </p>
           </div>
 
           {/* Sub-tab navigation: Document Templates | Email Templates | Inventory Templates */}
-          <div className="flex items-center gap-1.5 bg-muted/60 p-1 rounded-lg border border-border/60 self-start sm:self-auto">
+          <div className="flex items-center gap-1.5 bg-muted p-1 rounded-lg border border-border self-start sm:self-auto">
             <button
               type="button"
               onClick={() => { setActiveTab('templates'); setTemplateViewMode('manager'); }}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                 activeTab === 'templates'
                   ? 'pill-active-theme shadow-xs font-bold'
-                  : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-background'
               }`}
             >
               <FileText className="h-3.5 w-3.5" />

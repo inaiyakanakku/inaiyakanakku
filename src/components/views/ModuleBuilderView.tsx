@@ -1622,43 +1622,42 @@ export function ModuleBuilderView({
   // -------------------------------------------------------------
   if (!selectedModule) {
     return (
-      <div className="flex-1 bg-background p-6 space-y-6 overflow-y-auto">
+      <div className="flex-1 bg-background space-y-6 overflow-y-auto">
         {/* Header Bar */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-5">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-primary/10 text-primary border border-primary/20 rounded-xl flex items-center justify-center">
-              <Boxes className="h-6 w-6" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-foreground">
+                Modules
+              </h1>
+              <Badge tone="outline" className="font-mono text-xs bg-muted/60 text-foreground border-border/80">
+                Architecture
+              </Badge>
             </div>
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-xl font-bold tracking-tight text-foreground">
-                  Modules
-                </h1>
-                <Badge tone="primary" size="sm">System & Custom Architecture</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Configure system modules and custom business entities, customize fields, and design view layouts.
-              </p>
-            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Configure system modules and custom business entities, customize fields, and design view layouts.
+            </p>
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+          <div className="flex items-center gap-2 flex-wrap">
             <Button
               variant="outline"
               size="sm"
               onClick={loadModules}
-              className="text-xs h-9 gap-1.5 cursor-pointer"
+              className="text-xs h-8 gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>Refresh</span>
             </Button>
-            <button
+            <Button
+              variant="save"
+              size="sm"
               onClick={handleCreateNewModule}
-              className="btn-save flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
+              className="btn-save flex items-center gap-1.5 h-8 text-xs font-semibold shadow-xs transition-all cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>New Custom Module</span>
-            </button>
+            </Button>
           </div>
         </div>
 

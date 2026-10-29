@@ -50,7 +50,6 @@ import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
-import { SalesPersonsSettingsView } from './SalesPersonsSettingsView';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 
 export interface SettingsViewProps {
@@ -662,13 +661,7 @@ export function SettingsView({
           id: 'users',
           label: 'All Users & Roles',
           icon: Users,
-          keywords: 'users team members roles rbac invite permissions access staff',
-        },
-        {
-          id: 'sales_persons',
-          label: 'Sales Persons',
-          icon: Briefcase,
-          keywords: 'sales persons sales reps commission staff agents team representatives',
+          keywords: 'users team members roles rbac invite permissions access staff sales representatives',
         },
       ],
     },
@@ -2346,14 +2339,7 @@ export function SettingsView({
             </div>
           )}
 
-          {/* TAB 8: SALES PERSONS */}
-          {currentSection === 'sales_persons' && activeCompany && token && (
-            <div className="space-y-6 animate-in fade-in duration-100">
-              <SalesPersonsSettingsView token={token} companyId={activeCompany.id} />
-            </div>
-          )}
-
-          {/* TAB 9: APPEARANCE & THEMES */}
+          {/* TAB 8: APPEARANCE & THEMES */}
           {currentSection === 'appearance' && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Light vs Dark Mode */}
