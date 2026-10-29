@@ -1093,7 +1093,7 @@ export function SettingsView({
   };
 
   return (
-    <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden bg-background">
+    <div className="flex-1 min-h-0 min-w-0 w-full flex flex-col overflow-hidden bg-background">
       {/* 1. TOP BAR: Back to Home + Breadcrumb OR Back to Settings */}
       <header className="h-12 sm:h-13 px-4 sm:px-6 border-b border-border bg-card shrink-0 flex items-center justify-between gap-4 z-10">
         <div className="flex items-center gap-3">
@@ -1336,7 +1336,7 @@ export function SettingsView({
             )}
           </div>
         ) : currentSection === 'templates' ? (
-          <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
+          <div className="flex-1 w-full h-full min-h-0 min-w-0 overflow-hidden flex flex-col bg-background">
             {activeCompany && token && (
               <TemplateBuilderView
                 token={token}

@@ -675,7 +675,7 @@ export function TemplateBuilderView({
   }, [galleryModule]);
 
   return (
-    <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
+    <div className="flex-1 min-w-0 min-h-0 h-full flex flex-col bg-background overflow-hidden">
       {/* 
         TOP HEADER: Matches Company Details canonical design.
         Rendered ONLY in Manager or Gallery mode.
@@ -747,19 +747,19 @@ export function TemplateBuilderView({
       )}
 
       {/* INDEPENDENT SCROLLABLE BODY / DESIGNER CANVAS */}
-      <div className={`flex-1 min-w-0 ${templateViewMode === 'designer' ? 'overflow-hidden p-2 sm:p-3' : 'overflow-y-auto bg-background'}`}>
-        <div className={templateViewMode === 'designer' ? 'h-full flex flex-col' : 'p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200'}>
+      <div className={`flex-1 min-w-0 min-h-0 ${templateViewMode === 'designer' ? 'overflow-hidden flex flex-col p-2 sm:p-3' : 'overflow-y-auto bg-background'}`}>
+        <div className={templateViewMode === 'designer' ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden' : 'p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200'}>
 
       {/* Alert Banners */}
       {successMessage && (
-        <div className="bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100 px-4 py-2.5 rounded-lg text-xs flex items-center gap-2 animate-in fade-in shadow-2xs">
+        <div className="shrink-0 bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100 px-4 py-2.5 rounded-lg text-xs flex items-center gap-2 animate-in fade-in shadow-2xs">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span className="font-medium">{successMessage}</span>
         </div>
       )}
 
       {errorMessage && (
-        <div className="bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100 px-4 py-2.5 rounded-lg text-xs flex items-center justify-between gap-2 animate-in fade-in shadow-2xs">
+        <div className="shrink-0 bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-100 px-4 py-2.5 rounded-lg text-xs flex items-center justify-between gap-2 animate-in fade-in shadow-2xs">
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
             <span className="font-medium">{errorMessage}</span>
@@ -1087,9 +1087,9 @@ export function TemplateBuilderView({
           MODE 3: VISUAL CANVAS DESIGNER (Module Locked, Spacing Drastically Reduced)
       ========================================================================= */}
       {templateViewMode === 'designer' && (
-        <div className="space-y-2 animate-in fade-in">
+        <div className="flex-1 min-h-0 min-w-0 flex flex-col gap-2 overflow-hidden animate-in fade-in">
           {/* Streamlined Compact Designer Top Bar: Single 44px Row */}
-          <div className="bg-card border border-border rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+          <div className="shrink-0 bg-card border border-border rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
             {/* Left: Back Arrow (hidden when parent header has back bar), Inline Editable Name, and LOCKED Module Badge */}
             <div className="flex items-center gap-2.5 min-w-0">
               {!shouldHideBack && (

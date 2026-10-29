@@ -2379,8 +2379,8 @@ export default function App() {
         <main
           className={cn(
             "flex-1 bg-background text-foreground [scrollbar-gutter:stable]",
-            currentTab === 'settings'
-              ? "overflow-hidden p-0 flex flex-col min-h-0"
+            currentTab === 'settings' || currentTab === 'template-builder' || currentTab === 'module-builder'
+              ? "overflow-hidden p-0 flex flex-col min-h-0 min-w-0"
               : "overflow-y-auto p-4 md:p-6"
           )}
         >

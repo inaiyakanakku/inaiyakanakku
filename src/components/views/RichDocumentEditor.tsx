@@ -1201,14 +1201,14 @@ export function RichDocumentEditor({
   return (
     <div
       className={`flex flex-col bg-muted/40 border border-border/80 rounded-xl overflow-hidden transition-all duration-200 ${
-        isFullscreen ? 'fixed inset-0 z-50 rounded-none bg-background' : 'relative min-h-[750px] shadow-sm'
+        isFullscreen ? 'fixed inset-0 z-50 rounded-none bg-background' : 'relative flex-1 min-h-0 min-w-0 h-full shadow-sm'
       }`}
     >
       {/* =========================================================================
           TOP HEADER BAR (Visual Template Designer)
       ========================================================================= */}
       {!hideTopBar && (templateName !== undefined || onCancel || onPdfPreview || onSave) && (
-        <div className="bg-card text-foreground px-4 py-2 flex items-center justify-between gap-3 border-b border-border select-none shadow-2xs">
+        <div className="shrink-0 bg-card text-foreground px-4 py-2 flex items-center justify-between gap-3 border-b border-border select-none shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
               <FileSpreadsheet className="h-4 w-4" />
@@ -1265,7 +1265,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           TOOLBAR ROW 1: Character Formatting, Fonts, Sizes, Colors & Text Case
       ========================================================================= */}
-      <div className="bg-card border-b border-border/70 px-3 py-1.5 flex flex-wrap items-center gap-1.5 select-none text-foreground">
+      <div className="shrink-0 bg-card border-b border-border/70 px-3 py-1.5 flex flex-wrap items-center gap-1.5 select-none text-foreground">
         {/* Bold, Italic, Underline, Strikethrough */}
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50">
           <button
@@ -1533,7 +1533,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           TOOLBAR ROW 2: Headings, Alignment, Lists, Customizable Inserters & Tokens
       ========================================================================= */}
-      <div className="bg-card/80 border-b border-border/70 px-3 py-1.5 flex flex-wrap items-center gap-1.5 select-none text-foreground">
+      <div className="shrink-0 bg-card/80 border-b border-border/70 px-3 py-1.5 flex flex-wrap items-center gap-1.5 select-none text-foreground">
         {/* Paragraph / Heading Format Dropdown */}
         <div className="relative">
           <button
@@ -1809,7 +1809,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           EDITOR WORKSPACE: "All Components" Sidebar + Responsive Paper Surface
       ========================================================================= */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
         {/* Left Sidebar: All Components (Matching Image 2) */}
         {showAllComponentsSidebar && (
           <aside className="w-44 sm:w-48 shrink-0 bg-slate-50/80 dark:bg-card/60 border-r border-border/80 flex flex-col justify-between p-3 select-none overflow-y-auto">
@@ -1945,72 +1945,73 @@ export function RichDocumentEditor({
         )}
 
         {/* Center: Responsive Paper Canvas */}
-        <div className="flex-1 overflow-auto p-2 sm:p-4 flex justify-center bg-slate-100/70 dark:bg-muted/20 relative">
-          {viewMode === 'visual' ? (
-            <div
-              className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text"
-              style={{
-                width: `${canvasWidthPx}px`,
-                minHeight: `${canvasMinHeightPx}px`,
-                maxWidth: '100%',
-                transformOrigin: 'top center',
-                padding: isThermalRoll ? '16px' : '48px',
-                fontFamily: currentFont,
-                lineHeight: 1.5,
-              }}
-            >
-              {/* Scalloped paper tear styling for thermal rolls */}
-              {isThermalRoll && (
-                <div className="absolute top-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
-              )}
-
-              {/* Injected custom CSS scoped to editable canvas */}
-              <style>{cssContent}</style>
-
-              {/* 
-                THE WYSIWYG EDITABLE ROOT
-              */}
+        <div className="flex-1 min-h-0 min-w-0 overflow-auto p-2 sm:p-4 bg-slate-100/70 dark:bg-muted/20 relative">
+          <div className="min-w-full w-fit flex justify-center py-2">
+            {viewMode === 'visual' ? (
               <div
-                ref={editableRef}
-                contentEditable
-                suppressContentEditableWarning
-                onInput={handleInput}
-                onKeyDown={handleKeyDown}
-                onKeyUp={handleKeyUp}
-                onClick={saveSelection}
-                onFocus={saveSelection}
-                className="outline-none min-h-[500px]"
-              />
-
-              {/* Bottom tear indicator for thermal */}
-              {isThermalRoll && (
-                <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
-              )}
-            </div>
-          ) : (
-            /* Raw HTML Code Editor Mode */
-            <div className="w-full max-w-4xl bg-card border border-border/80 rounded-xl overflow-hidden shadow-xl p-4 space-y-4">
-              <div className="flex items-center justify-between border-b pb-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <Code className="h-4 w-4 text-primary" />
-                  Raw HTML Template Structure
-                </div>
-                <span className="text-xs text-muted-foreground">Tokens like {'${document.document_number}'} are evaluated safely.</span>
-              </div>
-              <textarea
-                value={htmlContent}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setHtmlContent(val);
-                  if (editableRef.current) editableRef.current.innerHTML = val;
-                  lastLoadedHtmlRef.current = val;
-                  debouncedOnChange(val, cssContent);
+                className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text shrink-0"
+                style={{
+                  width: `${canvasWidthPx}px`,
+                  minHeight: `${canvasMinHeightPx}px`,
+                  transformOrigin: 'top center',
+                  padding: isThermalRoll ? '16px' : '48px',
+                  fontFamily: currentFont,
+                  lineHeight: 1.5,
                 }}
-                rows={22}
-                className="w-full font-mono text-xs p-4 rounded-lg border border-input bg-background text-foreground focus:ring-1 focus:ring-primary leading-relaxed"
-              />
-            </div>
-          )}
+              >
+                {/* Scalloped paper tear styling for thermal rolls */}
+                {isThermalRoll && (
+                  <div className="absolute top-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
+                )}
+
+                {/* Injected custom CSS scoped to editable canvas */}
+                <style>{cssContent}</style>
+
+                {/* 
+                  THE WYSIWYG EDITABLE ROOT
+                */}
+                <div
+                  ref={editableRef}
+                  contentEditable
+                  suppressContentEditableWarning
+                  onInput={handleInput}
+                  onKeyDown={handleKeyDown}
+                  onKeyUp={handleKeyUp}
+                  onClick={saveSelection}
+                  onFocus={saveSelection}
+                  className="outline-none min-h-[500px]"
+                />
+
+                {/* Bottom tear indicator for thermal */}
+                {isThermalRoll && (
+                  <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
+                )}
+              </div>
+            ) : (
+              /* Raw HTML Code Editor Mode */
+              <div className="w-full max-w-4xl bg-card border border-border/80 rounded-xl overflow-hidden shadow-xl p-4 space-y-4">
+                <div className="flex items-center justify-between border-b pb-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Code className="h-4 w-4 text-primary" />
+                    Raw HTML Template Structure
+                  </div>
+                  <span className="text-xs text-muted-foreground">Tokens like {'${document.document_number}'} are evaluated safely.</span>
+                </div>
+                <textarea
+                  value={htmlContent}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setHtmlContent(val);
+                    if (editableRef.current) editableRef.current.innerHTML = val;
+                    lastLoadedHtmlRef.current = val;
+                    debouncedOnChange(val, cssContent);
+                  }}
+                  rows={22}
+                  className="w-full font-mono text-xs p-4 rounded-lg border border-input bg-background text-foreground focus:ring-1 focus:ring-primary leading-relaxed"
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
