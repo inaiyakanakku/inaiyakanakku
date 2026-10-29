@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Layers,
   Plus,
@@ -430,6 +430,13 @@ export function ModuleBuilderView({
   const [dragOverFieldId, setDragOverFieldId] = useState<string | null>(null);
   const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null);
   const [dropPlacement, setDropPlacement] = useState<'before' | 'after' | null>(null);
+  const dragItemRef = useRef<{
+    source: 'PALETTE' | 'AVAILABLE_FIELD' | 'CANVAS_REORDER';
+    item?: (typeof ALL_PALETTE_FIELDS)[number];
+    field?: CustomField;
+    fieldId?: string;
+    sourceView?: string;
+  } | null>(null);
 
   // Unsaved changes alert when switching between views
   const [pendingViewTarget, setPendingViewTarget] = useState<ModuleViewMode | null>(null);
@@ -1185,41 +1192,32 @@ export function ModuleBuilderView({
   };
 
   const handleDragStartFromPalette = (e: React.DragEvent, item: (typeof ALL_PALETTE_FIELDS)[number]) => {
-    e.dataTransfer.setData(
-      'application/json',
-      JSON.stringify({
-        source: 'PALETTE',
-        item,
-      })
-    );
-    e.dataTransfer.effectAllowed = 'copy';
+    dragItemRef.current = { source: 'PALETTE', item };
+    const payload = JSON.stringify({ source: 'PALETTE', item });
+    e.dataTransfer.setData('application/json', payload);
+    e.dataTransfer.setData('text/plain', payload);
+    e.dataTransfer.effectAllowed = 'copyMove';
   };
 
   const handleDragStartFromAvailable = (e: React.DragEvent, field: CustomField) => {
-    e.dataTransfer.setData(
-      'application/json',
-      JSON.stringify({
-        source: 'AVAILABLE_FIELD',
-        field,
-      })
-    );
-    e.dataTransfer.effectAllowed = 'copy';
+    dragItemRef.current = { source: 'AVAILABLE_FIELD', field };
+    const payload = JSON.stringify({ source: 'AVAILABLE_FIELD', field });
+    e.dataTransfer.setData('application/json', payload);
+    e.dataTransfer.setData('text/plain', payload);
+    e.dataTransfer.effectAllowed = 'copyMove';
   };
 
   const handleDragStartFromCanvasField = (e: React.DragEvent, fieldId: string) => {
-    e.dataTransfer.setData(
-      'application/json',
-      JSON.stringify({
-        source: 'CANVAS_REORDER',
-        fieldId,
-        sourceView: viewMode,
-      })
-    );
-    e.dataTransfer.effectAllowed = 'move';
+    dragItemRef.current = { source: 'CANVAS_REORDER', fieldId, sourceView: viewMode };
+    const payload = JSON.stringify({ source: 'CANVAS_REORDER', fieldId, sourceView: viewMode });
+    e.dataTransfer.setData('application/json', payload);
+    e.dataTransfer.setData('text/plain', payload);
+    e.dataTransfer.effectAllowed = 'copyMove';
     setDraggingFieldId(fieldId);
   };
 
   const handleDragEnd = () => {
+    dragItemRef.current = null;
     setDraggingFieldId(null);
     setDragOverFieldId(null);
     setDragOverSectionId(null);
@@ -1229,7 +1227,10 @@ export function ModuleBuilderView({
   const handleFieldCardDragOver = (e: React.DragEvent, fieldId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    e.dataTransfer.dropEffect = 'copy';
+    e.dataTransfer.dropEffect = 'move';
+
+    // Never target self when dragging
+    if (draggingFieldId === fieldId) return;
 
     const rect = e.currentTarget.getBoundingClientRect();
     const relY = e.clientY - rect.top;
@@ -1239,14 +1240,28 @@ export function ModuleBuilderView({
     setDropPlacement(isAfter ? 'after' : 'before');
   };
 
-  const moveFieldToIndex = (fieldId: string, targetIndex: number) => {
+  const reorderField = (sourceFieldId: string, targetFieldId: string, placement?: 'before' | 'after') => {
     const updateList = (prev: CustomField[]) => {
-      const fromIndex = prev.findIndex((f) => f.id === fieldId);
-      if (fromIndex === -1) return prev;
+      const fromIndex = prev.findIndex((f) => f.id === sourceFieldId);
+      const toIndex = prev.findIndex((f) => f.id === targetFieldId);
+      if (fromIndex === -1 || toIndex === -1 || fromIndex === toIndex) return prev;
+
       const copy = [...prev];
       const [moved] = copy.splice(fromIndex, 1);
-      const insertionIndex = fromIndex < targetIndex ? targetIndex - 1 : targetIndex;
-      const safeIndex = Math.max(0, Math.min(copy.length, insertionIndex));
+
+      const newTargetIndex = copy.findIndex((f) => f.id === targetFieldId);
+      if (newTargetIndex === -1) return prev;
+
+      let insertAt: number;
+      if (placement === 'before') {
+        insertAt = newTargetIndex;
+      } else if (placement === 'after') {
+        insertAt = newTargetIndex + 1;
+      } else {
+        insertAt = fromIndex < toIndex ? newTargetIndex + 1 : newTargetIndex;
+      }
+
+      const safeIndex = Math.max(0, Math.min(copy.length, insertAt));
       copy.splice(safeIndex, 0, moved);
       return copy.map((f, i) => ({ ...f, display_order: i + 1 }));
     };
@@ -1271,18 +1286,94 @@ export function ModuleBuilderView({
     e.preventDefault();
     e.stopPropagation();
 
-    const placement = forcedPlacement || dropPlacement || 'after';
+    const placement = forcedPlacement || dropPlacement;
 
+    let data = dragItemRef.current;
+    if (!data) {
+      try {
+        const raw = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
+        if (raw) data = JSON.parse(raw);
+      } catch (err) {
+        console.error('Reorder data parse error:', err);
+      }
+    }
+
+    dragItemRef.current = null;
     setDragOverFieldId(null);
     setDragOverSectionId(null);
     setDropPlacement(null);
     setDraggingFieldId(null);
 
-    try {
-      const dataStr = e.dataTransfer.getData('application/json');
-      if (!dataStr) return;
-      const data = JSON.parse(dataStr);
+    if (!data) return;
 
+    const activeList =
+      viewMode === 'create'
+        ? createFields
+        : viewMode === 'quick-create'
+        ? quickCreateFields
+        : viewMode === 'detail-view'
+        ? detailFields
+        : quickViewFields;
+
+    const cardIdx = activeList.findIndex((f) => f.id === targetFieldId);
+    if (cardIdx === -1) return;
+
+    const targetField = activeList[cardIdx];
+    const targetIdx = placement === 'after' ? cardIdx + 1 : cardIdx;
+
+    if (data.source === 'PALETTE' && data.item) {
+      handleAddPaletteFieldToActiveView(data.item, targetField.section, targetIdx);
+      return;
+    }
+
+    if (data.source === 'AVAILABLE_FIELD' && data.field) {
+      const fieldWithSec = targetField.section
+        ? { ...data.field, section: targetField.section }
+        : data.field;
+      handleAddAvailableFieldToActiveView(fieldWithSec, targetIdx);
+      return;
+    }
+
+    if (data.source === 'CANVAS_REORDER' && data.fieldId) {
+      if (data.fieldId === targetFieldId) return;
+      reorderField(data.fieldId, targetFieldId, placement || undefined);
+    }
+  };
+
+  const handleDropOnSection = (e: React.DragEvent, sectionId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const targetFieldId = dragOverFieldId;
+    const placement = dropPlacement || 'after';
+
+    let data = dragItemRef.current;
+    if (!data) {
+      try {
+        const raw = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
+        if (raw) data = JSON.parse(raw);
+      } catch (err) {}
+    }
+
+    if (targetFieldId) {
+      handleDropOnFieldCard(e, targetFieldId, placement);
+      return;
+    }
+
+    dragItemRef.current = null;
+    setDragOverSectionId(null);
+    setDragOverFieldId(null);
+    setDropPlacement(null);
+    setDraggingFieldId(null);
+
+    if (!data) return;
+
+    if (data.source === 'PALETTE' && data.item) {
+      handleAddPaletteFieldToActiveView(data.item, sectionId);
+    } else if (data.source === 'AVAILABLE_FIELD' && data.field) {
+      const fieldWithSec = { ...data.field, section: sectionId };
+      handleAddAvailableFieldToActiveView(fieldWithSec);
+    } else if (data.source === 'CANVAS_REORDER' && data.fieldId) {
       const activeList =
         viewMode === 'create'
           ? createFields
@@ -1291,76 +1382,12 @@ export function ModuleBuilderView({
           : viewMode === 'detail-view'
           ? detailFields
           : quickViewFields;
-
-      const cardIdx = activeList.findIndex((f) => f.id === targetFieldId);
-      if (cardIdx === -1) return;
-
-      const targetField = activeList[cardIdx];
-      const targetIdx = placement === 'after' ? cardIdx + 1 : cardIdx;
-
-      if (data.source === 'PALETTE' && data.item) {
-        handleAddPaletteFieldToActiveView(data.item, targetField.section, targetIdx);
-        return;
+      if (activeList.length > 0) {
+        const lastField = activeList[activeList.length - 1];
+        if (lastField.id !== data.fieldId) {
+          reorderField(data.fieldId, lastField.id, 'after');
+        }
       }
-
-      if (data.source === 'AVAILABLE_FIELD' && data.field) {
-        const fieldWithSec = targetField.section
-          ? { ...data.field, section: targetField.section }
-          : data.field;
-        handleAddAvailableFieldToActiveView(fieldWithSec, targetIdx);
-        return;
-      }
-
-      if (data.source === 'CANVAS_REORDER' && data.fieldId) {
-        if (data.fieldId === targetFieldId) return;
-        moveFieldToIndex(data.fieldId, targetIdx);
-      }
-    } catch (err) {
-      console.error('Reorder drop error:', err);
-    }
-  };
-
-  const handleDropOnSection = (e: React.DragEvent, sectionId: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    // If a field card or placeholder was being targeted when dropped, delegate to handleDropOnFieldCard!
-    const targetFieldId = dragOverFieldId;
-    const placement = dropPlacement || 'after';
-
-    setDragOverSectionId(null);
-    setDragOverFieldId(null);
-    setDropPlacement(null);
-    setDraggingFieldId(null);
-
-    if (targetFieldId) {
-      handleDropOnFieldCard(e, targetFieldId, placement);
-      return;
-    }
-
-    try {
-      const dataStr = e.dataTransfer.getData('application/json');
-      if (!dataStr) return;
-      const data = JSON.parse(dataStr);
-
-      if (data.source === 'PALETTE' && data.item) {
-        handleAddPaletteFieldToActiveView(data.item, sectionId);
-      } else if (data.source === 'AVAILABLE_FIELD' && data.field) {
-        const fieldWithSec = { ...data.field, section: sectionId };
-        handleAddAvailableFieldToActiveView(fieldWithSec);
-      } else if (data.source === 'CANVAS_REORDER' && data.fieldId) {
-        const activeList =
-          viewMode === 'create'
-            ? createFields
-            : viewMode === 'quick-create'
-            ? quickCreateFields
-            : viewMode === 'detail-view'
-            ? detailFields
-            : quickViewFields;
-        moveFieldToIndex(data.fieldId, activeList.length);
-      }
-    } catch (err) {
-      console.error('Drop error:', err);
     }
   };
 
@@ -2477,7 +2504,7 @@ export function ModuleBuilderView({
                         {createFields.map((field) => {
                           const isMandatory = field.is_required;
                           const span = field.colSpan || 1;
-                          const isDragTarget = dragOverFieldId === field.id;
+                          const isDragTarget = dragOverFieldId === field.id && draggingFieldId !== field.id;
                           const isBeingDragged = draggingFieldId === field.id;
                           const spanClass =
                             span === 3 ? 'md:col-span-12' : span === 2 ? 'md:col-span-6' : 'md:col-span-4';
@@ -2490,7 +2517,7 @@ export function ModuleBuilderView({
                                   onDragOver={(e) => {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    e.dataTransfer.dropEffect = 'copy';
+                                    e.dataTransfer.dropEffect = 'move';
                                     setDragOverFieldId(field.id);
                                     setDropPlacement('before');
                                   }}
@@ -2514,9 +2541,11 @@ export function ModuleBuilderView({
                                 className={`relative bg-card hover:bg-muted/40 border rounded-md px-2.5 py-1.5 sm:py-2 flex items-center justify-between transition-all group shadow-2xs ${spanClass} ${
                                   isBeingDragged ? 'opacity-30 scale-95' : ''
                                 } ${
-                                  isDragTarget ? 'ring-2 ring-primary border-primary bg-primary/5' : ''
-                                } ${
-                                  isMandatory
+                                  isDragTarget
+                                    ? dropPlacement === 'before'
+                                      ? 'ring-2 ring-primary border-primary bg-primary/10 border-t-4 !border-t-primary'
+                                      : 'ring-2 ring-primary border-primary bg-primary/10 border-b-4 !border-b-primary'
+                                    : isMandatory
                                     ? 'border-border border-l-[3px] border-l-red-500'
                                     : 'border-border'
                                 }`}
@@ -2653,7 +2682,7 @@ export function ModuleBuilderView({
                                   onDragOver={(e) => {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    e.dataTransfer.dropEffect = 'copy';
+                                    e.dataTransfer.dropEffect = 'move';
                                     setDragOverFieldId(field.id);
                                     setDropPlacement('after');
                                   }}
@@ -2677,7 +2706,7 @@ export function ModuleBuilderView({
                         onDragOver={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          e.dataTransfer.dropEffect = 'copy';
+                          e.dataTransfer.dropEffect = 'move';
                           setDragOverSectionId(sec.id);
                         }}
                         onDrop={(e) => {
@@ -2771,7 +2800,7 @@ export function ModuleBuilderView({
                   onDragOver={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    e.dataTransfer.dropEffect = 'copy';
+                    e.dataTransfer.dropEffect = 'move';
                   }}
                   onDrop={(e) => {
                     e.preventDefault();
@@ -2799,7 +2828,7 @@ export function ModuleBuilderView({
                     }`}
                   >
                     {quickCreateFields.map((field) => {
-                      const isDragTarget = dragOverFieldId === field.id;
+                      const isDragTarget = dragOverFieldId === field.id && draggingFieldId !== field.id;
                       const isBeingDragged = draggingFieldId === field.id;
 
                       return (
@@ -2809,7 +2838,7 @@ export function ModuleBuilderView({
                               onDragOver={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
-                                e.dataTransfer.dropEffect = 'copy';
+                                e.dataTransfer.dropEffect = 'move';
                                 setDragOverFieldId(field.id);
                                 setDropPlacement('before');
                               }}
@@ -2832,7 +2861,13 @@ export function ModuleBuilderView({
                             onDrop={(e) => handleDropOnFieldCard(e, field.id)}
                             className={`bg-card border border-border rounded-md px-2.5 py-1.5 flex items-center justify-between text-xs shadow-2xs transition-all ${
                               isBeingDragged ? 'opacity-30 scale-95' : ''
-                            } ${isDragTarget ? 'ring-2 ring-primary border-primary bg-primary/5' : ''}`}
+                            } ${
+                              isDragTarget
+                                ? dropPlacement === 'before'
+                                  ? 'ring-2 ring-primary border-primary bg-primary/10 border-t-4 !border-t-primary'
+                                  : 'ring-2 ring-primary border-primary bg-primary/10 border-b-4 !border-b-primary'
+                                : ''
+                            }`}
                           >
                             <div className="flex items-center gap-2 truncate">
                               <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 cursor-grab shrink-0" />
@@ -2862,7 +2897,7 @@ export function ModuleBuilderView({
                               onDragOver={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
-                                e.dataTransfer.dropEffect = 'copy';
+                                e.dataTransfer.dropEffect = 'move';
                                 setDragOverFieldId(field.id);
                                 setDropPlacement('after');
                               }}
@@ -2881,7 +2916,19 @@ export function ModuleBuilderView({
                     })}
                   </div>
 
-                  <div className="py-2 border border-dashed border-border rounded-md text-center text-[10px] text-muted-foreground/70">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'move';
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleDropOnSection(e, 'quick-create');
+                    }}
+                    className="py-2 border border-dashed border-border rounded-md text-center text-[10px] text-muted-foreground/70 hover:text-primary hover:border-primary/50 transition-colors cursor-pointer"
+                  >
                     Drop fields here to add to Quick Create drawer
                   </div>
                 </div>
@@ -2960,7 +3007,7 @@ export function ModuleBuilderView({
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
                         {detailFields.map((field) => {
                           const span = field.colSpan || 1;
-                          const isDragTarget = dragOverFieldId === field.id;
+                          const isDragTarget = dragOverFieldId === field.id && draggingFieldId !== field.id;
                           const isBeingDragged = draggingFieldId === field.id;
                           const spanClass =
                             span === 3 ? 'md:col-span-12' : span === 2 ? 'md:col-span-6' : 'md:col-span-4';
@@ -2973,7 +3020,7 @@ export function ModuleBuilderView({
                                   onDragOver={(e) => {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    e.dataTransfer.dropEffect = 'copy';
+                                    e.dataTransfer.dropEffect = 'move';
                                     setDragOverFieldId(field.id);
                                     setDropPlacement('before');
                                   }}
@@ -2996,7 +3043,13 @@ export function ModuleBuilderView({
                                 onDrop={(e) => handleDropOnFieldCard(e, field.id)}
                                 className={`bg-card border border-border rounded-lg p-2.5 space-y-1.5 shadow-2xs transition-all ${spanClass} ${
                                   isBeingDragged ? 'opacity-30 scale-95' : ''
-                                } ${isDragTarget ? 'ring-2 ring-primary border-primary bg-primary/5' : ''}`}
+                                } ${
+                                  isDragTarget
+                                    ? dropPlacement === 'before'
+                                      ? 'ring-2 ring-primary border-primary bg-primary/10 border-t-4 !border-t-primary'
+                                      : 'ring-2 ring-primary border-primary bg-primary/10 border-b-4 !border-b-primary'
+                                    : ''
+                                }`}
                               >
                                 <div className="flex items-center justify-between">
                                   <div className="flex items-center gap-1.5 min-w-0">
@@ -3062,7 +3115,7 @@ export function ModuleBuilderView({
                                   onDragOver={(e) => {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    e.dataTransfer.dropEffect = 'copy';
+                                    e.dataTransfer.dropEffect = 'move';
                                     setDragOverFieldId(field.id);
                                     setDropPlacement('after');
                                   }}
@@ -3085,7 +3138,7 @@ export function ModuleBuilderView({
                         onDragOver={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          e.dataTransfer.dropEffect = 'copy';
+                          e.dataTransfer.dropEffect = 'move';
                           setDragOverSectionId(sec.id);
                         }}
                         onDrop={(e) => {
@@ -3121,7 +3174,7 @@ export function ModuleBuilderView({
                   onDragOver={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    e.dataTransfer.dropEffect = 'copy';
+                    e.dataTransfer.dropEffect = 'move';
                   }}
                   onDrop={(e) => {
                     e.preventDefault();
@@ -3144,7 +3197,7 @@ export function ModuleBuilderView({
 
                   <div className="divide-y divide-border text-xs">
                     {quickViewFields.map((f) => {
-                      const isDragTarget = dragOverFieldId === f.id;
+                      const isDragTarget = dragOverFieldId === f.id && draggingFieldId !== f.id;
                       const isBeingDragged = draggingFieldId === f.id;
 
                       return (
@@ -3154,7 +3207,7 @@ export function ModuleBuilderView({
                               onDragOver={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
-                                e.dataTransfer.dropEffect = 'copy';
+                                e.dataTransfer.dropEffect = 'move';
                                 setDragOverFieldId(f.id);
                                 setDropPlacement('before');
                               }}
@@ -3177,7 +3230,13 @@ export function ModuleBuilderView({
                             onDrop={(e) => handleDropOnFieldCard(e, f.id)}
                             className={`py-1.5 flex items-center justify-between group transition-all ${
                               isBeingDragged ? 'opacity-30' : ''
-                            } ${isDragTarget ? 'bg-primary/5 rounded px-1' : ''}`}
+                            } ${
+                              isDragTarget
+                                ? dropPlacement === 'before'
+                                  ? 'bg-primary/10 border-t-2 border-t-primary rounded px-1'
+                                  : 'bg-primary/10 border-b-2 border-b-primary rounded px-1'
+                                : ''
+                            }`}
                           >
                             <div className="flex items-center gap-1.5 truncate">
                               <GripVertical className="h-3 w-3 text-muted-foreground/40 cursor-grab" />
@@ -3200,7 +3259,7 @@ export function ModuleBuilderView({
                               onDragOver={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
-                                e.dataTransfer.dropEffect = 'copy';
+                                e.dataTransfer.dropEffect = 'move';
                                 setDragOverFieldId(f.id);
                                 setDropPlacement('after');
                               }}
@@ -3223,7 +3282,7 @@ export function ModuleBuilderView({
                     onDragOver={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
-                      e.dataTransfer.dropEffect = 'copy';
+                      e.dataTransfer.dropEffect = 'move';
                     }}
                     onDrop={(e) => {
                       e.preventDefault();
@@ -3336,14 +3395,18 @@ export function ModuleBuilderView({
                         <div
                           onDragOver={(e) => {
                             e.preventDefault();
-                            e.dataTransfer.dropEffect = 'copy';
+                            e.dataTransfer.dropEffect = 'move';
                           }}
                           onDrop={(e) => {
                             e.preventDefault();
                             try {
-                              const dataStr = e.dataTransfer.getData('application/json');
-                              if (!dataStr) return;
-                              const data = JSON.parse(dataStr);
+                              let data = dragItemRef.current;
+                              if (!data) {
+                                const dataStr = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
+                                if (dataStr) data = JSON.parse(dataStr);
+                              }
+                              dragItemRef.current = null;
+                              if (!data) return;
                               if (data.source === 'AVAILABLE_FIELD' && data.field) {
                                 handleAddFieldToCanvasRow(row.id, data.field);
                               } else if (data.source === 'PALETTE' && data.item) {
