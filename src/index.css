@@ -5,7 +5,7 @@
   * {
     border-color: var(--border);
   }
-  html {
+  html, body, main, [class*="overflow-y-auto"] {
     scrollbar-gutter: stable;
   }
   body {

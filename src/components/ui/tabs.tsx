@@ -82,9 +82,9 @@ export const TabsList = React.forwardRef<React.ElementRef<typeof TabsPrimitive.L
           ref={ref}
           data-variant={variant}
           className={cn(
-            "inline-flex items-center",
+            "inline-flex items-center select-none shrink-0",
             variant === "segmented"
-              ? cn("h-9 gap-0.5 rounded-[10px] bg-muted p-1", SQUIRCLE)
+              ? "h-9 gap-1 rounded-lg bg-muted p-1 border border-border/50"
               : "h-10 w-full gap-5 border-b border-border",
             className,
           )}
@@ -104,21 +104,20 @@ export const TabsTrigger = React.forwardRef<
     <TabsPrimitive.Trigger
       ref={ref}
       className={cn(
-        "inline-flex cursor-pointer items-center justify-center gap-1.5 text-[13px] font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-150",
-        "hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex cursor-pointer items-center justify-center gap-1.5 text-[13px] font-semibold whitespace-nowrap select-none transition-colors duration-150 shrink-0",
+        "disabled:pointer-events-none disabled:opacity-50",
         "[&_svg]:size-3.5 [&_svg]:shrink-0",
         look === "segmented"
           ? cn(
-              "h-full rounded-[7px] px-2.5 text-foreground/70 transition-all",
-              "hover:text-primary hover:bg-primary/5",
-              "data-[state=active]:bg-gradient-to-r data-[state=active]:from-primary/18 data-[state=active]:via-primary/8 data-[state=active]:to-transparent data-[state=active]:text-primary data-[state=active]:font-semibold data-[state=active]:shadow-2xs",
-              "dark:data-[state=active]:bg-foreground/12 dark:data-[state=active]:text-primary",
-              SQUIRCLE,
+              "h-full rounded-md px-3 text-muted-foreground transition-colors",
+              "hover:text-foreground hover:bg-background/50",
+              "data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-xs",
+              "dark:data-[state=active]:bg-card dark:data-[state=active]:text-primary",
             )
           : cn(
-              "relative -mb-px h-full border-b-2 border-transparent px-2 text-muted-foreground transition-all",
-              "hover:text-primary hover:bg-gradient-to-t hover:from-primary/10 hover:to-transparent",
-              "data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:font-semibold data-[state=active]:bg-gradient-to-t data-[state=active]:from-primary/15 data-[state=active]:to-transparent",
+              "relative -mb-px h-full border-b-2 border-transparent px-2.5 text-muted-foreground transition-colors",
+              "hover:text-foreground hover:border-border",
+              "data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:bg-primary/5",
             ),
         FOCUS,
         className,

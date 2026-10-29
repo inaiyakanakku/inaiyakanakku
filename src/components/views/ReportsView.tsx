@@ -652,33 +652,35 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
 
       {/* Main Tabs Navigation */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v)}>
-        <TabsList variant="segmented" className="w-full sm:w-auto">
-          <TabsTrigger value="financial" className="gap-1.5 text-xs">
-            <BarChart3 className="h-3.5 w-3.5" />
-            <span>Financial Reconciliation</span>
-          </TabsTrigger>
-          <TabsTrigger value="gst" className="gap-1.5 text-xs">
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            <span>GSTR-1 &amp; HSN Returns</span>
-          </TabsTrigger>
-          <TabsTrigger value="exceptions" className="gap-1.5 text-xs">
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>GST Exceptions</span>
-            {exceptions.length > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[10px]">
-                {exceptions.length}
-              </span>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="data" className="gap-1.5 text-xs">
-            <UploadCloud className="h-3.5 w-3.5" />
-            <span>Data Import / Export</span>
-          </TabsTrigger>
-          <TabsTrigger value="operations" className="gap-1.5 text-xs">
-            <Database className="h-3.5 w-3.5" />
-            <span>Operations &amp; Backups</span>
-          </TabsTrigger>
-        </TabsList>
+        <div className="overflow-x-auto max-w-full pb-1">
+          <TabsList variant="segmented" className="w-auto shrink-0 select-none">
+            <TabsTrigger value="financial" className="gap-1.5 text-xs font-semibold shrink-0">
+              <BarChart3 className="h-3.5 w-3.5" />
+              <span>Financial Reconciliation</span>
+            </TabsTrigger>
+            <TabsTrigger value="gst" className="gap-1.5 text-xs font-semibold shrink-0">
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <span>GSTR-1 &amp; HSN Returns</span>
+            </TabsTrigger>
+            <TabsTrigger value="exceptions" className="gap-1.5 text-xs font-semibold shrink-0">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>GST Exceptions</span>
+              {exceptions.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[10px] font-bold">
+                  {exceptions.length}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="data" className="gap-1.5 text-xs font-semibold shrink-0">
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span>Data Import / Export</span>
+            </TabsTrigger>
+            <TabsTrigger value="operations" className="gap-1.5 text-xs font-semibold shrink-0">
+              <Database className="h-3.5 w-3.5" />
+              <span>Operations &amp; Backups</span>
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
         {/* ==================================================== */}
         {/* TAB 1: RECONCILED FINANCIAL DASHBOARD & SALES REGISTER */}
