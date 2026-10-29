@@ -135,7 +135,49 @@ export function QuotationsView({
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
 
   // Full-page Create Mode (NO POPUPS)
-  const [isCreating, setIsCreating] = useState(initialCreate);
+  const isHashCreate = typeof window !== 'undefined' && (
+    window.location.hash === '#/quotations/new' ||
+    window.location.hash === '#/quotations/create' ||
+    window.location.hash.startsWith('#/quotations/new?')
+  );
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
+
+  const openCreateQuotation = () => {
+    setIsCreating(true);
+    if (typeof window !== 'undefined' && window.location.hash !== '#/quotations/new') {
+      window.history.pushState({ tab: 'quotations', isCreate: true }, '', '#/quotations/new');
+    }
+  };
+
+  const closeCreateQuotation = () => {
+    setIsCreating(false);
+    if (typeof window !== 'undefined' && window.location.hash.includes('/quotations/new')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'quotations' }, '', '#/quotations');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash === '#/quotations/new' || hash === '#/quotations/create' || hash.startsWith('#/quotations/new?')) {
+        setIsCreating(true);
+      } else if (hash === '#/quotations' || hash === '#/quotation') {
+        setIsCreating(false);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    syncFromLocation();
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, []);
   const [selectedQuotation, setSelectedQuotation] = useState<Quotation | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [conversionSuccess, setConversionSuccess] = useState<{ quotationNumber: string; invoiceNumber: string } | null>(null);
@@ -530,7 +572,7 @@ export function QuotationsView({
         throw new Error(data.error?.message || 'Failed to save quotation');
       }
 
-      setIsCreating(false);
+      closeCreateQuotation();
       const quoteNum = data.data?.quotation_number || '';
       const msg = quoteNum ? `Quotation ${quoteNum} saved successfully!` : 'Quotation saved successfully!';
       setSuccessMessage(msg);
@@ -631,8 +673,8 @@ export function QuotationsView({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsCreating(false)}
-              className="h-9 w-9 p-0 rounded-lg"
+              onClick={closeCreateQuotation}
+              className="h-9 w-9 p-0 rounded-lg cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
@@ -670,8 +712,8 @@ export function QuotationsView({
             </Button>
             <Button
               variant="outline"
-              onClick={() => setIsCreating(false)}
-              className="h-9 text-xs"
+              onClick={closeCreateQuotation}
+              className="h-9 text-xs cursor-pointer"
             >
               Cancel
             </Button>
@@ -1127,7 +1169,7 @@ export function QuotationsView({
 
           <Button
             size="sm"
-            onClick={() => setIsCreating(true)}
+            onClick={openCreateQuotation}
             className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" /> New Quotation
@@ -1319,7 +1361,7 @@ export function QuotationsView({
                         </p>
                         <Button
                           size="sm"
-                          onClick={() => setIsCreating(true)}
+                          onClick={openCreateQuotation}
                           className="btn-save h-7 text-xs mt-2 cursor-pointer"
                         >
                           <Plus className="h-3.5 w-3.5 mr-1" /> New Quotation
@@ -1347,7 +1389,7 @@ export function QuotationsView({
             columns={quotationsKanbanColumns}
             addTaskLabel="New Quotation"
             label="Quotations Pipeline"
-            onAddTask={() => setIsCreating(true)}
+            onAddTask={openCreateQuotation}
             onTaskClick={(task) => {
               const quo = quotations.find((q) => q.id === task.id);
               if (quo) setSelectedQuotation(quo);

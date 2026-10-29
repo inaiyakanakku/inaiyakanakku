@@ -91,7 +91,49 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
   const [statusFilter, setStatusFilter] = useState('ALL');
 
   // Full-Page Creator State (NO POPUPS)
-  const [isCreating, setIsCreating] = useState(initialCreate);
+  const isHashCreate = typeof window !== 'undefined' && (
+    window.location.hash === '#/expenses/new' ||
+    window.location.hash === '#/expenses/create' ||
+    window.location.hash.startsWith('#/expenses/new?')
+  );
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
+
+  const openCreateExpense = () => {
+    setIsCreating(true);
+    if (typeof window !== 'undefined' && window.location.hash !== '#/expenses/new') {
+      window.history.pushState({ tab: 'expenses', isCreate: true }, '', '#/expenses/new');
+    }
+  };
+
+  const closeCreateExpense = () => {
+    setIsCreating(false);
+    if (typeof window !== 'undefined' && window.location.hash.includes('/expenses/new')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'expenses' }, '', '#/expenses');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash === '#/expenses/new' || hash === '#/expenses/create' || hash.startsWith('#/expenses/new?')) {
+        setIsCreating(true);
+      } else if (hash === '#/expenses' || hash === '#/expense') {
+        setIsCreating(false);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    syncFromLocation();
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, []);
   const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
 
   // New Category inline toggle
@@ -349,7 +391,7 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
 
       if (res.ok) {
         const json = await res.json().catch(() => ({}));
-        setIsCreating(false);
+        closeCreateExpense();
         setAmount('');
         setTaxAmount('0.00');
         setVendorName('');
@@ -407,8 +449,8 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsCreating(false)}
-              className="h-9 w-9 p-0 rounded-lg"
+              onClick={closeCreateExpense}
+              className="h-9 w-9 p-0 rounded-lg cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
@@ -443,8 +485,8 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsCreating(false)}
-              className="text-xs"
+              onClick={closeCreateExpense}
+              className="text-xs cursor-pointer"
             >
               Cancel
             </Button>
@@ -692,7 +734,7 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
 
           <Button
             size="sm"
-            onClick={() => setIsCreating(true)}
+            onClick={openCreateExpense}
             className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" /> Record Expense
@@ -928,7 +970,7 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
             columns={expensesKanbanColumns}
             addTaskLabel="Record Expense"
             label="Expenses Board"
-            onAddTask={() => setIsCreating(true)}
+            onAddTask={openCreateExpense}
             onTaskClick={(task) => {
               const exp = expenses.find((e) => e.id === task.id);
               if (exp) setSelectedExpense(exp);

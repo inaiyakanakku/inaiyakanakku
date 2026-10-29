@@ -58,6 +58,7 @@ interface OrdersViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  initialOrderId?: string;
 }
 
 const ORDER_COLUMNS: ColumnDefinition[] = [
@@ -72,16 +73,92 @@ const ORDER_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
-export function OrdersView({ token, companyId, roles = [], permissions = [], initialCreate = false }: OrdersViewProps) {
+export function OrdersView({ token, companyId, roles = [], permissions = [], initialCreate = false, initialOrderId }: OrdersViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   
-  // Full-page Create Mode (NO POPUPS)
-  const [isCreating, setIsCreating] = useState(initialCreate);
+  // Full-page Create Mode & Detail (registered in browser history)
+  const isHashCreate = typeof window !== 'undefined' && (
+    window.location.hash === '#/orders/new' ||
+    window.location.hash === '#/orders/create' ||
+    window.location.hash.startsWith('#/orders/new?')
+  );
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+
+  const openCreateOrder = () => {
+    setIsCreating(true);
+    setSelectedOrder(null);
+    if (typeof window !== 'undefined' && window.location.hash !== '#/orders/new') {
+      window.history.pushState({ tab: 'orders', isCreate: true }, '', '#/orders/new');
+    }
+  };
+
+  const closeCreateOrder = () => {
+    setIsCreating(false);
+    if (typeof window !== 'undefined' && window.location.hash.includes('/orders/new')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'orders' }, '', '#/orders');
+      }
+    }
+  };
+
+  const openOrderDetail = (ord: Order) => {
+    setSelectedOrder(ord);
+    setIsCreating(false);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/orders/${ord.id}`) {
+      window.history.pushState({ tab: 'orders', orderId: ord.id }, '', `#/orders/${ord.id}`);
+    }
+  };
+
+  const closeOrderDetail = () => {
+    setSelectedOrder(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/orders/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'orders' }, '', '#/orders');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash === '#/orders/new' || hash === '#/orders/create' || hash.startsWith('#/orders/new?')) {
+        setIsCreating(true);
+        setSelectedOrder(null);
+      } else if (hash.startsWith('#/orders/') && !hash.includes('/new') && !hash.includes('/create')) {
+        const id = hash.replace(/^#\/orders\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          setOrders((currentOrders) => {
+            const found = currentOrders.find((o) => o.id === id);
+            if (found) {
+              setSelectedOrder(found);
+            }
+            return currentOrders;
+          });
+        }
+      } else if (hash === '#/orders' || hash === '#/order') {
+        setIsCreating(false);
+        setSelectedOrder(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    syncFromLocation();
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, []);
   const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -135,7 +212,13 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
       });
       if (res.ok) {
         const json = await res.json();
-        setOrders(json.data || []);
+        const ords = json.data || [];
+        setOrders(ords);
+        const targetId = initialOrderId || (typeof window !== 'undefined' && window.location.hash.startsWith('#/orders/') && !window.location.hash.includes('/new') ? window.location.hash.replace(/^#\/orders\//, '').split('?')[0].trim() : null);
+        if (targetId) {
+          const found = ords.find((o: any) => o.id === targetId);
+          if (found) setSelectedOrder(found);
+        }
       }
     } catch (err) {
       console.error('Failed to load orders:', err);
@@ -325,7 +408,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
         throw new Error(json.error?.message || 'Failed to create sales order');
       }
 
-      setIsCreating(false);
+      closeCreateOrder();
       setNewCustomerName('');
       setNewDueDate('');
       setNewSubtotal('');
@@ -400,8 +483,8 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold"
+                onClick={closeCreateOrder}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back to Orders</span>
@@ -440,9 +523,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setIsCreating(false)}
+                onClick={closeCreateOrder}
                 disabled={submitting}
-                className="h-8 text-xs font-semibold"
+                className="h-8 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </Button>
@@ -585,9 +668,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsCreating(false)}
+                onClick={closeCreateOrder}
                 disabled={submitting}
-                className="text-xs font-semibold"
+                className="text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </Button>
@@ -644,7 +727,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
 
           <Button
             size="sm"
-            onClick={() => setIsCreating(true)}
+            onClick={openCreateOrder}
             className="btn-save gap-1.5 text-xs font-semibold shadow-xs cursor-pointer"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -894,9 +977,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end">
                           <RowActionMenu
-                            onView={() => setSelectedOrder(ord)}
+                            onView={() => openOrderDetail(ord)}
                             viewLabel="View Order"
-                            onEdit={() => setSelectedOrder(ord)}
+                            onEdit={() => openOrderDetail(ord)}
                             editLabel="Edit / Update Status"
                             onDelete={() => handleDeleteOrder(ord)}
                             deleteLabel="Delete Order"
@@ -915,11 +998,11 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                         <ShoppingBag className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                         <p className="text-xs font-semibold text-foreground">No orders found</p>
                         <p className="text-[11px] text-muted-foreground">
-                          Book a new customer order to get started.
+                           Book a new customer order to get started.
                         </p>
                         <Button
                           size="sm"
-                          onClick={() => setIsCreating(true)}
+                          onClick={openCreateOrder}
                           className="btn-save h-7 text-xs mt-2"
                         >
                           <Plus className="h-3.5 w-3.5 mr-1" /> New Order
@@ -947,10 +1030,10 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             columns={ordersKanbanColumns}
             addTaskLabel="New Order"
             label="Orders Pipeline"
-            onAddTask={() => setIsCreating(true)}
+            onAddTask={openCreateOrder}
             onTaskClick={(task) => {
               const ord = orders.find((o) => o.id === task.id);
-              if (ord) setSelectedOrder(ord);
+              if (ord) openOrderDetail(ord);
             }}
           />
         </div>
@@ -986,7 +1069,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
 
               <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/80">
                 <span>{new Date(ord.order_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</span>
-                <Button size="sm" variant="outline" onClick={() => setSelectedOrder(ord)} className="h-7 text-xs">
+                <Button size="sm" variant="outline" onClick={() => openOrderDetail(ord)} className="h-7 text-xs">
                   Details <ChevronRight className="h-3 w-3 ml-1" />
                 </Button>
               </div>
@@ -1011,7 +1094,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedOrder(null)}
+                onClick={closeOrderDetail}
                 className="p-1 hover:bg-muted rounded text-muted-foreground"
               >
                 <X className="h-5 w-5" />
@@ -1034,7 +1117,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t">
-              <Button size="sm" onClick={() => setSelectedOrder(null)} className="h-8 text-xs bg-primary text-primary-foreground font-semibold">
+              <Button size="sm" onClick={closeOrderDetail} className="h-8 text-xs bg-primary text-primary-foreground font-semibold">
                 Close
               </Button>
             </div>

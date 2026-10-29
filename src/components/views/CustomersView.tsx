@@ -105,8 +105,67 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Full-page Create/Edit Mode (NO POPUPS)
-  const [isCreating, setIsCreating] = useState(initialCreate);
+  const isHashCreate = typeof window !== 'undefined' && (
+    window.location.hash === '#/customers/new' ||
+    window.location.hash === '#/customers/create' ||
+    window.location.hash.startsWith('#/customers/new?')
+  );
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+
+  const openCreateCustomer = (editId?: string) => {
+    setIsCreating(true);
+    if (editId) {
+      setEditingCustomerId(editId);
+      if (typeof window !== 'undefined') {
+        window.history.pushState({ tab: 'customers', editId }, '', `#/customers/edit/${editId}`);
+      }
+    } else {
+      setEditingCustomerId(null);
+      if (typeof window !== 'undefined' && window.location.hash !== '#/customers/new') {
+        window.history.pushState({ tab: 'customers', isCreate: true }, '', '#/customers/new');
+      }
+    }
+  };
+
+  const closeCreateCustomer = () => {
+    setIsCreating(false);
+    setEditingCustomerId(null);
+    if (typeof window !== 'undefined' && (window.location.hash.includes('/customers/new') || window.location.hash.includes('/customers/edit'))) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'customers' }, '', '#/customers');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash === '#/customers/new' || hash === '#/customers/create' || hash.startsWith('#/customers/new?')) {
+        setIsCreating(true);
+        setEditingCustomerId(null);
+      } else if (hash.startsWith('#/customers/edit/')) {
+        const id = hash.replace(/^#\/customers\/edit\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(true);
+          setEditingCustomerId(id);
+        }
+      } else if (hash === '#/customers' || hash === '#/customer') {
+        setIsCreating(false);
+        setEditingCustomerId(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    syncFromLocation();
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, []);
   const [saving, setSaving] = useState(false);
   const [sameAsBilling, setSameAsBilling] = useState(true);
 
@@ -413,7 +472,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
       pincode: cust.shipping_pincode || '',
     });
     setSameAsBilling(false);
-    setIsCreating(true);
+    openCreateCustomer(cust.id);
   };
 
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
@@ -567,8 +626,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || (editingCustomerId ? 'Failed to update customer' : 'Failed to create customer'));
 
-      setIsCreating(false);
-      setEditingCustomerId(null);
+      closeCreateCustomer();
       setForm({
         customerCode: '',
         displayName: '',
@@ -632,10 +690,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  setIsCreating(false);
-                  setEditingCustomerId(null);
-                }}
+                onClick={closeCreateCustomer}
                 className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -677,10 +732,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setIsCreating(false);
-                  setEditingCustomerId(null);
-                }}
+                onClick={closeCreateCustomer}
                 disabled={saving}
                 className="h-8 px-3 text-xs font-semibold cursor-pointer"
               >
@@ -929,7 +981,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsCreating(false)}
+                onClick={closeCreateCustomer}
                 disabled={saving}
                 className="text-xs font-semibold"
               >
@@ -977,7 +1029,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
         <div className="flex items-center gap-2">
           <Button
             size="sm"
-            onClick={() => setIsCreating(true)}
+            onClick={() => openCreateCustomer()}
             className="btn-save gap-1.5 text-xs font-semibold shadow-xs cursor-pointer"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -1279,7 +1331,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
                         </p>
                         <Button
                           size="sm"
-                          onClick={() => setIsCreating(true)}
+                          onClick={() => openCreateCustomer()}
                           className="btn-save h-7 text-xs mt-2"
                         >
                           <Plus className="h-3.5 w-3.5 mr-1" /> Add Customer
@@ -1308,7 +1360,7 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
             onChange={handleCustomerKanbanChange}
             addTaskLabel="New Customer"
             label="Customer Segments"
-            onAddTask={() => setIsCreating(true)}
+            onAddTask={() => openCreateCustomer()}
             onTaskClick={(task) => {
               const cust = customers.find((c) => c.id === task.id);
               if (cust) {

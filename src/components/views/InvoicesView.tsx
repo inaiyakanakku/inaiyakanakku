@@ -90,6 +90,7 @@ interface InvoicesViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  initialInvoiceId?: string;
   isGstRegistered?: boolean;
   onOpenTemplateBuilder?: () => void;
 }
@@ -134,6 +135,7 @@ export function InvoicesView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  initialInvoiceId,
   isGstRegistered,
   onOpenTemplateBuilder,
 }: InvoicesViewProps) {
@@ -143,9 +145,110 @@ export function InvoicesView({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ISSUED' | 'PAID' | 'PARTIALLY_PAID' | 'OVERDUE' | 'CANCELLED'>('ALL');
   
-  // Full-page Create Mode (NO POPUPS)
-  const [isCreating, setIsCreating] = useState(initialCreate);
+  // Full-page Create Mode & Detail (registered in browser history)
+  const isHashCreate = typeof window !== 'undefined' && (
+    window.location.hash === '#/invoices/new' ||
+    window.location.hash === '#/invoices/create' ||
+    window.location.hash.startsWith('#/invoices/new?')
+  );
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+
+  const openCreateInvoice = () => {
+    setIsCreating(true);
+    setSelectedInvoice(null);
+    if (typeof window !== 'undefined' && !window.location.hash.includes('/invoices/new')) {
+      window.history.pushState({ tab: 'invoices', isCreate: true }, '', '#/invoices/new');
+    }
+  };
+
+  const closeCreateInvoice = () => {
+    setIsCreating(false);
+    if (typeof window !== 'undefined' && window.location.hash.includes('/invoices/new')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
+      }
+    }
+  };
+
+  const openInvoiceDetail = (inv: Invoice) => {
+    setSelectedInvoice(inv);
+    setIsCreating(false);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/invoices/${inv.id}`) {
+      window.history.pushState({ tab: 'invoices', invoiceId: inv.id }, '', `#/invoices/${inv.id}`);
+    }
+  };
+
+  const closeInvoiceDetail = () => {
+    setSelectedInvoice(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/invoices/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
+      }
+    }
+  };
+
+  // Browser History back/forward and initial deep-link sync
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash === '#/invoices/new' || hash === '#/invoices/create' || hash.startsWith('#/invoices/new?')) {
+        setIsCreating(true);
+        setSelectedInvoice(null);
+      } else if (hash.startsWith('#/invoices/') && !hash.includes('/new') && !hash.includes('/create')) {
+        const id = hash.replace(/^#\/invoices\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          setInvoices((currentInvoices) => {
+            const found = currentInvoices.find((i) => i.id === id);
+            if (found) {
+              setSelectedInvoice(found);
+            } else if (token) {
+              fetch(`/api/v1/invoices/${id}`, {
+                headers: { Authorization: `Bearer ${token}` },
+              })
+                .then((r) => r.json())
+                .then((d) => {
+                  if (d.data) setSelectedInvoice(d.data);
+                })
+                .catch(() => {});
+            }
+            return currentInvoices;
+          });
+        }
+      } else if (hash === '#/invoices' || hash === '#/invoice') {
+        setIsCreating(false);
+        setSelectedInvoice(null);
+      }
+    };
+
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+
+    if (initialInvoiceId && token) {
+      fetch(`/api/v1/invoices/${initialInvoiceId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.data) setSelectedInvoice(d.data);
+        })
+        .catch(() => {});
+    } else {
+      syncFromLocation();
+    }
+
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, [token, initialInvoiceId]);
 
   // Cancellation state
   const [invoiceToCancel, setInvoiceToCancel] = useState<Invoice | null>(null);
@@ -1064,9 +1167,12 @@ export function InvoicesView({
         companyName={companyName}
         baseCurrency={baseCurrency}
         isGstRegistered={isGstRegistered}
-        onBack={() => setIsCreating(false)}
+        onBack={closeCreateInvoice}
         onCreated={(inv) => {
           setIsCreating(false);
+          if (typeof window !== 'undefined' && window.location.hash.includes('/invoices/new')) {
+            window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
+          }
           const num = inv?.invoice_number || '';
           const msg = num ? `Invoice ${num} created successfully!` : 'Invoice created successfully!';
           setNoteSuccess(msg);
@@ -1086,7 +1192,7 @@ export function InvoicesView({
         companyId={companyId}
         invoice={selectedInvoice as any}
         activeCompany={{ displayName: companyName, baseCurrency }}
-        onBack={() => setSelectedInvoice(null)}
+        onBack={closeInvoiceDetail}
         onRefreshInvoice={loadInvoices}
         onRecordPayment={(inv) => {
           handleMarkAsPaid(inv as any);
@@ -1100,13 +1206,13 @@ export function InvoicesView({
             amount: Number(inv.grand_total),
             notes: '',
           });
-          setSelectedInvoice(null);
+          closeInvoiceDetail();
         }}
         onCancelInvoice={(inv) => {
           setInvoiceToCancel(inv as any);
           setCancellationReason('');
           setCancelError(null);
-          setSelectedInvoice(null);
+          closeInvoiceDetail();
         }}
       />
     );
@@ -1372,7 +1478,7 @@ export function InvoicesView({
           <td key={colKey} className="py-3 px-4 font-mono font-semibold text-xs text-foreground whitespace-nowrap">
             <button
               type="button"
-              onClick={() => setSelectedInvoice(inv)}
+              onClick={() => openInvoiceDetail(inv)}
               className="hover:text-blue-600 hover:underline font-bold text-left cursor-pointer"
             >
               {inv.invoice_number}
@@ -1399,7 +1505,7 @@ export function InvoicesView({
             <div>
               <div
                 className="font-semibold text-foreground cursor-pointer hover:underline"
-                onClick={() => setSelectedInvoice(inv)}
+                onClick={() => openInvoiceDetail(inv)}
               >
                 {inv.customer_name}
               </div>
@@ -1555,7 +1661,7 @@ export function InvoicesView({
 
           <Button
             size="sm"
-            onClick={() => setIsCreating(true)}
+            onClick={openCreateInvoice}
             className="btn-save gap-1.5 text-xs font-semibold shadow-xs cursor-pointer"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -2127,7 +2233,7 @@ export function InvoicesView({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setSelectedInvoice(inv);
+                                      openInvoiceDetail(inv);
                                       setOpenRowActionId(null);
                                     }}
                                     className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer font-medium text-foreground"
@@ -2139,7 +2245,7 @@ export function InvoicesView({
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setSelectedInvoice(inv);
+                                      openInvoiceDetail(inv);
                                       setOpenRowActionId(null);
                                     }}
                                     className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
@@ -2219,7 +2325,7 @@ export function InvoicesView({
                           )}
                           <Button
                             size="sm"
-                            onClick={() => setIsCreating(true)}
+                            onClick={openCreateInvoice}
                             className="btn-save h-7 text-xs font-semibold"
                           >
                             <Plus className="h-3.5 w-3.5 mr-1" /> New Invoice
@@ -2249,10 +2355,10 @@ export function InvoicesView({
             onChange={handleKanbanChange}
             addTaskLabel="New Invoice"
             label="Invoices Pipeline"
-            onAddTask={() => setIsCreating(true)}
+            onAddTask={openCreateInvoice}
             onTaskClick={(task) => {
               const inv = invoices.find((i) => i.id === task.id);
-              if (inv) setSelectedInvoice(inv);
+              if (inv) openInvoiceDetail(inv);
             }}
           />
         </div>
@@ -2319,7 +2425,7 @@ export function InvoicesView({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setSelectedInvoice(inv)}
+                    onClick={() => openInvoiceDetail(inv)}
                     className="h-7 text-xs cursor-pointer"
                   >
                     Details <ChevronRight className="h-3 w-3 ml-1" />
@@ -2516,7 +2622,7 @@ export function InvoicesView({
           companyId={companyId}
           onEdit={(inv) => {
             setPreviewInvoice(null);
-            setSelectedInvoice(inv);
+            openInvoiceDetail(inv);
           }}
           onOpenSettings={() => setIsDocumentSettingsOpen(true)}
         />

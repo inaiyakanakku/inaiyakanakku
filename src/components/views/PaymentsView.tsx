@@ -115,7 +115,49 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
   const [reconciliation, setReconciliation] = useState<any>(null);
 
   // Full-page Create Mode (NO POPUPS)
-  const [isCreating, setIsCreating] = useState(initialCreate);
+  const isHashCreate = typeof window !== 'undefined' && (
+    window.location.hash === '#/payments/new' ||
+    window.location.hash === '#/payments/create' ||
+    window.location.hash.startsWith('#/payments/new?')
+  );
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
+
+  const openCreatePayment = () => {
+    setIsCreating(true);
+    if (typeof window !== 'undefined' && window.location.hash !== '#/payments/new') {
+      window.history.pushState({ tab: 'payments', isCreate: true }, '', '#/payments/new');
+    }
+  };
+
+  const closeCreatePayment = () => {
+    setIsCreating(false);
+    if (typeof window !== 'undefined' && window.location.hash.includes('/payments/new')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'payments' }, '', '#/payments');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash === '#/payments/new' || hash === '#/payments/create' || hash.startsWith('#/payments/new?')) {
+        setIsCreating(true);
+      } else if (hash === '#/payments' || hash === '#/payment') {
+        setIsCreating(false);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    syncFromLocation();
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, []);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
   const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
 
@@ -420,7 +462,7 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
 
       if (res.ok) {
         const json = await res.json().catch(() => ({}));
-        setIsCreating(false);
+        closeCreatePayment();
         setNewCustomerName('');
         setNewAmount('');
         setNewReference('');
@@ -531,8 +573,8 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsCreating(false)}
-              className="h-9 w-9 p-0 rounded-lg"
+              onClick={closeCreatePayment}
+              className="h-9 w-9 p-0 rounded-lg cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
@@ -567,8 +609,8 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsCreating(false)}
-              className="text-xs"
+              onClick={closeCreatePayment}
+              className="text-xs cursor-pointer"
             >
               Cancel
             </Button>
@@ -845,7 +887,7 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
 
           <Button
             size="sm"
-            onClick={() => setIsCreating(true)}
+            onClick={openCreatePayment}
             className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" /> Record Payment
@@ -1114,7 +1156,7 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
             columns={paymentsKanbanColumns}
             addTaskLabel="Record Payment"
             label="Payments Board"
-            onAddTask={() => setIsCreating(true)}
+            onAddTask={openCreatePayment}
             onTaskClick={(task) => {
               fetchPaymentDetails(task.id);
             }}

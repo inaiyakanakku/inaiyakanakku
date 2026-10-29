@@ -162,8 +162,67 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
   };
 
   // Full-page Create Mode (NO POPUPS)
-  const [isCreating, setIsCreating] = useState(initialCreate);
+  const isHashCreate = typeof window !== 'undefined' && (
+    window.location.hash === '#/products/new' ||
+    window.location.hash === '#/products/create' ||
+    window.location.hash.startsWith('#/products/new?')
+  );
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+
+  const openCreateProduct = (editId?: string) => {
+    setIsCreating(true);
+    if (editId) {
+      setEditingProductId(editId);
+      if (typeof window !== 'undefined') {
+        window.history.pushState({ tab: 'products', editId }, '', `#/products/edit/${editId}`);
+      }
+    } else {
+      setEditingProductId(null);
+      if (typeof window !== 'undefined' && window.location.hash !== '#/products/new') {
+        window.history.pushState({ tab: 'products', isCreate: true }, '', '#/products/new');
+      }
+    }
+  };
+
+  const closeCreateProduct = () => {
+    setIsCreating(false);
+    setEditingProductId(null);
+    if (typeof window !== 'undefined' && (window.location.hash.includes('/products/new') || window.location.hash.includes('/products/edit'))) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'products' }, '', '#/products');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash === '#/products/new' || hash === '#/products/create' || hash.startsWith('#/products/new?')) {
+        setIsCreating(true);
+        setEditingProductId(null);
+      } else if (hash.startsWith('#/products/edit/')) {
+        const id = hash.replace(/^#\/products\/edit\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(true);
+          setEditingProductId(id);
+        }
+      } else if (hash === '#/products' || hash === '#/product') {
+        setIsCreating(false);
+        setEditingProductId(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    syncFromLocation();
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, []);
   const [savingItem, setSavingItem] = useState(false);
 
   // Drawer & Kanban State (Layro Pro)
@@ -422,8 +481,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
         notifySuccess(msg);
       }
 
-      setIsCreating(false);
-      setEditingProductId(null);
+      closeCreateProduct();
       setItemName('');
       setItemSellingPrice('');
       setItemBarcode('');
@@ -443,7 +501,6 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
   };
 
   const handleEditProduct = (p: Product) => {
-    setEditingProductId(p.id);
     setItemName(p.name);
     setItemSellingPrice(String(p.unit_rate || p.per_kg_rate || ''));
     setItemTaxRate(String(p.tax_rate || '5'));
@@ -457,7 +514,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
     setItemBarcodeImageUrl(p.barcode_image_url || '');
     setItemCategoryId(p.category_id || '');
     setItemDescription('');
-    setIsCreating(true);
+    openCreateProduct(p.id);
   };
 
   const handleToggleProductStatus = async (
@@ -777,8 +834,8 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold"
+                onClick={closeCreateProduct}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back to Products</span>
@@ -817,9 +874,9 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setIsCreating(false)}
+                onClick={closeCreateProduct}
                 disabled={savingItem}
-                className="h-8 text-xs font-semibold"
+                className="h-8 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </Button>
@@ -1095,9 +1152,9 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsCreating(false)}
+                onClick={closeCreateProduct}
                 disabled={savingItem}
-                className="text-xs font-semibold"
+                className="text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </Button>
@@ -1140,7 +1197,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
         <div className="flex items-center gap-2">
           <Button
             size="sm"
-            onClick={() => setIsCreating(true)}
+            onClick={() => openCreateProduct()}
             className="btn-save gap-1.5 text-xs font-semibold shadow-xs cursor-pointer"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -1442,7 +1499,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                         </p>
                         <Button
                           size="sm"
-                          onClick={() => setIsCreating(true)}
+                          onClick={() => openCreateProduct()}
                           className="btn-save h-7 text-xs mt-2"
                         >
                           <Plus className="h-3.5 w-3.5 mr-1" /> Add Item
@@ -1510,7 +1567,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
                   setItemCategoryId(columnId);
                 }
               }
-              setIsCreating(true);
+              openCreateProduct();
             }}
             onTaskClick={(task) => {
               const prod = products.find((p) => p.id === task.id);

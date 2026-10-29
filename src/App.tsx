@@ -322,13 +322,27 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'template-builder': { tab: 'template-builder' },
   templates: { tab: 'template-builder' },
   settings: { tab: 'settings', subTab: 'profile' },
+  'settings/company-details': { tab: 'settings', subTab: 'company_details' },
+  'settings/company_details': { tab: 'settings', subTab: 'company_details' },
+  'company-details': { tab: 'settings', subTab: 'company_details' },
+  'company_details': { tab: 'settings', subTab: 'company_details' },
+  'settings/user-profile': { tab: 'settings', subTab: 'user_profile' },
+  'settings/user_profile': { tab: 'settings', subTab: 'user_profile' },
+  'user-profile': { tab: 'settings', subTab: 'user_profile' },
+  'user_profile': { tab: 'settings', subTab: 'user_profile' },
   'settings/profile': { tab: 'settings', subTab: 'profile' },
   'settings/logo': { tab: 'settings', subTab: 'logo' },
   logo: { tab: 'settings', subTab: 'logo' },
   'company-logo': { tab: 'settings', subTab: 'logo' },
   'settings/gst': { tab: 'settings', subTab: 'gst' },
   'settings/sequences': { tab: 'settings', subTab: 'sequences' },
+  'settings/preferences': { tab: 'settings', subTab: 'preferences' },
+  preferences: { tab: 'settings', subTab: 'preferences' },
+  'settings/signatures': { tab: 'settings', subTab: 'signatures' },
+  signatures: { tab: 'settings', subTab: 'signatures' },
   'settings/appearance': { tab: 'settings', subTab: 'appearance' },
+  'settings/themes': { tab: 'settings', subTab: 'appearance' },
+  appearance: { tab: 'settings', subTab: 'appearance' },
   'settings/layouts': { tab: 'settings', subTab: 'layouts' },
   layouts: { tab: 'settings', subTab: 'layouts' },
   'page-layouts': { tab: 'settings', subTab: 'layouts' },
@@ -338,9 +352,32 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'settings/template-builder': { tab: 'settings', subTab: 'template-builder' },
   'settings/templates': { tab: 'settings', subTab: 'templates' },
   'settings/users': { tab: 'settings', subTab: 'users' },
+  'settings/all-users': { tab: 'settings', subTab: 'all_users' },
+  'settings/all_users': { tab: 'settings', subTab: 'all_users' },
   'settings/rbac': { tab: 'settings', subTab: 'rbac' },
   'settings/audit': { tab: 'settings', subTab: 'audit' },
   'settings/health': { tab: 'settings', subTab: 'health' },
+  'settings/thermal-print': { tab: 'settings', subTab: 'thermal_print' },
+  'settings/thermal_print': { tab: 'settings', subTab: 'thermal_print' },
+  'settings/barcode': { tab: 'settings', subTab: 'barcode' },
+  'settings/notes-terms': { tab: 'settings', subTab: 'notes_terms' },
+  'settings/notes_terms': { tab: 'settings', subTab: 'notes_terms' },
+  'settings/auto-reminders': { tab: 'settings', subTab: 'auto_reminders' },
+  'settings/auto_reminders': { tab: 'settings', subTab: 'auto_reminders' },
+  'settings/banks': { tab: 'settings', subTab: 'banks' },
+  'settings/wallet': { tab: 'settings', subTab: 'wallet' },
+  'settings/billing': { tab: 'settings', subTab: 'billing' },
+  'settings/ai': { tab: 'settings', subTab: 'ai' },
+  'settings/payment-gateway': { tab: 'settings', subTab: 'payment_gateway' },
+  'settings/payment_gateway': { tab: 'settings', subTab: 'payment_gateway' },
+  'settings/tally': { tab: 'settings', subTab: 'tally' },
+  'settings/api-webhooks': { tab: 'settings', subTab: 'api_webhooks' },
+  'settings/api_webhooks': { tab: 'settings', subTab: 'api_webhooks' },
+  'settings/integrations': { tab: 'settings', subTab: 'integrations' },
+  'settings/advanced': { tab: 'settings', subTab: 'advanced' },
+  'settings/social-links': { tab: 'settings', subTab: 'social_links' },
+  'settings/social_links': { tab: 'settings', subTab: 'social_links' },
+  'settings/referral': { tab: 'settings', subTab: 'referral' },
   users: { tab: 'settings', subTab: 'users' },
   'users-roles': { tab: 'settings', subTab: 'users' },
   rbac: { tab: 'settings', subTab: 'rbac' },
@@ -348,6 +385,20 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   audit: { tab: 'settings', subTab: 'audit' },
   health: { tab: 'settings', subTab: 'health' },
   tasks: { tab: 'tasks' },
+  'invoices/new': { tab: 'invoices' },
+  'invoices/create': { tab: 'invoices' },
+  'customers/new': { tab: 'customers' },
+  'customers/create': { tab: 'customers' },
+  'products/new': { tab: 'products' },
+  'products/create': { tab: 'products' },
+  'orders/new': { tab: 'orders' },
+  'orders/create': { tab: 'orders' },
+  'quotations/new': { tab: 'quotations' },
+  'quotations/create': { tab: 'quotations' },
+  'payments/new': { tab: 'payments' },
+  'payments/create': { tab: 'payments' },
+  'expenses/new': { tab: 'expenses' },
+  'expenses/create': { tab: 'expenses' },
 };
 
 export const TAB_TO_ROUTE: Record<AppTab, string> = {
@@ -384,14 +435,52 @@ export function buildPermalink(tab: AppTab, subTab?: SettingsSubTab): string {
   return TAB_TO_ROUTE[tab] || `#!/${tab}`;
 }
 
-export function parseRouteFromLocation(): { tab: AppTab; subTab: SettingsSubTab } {
+export interface ParsedRoute {
+  tab: AppTab;
+  subTab: SettingsSubTab;
+  isCreate?: boolean;
+  detailId?: string;
+}
+
+export function parseRouteFromLocation(): ParsedRoute {
   if (typeof window === 'undefined') {
     return { tab: 'overview', subTab: 'profile' };
   }
 
-  // 1. Try URL hash (e.g. "#/customers", "#/settings/appearance", "#/templates")
+  // 1. Try URL hash (e.g. "#/customers", "#/settings/appearance", "#/settings/preferences", "#/invoices/new")
   const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
   const normalizedHash = rawHash.replace(/^\//, '').toLowerCase();
+
+  // Dynamic Settings subtab matching: e.g. #/settings/<subtab>
+  if (normalizedHash.startsWith('settings/')) {
+    const subRaw = normalizedHash.replace(/^settings\//, '').trim();
+    if (ROUTE_TO_TAB[normalizedHash]) {
+      const match = ROUTE_TO_TAB[normalizedHash];
+      return { tab: 'settings', subTab: match.subTab || 'profile' };
+    }
+    const cleanSub = subRaw.replace(/-/g, '_') as SettingsSubTab;
+    return { tab: 'settings', subTab: cleanSub || 'profile' };
+  }
+
+  // Dynamic /new or /create routes: e.g. #/invoices/new, #/customers/new
+  if (normalizedHash.endsWith('/new') || normalizedHash.endsWith('/create')) {
+    const base = normalizedHash.split('/')[0];
+    if (ROUTE_TO_TAB[base]) {
+      return { tab: ROUTE_TO_TAB[base].tab, subTab: 'profile', isCreate: true };
+    }
+  }
+
+  // Dynamic detail item ID route: e.g. #/invoices/<id>, #/orders/<id>
+  const slashIndex = normalizedHash.indexOf('/');
+  if (slashIndex > 0) {
+    const base = normalizedHash.slice(0, slashIndex);
+    const sub = normalizedHash.slice(slashIndex + 1);
+    if (ROUTE_TO_TAB[base] && base !== 'settings' && sub !== 'new' && sub !== 'create') {
+      const id = rawHash.replace(new RegExp(`^${base}/`, 'i'), '').trim();
+      return { tab: ROUTE_TO_TAB[base].tab, subTab: 'profile', detailId: id };
+    }
+  }
+
   if (normalizedHash && ROUTE_TO_TAB[normalizedHash]) {
     const match = ROUTE_TO_TAB[normalizedHash];
     return { tab: match.tab, subTab: match.subTab || 'profile' };
@@ -463,7 +552,10 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  const [initialCreateTab, setInitialCreateTab] = useState<string | null>(null);
+  const [initialCreateTab, setInitialCreateTab] = useState<string | null>(() => {
+    const route = parseRouteFromLocation();
+    return route.isCreate ? route.tab : null;
+  });
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [inAppNotifications, setInAppNotifications] = useState<any[]>([]);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
@@ -767,6 +859,7 @@ export default function App() {
       if (subTab) {
         setSettingsSubTab(subTab);
       }
+      setInitialCreateTab(null);
       const permalink = buildPermalink(tab, targetSub);
       try {
         localStorage.setItem('billing_active_tab', tab);
@@ -785,6 +878,23 @@ export default function App() {
     [settingsSubTab]
   );
 
+  const navigateToCreate = useCallback(
+    (tab: AppTab) => {
+      setCurrentTab(tab);
+      setInitialCreateTab(tab);
+      const permalink = `#/${tab}/new`;
+      try {
+        localStorage.setItem('billing_active_tab', tab);
+      } catch {
+        // ignore
+      }
+      if (typeof window !== 'undefined' && window.location.hash !== permalink) {
+        window.history.pushState({ tab, isCreate: true }, '', permalink);
+      }
+    },
+    []
+  );
+
   const handleSettingsSubTabChange = useCallback(
     (sub: SettingsSubTab) => {
       navigateToTab('settings', sub);
@@ -798,8 +908,10 @@ export default function App() {
 
     if (token) {
       const initial = parseRouteFromLocation();
-      const expectedPermalink = buildPermalink(initial.tab, initial.tab === 'settings' ? initial.subTab : undefined);
-      if (window.location.hash !== expectedPermalink) {
+      const currentHash = window.location.hash;
+      // Only normalize if hash is completely empty or bare root
+      if (!currentHash || currentHash === '#' || currentHash === '#/' || currentHash === '#!/') {
+        const expectedPermalink = buildPermalink(initial.tab, initial.tab === 'settings' ? initial.subTab : undefined);
         window.history.replaceState({ tab: initial.tab, subTab: initial.subTab }, '', expectedPermalink);
       }
     }
@@ -812,6 +924,11 @@ export default function App() {
       setCurrentTab(route.tab);
       if (route.subTab) {
         setSettingsSubTab(route.subTab);
+      }
+      if (route.isCreate) {
+        setInitialCreateTab(route.tab);
+      } else {
+        setInitialCreateTab(null);
       }
       try {
         localStorage.setItem('billing_active_tab', route.tab);
@@ -1981,7 +2098,7 @@ export default function App() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('invoices'); setInitialCreateTab('invoices'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('invoices'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Receipt className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
@@ -1989,7 +2106,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('quotations'); setInitialCreateTab('quotations'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('quotations'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
@@ -1997,7 +2114,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('customers'); setInitialCreateTab('customers'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('customers'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <UserPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -2005,7 +2122,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('products'); setInitialCreateTab('products'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('products'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Package className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
@@ -2013,7 +2130,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('payments'); setInitialCreateTab('payments'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('payments'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <CreditCard className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
@@ -2021,7 +2138,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('expenses'); setInitialCreateTab('expenses'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('expenses'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Receipt className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
@@ -2029,7 +2146,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('inventory'); setInitialCreateTab('inventory'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('inventory'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Boxes className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
@@ -2037,7 +2154,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('orders'); setInitialCreateTab('orders'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('orders'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <ShoppingBag className="h-3.5 w-3.5 text-pink-600 dark:text-pink-400" />
@@ -2045,7 +2162,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('accounts'); setInitialCreateTab('accounts'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('accounts'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
                     >
                       <Building2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
@@ -2053,7 +2170,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('workflows'); setInitialCreateTab('workflows'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('workflows'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-amber-50 dark:hover:bg-primary/10 hover:text-amber-600 transition-colors text-left"
                     >
                       <Workflow className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
@@ -2061,7 +2178,7 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => { navigateToTab('communications'); setInitialCreateTab('communications'); setCreateMenuOpen(false); }}
+                      onClick={() => { navigateToCreate('communications'); setCreateMenuOpen(false); }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-sky-50 dark:hover:bg-primary/10 hover:text-sky-600 transition-colors text-left"
                     >
                       <Send className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
@@ -2861,7 +2978,7 @@ export default function App() {
                 companyId={activeCompany.id}
                 roles={roles}
                 permissions={permissions}
-                initialCreate={initialCreateTab === 'products'}
+                initialCreate={initialCreateTab === 'products' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'products')}
                 isGstRegistered={gstProfile?.registration_type !== 'UNREGISTERED'}
               />
             )}
@@ -2872,7 +2989,7 @@ export default function App() {
                 companyId={activeCompany.id}
                 roles={roles}
                 permissions={permissions}
-                initialCreate={initialCreateTab === 'customers'}
+                initialCreate={initialCreateTab === 'customers' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'customers')}
               />
             )}
 
@@ -2885,7 +3002,8 @@ export default function App() {
                 baseCurrency={activeCompany.baseCurrency || '₹'}
                 roles={roles}
                 permissions={permissions}
-                initialCreate={initialCreateTab === 'invoices'}
+                initialCreate={initialCreateTab === 'invoices' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'invoices')}
+                initialInvoiceId={parseRouteFromLocation().tab === 'invoices' ? parseRouteFromLocation().detailId : undefined}
                 isGstRegistered={gstProfile?.registration_type !== 'UNREGISTERED'}
                 onOpenTemplateBuilder={() => navigateToTab('template-builder')}
               />
@@ -2900,7 +3018,7 @@ export default function App() {
                 baseCurrency={activeCompany.baseCurrency || '₹'}
                 roles={roles}
                 permissions={permissions}
-                initialCreate={initialCreateTab === 'quotations'}
+                initialCreate={initialCreateTab === 'quotations' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'quotations')}
                 onNavigateToInvoice={() => navigateToTab('invoices')}
               />
             )}
@@ -2912,7 +3030,7 @@ export default function App() {
                 companyId={activeCompany.id}
                 roles={roles}
                 permissions={permissions}
-                initialCreate={initialCreateTab === 'payments'}
+                initialCreate={initialCreateTab === 'payments' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'payments')}
               />
             )}
 
@@ -2923,7 +3041,7 @@ export default function App() {
                 companyId={activeCompany.id}
                 roles={roles}
                 permissions={permissions}
-                initialCreate={initialCreateTab === 'expenses'}
+                initialCreate={initialCreateTab === 'expenses' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'expenses')}
               />
             )}
 
@@ -2932,7 +3050,7 @@ export default function App() {
               <InventoryView
                 token={token}
                 companyId={activeCompany.id}
-                initialCreate={initialCreateTab === 'inventory'}
+                initialCreate={initialCreateTab === 'inventory' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'inventory')}
               />
             )}
 
@@ -2942,7 +3060,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 permissions={permissions}
-                initialCreate={initialCreateTab === 'accounts'}
+                initialCreate={initialCreateTab === 'accounts' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'accounts')}
               />
             )}
 
@@ -2953,7 +3071,8 @@ export default function App() {
                 companyId={activeCompany.id}
                 roles={roles}
                 permissions={permissions}
-                initialCreate={initialCreateTab === 'orders'}
+                initialCreate={initialCreateTab === 'orders' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'orders')}
+                initialOrderId={parseRouteFromLocation().tab === 'orders' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 

@@ -126,6 +126,61 @@ describe('Routing, Browser History & Permalinks', () => {
       expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'appearance' });
     });
 
+    it('parses creation and detail permalinks for browser history & reload restoration', () => {
+      globalThis.window.location.hash = '#/invoices/new';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'invoices', subTab: 'profile', isCreate: true });
+
+      globalThis.window.location.hash = '#/customers/new';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'customers', subTab: 'profile', isCreate: true });
+
+      globalThis.window.location.hash = '#/products/new';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'products', subTab: 'profile', isCreate: true });
+
+      globalThis.window.location.hash = '#/orders/new';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'orders', subTab: 'profile', isCreate: true });
+
+      globalThis.window.location.hash = '#/quotations/new';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'quotations', subTab: 'profile', isCreate: true });
+
+      globalThis.window.location.hash = '#/payments/new';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'payments', subTab: 'profile', isCreate: true });
+
+      globalThis.window.location.hash = '#/expenses/new';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'expenses', subTab: 'profile', isCreate: true });
+
+      globalThis.window.location.hash = '#/invoices/inv-test-123';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'invoices', subTab: 'profile', detailId: 'inv-test-123' });
+
+      globalThis.window.location.hash = '#/orders/ord-test-456';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'orders', subTab: 'profile', detailId: 'ord-test-456' });
+    });
+
+    it('parses all extended settings subtabs correctly upon reload', () => {
+      globalThis.window.location.hash = '#/settings/signatures';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'signatures' });
+
+      globalThis.window.location.hash = '#/settings/preferences';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'preferences' });
+
+      globalThis.window.location.hash = '#/settings/company_details';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'company_details' });
+
+      globalThis.window.location.hash = '#/settings/company-details';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'company_details' });
+
+      globalThis.window.location.hash = '#/settings/user_profile';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'user_profile' });
+
+      globalThis.window.location.hash = '#/settings/thermal_print';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'thermal_print' });
+
+      globalThis.window.location.hash = '#/settings/barcode';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'barcode' });
+
+      globalThis.window.location.hash = '#/settings/all_users';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'all_users' });
+    });
+
     it('falls back to default overview when both URL and localStorage are empty', () => {
       globalThis.window.location.hash = '';
       globalThis.localStorage.clear();
