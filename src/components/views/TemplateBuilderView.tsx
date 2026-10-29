@@ -1221,7 +1221,7 @@ export function TemplateBuilderView({
           STEP 1 MODAL: CREATE NEW TEMPLATE (Name + Target Module Selection)
       ========================================================================= */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleContinueToGallery}
             className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
@@ -1328,7 +1328,7 @@ export function TemplateBuilderView({
 
       {/* MODAL: INSERT HTML */}
       {insertHtmlModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="bg-card border border-border rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
@@ -1396,7 +1396,7 @@ export function TemplateBuilderView({
 
       {/* MODAL: PDF PREVIEW */}
       {pdfPreviewModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="bg-card border border-border rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between p-4 border-b border-border bg-muted/40">
               <div className="flex items-center gap-2">

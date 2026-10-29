@@ -2087,7 +2087,7 @@ export function CreateInvoiceView({
       {/* Slide-over Drawer 1: Add Customer (Reference Image 4) */}
       {customerDrawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-150">
-          <div className="fixed inset-0 bg-background/80 backdrop-blur-2xs" onClick={() => setCustomerDrawerOpen(false)} />
+          <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-2xs" onClick={() => setCustomerDrawerOpen(false)} />
           <div className="relative w-full max-w-md bg-card h-full shadow-2xl z-10 flex flex-col overflow-hidden border-l border-border animate-in slide-in-from-right duration-200">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2272,7 +2272,7 @@ export function CreateInvoiceView({
       {/* Slide-over Drawer 2: Add Product / Item (Reference Image 5) */}
       {productDrawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-150">
-          <div className="fixed inset-0 bg-background/80 backdrop-blur-2xs" onClick={() => setProductDrawerOpen(false)} />
+          <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-2xs" onClick={() => setProductDrawerOpen(false)} />
           <div className="relative w-full max-w-md bg-card h-full shadow-2xl z-10 flex flex-col overflow-hidden border-l border-border animate-in slide-in-from-right duration-200">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2428,7 +2428,7 @@ export function CreateInvoiceView({
 
       {/* Right Panel Product Update Drawer */}
       {productEditDrawerOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex justify-end animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex justify-end animate-in fade-in duration-150">
           <div className="bg-card w-full max-w-md h-full shadow-2xl flex flex-col border-l border-border animate-in slide-in-from-right duration-200">
             {/* Drawer Header */}
             <div className="p-4 border-b border-border flex items-center justify-between bg-muted/40/60 dark:bg-muted/30">

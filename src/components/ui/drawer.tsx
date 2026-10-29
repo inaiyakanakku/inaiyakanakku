@@ -115,7 +115,7 @@ export const DrawerContent = React.forwardRef<React.ElementRef<typeof DialogPrim
         {!inline && <DialogPrimitive.Overlay
           style={{ zIndex: LAYER.dialog }}
           onMouseDown={(e) => e.preventDefault()}
-          className="fixed inset-0 bg-black/30 dark:bg-black/60 motion-safe:data-[state=open]:animate-fade-in motion-safe:data-[state=closed]:animate-fade-out"
+          className="fixed inset-0 freeze-screen-backdrop bg-black/30 dark:bg-black/60 motion-safe:data-[state=open]:animate-fade-in motion-safe:data-[state=closed]:animate-fade-out"
         />}
         <DialogPrimitive.Content
           ref={ref}

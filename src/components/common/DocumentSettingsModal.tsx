@@ -1558,7 +1558,7 @@ export function DocumentSettingsModal({
   return (
     <div className="fixed inset-0 z-50 flex justify-end animate-in fade-in duration-200">
       {/* Backdrop */}
-      <div className="fixed inset-0 bg-background/80 backdrop-blur-xs" onClick={onClose} />
+      <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs" onClick={onClose} />
 
       {/* Slide-over Drawer (Matching User Screenshot) */}
       <div className="relative w-full max-w-4xl bg-card border-l border-border shadow-2xl flex flex-col h-full z-10 animate-in slide-in-from-right duration-300 overflow-hidden">

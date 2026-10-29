@@ -1037,7 +1037,7 @@ export function WorkflowsView({ token, companyId, initialCreate = false }: Workf
 
       {/* Execution History Drawer */}
       {selectedWorkflow && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 bg-black/50 backdrop-blur-xs flex justify-end">
           <div className="bg-card w-full max-w-xl h-full shadow-2xl border-l border-border flex flex-col p-6 overflow-y-auto animate-in slide-in-from-right duration-200 space-y-6">
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>

@@ -536,7 +536,7 @@ export function InvoicePreviewModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-150">
       {/* Backdrop */}
-      <div className="fixed inset-0 bg-background/80 backdrop-blur-xs" onClick={onClose} />
+      <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs" onClick={onClose} />
 
       {/* Main Modal Card */}
       <div className="relative w-full max-w-5xl bg-card border border-border rounded-2xl shadow-2xl flex flex-col h-[94vh] max-h-[900px] z-10 overflow-hidden animate-in zoom-in-95 duration-200">

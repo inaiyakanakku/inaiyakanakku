@@ -1511,7 +1511,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false }: 
 
       {/* DISPATCH DETAILS DRAWER / MODAL */}
       {selectedDispatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm animate-fadeIn">
           <div className="bg-card border border-border rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-foreground">
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div className="flex items-center gap-2">

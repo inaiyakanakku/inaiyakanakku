@@ -1892,7 +1892,7 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
 
       {/* New Category Modal (Small Utility Modal for adding a category tag) */}
       {showCategoryModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="bg-card border border-border rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 animate-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="font-bold text-foreground">Create Product Category</h3>

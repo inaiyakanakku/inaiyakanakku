@@ -40,6 +40,9 @@ import {
   Sparkles,
   Camera,
   Tag,
+  Layers,
+  Eye,
+  Blend,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -50,7 +53,7 @@ import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
-import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
+import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
 
 export interface SettingsViewProps {
   permissions?: string[];
@@ -108,6 +111,14 @@ export interface SettingsViewProps {
   setSaveButtonCustom?: (hex: string) => void;
   cancelButtonTheme?: string;
   setCancelButtonTheme?: (theme: string) => void;
+  freezeScreenPreset?: string;
+  setFreezeScreenPreset?: (preset: string) => void;
+  freezeScreenCustom?: string;
+  setFreezeScreenCustom?: (hex: string) => void;
+  freezeScreenOpacity?: number;
+  setFreezeScreenOpacity?: (opacity: number) => void;
+  freezeScreenBlur?: string;
+  setFreezeScreenBlur?: (blur: string) => void;
   sidebarStyle?: any;
   setSidebarStyle?: (style: any) => void;
   sidebarActiveStyle?: any;
@@ -184,6 +195,14 @@ export function SettingsView({
   setSaveButtonCustom,
   cancelButtonTheme = 'outline_neutral',
   setCancelButtonTheme,
+  freezeScreenPreset = 'obsidian',
+  setFreezeScreenPreset,
+  freezeScreenCustom = '#000000',
+  setFreezeScreenCustom,
+  freezeScreenOpacity = 0.45,
+  setFreezeScreenOpacity,
+  freezeScreenBlur = 'medium',
+  setFreezeScreenBlur,
   sidebarStyle = 'lyte-canvas',
   setSidebarStyle,
   sidebarActiveStyle = 'left-curve-gradient',
@@ -233,6 +252,7 @@ export function SettingsView({
   const [showKeywordModal, setShowKeywordModal] = useState(false);
   const [draftKeywords, setDraftKeywords] = useState<Record<string, string>>({});
   const [keywordModalSearch, setKeywordModalSearch] = useState('');
+  const [showTestFreezeModal, setShowTestFreezeModal] = useState(false);
 
   // Invite modal state
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -535,6 +555,10 @@ export function SettingsView({
     saveButtonTheme,
     saveButtonCustom,
     cancelButtonTheme,
+    freezeScreenPreset,
+    freezeScreenCustom,
+    freezeScreenOpacity,
+    freezeScreenBlur,
     sidebarStyle,
     sidebarActiveStyle,
     sidebarHoverStyle,
@@ -550,6 +574,10 @@ export function SettingsView({
     saveButtonTheme,
     saveButtonCustom,
     cancelButtonTheme,
+    freezeScreenPreset,
+    freezeScreenCustom,
+    freezeScreenOpacity,
+    freezeScreenBlur,
     sidebarStyle,
     sidebarActiveStyle,
     sidebarHoverStyle,
@@ -1002,6 +1030,10 @@ export function SettingsView({
                     if (setRadiusPreset) setRadiusPreset('lg');
                     if (setFontPreset) setFontPreset('inter');
                     if (setSidebarStyle) setSidebarStyle('tint');
+                    if (setFreezeScreenPreset) setFreezeScreenPreset('obsidian');
+                    if (setFreezeScreenCustom) setFreezeScreenCustom('#000000');
+                    if (setFreezeScreenOpacity) setFreezeScreenOpacity(0.45);
+                    if (setFreezeScreenBlur) setFreezeScreenBlur('medium');
                     showToast('Theme reset to default (Light mode with Cyber Indigo).');
                   }}
                   className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer h-8"
@@ -2869,6 +2901,298 @@ export function SettingsView({
                   </div>
                 </div>
               </div>
+              {/* Freeze Screen & Modal Overlay Studio */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <Layers className="h-4 w-4 text-primary" /> Freeze Screen &amp; Modal Overlay Studio
+                    </h4>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Customize the screen freeze backdrop tint, transparency, and blur displayed behind all modals, dialogs, drawers, and popups.
+                    </p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowTestFreezeModal(true)}
+                    className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/10 cursor-pointer"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>Test Live Freeze Screen</span>
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-1">
+                  {/* Left Column: Controls (7 cols) */}
+                  <div className="lg:col-span-7 space-y-5">
+                    {/* 1. Backdrop Tint Color */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-foreground block">Overlay Backdrop Tint Color</label>
+                        <span className="text-[11px] font-mono text-muted-foreground capitalize">
+                          {freezeScreenPreset === 'custom' ? freezeScreenCustom : freezeScreenPreset}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {FREEZE_COLOR_PRESETS.map((preset) => {
+                          const isSelected = freezeScreenPreset === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => setFreezeScreenPreset && setFreezeScreenPreset(preset.id)}
+                              className={`p-3 rounded-xl border text-left flex flex-col justify-between gap-2 transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-2xs'
+                                  : 'border-border/70 hover:border-border hover:bg-muted/30'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between w-full">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className="w-4 h-4 rounded-full border border-black/20 shrink-0 shadow-2xs"
+                                    style={{
+                                      backgroundColor: preset.hex.startsWith('var(') ? 'var(--primary)' : preset.hex,
+                                    }}
+                                  />
+                                  <span className="text-xs font-medium text-foreground">{preset.name}</span>
+                                </div>
+                                {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                              </div>
+                              <p className="text-[10px] text-muted-foreground line-clamp-1">{preset.desc}</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Custom Hex Color Picker if Custom selected */}
+                      {freezeScreenPreset === 'custom' && (
+                        <div className="pt-2 p-3 bg-muted/30 border border-border/60 rounded-xl flex items-center justify-between gap-3 animate-in fade-in duration-150">
+                          <div>
+                            <span className="text-xs font-semibold text-foreground block">Custom Backdrop Hex</span>
+                            <span className="text-[11px] text-muted-foreground">Select any brand or corporate shade</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              value={freezeScreenCustom}
+                              onChange={(e) => setFreezeScreenCustom && setFreezeScreenCustom(e.target.value)}
+                              className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
+                            />
+                            <input
+                              type="text"
+                              value={freezeScreenCustom}
+                              onChange={(e) => setFreezeScreenCustom && setFreezeScreenCustom(e.target.value)}
+                              placeholder="#000000"
+                              className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Transparency & Opacity Slider */}
+                    <div className="space-y-2.5 pt-2 border-t border-border/50">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <label className="text-xs font-semibold text-foreground block">
+                            Backdrop Opacity &amp; Transparency
+                          </label>
+                          <span className="text-[11px] text-muted-foreground">
+                            Controls how see-through the underlying application remains while frozen
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold font-mono px-2 py-0.5 rounded bg-primary/10 text-primary shrink-0">
+                          {Math.round(freezeScreenOpacity * 100)}% Opacity ({Math.round((1 - freezeScreenOpacity) * 100)}% Transparent)
+                        </span>
+                      </div>
+
+                      <div className="space-y-2 pt-1">
+                        <input
+                          type="range"
+                          min="0.10"
+                          max="0.95"
+                          step="0.05"
+                          value={freezeScreenOpacity}
+                          onChange={(e) => setFreezeScreenOpacity && setFreezeScreenOpacity(parseFloat(e.target.value))}
+                          className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
+                        />
+                        <div className="flex justify-between text-[10px] text-muted-foreground font-mono px-0.5">
+                          <span>10% (High Transparency)</span>
+                          <span>50% (Balanced)</span>
+                          <span>95% (High Opacity)</span>
+                        </div>
+                      </div>
+
+                      {/* Quick Presets Pills */}
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {[
+                          { label: '20% Subtle', val: 0.20 },
+                          { label: '40% Balanced (Default)', val: 0.40 },
+                          { label: '65% Focused', val: 0.65 },
+                          { label: '85% Deep Freeze', val: 0.85 },
+                        ].map((preset) => (
+                          <button
+                            key={preset.val}
+                            type="button"
+                            onClick={() => setFreezeScreenOpacity && setFreezeScreenOpacity(preset.val)}
+                            className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-all cursor-pointer ${
+                              Math.abs(freezeScreenOpacity - preset.val) < 0.02
+                                ? 'bg-primary text-primary-foreground border-primary'
+                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 3. Backdrop Blur Intensity */}
+                    <div className="space-y-2.5 pt-2 border-t border-border/50">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-foreground block">
+                          Frosted Glass Blur Intensity
+                        </label>
+                        <span className="text-[11px] font-mono text-muted-foreground">
+                          {FREEZE_BLUR_PRESETS.find((b) => b.id === freezeScreenBlur)?.value || '4px'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {FREEZE_BLUR_PRESETS.map((blurItem) => {
+                          const isSelected = freezeScreenBlur === blurItem.id;
+                          return (
+                            <button
+                              key={blurItem.id}
+                              type="button"
+                              onClick={() => setFreezeScreenBlur && setFreezeScreenBlur(blurItem.id)}
+                              className={`p-2.5 rounded-lg border text-center transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-primary ring-1 ring-primary bg-primary/5 text-primary font-semibold'
+                                  : 'border-border/70 hover:border-border hover:bg-muted/30 text-foreground'
+                              }`}
+                            >
+                              <span className="text-xs block">{blurItem.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Live Interactive Preview (5 cols) */}
+                  <div className="lg:col-span-5 flex flex-col space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-foreground">Real-Time Simulation Preview</span>
+                      <span className="text-[11px] text-muted-foreground font-mono">Live Backdrop Canvas</span>
+                    </div>
+
+                    {/* Mock Surface with underlying fake content + overlay + centered modal */}
+                    <div className="relative rounded-2xl border border-border overflow-hidden h-[340px] flex flex-col justify-between select-none shadow-inner bg-card">
+                      {/* Underlying Content (representing tables, cards, and invoice lists) */}
+                      <div className="absolute inset-0 p-4 space-y-3 pointer-events-none">
+                        <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                          <div className="h-4 w-28 bg-foreground/15 rounded-md" />
+                          <div className="h-6 w-16 bg-primary/20 rounded-md" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div className="h-10 bg-muted/60 rounded-lg p-2 space-y-1">
+                            <div className="h-2 w-12 bg-foreground/20 rounded" />
+                            <div className="h-3 w-16 bg-foreground/30 rounded" />
+                          </div>
+                          <div className="h-10 bg-muted/60 rounded-lg p-2 space-y-1">
+                            <div className="h-2 w-12 bg-foreground/20 rounded" />
+                            <div className="h-3 w-16 bg-foreground/30 rounded" />
+                          </div>
+                          <div className="h-10 bg-muted/60 rounded-lg p-2 space-y-1">
+                            <div className="h-2 w-12 bg-foreground/20 rounded" />
+                            <div className="h-3 w-16 bg-foreground/30 rounded" />
+                          </div>
+                        </div>
+                        <div className="space-y-1.5 pt-1">
+                          <div className="h-6 bg-muted/40 rounded flex items-center px-2 gap-2">
+                            <div className="h-2 w-16 bg-foreground/20 rounded" />
+                            <div className="h-2 w-24 bg-foreground/10 rounded" />
+                            <div className="h-2 w-8 bg-emerald-500/30 rounded ml-auto" />
+                          </div>
+                          <div className="h-6 bg-muted/40 rounded flex items-center px-2 gap-2">
+                            <div className="h-2 w-20 bg-foreground/20 rounded" />
+                            <div className="h-2 w-20 bg-foreground/10 rounded" />
+                            <div className="h-2 w-8 bg-amber-500/30 rounded ml-auto" />
+                          </div>
+                          <div className="h-6 bg-muted/40 rounded flex items-center px-2 gap-2">
+                            <div className="h-2 w-14 bg-foreground/20 rounded" />
+                            <div className="h-2 w-28 bg-foreground/10 rounded" />
+                            <div className="h-2 w-8 bg-primary/30 rounded ml-auto" />
+                          </div>
+                          <div className="h-6 bg-muted/40 rounded flex items-center px-2 gap-2">
+                            <div className="h-2 w-18 bg-foreground/20 rounded" />
+                            <div className="h-2 w-16 bg-foreground/10 rounded" />
+                            <div className="h-2 w-8 bg-emerald-500/30 rounded ml-auto" />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Live Freeze Screen Overlay Layer */}
+                      {(() => {
+                        const activeHex = freezeScreenPreset === 'custom'
+                          ? freezeScreenCustom
+                          : (FREEZE_COLOR_PRESETS.find((p) => p.id === freezeScreenPreset)?.hex || '#000000');
+                        const previewBg = hexToRgba(activeHex, freezeScreenOpacity);
+                        const blurVal = FREEZE_BLUR_PRESETS.find((b) => b.id === freezeScreenBlur)?.value || '4px';
+
+                        return (
+                          <div
+                            className="absolute inset-0 flex items-center justify-center p-4 transition-all duration-200"
+                            style={{
+                              backgroundColor: previewBg,
+                              backdropFilter: `blur(${blurVal})`,
+                              WebkitBackdropFilter: `blur(${blurVal})`,
+                            }}
+                          >
+                            {/* Floating Mock Modal Card */}
+                            <div className="w-full max-w-[270px] bg-card border border-border rounded-xl shadow-2xl p-3.5 space-y-2.5 animate-in zoom-in-95 duration-150">
+                              <div className="flex items-center justify-between border-b border-border/50 pb-2">
+                                <div className="flex items-center gap-1.5">
+                                  <div className="w-5 h-5 rounded-md bg-primary/10 text-primary flex items-center justify-center">
+                                    <Layers className="h-3 w-3" />
+                                  </div>
+                                  <span className="font-bold text-xs text-foreground">Modal Dialog</span>
+                                </div>
+                                <span className="text-[9px] font-mono font-medium px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                                  Freeze Active
+                                </span>
+                              </div>
+
+                              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                Backstage content is frozen with your selected {Math.round(freezeScreenOpacity * 100)}% opacity and blur.
+                              </p>
+
+                              <div className="flex justify-end gap-1.5 pt-1 border-t border-border/40">
+                                <span className="text-[10px] px-2 py-1 rounded bg-muted text-muted-foreground font-medium">
+                                  Cancel
+                                </span>
+                                <span className="text-[10px] px-2 py-1 rounded bg-primary text-primary-foreground font-medium">
+                                  Confirm
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    <p className="text-[11px] text-muted-foreground text-center">
+                      Live preview updates instantly as you tweak color, opacity, and blur settings.
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -2962,7 +3286,7 @@ export function SettingsView({
 
   {/* ADD SIGNATURE ASSET MODAL */}
   {showAddSigModal && (
-    <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
       <form
         onSubmit={handleCreateSignatureAsset}
         className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
@@ -3066,7 +3390,7 @@ export function SettingsView({
 
   {/* MODAL: CUSTOMIZE SEARCH KEYWORDS & TAGS */}
   {showKeywordModal && (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+    <div className="fixed inset-0 freeze-screen-backdrop z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
       <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
         {/* Modal Header */}
         <div className="p-4 sm:p-5 border-b border-border flex items-center justify-between gap-3 bg-muted/30">
@@ -3228,6 +3552,74 @@ export function SettingsView({
               <span>Save Keywords</span>
             </Button>
           </div>
+        </div>
+      </div>
+    </div>
+  )}
+
+  {/* INTERACTIVE FULL SCREEN FREEZE SCREEN TEST MODAL */}
+  {showTestFreezeModal && (
+    <div
+      className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 cursor-pointer"
+      onClick={() => setShowTestFreezeModal(false)}
+    >
+      <div
+        className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 cursor-default"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Layers className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-foreground">Live Screen Freeze Active</h3>
+              <p className="text-xs text-muted-foreground">Universal product-wide modal overlay</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowTestFreezeModal(false)}
+            className="text-muted-foreground hover:text-foreground text-sm p-1 rounded-md hover:bg-muted cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="space-y-2.5 text-xs bg-muted/40 p-3.5 rounded-xl border border-border/60">
+          <div className="flex justify-between items-center">
+            <span className="font-medium text-foreground">Overlay Tint Color:</span>
+            <span className="font-mono text-primary font-bold capitalize">
+              {freezeScreenPreset === 'custom' ? freezeScreenCustom : freezeScreenPreset}
+            </span>
+          </div>
+          <div className="flex justify-between items-center">
+            <span className="font-medium text-foreground">Opacity &amp; Transparency:</span>
+            <span className="font-mono font-bold text-foreground">
+              {Math.round(freezeScreenOpacity * 100)}% Opacity ({Math.round((1 - freezeScreenOpacity) * 100)}% Transparent)
+            </span>
+          </div>
+          <div className="flex justify-between items-center">
+            <span className="font-medium text-foreground">Backdrop Blur:</span>
+            <span className="font-mono font-bold text-foreground">
+              {FREEZE_BLUR_PRESETS.find((b) => b.id === freezeScreenBlur)?.name || freezeScreenBlur}
+            </span>
+          </div>
+        </div>
+
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          The background behind this window is frozen using your configured CSS overlay variables (<code className="font-mono text-primary text-[11px]">--freeze-overlay-bg</code> and <code className="font-mono text-primary text-[11px]">--freeze-blur</code>). All modals, drawers, and confirmation dialogs across the software will match this look.
+        </p>
+
+        <div className="flex items-center justify-between pt-2 border-t border-border">
+          <span className="text-[11px] text-muted-foreground">Click outside or button to exit</span>
+          <Button
+            type="button"
+            onClick={() => setShowTestFreezeModal(false)}
+            className="btn-save text-xs h-9 cursor-pointer"
+          >
+            Awesome, Looks Great!
+          </Button>
         </div>
       </div>
     </div>

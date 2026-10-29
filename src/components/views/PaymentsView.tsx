@@ -1198,7 +1198,7 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
 
       {/* Payment Detail Drawer */}
       {selectedPayment && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 bg-black/50 backdrop-blur-xs flex justify-end">
           <div className="bg-card w-full max-w-xl h-full shadow-2xl border-l border-border flex flex-col overflow-y-auto animate-in slide-in-from-right duration-200">
             <div className="p-5 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1328,7 +1328,7 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
 
       {/* Refund Modal */}
       {refundingPayment && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-card w-full max-w-md rounded-xl border border-border shadow-2xl p-5 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2 text-rose-600">

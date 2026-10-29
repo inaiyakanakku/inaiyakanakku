@@ -575,7 +575,7 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
 
       {/* New Task Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-5 animate-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
@@ -679,7 +679,7 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
 
       {/* Task Comments Drawer */}
       {selectedTaskForComments && (
-        <div className="fixed inset-0 z-50 flex items-center justify-end bg-black/50 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-end bg-black/50 backdrop-blur-xs animate-in fade-in">
           <div className="bg-card border-l border-border h-full w-full max-w-md shadow-2xl p-6 flex flex-col justify-between animate-in slide-in-from-right">
             <div>
               <div className="flex items-center justify-between border-b border-border pb-3">

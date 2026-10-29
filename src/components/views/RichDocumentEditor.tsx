@@ -2236,7 +2236,7 @@ export function RichDocumentEditor({
           MODAL 1: Customizable Table Inserter (Asking dimensions, headers, styles)
       ========================================================================= */}
       {tableModalOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleInsertCustomTable}
             className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
@@ -2458,7 +2458,7 @@ export function RichDocumentEditor({
           MODAL 2: Customizable Image Inserter (Dimensions, alignment, styling)
       ========================================================================= */}
       {imageModalOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleInsertCustomImage}
             className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
@@ -2642,7 +2642,7 @@ export function RichDocumentEditor({
           MODAL 3: Customizable Link Inserter (Text, URL, Target, Styles)
       ========================================================================= */}
       {linkModalOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleInsertCustomLink}
             className="bg-card border border-border rounded-xl shadow-2xl max-w-sm w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
@@ -2733,7 +2733,7 @@ export function RichDocumentEditor({
           MODAL 4: Pre-Designed Document Sections Inserter
       ========================================================================= */}
       {blockModalOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-card border border-border rounded-xl shadow-2xl max-w-xl w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">

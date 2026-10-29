@@ -49,7 +49,7 @@ export const DialogOverlay = React.forwardRef<
       }}
       style={{ zIndex: LAYER.dialog, ...style }}
       className={cn(
-        "fixed inset-0 bg-black/40 backdrop-blur-[2px] dark:bg-black/60",
+        "fixed inset-0 freeze-screen-backdrop bg-black/40 backdrop-blur-[2px] dark:bg-black/60",
         "motion-safe:data-[state=open]:animate-fade-in motion-safe:data-[state=closed]:animate-fade-out",
         className,
       )}

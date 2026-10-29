@@ -60,6 +60,18 @@
   --btn-cancel-hover: rgba(0, 0, 0, 0.05);
   --btn-cancel-text: var(--foreground);
   --btn-cancel-border: var(--border);
+
+  --freeze-base-color: #000000;
+  --freeze-opacity: 0.45;
+  --freeze-blur: 4px;
+  --freeze-overlay-bg: rgba(0, 0, 0, 0.45);
+}
+
+.freeze-screen-backdrop,
+[data-radix-dialog-overlay] {
+  background-color: var(--freeze-overlay-bg, rgba(0, 0, 0, 0.45)) !important;
+  backdrop-filter: blur(var(--freeze-blur, 4px)) !important;
+  -webkit-backdrop-filter: blur(var(--freeze-blur, 4px)) !important;
 }
 
 .dark {

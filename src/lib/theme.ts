@@ -97,3 +97,92 @@ export function applyButtonThemes(opts?: Partial<ButtonThemeOptions>) {
   root.style.setProperty('--btn-cancel-text', cancelText);
   root.style.setProperty('--btn-cancel-border', cancelBorder);
 }
+
+export interface FreezeScreenThemeOptions {
+  colorPreset: string;
+  colorHex?: string;
+  opacity: number;
+  blur: string;
+}
+
+export const FREEZE_COLOR_PRESETS = [
+  { id: 'obsidian', name: 'Obsidian Black', hex: '#000000', desc: 'Classic high focus dark blocker' },
+  { id: 'slate', name: 'Charcoal Slate', hex: '#0f172a', desc: 'Modern software dark neutral' },
+  { id: 'navy', name: 'Midnight Navy', hex: '#0a192f', desc: 'Enterprise deep indigo tone' },
+  { id: 'primary', name: 'Brand Hue Tint', hex: 'var(--primary)', desc: 'Matched to current brand accent' },
+  { id: 'frosted', name: 'Frosted Light', hex: '#ffffff', desc: 'High-key frosted white overlay' },
+  { id: 'custom', name: 'Custom Hex', hex: '#000000', desc: 'Custom corporate color' },
+];
+
+export const FREEZE_BLUR_PRESETS = [
+  { id: 'none', name: 'None (0px)', value: '0px' },
+  { id: 'subtle', name: 'Subtle (2px)', value: '2px' },
+  { id: 'medium', name: 'Balanced (4px)', value: '4px' },
+  { id: 'strong', name: 'Strong (8px)', value: '8px' },
+  { id: 'glass', name: 'Frosted (14px)', value: '14px' },
+];
+
+export function hexToRgba(hex: string, opacity: number): string {
+  if (!hex) return `rgba(0, 0, 0, ${opacity})`;
+  if (hex.startsWith('var(')) {
+    return `color-mix(in srgb, ${hex} ${Math.round(opacity * 100)}%, transparent)`;
+  }
+  let clean = hex.trim().replace(/^#/, '');
+  if (clean.length === 3) {
+    clean = clean.split('').map((c) => c + c).join('');
+  }
+  if (clean.length === 6) {
+    const num = parseInt(clean, 16);
+    if (!isNaN(num)) {
+      const r = (num >> 16) & 255;
+      const g = (num >> 8) & 255;
+      const b = num & 255;
+      return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+    }
+  }
+  return `rgba(0, 0, 0, ${opacity})`;
+}
+
+export function applyFreezeScreenTheme(opts?: Partial<FreezeScreenThemeOptions>) {
+  if (typeof document === 'undefined') return;
+
+  const getStorageItem = (key: string) => {
+    try {
+      if (typeof localStorage !== 'undefined') return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  const colorPreset = opts?.colorPreset || getStorageItem('app-freeze-preset') || 'obsidian';
+  const customHex = opts?.colorHex || getStorageItem('app-freeze-color') || '#000000';
+  const opacity = typeof opts?.opacity === 'number'
+    ? opts.opacity
+    : parseFloat(getStorageItem('app-freeze-opacity') || '0.45');
+  const blurPreset = opts?.blur || getStorageItem('app-freeze-blur') || 'medium';
+
+  // 1. Resolve base color
+  let baseColor = '#000000';
+  if (colorPreset === 'custom') {
+    baseColor = customHex;
+  } else if (colorPreset === 'primary') {
+    baseColor = 'var(--primary)';
+  } else {
+    const found = FREEZE_COLOR_PRESETS.find((p) => p.id === colorPreset);
+    if (found) baseColor = found.hex;
+  }
+
+  // 2. Resolve blur
+  const blurVal = FREEZE_BLUR_PRESETS.find((b) => b.id === blurPreset)?.value || '4px';
+
+  // 3. Compute overlay RGBA
+  const overlayBg = hexToRgba(baseColor, opacity);
+
+  const root = document.documentElement;
+  root.style.setProperty('--freeze-base-color', baseColor);
+  root.style.setProperty('--freeze-opacity', opacity.toString());
+  root.style.setProperty('--freeze-blur', blurVal);
+  root.style.setProperty('--freeze-overlay-bg', overlayBg);
+}
+

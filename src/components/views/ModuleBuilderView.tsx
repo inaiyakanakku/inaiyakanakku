@@ -2241,7 +2241,7 @@ export function ModuleBuilderView({
 
         {/* INLINE CONFIRMATION MODAL: DELETE MODULE */}
         {moduleToDelete && (
-          <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
             <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div className="flex items-center gap-2.5">
@@ -2317,7 +2317,7 @@ export function ModuleBuilderView({
 
         {/* MODAL: CREATE NEW CUSTOM MODULE (SINGULAR & PLURAL CONFIG) */}
         {showNewModuleModal && (
-          <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
             <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div className="flex items-center gap-2.5">
@@ -3936,7 +3936,7 @@ export function ModuleBuilderView({
           Options, Width, Placeholder, Default Value, and Field Removal
       ========================================================================= */}
       {editingPropertiesField && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
           <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-xl w-full flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0 bg-muted/20">
@@ -4419,7 +4419,7 @@ export function ModuleBuilderView({
 
       {/* UNSAVED CHANGES ALERT MODAL: PROMPT BEFORE SWITCHING VIEWS */}
       {showUnsavedDialog && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
               <div className="flex items-center gap-2.5">

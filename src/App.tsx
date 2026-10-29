@@ -120,7 +120,7 @@ import { ReportsView } from '@/components/views/ReportsView';
 import { LandingAndAuthView } from '@/components/views/LandingAndAuthView';
 import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsView';
 import { SettingsView } from '@/components/views/SettingsView';
-import { applyButtonThemes, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
+import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 import { notifySuccess, notifyError, sanitizeErrorMessage, type NotificationPayload } from '@/lib/notify';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 
@@ -591,6 +591,19 @@ export default function App() {
   const [cancelButtonCustom, setCancelButtonCustom] = useState<string>(() => {
     return localStorage.getItem('app-cancel-btn-custom') || '#e2e8f0';
   });
+  const [freezeScreenPreset, setFreezeScreenPreset] = useState<string>(() => {
+    return localStorage.getItem('app-freeze-preset') || 'obsidian';
+  });
+  const [freezeScreenCustom, setFreezeScreenCustom] = useState<string>(() => {
+    return localStorage.getItem('app-freeze-color') || '#000000';
+  });
+  const [freezeScreenOpacity, setFreezeScreenOpacity] = useState<number>(() => {
+    const val = localStorage.getItem('app-freeze-opacity');
+    return val !== null ? parseFloat(val) : 0.45;
+  });
+  const [freezeScreenBlur, setFreezeScreenBlur] = useState<string>(() => {
+    return localStorage.getItem('app-freeze-blur') || 'medium';
+  });
   const [sidebarStyle, setSidebarStyle] = useState<string>(() => {
     const raw = localStorage.getItem('app-sidebar-style') || 'lyte-canvas';
     if (raw === 'brand') return 'lyte-brand';
@@ -850,7 +863,19 @@ export default function App() {
     localStorage.setItem('app-save-btn-custom', saveButtonCustom);
     localStorage.setItem('app-cancel-btn-theme', cancelButtonTheme);
     localStorage.setItem('app-cancel-btn-custom', cancelButtonCustom);
-  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle]);
+
+    // 7. Freeze Screen & Modal Overlay Customization
+    applyFreezeScreenTheme({
+      colorPreset: freezeScreenPreset,
+      colorHex: freezeScreenCustom,
+      opacity: freezeScreenOpacity,
+      blur: freezeScreenBlur,
+    });
+    localStorage.setItem('app-freeze-preset', freezeScreenPreset);
+    localStorage.setItem('app-freeze-color', freezeScreenCustom);
+    localStorage.setItem('app-freeze-opacity', freezeScreenOpacity.toString());
+    localStorage.setItem('app-freeze-blur', freezeScreenBlur);
+  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur]);
   // SPA Browser History & Navigation
   const navigateToTab = useCallback(
     (tab: AppTab, subTab?: SettingsSubTab, options?: { replace?: boolean }) => {
@@ -2596,6 +2621,14 @@ export default function App() {
                 setSaveButtonCustom={setSaveButtonCustom}
                 cancelButtonTheme={cancelButtonTheme}
                 setCancelButtonTheme={setCancelButtonTheme}
+                freezeScreenPreset={freezeScreenPreset}
+                setFreezeScreenPreset={setFreezeScreenPreset}
+                freezeScreenCustom={freezeScreenCustom}
+                setFreezeScreenCustom={setFreezeScreenCustom}
+                freezeScreenOpacity={freezeScreenOpacity}
+                setFreezeScreenOpacity={setFreezeScreenOpacity}
+                freezeScreenBlur={freezeScreenBlur}
+                setFreezeScreenBlur={setFreezeScreenBlur}
                 sidebarStyle={sidebarStyle}
                 setSidebarStyle={setSidebarStyle}
                 sidebarActiveStyle={sidebarActiveStyle}
@@ -2706,7 +2739,7 @@ export default function App() {
 
                 {/* Invite Member Modal */}
                 {showInviteModal && (
-                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs p-4">
+                  <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs p-4">
                     <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-float space-y-4">
                       <div className="flex items-center justify-between border-b border-border/50 pb-3">
                         <h3 className="font-semibold text-sm text-foreground">Invite Team Member</h3>
