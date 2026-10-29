@@ -1143,7 +1143,7 @@ export function SettingsView({
                 ? 'Templates Studio / Visual Editor'
                 : templateStudioMode === 'gallery'
                 ? 'Templates Studio / Design Gallery'
-                : 'Templates & PDF Studio'
+                : 'Templates Studio'
               : (ALL_IMPLEMENTED_GROUPS.flatMap((g) => g.items).find((i) => i.id === currentSection)?.label || 'General')}
           </span>
         </div>

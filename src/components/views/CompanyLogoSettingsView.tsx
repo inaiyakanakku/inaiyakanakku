@@ -507,7 +507,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
               <div className="p-2 bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-lg">
                 <ImageIcon className="h-5 w-5" />
               </div>
-              <h1 className="text-xl font-bold tracking-tight text-foreground">Company Logo &amp; Branding</h1>
+              <h1 className="text-xl font-bold tracking-tight text-foreground">Company Logo &amp; Branding Studio</h1>
               <Badge tone="outline" className="font-mono text-xs bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border-blue-200/60 dark:border-blue-800/40">
                 Brand Customizer
               </Badge>

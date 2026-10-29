@@ -686,7 +686,7 @@ export function TemplateBuilderView({
                   <FileText className="h-5 w-5" />
                 </div>
                 <h1 className="text-xl font-bold tracking-tight text-foreground">
-                  Templates &amp; PDF Studio
+                  Templates Studio
                 </h1>
                 <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
                   Layouts &amp; PDF
@@ -697,58 +697,46 @@ export function TemplateBuilderView({
               </p>
             </div>
 
-            {/* Sub-tab navigation & Actions: Document Templates | Email Templates | Inventory Templates + Create */}
-            <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
-              <div className="flex items-center gap-1.5 bg-muted p-1 rounded-lg border border-border">
-                <button
-                  type="button"
-                  onClick={() => { setActiveTab('templates'); setTemplateViewMode('manager'); }}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                    activeTab === 'templates'
-                      ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-background'
-                  }`}
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  <span>Document Templates</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => { setActiveTab('email_templates'); setTemplateViewMode('manager'); }}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                    activeTab === 'email_templates'
-                      ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
-                  }`}
-                >
-                  <Mail className="h-3.5 w-3.5" />
-                  <span>Email Templates</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => { setActiveTab('inventory_templates'); setTemplateViewMode('manager'); }}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
-                    activeTab === 'inventory_templates'
-                      ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
-                  }`}
-                >
-                  <Boxes className="h-3.5 w-3.5" />
-                  <span>Inventory Templates</span>
-                </button>
-              </div>
-
-              <Button
+            {/* Sub-tab navigation: Document Templates | Email Templates | Inventory Templates */}
+            <div className="flex items-center gap-1.5 bg-muted p-1 rounded-lg border border-border self-start sm:self-auto">
+              <button
                 type="button"
-                size="sm"
-                onClick={openCreateModal}
-                className="btn-save h-8 gap-1.5 text-xs font-semibold shadow-xs cursor-pointer"
+                onClick={() => { setActiveTab('templates'); setTemplateViewMode('manager'); }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'templates'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-background'
+                }`}
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>+ Create Template</span>
-              </Button>
+                <FileText className="h-3.5 w-3.5" />
+                <span>Document Templates</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setActiveTab('email_templates'); setTemplateViewMode('manager'); }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'email_templates'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
+                }`}
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>Email Templates</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setActiveTab('inventory_templates'); setTemplateViewMode('manager'); }}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'inventory_templates'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
+                }`}
+              >
+                <Boxes className="h-3.5 w-3.5" />
+                <span>Inventory Templates</span>
+              </button>
             </div>
           </div>
         </div>
