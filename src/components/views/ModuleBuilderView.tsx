@@ -1722,8 +1722,17 @@ export function ModuleBuilderView({
                           {renderModuleIcon(mod.icon)}
                         </div>
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-semibold text-foreground text-sm block truncate">
+                          <span
+                            className="font-semibold text-foreground text-sm block truncate"
+                            title={`API Identifier: ${mod.api_name}`}
+                          >
                             {mod.label_plural}
+                          </span>
+                          <span
+                            title={`API Identifier: ${mod.api_name}`}
+                            className="text-muted-foreground/40 hover:text-muted-foreground cursor-help transition-colors shrink-0"
+                          >
+                            <Info className="h-3 w-3" />
                           </span>
 
                           {/* Three-dot Action Menu after name (appears on hover or when open) */}
@@ -1754,11 +1763,6 @@ export function ModuleBuilderView({
                                   <Pencil className="h-3.5 w-3.5 text-primary" />
                                   <span>Edit / Customize</span>
                                 </button>
-
-                                <div className="px-3 py-1.5 border-t border-border/50 text-[10.5px] font-mono text-muted-foreground flex items-center gap-1.5 bg-muted/20">
-                                  <Info className="h-3 w-3 shrink-0 text-muted-foreground" />
-                                  <span className="truncate">api: {mod.api_name}</span>
-                                </div>
 
                                 {!mod.is_system && (
                                   <>
