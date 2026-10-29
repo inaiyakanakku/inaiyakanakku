@@ -2447,6 +2447,23 @@ export function ModuleBuilderView({
           )}
 
           <div className="flex items-center gap-2">
+            {/* Symbol representing System vs Custom module */}
+            {selectedModule.is_system ? (
+              <div
+                className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200/80 dark:border-indigo-800/80 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0 shadow-2xs"
+                title="System Module (Core Protected)"
+              >
+                <Lock className="h-3.5 w-3.5" />
+              </div>
+            ) : (
+              <div
+                className="w-7 h-7 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0 shadow-2xs"
+                title="Custom Module"
+              >
+                <Tag className="h-3.5 w-3.5" />
+              </div>
+            )}
+
             <input
               type="text"
               value={activeTitle}
@@ -2466,14 +2483,6 @@ export function ModuleBuilderView({
               }`}
               placeholder="Module Name"
             />
-            <span className="font-mono text-[10px] text-muted-foreground px-1.5 py-0.5 rounded-sm bg-muted/60 border border-border/60">
-              api: {selectedModule.api_name}
-            </span>
-            {selectedModule.is_system ? (
-              <Badge tone="primary" size="sm" dot>System</Badge>
-            ) : (
-              <Badge tone="success" size="sm" dot>Custom</Badge>
-            )}
           </div>
         </div>
 
