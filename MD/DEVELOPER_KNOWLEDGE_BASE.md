@@ -324,21 +324,37 @@ npm run dev
 3. **Interactive Component Selection, Customization & Actions**:
    - **Buttons (`activeButtonEl`)**: Clicking any button opens a sticky customization bar with label editing, destination URL, curated color palette swatches + native color picker, corner radius options (Square, Rounded 6px, Pill oval), alignment (Left, Center, Right), and quick delete.
    - **Spacers (`activeSpacerEl`)**: Dragging or clicking the `SPACER` component tile inserts a clean configurable spacer. Clicking any spacer on the canvas opens a sticky bar with preset height pills (`10px`, `15px`, `20px`, `30px`, `40px`, `60px`), an interactive slider (5px to 120px), divider line style options (Blank, Dashed, Solid, Dotted), and quick delete. Hover popovers on the sidebar tile are omitted for a clean interface.
-   - **General Blocks & Containers (`activeBlockEl`)**: Clicking dropped components (Columns, Text cards, Image+Text) displays a block toolbar offering padding presets (0px, 8px, 16px, 24px), background fill trigger, Move Up / Down reordering, duplicate block, and delete.
+   - **General Blocks & Containers (`activeBlockEl`)**:
+     - Clicking dropped components (Columns, Text cards, Image+Text) displays a sticky block toolbar.
+     - **Padding Presets**: `0px`, `8px`, `16px`, `24px`.
+     - **Background & Clear Fill**: Direct trigger to open background options for the block, plus a 1-click **Clear Fill** button to immediately strip block background without opening modals.
+     - **Border Styles & Respective Configurations**:
+       - *Border Styles*: `None`, `Solid`, `Dashed`, `Dotted`. Automatically reads and displays existing styles when clicking any block.
+       - *Border Width*: `1px`, `2px`, `3px`, `4px` quick thickness buttons.
+       - *Border Color*: Swatches (Slate `#cbd5e1`, Dark Slate `#64748b`, Navy `#0f172a`, Blue `#2563eb`, Green `#10b981`, Red `#ef4444`, Purple `#8b5cf6`) + native HTML5 color picker.
+       - *Corner Radius*: `0px` (Square), `6px` (Subtle), `12px` (Card), `20px` (Rounded).
+     - **Reorder & Management**: Move Up / Down reordering, duplicate block, and delete.
    - **Tables**: Selected tables expose an interactive toolbar for toggling `<thead>` headers, inserting/deleting rows/columns, cell background fills, alignment, and table deletion.
    - **Images**: Images support direct file upload, public URL with live preview, 4-corner interactive resizing handles ("dots to expand"), and a two-stroke delete pattern (first backspace highlights image with bounding cursor, second backspace removes from DOM). Images can also be inserted directly into table cells.
-4. **Background Themes, Patterns & Fill Customization**:
+4. **Background Themes, Patterns, Transparency & Fill Customization**:
    - Accessible via the "BACKGROUND" component tile (switches the sidebar to the 3-column Themes drawer) and the top toolbar `PaintBucket` modal.
-   - **Scope Selector**: Allows applying patterns or solid colors to:
+   - **Scope Selector**: Allows applying patterns, solid colors, or opacity to:
      - 📄 **Entire Document Canvas**: Fills the document paper and root container.
      - 📦 **Selected Block**: Fills the currently active block with automated padding and rounded corners.
      - 📑 **Invoice Sheet / Container**: Fills inner sheet wrappers (e.g., `.swipe-invoice-sheet`).
+   - **Background Transparency / Opacity Control**:
+     - Interactive slider (0% to 100% in 5% increments) with live percentage readout.
+     - Quick preset buttons (`25%`, `50%`, `75%`, `100%`).
+     - Backed by `colorWithOpacity(color, opacityPercent)` which transforms hex/rgb/rgba values into alpha channels without making document text transparent.
+   - **Remove Background / Clear Fill**:
+     - Dedicated, high-visibility "Remove Background" action with `Ban` icon in both the sidebar drawer, the background modal, and the block toolbar.
+     - Clears any applied pattern themes and resets fills to clean transparent (`#ffffff` for document canvas) with immediate DOM synchronization.
    - **24 Curated Pattern & Texture Themes (`BACKGROUND_THEME_PRESETS`)**:
      - *Minimal & Grids*: Horizontal Stripes, Dotted Matrix, Slate Mosaic, Graph Grid, Deep Teal Ceramic, Green Diagonal Stripes, Soft Blue Sky.
      - *Geometric Lattices & Waves*: Argyle Diamond Lattice, Coral Polka Lattice, Retro Cyan Squares, Cyan Chevron Waves, Rose Chevron Waves, Cyan Crosshatch, Cream Quatrefoil.
      - *Textures & Materials*: Paper Parchment, Kraft Cork, Botanical Grass Meadow.
      - *Festive, Aura & Watermarks*: Golden Snowflake, Turquoise Swirl, Soft Heart Aura, Pink Floating Hearts, Warm Peach Hearts, Ruby Heart Glow, Midnight Constellation Stars.
-   - **Solid Colors**: 12 curated swatches, native HTML5 color picker, manual Hex input, and a 1-click Clear/Reset button.
+   - **Solid Colors**: 12 curated swatches, native HTML5 color picker, manual Hex input, and 1-click Remove Background.
 
 ---
 

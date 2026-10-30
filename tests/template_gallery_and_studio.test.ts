@@ -4,6 +4,10 @@ import {
   scopeCssToCanvas,
   extractDropCandidateBlocks,
   BACKGROUND_THEME_PRESETS,
+  colorWithOpacity,
+  BLOCK_BORDER_STYLES,
+  BLOCK_BORDER_WIDTHS,
+  BLOCK_BORDER_RADII,
 } from '../src/components/views/RichDocumentEditor';
 import { SWIPE_GRID_TEMPLATE_CSS, SWIPE_GRID_TEMPLATE_HTML } from '../src/lib/defaultInvoiceTemplate';
 
@@ -240,5 +244,40 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
       expect(theme.name).toBeTruthy();
       expect(theme.style.backgroundColor).toBeTruthy();
     }
+  });
+
+  it('supports block border styles, widths, and corner radii specifications', () => {
+    expect(BLOCK_BORDER_STYLES).toEqual(['none', 'solid', 'dashed', 'dotted']);
+    expect(BLOCK_BORDER_WIDTHS).toEqual([1, 2, 3, 4]);
+    expect(BLOCK_BORDER_RADII).toEqual(['0px', '6px', '12px', '20px']);
+  });
+
+  it('calculates colors with opacity percentage and handles transparent values properly', () => {
+    // 100% opacity returns raw hex
+    expect(colorWithOpacity('#2563eb', 100)).toBe('#2563eb');
+
+    // 50% opacity returns rgba
+    const half = colorWithOpacity('#ffffff', 50);
+    expect(half).toBe('rgba(255, 255, 255, 0.50)');
+
+    // 0% opacity returns rgba with 0.00 alpha
+    const zero = colorWithOpacity('#000000', 0);
+    expect(zero).toBe('rgba(0, 0, 0, 0.00)');
+
+    // 3-digit hex expansion with opacity
+    const threeDigit = colorWithOpacity('#fff', 80);
+    expect(threeDigit).toBe('rgba(255, 255, 255, 0.80)');
+
+    // Transparent remains transparent
+    expect(colorWithOpacity('transparent', 50)).toBe('transparent');
+    expect(colorWithOpacity('', 50)).toBe('transparent');
+
+    // Pre-existing rgb string
+    const rgbConverted = colorWithOpacity('rgb(100, 150, 200)', 40);
+    expect(rgbConverted).toBe('rgba(100, 150, 200, 0.40)');
+
+    // Pre-existing rgba string
+    const rgbaConverted = colorWithOpacity('rgba(10, 20, 30, 0.9)', 70);
+    expect(rgbaConverted).toBe('rgba(10, 20, 30, 0.70)');
   });
 });

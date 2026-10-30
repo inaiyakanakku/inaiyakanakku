@@ -69,6 +69,7 @@ import {
   Copy,
   ArrowUp,
   ArrowDown,
+  Ban,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -553,6 +554,49 @@ export const BACKGROUND_THEME_PRESETS: BackgroundThemePreset[] = [
   },
 ];
 
+export const BLOCK_BORDER_STYLES = ['none', 'solid', 'dashed', 'dotted'] as const;
+export const BLOCK_BORDER_WIDTHS = [1, 2, 3, 4] as const;
+export const BLOCK_BORDER_RADII = ['0px', '6px', '12px', '20px'] as const;
+
+/**
+ * Converts a hex, rgb, or rgba color string to an rgba string with custom opacity percentage (0-100).
+ */
+export function colorWithOpacity(color: string, opacityPercent: number): string {
+  if (!color || color === 'transparent') return 'transparent';
+  const alpha = Math.max(0, Math.min(1, opacityPercent / 100));
+
+  // If already rgba
+  const rgbaMatch = color.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i);
+  if (rgbaMatch) {
+    return `rgba(${rgbaMatch[1]}, ${rgbaMatch[2]}, ${rgbaMatch[3]}, ${alpha.toFixed(2)})`;
+  }
+
+  // If rgb
+  const rgbMatch = color.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
+  if (rgbMatch) {
+    return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${alpha.toFixed(2)})`;
+  }
+
+  // If hex (#ffffff or #fff)
+  let hex = color.trim().replace(/^#/, '');
+  if (hex.length === 3) {
+    hex = hex.split('').map((c) => c + c).join('');
+  }
+  if (hex.length === 6) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    if (!isNaN(r) && !isNaN(g) && !isNaN(b)) {
+      if (alpha === 1) {
+        return `#${hex}`;
+      }
+      return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
+    }
+  }
+
+  return color;
+}
+
 /**
  * Safely scopes template CSS so that rules only apply inside the visual canvas
  * and never contaminate the application's root document.body, header, or sidebars.
@@ -817,11 +861,16 @@ export function RichDocumentEditor({
   // General Block Customization State (Text, Columns, Media, Cards)
   const [activeBlockEl, setActiveBlockEl] = useState<HTMLElement | null>(null);
   const [activeBlockType, setActiveBlockType] = useState<string>('block');
+  const [blockBorderStyle, setBlockBorderStyle] = useState<'none' | 'solid' | 'dashed' | 'dotted'>('none');
+  const [blockBorderWidth, setBlockBorderWidth] = useState<number>(1);
+  const [blockBorderColor, setBlockBorderColor] = useState<string>('#cbd5e1');
+  const [blockBorderRadius, setBlockBorderRadius] = useState<string>('0px');
 
   // Background Customization Modal State (Entire Document vs Particular Block vs Sheet)
   const [backgroundModalOpen, setBackgroundModalOpen] = useState(false);
   const [bgTargetScope, setBgTargetScope] = useState<'document' | 'block' | 'sheet'>('document');
   const [selectedBgColor, setSelectedBgColor] = useState('#ffffff');
+  const [bgOpacity, setBgOpacity] = useState<number>(100);
   const [sidebarView, setSidebarView] = useState<'components' | 'backgrounds'>('components');
   const [bgPaletteTab, setBgPaletteTab] = useState<'themes' | 'colors'>('themes');
   const [selectedThemeId, setSelectedThemeId] = useState<string | null>(null);
@@ -1148,12 +1197,47 @@ export function RichDocumentEditor({
     if (block) block.setAttribute('data-selected-block', 'true');
   };
 
-  const applyBackgroundColor = (color: string) => {
+  const handleRemoveBackground = () => {
+    setSelectedThemeId(null);
+    setSelectedBgColor('transparent');
+    setBgOpacity(100);
+
+    const applyRemoval = (el: HTMLElement, isDocument: boolean) => {
+      el.style.backgroundColor = isDocument ? '#ffffff' : 'transparent';
+      el.style.backgroundImage = 'none';
+    };
+
+    if (bgTargetScope === 'document') {
+      if (paperRef.current) applyRemoval(paperRef.current, true);
+      if (editableRef.current) applyRemoval(editableRef.current, false);
+    } else if (bgTargetScope === 'sheet') {
+      const sheet = editableRef.current?.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
+      if (sheet) {
+        applyRemoval(sheet, false);
+      } else if (editableRef.current?.firstElementChild instanceof HTMLElement) {
+        applyRemoval(editableRef.current.firstElementChild, false);
+      }
+    } else if (bgTargetScope === 'block') {
+      if (activeBlockEl) {
+        applyRemoval(activeBlockEl, false);
+      } else if (editableRef.current) {
+        const candidates = extractDropCandidateBlocks(editableRef.current);
+        if (candidates.length > 0) {
+          applyRemoval(candidates[0], false);
+        }
+      }
+    }
+    syncDomContent();
+  };
+
+  const applyBackgroundColor = (color: string, opacity: number = bgOpacity) => {
     setSelectedBgColor(color);
     setSelectedThemeId(null);
 
+    const effectiveColor = color === 'transparent' ? 'transparent' : colorWithOpacity(color, opacity);
+
     const applyToElement = (el: HTMLElement) => {
-      el.style.backgroundColor = color === 'transparent' ? '#ffffff' : color;
+      el.style.backgroundColor = effectiveColor;
       el.style.backgroundImage = 'none';
     };
 
@@ -1186,18 +1270,19 @@ export function RichDocumentEditor({
     syncDomContent();
   };
 
-  const applyBackgroundTheme = (preset: BackgroundThemePreset | null) => {
+  const applyBackgroundTheme = (preset: BackgroundThemePreset | null, opacity: number = bgOpacity) => {
     if (!preset) {
-      applyBackgroundColor('transparent');
-      setSelectedThemeId(null);
+      handleRemoveBackground();
       return;
     }
 
     setSelectedThemeId(preset.id);
     setSelectedBgColor(preset.style.backgroundColor);
 
+    const effectiveColor = colorWithOpacity(preset.style.backgroundColor, opacity);
+
     const applyToElement = (el: HTMLElement) => {
-      el.style.backgroundColor = preset.style.backgroundColor;
+      el.style.backgroundColor = effectiveColor;
       el.style.backgroundImage = preset.style.backgroundImage || 'none';
       el.style.backgroundSize = preset.style.backgroundSize || 'auto';
       el.style.backgroundPosition = preset.style.backgroundPosition || '0 0';
@@ -1231,6 +1316,101 @@ export function RichDocumentEditor({
       }
     }
     syncDomContent();
+  };
+
+  const handleOpacityChange = (newOpacity: number) => {
+    setBgOpacity(newOpacity);
+
+    if (selectedThemeId) {
+      const theme = BACKGROUND_THEME_PRESETS.find((t) => t.id === selectedThemeId);
+      if (theme) {
+        applyBackgroundTheme(theme, newOpacity);
+        return;
+      }
+    }
+
+    if (selectedBgColor && selectedBgColor !== 'transparent') {
+      applyBackgroundColor(selectedBgColor, newOpacity);
+    }
+  };
+
+  const updateBlockBorder = (
+    style: 'none' | 'solid' | 'dashed' | 'dotted',
+    width: number = blockBorderWidth,
+    color: string = blockBorderColor,
+    radius: string = blockBorderRadius
+  ) => {
+    if (!activeBlockEl) return;
+    setBlockBorderStyle(style);
+    setBlockBorderWidth(width);
+    setBlockBorderColor(color);
+    setBlockBorderRadius(radius);
+
+    if (style === 'none') {
+      activeBlockEl.style.borderStyle = 'none';
+      activeBlockEl.style.borderWidth = '0px';
+    } else {
+      activeBlockEl.style.borderStyle = style;
+      activeBlockEl.style.borderWidth = `${width}px`;
+      activeBlockEl.style.borderColor = color;
+      activeBlockEl.style.borderRadius = radius;
+      if (!activeBlockEl.style.padding || activeBlockEl.style.padding === '0px') {
+        activeBlockEl.style.padding = '12px';
+      }
+    }
+    syncDomContent();
+  };
+
+  const updateBlockBorderWidth = (width: number) => {
+    if (!activeBlockEl) return;
+    setBlockBorderWidth(width);
+    activeBlockEl.style.borderWidth = `${width}px`;
+    if (blockBorderStyle === 'none') {
+      setBlockBorderStyle('solid');
+      activeBlockEl.style.borderStyle = 'solid';
+      activeBlockEl.style.borderColor = blockBorderColor;
+      if (!activeBlockEl.style.padding || activeBlockEl.style.padding === '0px') {
+        activeBlockEl.style.padding = '12px';
+      }
+    }
+    syncDomContent();
+  };
+
+  const updateBlockBorderColor = (color: string) => {
+    if (!activeBlockEl) return;
+    setBlockBorderColor(color);
+    activeBlockEl.style.borderColor = color;
+    if (blockBorderStyle === 'none') {
+      setBlockBorderStyle('solid');
+      activeBlockEl.style.borderStyle = 'solid';
+      activeBlockEl.style.borderWidth = `${blockBorderWidth}px`;
+      if (!activeBlockEl.style.padding || activeBlockEl.style.padding === '0px') {
+        activeBlockEl.style.padding = '12px';
+      }
+    }
+    syncDomContent();
+  };
+
+  const updateBlockBorderRadius = (radius: string) => {
+    if (!activeBlockEl) return;
+    setBlockBorderRadius(radius);
+    activeBlockEl.style.borderRadius = radius;
+    syncDomContent();
+  };
+
+  const syncBlockBorderState = (targetEl: HTMLElement) => {
+    const inlineBStyle = targetEl.style.borderStyle;
+    const compBStyle = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(targetEl).borderStyle : '';
+    const rawBStyle = inlineBStyle || (compBStyle && compBStyle !== 'none' ? compBStyle : 'none');
+    const validStyles: ('none' | 'solid' | 'dashed' | 'dotted')[] = ['none', 'solid', 'dashed', 'dotted'];
+    setBlockBorderStyle(validStyles.includes(rawBStyle as any) ? (rawBStyle as any) : 'none');
+
+    const inlineBWidth = parseInt(targetEl.style.borderWidth, 10);
+    const compBWidth = typeof window !== 'undefined' && window.getComputedStyle ? parseInt(window.getComputedStyle(targetEl).borderWidth, 10) : 1;
+    setBlockBorderWidth(!isNaN(inlineBWidth) && inlineBWidth > 0 ? inlineBWidth : (!isNaN(compBWidth) && compBWidth > 0 ? compBWidth : 1));
+
+    setBlockBorderColor(targetEl.style.borderColor || '#cbd5e1');
+    setBlockBorderRadius(targetEl.style.borderRadius || '0px');
   };
 
   // Keep overlay rect in sync with selected image
@@ -2028,6 +2208,7 @@ export function RichDocumentEditor({
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
       updateElementSelectionAttrs(null, null, block);
+      syncBlockBorderState(block);
       saveSelection();
       return;
     } else if (editableRef.current) {
@@ -2037,6 +2218,7 @@ export function RichDocumentEditor({
         setActiveBlockEl(hit);
         setActiveBlockType(hit.getAttribute('data-block') || hit.tagName.toLowerCase());
         updateElementSelectionAttrs(null, null, hit);
+        syncBlockBorderState(hit);
       } else {
         setActiveBlockEl(null);
         updateElementSelectionAttrs(null, null, null);
@@ -3423,6 +3605,42 @@ export function RichDocumentEditor({
                   </div>
                 </div>
 
+                {/* Quick Action: Remove Background */}
+                <button
+                  type="button"
+                  onClick={handleRemoveBackground}
+                  className="w-full h-7 rounded-lg border border-red-200 dark:border-red-900/40 bg-red-50/60 dark:bg-red-950/20 hover:bg-red-100 dark:hover:bg-red-950/40 text-red-700 dark:text-red-400 text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs"
+                  title="Remove background from the selected scope"
+                >
+                  <Ban className="h-3 w-3" />
+                  <span>Remove Background</span>
+                </button>
+
+                {/* Background Transparency / Opacity Slider */}
+                <div className="space-y-1 rounded-lg border border-border p-2 bg-muted/30">
+                  <div className="flex items-center justify-between text-[10px] font-semibold text-foreground">
+                    <span className="flex items-center gap-1 text-muted-foreground">
+                      <Sliders className="h-3 w-3" />
+                      <span>Opacity:</span>
+                    </span>
+                    <span className="font-mono text-primary font-bold">{bgOpacity}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    value={bgOpacity}
+                    onChange={(e) => handleOpacityChange(Number(e.target.value))}
+                    className="w-full accent-primary h-1.5 bg-muted rounded cursor-pointer"
+                    title={`Background opacity: ${bgOpacity}%`}
+                  />
+                  <div className="flex justify-between text-[9px] text-muted-foreground font-mono">
+                    <span>0% (Transparent)</span>
+                    <span>100% (Solid)</span>
+                  </div>
+                </div>
+
                 {/* Sub-tab Switcher: Patterns (24) vs Solid Colors */}
                 <div className="flex items-center rounded-lg border border-border p-0.5 bg-background">
                   <button
@@ -3489,11 +3707,11 @@ export function RichDocumentEditor({
 
                     <button
                       type="button"
-                      onClick={() => applyBackgroundTheme(null)}
+                      onClick={handleRemoveBackground}
                       className="w-full h-7 rounded-lg border border-dashed border-border hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1"
                     >
                       <Eraser className="h-3 w-3" />
-                      <span>Clear / Reset Background</span>
+                      <span>Remove Background</span>
                     </button>
                   </div>
                 ) : (
@@ -4233,19 +4451,143 @@ export function RichDocumentEditor({
 
                 <div className="h-4 w-px bg-border" />
 
-                {/* Fill Background Color */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBgTargetScope('block');
-                    setBackgroundModalOpen(true);
-                  }}
-                  className="h-7 px-2.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                  title="Fill background color for this block"
-                >
-                  <PaintBucket className="h-3.5 w-3.5 text-purple-600" />
-                  <span>Block Background</span>
-                </button>
+                {/* Block Background & Clear Fill */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBgTargetScope('block');
+                      setBackgroundModalOpen(true);
+                    }}
+                    className="h-7 px-2.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    title="Fill background color or pattern for this block"
+                  >
+                    <PaintBucket className="h-3.5 w-3.5 text-purple-600" />
+                    <span>Background</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeBlockEl) {
+                        activeBlockEl.style.backgroundColor = 'transparent';
+                        activeBlockEl.style.backgroundImage = 'none';
+                        syncDomContent();
+                      }
+                    }}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
+                    title="Remove background fill from this block"
+                  >
+                    <Eraser className="h-3 w-3" />
+                    <span>Clear Fill</span>
+                  </button>
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Border Customization Controls */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] text-muted-foreground font-medium">Border:</span>
+                  
+                  {/* Style Pills */}
+                  <div className="flex items-center rounded-lg border border-border p-0.5 bg-background">
+                    {(['none', 'solid', 'dashed', 'dotted'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => updateBlockBorder(st)}
+                        className={`h-6 px-2 rounded text-[11px] font-medium capitalize transition-all cursor-pointer ${
+                          blockBorderStyle === st
+                            ? 'bg-primary text-primary-foreground shadow-2xs font-semibold'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                        title={`Border style: ${st}`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+
+                  {blockBorderStyle !== 'none' && (
+                    <>
+                      {/* Border Width */}
+                      <div className="flex items-center gap-0.5 bg-background border border-border rounded-lg p-0.5">
+                        {[1, 2, 3, 4].map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            onClick={() => updateBlockBorderWidth(w)}
+                            className={`h-6 px-1.5 rounded text-[11px] font-mono transition-all cursor-pointer ${
+                              blockBorderWidth === w
+                                ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                            title={`Border width: ${w}px`}
+                          >
+                            {w}px
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Border Color */}
+                      <div className="flex items-center gap-1">
+                        {[
+                          { label: 'Slate', color: '#cbd5e1' },
+                          { label: 'Dark Slate', color: '#64748b' },
+                          { label: 'Navy', color: '#0f172a' },
+                          { label: 'Blue', color: '#2563eb' },
+                          { label: 'Green', color: '#10b981' },
+                          { label: 'Red', color: '#ef4444' },
+                          { label: 'Purple', color: '#8b5cf6' },
+                        ].map((c) => (
+                          <button
+                            key={c.color}
+                            type="button"
+                            onClick={() => updateBlockBorderColor(c.color)}
+                            className={`h-5 w-5 rounded-full border shadow-2xs transition-transform hover:scale-110 cursor-pointer ${
+                              blockBorderColor.toLowerCase() === c.color.toLowerCase()
+                                ? 'ring-2 ring-primary ring-offset-1'
+                                : 'border-border'
+                            }`}
+                            style={{ backgroundColor: c.color }}
+                            title={c.label}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={blockBorderColor.startsWith('#') ? blockBorderColor : '#cbd5e1'}
+                          onChange={(e) => updateBlockBorderColor(e.target.value)}
+                          className="h-6 w-6 rounded border border-border p-0 cursor-pointer bg-background"
+                          title="Custom border color"
+                        />
+                      </div>
+
+                      {/* Corner Radius */}
+                      <div className="flex items-center gap-1">
+                        <span className="text-[11px] text-muted-foreground font-medium">Radius:</span>
+                        {[
+                          { label: '0', val: '0px' },
+                          { label: '6px', val: '6px' },
+                          { label: '12px', val: '12px' },
+                          { label: '20px', val: '20px' },
+                        ].map((r) => (
+                          <button
+                            key={r.val}
+                            type="button"
+                            onClick={() => updateBlockBorderRadius(r.val)}
+                            className={`h-6 px-1.5 rounded-md border text-[10px] font-mono transition-all cursor-pointer ${
+                              blockBorderRadius === r.val
+                                ? 'border-primary bg-primary/10 text-primary font-bold'
+                                : 'border-border bg-background hover:bg-muted text-muted-foreground'
+                            }`}
+                            title={`Corner radius: ${r.val}`}
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
 
                 <div className="h-4 w-px bg-border" />
 
@@ -5604,6 +5946,49 @@ export function RichDocumentEditor({
               </div>
             </div>
 
+            {/* Background Transparency / Opacity Control */}
+            <div className="rounded-xl border border-border p-3 bg-muted/30 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-foreground">
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <Sliders className="h-3.5 w-3.5 text-primary" />
+                  <span>Background Opacity / Transparency</span>
+                </span>
+                <span className="font-mono text-primary font-bold px-2 py-0.5 rounded bg-primary/10">
+                  {bgOpacity}% Opacity
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value={bgOpacity}
+                onChange={(e) => handleOpacityChange(Number(e.target.value))}
+                className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
+                title={`Background opacity: ${bgOpacity}%`}
+              />
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                <span>0% (Transparent)</span>
+                <div className="flex gap-1">
+                  {[25, 50, 75, 100].map((presetVal) => (
+                    <button
+                      key={presetVal}
+                      type="button"
+                      onClick={() => handleOpacityChange(presetVal)}
+                      className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition-colors ${
+                        bgOpacity === presetVal
+                          ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                          : 'bg-background hover:bg-muted text-foreground border border-border'
+                      }`}
+                    >
+                      {presetVal}%
+                    </button>
+                  ))}
+                </div>
+                <span>100% (Solid)</span>
+              </div>
+            </div>
+
             {/* Sub-tab Switcher: Pattern Themes vs Solid Colors */}
             <div className="flex items-center rounded-lg border border-border p-0.5 bg-background">
               <button
@@ -5725,11 +6110,11 @@ export function RichDocumentEditor({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => applyBackgroundTheme(null)}
-                className="h-8 text-xs text-muted-foreground flex items-center gap-1.5 cursor-pointer"
+                onClick={handleRemoveBackground}
+                className="h-8 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/20 border-red-200 dark:border-red-900/40 flex items-center gap-1.5 cursor-pointer font-medium"
               >
-                <Eraser className="h-3.5 w-3.5" />
-                <span>Clear / Reset Background</span>
+                <Ban className="h-3.5 w-3.5 text-red-500" />
+                <span>Remove Background</span>
               </Button>
               <Button
                 type="button"
