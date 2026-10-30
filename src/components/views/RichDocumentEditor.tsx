@@ -3288,41 +3288,18 @@ export function RichDocumentEditor({
                   </div>
 
                   {/* 3. SPACER */}
-                  <div className="relative group/spacer">
-                    <div
-                      draggable
-                      onDragStart={(e) => handleComponentDragStart(e, 'SPACER')}
-                      onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
-                      onClick={() => handleInsertComponentTile('SPACER')}
-                      className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                      title="Drag onto canvas or click to insert configurable spacer"
-                    >
-                      <div className="h-7 flex items-center justify-center mb-0.5">
-                        <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
-                      </div>
-                      <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">SPACER</span>
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'SPACER')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('SPACER')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Drag onto canvas or click to insert configurable spacer"
+                  >
+                    <div className="h-7 flex items-center justify-center mb-0.5">
+                      <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-
-                    {/* Quick Spacer Heights popover on hover */}
-                    <div className="hidden group-hover/spacer:flex absolute left-full top-0 ml-1.5 z-40 bg-card border border-border shadow-xl rounded-xl p-1.5 flex-col gap-1 w-28 animate-in fade-in zoom-in-95 duration-100">
-                      <div className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground px-1 pb-0.5 border-b border-border">
-                        Quick Heights
-                      </div>
-                      {[10, 15, 20, 30, 40].map((px) => (
-                        <button
-                          key={px}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            insertHtmlAtCursor(`<div data-block="spacer" style="height: ${px}px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 12px 0;"></div>`);
-                          }}
-                          className="h-6 px-2 rounded-md hover:bg-primary/10 hover:text-primary text-[11px] font-semibold text-left flex items-center justify-between cursor-pointer"
-                        >
-                          <span>{px}px</span>
-                          <span className="text-[10px] text-muted-foreground font-mono">↕</span>
-                        </button>
-                      ))}
-                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">SPACER</span>
                   </div>
 
                   {/* 4. IMAGE+TEXT */}
