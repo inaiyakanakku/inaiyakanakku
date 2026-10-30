@@ -1017,6 +1017,7 @@ export function RichDocumentEditor({
   const isInternalEditRef = useRef(false);
   const lastLoadedHtmlRef = useRef<string>('');
   const debounceTimerRef = useRef<any>(null);
+  const isDeletingRef = useRef(false);
 
   // Setup initial content safely without reset loop
   useEffect(() => {
@@ -1554,6 +1555,12 @@ export function RichDocumentEditor({
 
   // Detect and track '#' keystrokes for inline autocomplete
   const checkInlineHashMention = () => {
+    // If user is deleting or backspacing, do not show the mention popup
+    if (isDeletingRef.current) {
+      setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+      return;
+    }
+
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) {
       setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
@@ -1569,28 +1576,59 @@ export function RichDocumentEditor({
       const lastHash = textBefore.lastIndexOf('#');
 
       if (lastHash !== -1) {
-        const query = textBefore.slice(lastHash + 1);
-        if (!query.includes(' ') && query.length <= 25) {
-          const rect = range.getBoundingClientRect();
-          let posX = Math.max(16, Math.min(window.innerWidth - 340, rect.left));
-          let posY = rect.bottom + 8;
-          if (posY + 320 > window.innerHeight) {
-            posY = Math.max(16, rect.top - 328);
-          }
-
-          setInlineMention({
-            active: true,
-            x: posX,
-            y: posY,
-            query: query.toLowerCase(),
-            selectedModule: query.includes('.') ? query.split('.')[0] : 'all_context',
-            selectedIndex: 0,
-            hashNode: node,
-            hashOffset: lastHash,
-            caretOffset: offset,
-          });
+        // 1. If after the hash there is an existing placeholder like '${' or '# ${', don't pop
+        const afterHash = text.slice(lastHash);
+        if (
+          afterHash.startsWith('# ${') ||
+          afterHash.startsWith('#${') ||
+          (afterHash.includes('${') && offset >= text.indexOf('${'))
+        ) {
+          setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
           return;
         }
+
+        const query = textBefore.slice(lastHash + 1);
+
+        // 2. If query contains a space or starts with space (e.g. '# '), it's a number sign, not a mention
+        if (query.startsWith(' ') || query.includes(' ') || query.length > 25) {
+          setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+          return;
+        }
+
+        // 3. If query contains placeholder syntax symbols like '$', '{', '}', don't pop
+        if (query.includes('$') || query.includes('{') || query.includes('}')) {
+          setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+          return;
+        }
+
+        // 4. Ensure '#' is at the beginning of a word (preceded by whitespace, start of line, or open bracket)
+        if (lastHash > 0) {
+          const charBeforeHash = textBefore[lastHash - 1];
+          if (!/[\s\u00A0\(\[\{>]/.test(charBeforeHash)) {
+            setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+            return;
+          }
+        }
+
+        const rect = range.getBoundingClientRect();
+        let posX = Math.max(16, Math.min(window.innerWidth - 340, rect.left));
+        let posY = rect.bottom + 8;
+        if (posY + 320 > window.innerHeight) {
+          posY = Math.max(16, rect.top - 328);
+        }
+
+        setInlineMention({
+          active: true,
+          x: posX,
+          y: posY,
+          query: query.toLowerCase(),
+          selectedModule: query.includes('.') ? query.split('.')[0] : 'all_context',
+          selectedIndex: 0,
+          hashNode: node,
+          hashOffset: lastHash,
+          caretOffset: offset,
+        });
+        return;
       }
     }
 
@@ -1598,14 +1636,25 @@ export function RichDocumentEditor({
   };
 
   // Handle typing input without React wiping the innerHTML
-  const handleInput = () => {
+  const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
     if (!editableRef.current) return;
     isInternalEditRef.current = true;
     const currentHtml = editableRef.current.innerHTML;
     lastLoadedHtmlRef.current = currentHtml;
     setHtmlContent(currentHtml);
     saveSelection();
-    checkInlineHashMention();
+
+    const inputType = (e.nativeEvent as InputEvent)?.inputType || '';
+    const isDeletion = inputType.startsWith('delete') || isDeletingRef.current;
+
+    if (isDeletion) {
+      isDeletingRef.current = false;
+      // While deleting existing placeholder values or text, dismiss popup immediately and do not show it
+      setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+    } else {
+      checkInlineHashMention();
+    }
+
     debouncedOnChange(currentHtml, cssContent);
   };
 
@@ -1689,6 +1738,12 @@ export function RichDocumentEditor({
 
   // Keyboard navigation inside inline mention, shortcuts, and image backspace deletion
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // When deleting with Backspace or Delete, immediately flag deletion and dismiss mention popup
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      isDeletingRef.current = true;
+      setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+    }
+
     // Escape dismisses active selections
     if (e.key === 'Escape') {
       if (selectedImageEl) {
@@ -1852,8 +1907,13 @@ export function RichDocumentEditor({
     }
   };
 
-  const handleKeyUp = () => {
+  const handleKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
     saveSelection();
+    if (e.key === 'Backspace' || e.key === 'Delete' || isDeletingRef.current) {
+      isDeletingRef.current = false;
+      setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+      return;
+    }
     checkInlineHashMention();
   };
 
@@ -4350,6 +4410,10 @@ export function RichDocumentEditor({
                   onInput={handleInput}
                   onKeyDown={handleKeyDown}
                   onKeyUp={handleKeyUp}
+                  onCut={() => {
+                    isDeletingRef.current = true;
+                    setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+                  }}
                   onClick={handleCanvasClick}
                   onFocus={saveSelection}
                   className="outline-none min-h-[500px]"
