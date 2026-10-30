@@ -288,6 +288,271 @@ export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
   },
 ];
 
+export interface BackgroundThemePreset {
+  id: string;
+  name: string;
+  category: 'minimal' | 'geometric' | 'holiday' | 'texture' | 'playful';
+  style: {
+    backgroundColor: string;
+    backgroundImage?: string;
+    backgroundSize?: string;
+    backgroundPosition?: string;
+    backgroundRepeat?: string;
+  };
+}
+
+/**
+ * 24 Curated Background Pattern & Texture Themes matching Zoho / Builder templates
+ * (Horizontal stripes, dotted matrix, mosaic, parchment, argyle, graph, snowflakes, chevrons, etc.)
+ */
+export const BACKGROUND_THEME_PRESETS: BackgroundThemePreset[] = [
+  {
+    id: 'horizontal-stripes',
+    name: 'Horizontal Stripes',
+    category: 'minimal',
+    style: {
+      backgroundColor: '#ffffff',
+      backgroundImage: 'repeating-linear-gradient(to bottom, #ffffff, #ffffff 14px, #f1f5f9 14px, #f1f5f9 28px)',
+    },
+  },
+  {
+    id: 'dotted-matrix',
+    name: 'Dotted Matrix',
+    category: 'minimal',
+    style: {
+      backgroundColor: '#ffffff',
+      backgroundImage: 'radial-gradient(#94a3b8 1.5px, transparent 1.5px), linear-gradient(to right, #f8fafc 1px, transparent 1px), linear-gradient(to bottom, #f8fafc 1px, #ffffff 1px)',
+      backgroundSize: '16px 16px',
+    },
+  },
+  {
+    id: 'slate-mosaic',
+    name: 'Slate Mosaic',
+    category: 'minimal',
+    style: {
+      backgroundColor: '#f1f5f9',
+      backgroundImage: 'repeating-conic-gradient(#e2e8f0 0% 25%, #f1f5f9 0% 50%)',
+      backgroundSize: '16px 16px',
+    },
+  },
+  {
+    id: 'textured-paper',
+    name: 'Paper Parchment',
+    category: 'texture',
+    style: {
+      backgroundColor: '#fafaf9',
+      backgroundImage: 'radial-gradient(#e7e5e4 15%, transparent 16%), radial-gradient(#e7e5e4 15%, transparent 16%)',
+      backgroundSize: '8px 8px',
+      backgroundPosition: '0 0, 4px 4px',
+    },
+  },
+  {
+    id: 'diamond-lattice',
+    name: 'Diamond Lattice',
+    category: 'geometric',
+    style: {
+      backgroundColor: '#ffffff',
+      backgroundImage: 'linear-gradient(135deg, #f1f5f9 25%, transparent 25%), linear-gradient(225deg, #f1f5f9 25%, transparent 25%), linear-gradient(45deg, #f1f5f9 25%, transparent 25%), linear-gradient(315deg, #f1f5f9 25%, #ffffff 25%)',
+      backgroundPosition: '10px 0, 10px 0, 0 0, 0 0',
+      backgroundSize: '20px 20px',
+      backgroundRepeat: 'repeat',
+    },
+  },
+  {
+    id: 'graph-blueprint',
+    name: 'Graph Grid',
+    category: 'geometric',
+    style: {
+      backgroundColor: '#ffffff',
+      backgroundImage: 'linear-gradient(to right, #e2e8f0 1px, transparent 1px), linear-gradient(to bottom, #e2e8f0 1px, transparent 1px)',
+      backgroundSize: '20px 20px',
+    },
+  },
+  {
+    id: 'coral-lattice-dots',
+    name: 'Coral Polka Lattice',
+    category: 'geometric',
+    style: {
+      backgroundColor: '#fff7f5',
+      backgroundImage: 'radial-gradient(#fb7185 2px, transparent 2px), linear-gradient(to right, #fecdd3 1px, transparent 1px), linear-gradient(to bottom, #fecdd3 1px, transparent 1px)',
+      backgroundSize: '20px 20px',
+    },
+  },
+  {
+    id: 'retro-cyan-grid',
+    name: 'Retro Cyan Squares',
+    category: 'geometric',
+    style: {
+      backgroundColor: '#ffffff',
+      backgroundImage: 'radial-gradient(#38bdf8 1.5px, transparent 1.5px), linear-gradient(to right, #bae6fd 1px, transparent 1px), linear-gradient(to bottom, #bae6fd 1px, transparent 1px)',
+      backgroundSize: '14px 14px',
+    },
+  },
+  {
+    id: 'golden-snowflake',
+    name: 'Golden Snowflake',
+    category: 'holiday',
+    style: {
+      backgroundColor: '#fef3c7',
+      backgroundImage: 'radial-gradient(circle at center, rgba(255,255,255,0.85) 0%, rgba(254,243,199,0.3) 60%), radial-gradient(#d97706 1px, transparent 1px)',
+      backgroundSize: '100% 100%, 20px 20px',
+    },
+  },
+  {
+    id: 'cream-quatrefoil',
+    name: 'Cream Quatrefoil',
+    category: 'geometric',
+    style: {
+      backgroundColor: '#fefce8',
+      backgroundImage: 'radial-gradient(#ca8a04 2px, transparent 2px), radial-gradient(#ca8a04 2px, transparent 2px)',
+      backgroundSize: '28px 28px',
+      backgroundPosition: '0 0, 14px 14px',
+    },
+  },
+  {
+    id: 'cyan-chevron',
+    name: 'Cyan Chevron Waves',
+    category: 'geometric',
+    style: {
+      backgroundColor: '#e0f2fe',
+      backgroundImage: 'linear-gradient(135deg, #7dd3fc 25%, transparent 25%), linear-gradient(225deg, #7dd3fc 25%, transparent 25%), linear-gradient(45deg, #7dd3fc 25%, transparent 25%), linear-gradient(315deg, #7dd3fc 25%, #e0f2fe 25%)',
+      backgroundPosition: '12px 0, 12px 0, 0 0, 0 0',
+      backgroundSize: '24px 24px',
+    },
+  },
+  {
+    id: 'rose-chevron',
+    name: 'Rose Chevron Waves',
+    category: 'geometric',
+    style: {
+      backgroundColor: '#fdf2f8',
+      backgroundImage: 'linear-gradient(135deg, #f472b6 25%, transparent 25%), linear-gradient(225deg, #f472b6 25%, transparent 25%), linear-gradient(45deg, #f472b6 25%, transparent 25%), linear-gradient(315deg, #f472b6 25%, #fdf2f8 25%)',
+      backgroundPosition: '12px 0, 12px 0, 0 0, 0 0',
+      backgroundSize: '24px 24px',
+    },
+  },
+  {
+    id: 'blue-sky-gradient',
+    name: 'Soft Blue Sky',
+    category: 'minimal',
+    style: {
+      backgroundColor: '#60a5fa',
+      backgroundImage: 'radial-gradient(circle at 80% 20%, #bfdbfe, #60a5fa 65%, #3b82f6)',
+    },
+  },
+  {
+    id: 'kraft-cork',
+    name: 'Kraft Cork Texture',
+    category: 'texture',
+    style: {
+      backgroundColor: '#d97706',
+      backgroundImage: 'radial-gradient(rgba(180, 83, 9, 0.4) 1px, transparent 1px), radial-gradient(rgba(254, 243, 199, 0.3) 1px, transparent 1px)',
+      backgroundSize: '6px 6px, 10px 10px',
+      backgroundPosition: '0 0, 3px 3px',
+    },
+  },
+  {
+    id: 'cyan-crosshatch',
+    name: 'Cyan Crosshatch',
+    category: 'geometric',
+    style: {
+      backgroundColor: '#38bdf8',
+      backgroundImage: 'linear-gradient(45deg, #0284c7 12%, transparent 12%, transparent 88%, #0284c7 88%), linear-gradient(-45deg, #0284c7 12%, transparent 12%, transparent 88%, #0284c7 88%)',
+      backgroundSize: '18px 18px',
+    },
+  },
+  {
+    id: 'turquoise-swirl',
+    name: 'Turquoise Swirl',
+    category: 'playful',
+    style: {
+      backgroundColor: '#06b6d4',
+      backgroundImage: 'radial-gradient(circle at 35% 45%, #67e8f9 0%, #0891b2 70%)',
+    },
+  },
+  {
+    id: 'soft-heart-watermark',
+    name: 'Soft Heart Aura',
+    category: 'playful',
+    style: {
+      backgroundColor: '#e0f2fe',
+      backgroundImage: 'radial-gradient(circle at center, rgba(255,255,255,0.9) 0%, rgba(224,242,254,0.4) 70%), radial-gradient(#38bdf8 1px, transparent 1px)',
+      backgroundSize: '100% 100%, 20px 20px',
+    },
+  },
+  {
+    id: 'pink-hearts-confetti',
+    name: 'Pink Floating Hearts',
+    category: 'playful',
+    style: {
+      backgroundColor: '#fdf2f8',
+      backgroundImage: 'radial-gradient(#ec4899 2px, transparent 2px), radial-gradient(#f43f5e 1.5px, transparent 1.5px)',
+      backgroundSize: '24px 24px, 16px 16px',
+      backgroundPosition: '0 0, 8px 8px',
+    },
+  },
+  {
+    id: 'peach-hearts',
+    name: 'Warm Peach Hearts',
+    category: 'playful',
+    style: {
+      backgroundColor: '#fff7ed',
+      backgroundImage: 'radial-gradient(circle at 30% 40%, rgba(251, 146, 60, 0.25) 0%, transparent 60%), radial-gradient(#fb923c 1px, transparent 1px)',
+      backgroundSize: '100% 100%, 20px 20px',
+    },
+  },
+  {
+    id: 'green-diagonal-stripes',
+    name: 'Green Diagonal Stripes',
+    category: 'minimal',
+    style: {
+      backgroundColor: '#22c55e',
+      backgroundImage: 'repeating-linear-gradient(45deg, #16a34a, #16a34a 8px, #22c55e 8px, #22c55e 16px)',
+    },
+  },
+  {
+    id: 'botanical-grass',
+    name: 'Botanical Grass Meadow',
+    category: 'texture',
+    style: {
+      backgroundColor: '#15803d',
+      backgroundImage: 'radial-gradient(#4ade80 1px, transparent 1px), radial-gradient(#86efac 1px, transparent 1px)',
+      backgroundSize: '8px 8px, 12px 12px',
+      backgroundPosition: '0 0, 4px 4px',
+    },
+  },
+  {
+    id: 'deep-teal-tiles',
+    name: 'Deep Teal Ceramic Tiles',
+    category: 'minimal',
+    style: {
+      backgroundColor: '#134e4a',
+      backgroundImage: 'linear-gradient(to right, #0f766e 1px, transparent 1px), linear-gradient(to bottom, #0f766e 1px, transparent 1px)',
+      backgroundSize: '16px 16px',
+    },
+  },
+  {
+    id: 'ruby-heart-glow',
+    name: 'Ruby Heart Glow',
+    category: 'playful',
+    style: {
+      backgroundColor: '#991b1b',
+      backgroundImage: 'radial-gradient(circle at center, #dc2626 0%, #7f1d1d 80%)',
+    },
+  },
+  {
+    id: 'midnight-stars',
+    name: 'Midnight Stars',
+    category: 'playful',
+    style: {
+      backgroundColor: '#0f172a',
+      backgroundImage: 'radial-gradient(#f8fafc 1px, transparent 1px), radial-gradient(#94a3b8 1px, transparent 1px)',
+      backgroundSize: '20px 20px, 14px 14px',
+      backgroundPosition: '0 0, 7px 7px',
+    },
+  },
+];
+
 /**
  * Safely scopes template CSS so that rules only apply inside the visual canvas
  * and never contaminate the application's root document.body, header, or sidebars.
@@ -557,6 +822,9 @@ export function RichDocumentEditor({
   const [backgroundModalOpen, setBackgroundModalOpen] = useState(false);
   const [bgTargetScope, setBgTargetScope] = useState<'document' | 'block' | 'sheet'>('document');
   const [selectedBgColor, setSelectedBgColor] = useState('#ffffff');
+  const [sidebarView, setSidebarView] = useState<'components' | 'backgrounds'>('components');
+  const [bgPaletteTab, setBgPaletteTab] = useState<'themes' | 'colors'>('themes');
+  const [selectedThemeId, setSelectedThemeId] = useState<string | null>(null);
 
   // Left Sidebar Component Drawer & Drag-and-Drop States
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -881,23 +1149,26 @@ export function RichDocumentEditor({
 
   const applyBackgroundColor = (color: string) => {
     setSelectedBgColor(color);
+    setSelectedThemeId(null);
+
+    const applyToElement = (el: HTMLElement) => {
+      el.style.backgroundColor = color === 'transparent' ? '#ffffff' : color;
+      el.style.backgroundImage = 'none';
+    };
+
     if (bgTargetScope === 'document') {
-      if (paperRef.current) {
-        paperRef.current.style.backgroundColor = color === 'transparent' ? '#ffffff' : color;
-      }
-      if (editableRef.current) {
-        editableRef.current.style.backgroundColor = color === 'transparent' ? '#ffffff' : color;
-      }
+      if (paperRef.current) applyToElement(paperRef.current);
+      if (editableRef.current) applyToElement(editableRef.current);
     } else if (bgTargetScope === 'sheet') {
       const sheet = editableRef.current?.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
       if (sheet) {
-        sheet.style.backgroundColor = color;
+        applyToElement(sheet);
       } else if (editableRef.current?.firstElementChild instanceof HTMLElement) {
-        editableRef.current.firstElementChild.style.backgroundColor = color;
+        applyToElement(editableRef.current.firstElementChild);
       }
     } else if (bgTargetScope === 'block') {
       if (activeBlockEl) {
-        activeBlockEl.style.backgroundColor = color;
+        applyToElement(activeBlockEl);
         if (color !== 'transparent' && (!activeBlockEl.style.padding || activeBlockEl.style.padding === '0px')) {
           activeBlockEl.style.padding = '16px';
           activeBlockEl.style.borderRadius = '8px';
@@ -905,7 +1176,54 @@ export function RichDocumentEditor({
       } else if (editableRef.current) {
         const candidates = extractDropCandidateBlocks(editableRef.current);
         if (candidates.length > 0) {
-          candidates[0].style.backgroundColor = color;
+          applyToElement(candidates[0]);
+          candidates[0].style.padding = '16px';
+          candidates[0].style.borderRadius = '8px';
+        }
+      }
+    }
+    syncDomContent();
+  };
+
+  const applyBackgroundTheme = (preset: BackgroundThemePreset | null) => {
+    if (!preset) {
+      applyBackgroundColor('transparent');
+      setSelectedThemeId(null);
+      return;
+    }
+
+    setSelectedThemeId(preset.id);
+    setSelectedBgColor(preset.style.backgroundColor);
+
+    const applyToElement = (el: HTMLElement) => {
+      el.style.backgroundColor = preset.style.backgroundColor;
+      el.style.backgroundImage = preset.style.backgroundImage || 'none';
+      el.style.backgroundSize = preset.style.backgroundSize || 'auto';
+      el.style.backgroundPosition = preset.style.backgroundPosition || '0 0';
+      el.style.backgroundRepeat = preset.style.backgroundRepeat || 'repeat';
+    };
+
+    if (bgTargetScope === 'document') {
+      if (paperRef.current) applyToElement(paperRef.current);
+      if (editableRef.current) applyToElement(editableRef.current);
+    } else if (bgTargetScope === 'sheet') {
+      const sheet = editableRef.current?.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
+      if (sheet) {
+        applyToElement(sheet);
+      } else if (editableRef.current?.firstElementChild instanceof HTMLElement) {
+        applyToElement(editableRef.current.firstElementChild);
+      }
+    } else if (bgTargetScope === 'block') {
+      if (activeBlockEl) {
+        applyToElement(activeBlockEl);
+        if (!activeBlockEl.style.padding || activeBlockEl.style.padding === '0px') {
+          activeBlockEl.style.padding = '16px';
+          activeBlockEl.style.borderRadius = '8px';
+        }
+      } else if (editableRef.current) {
+        const candidates = extractDropCandidateBlocks(editableRef.current);
+        if (candidates.length > 0) {
+          applyToElement(candidates[0]);
           candidates[0].style.padding = '16px';
           candidates[0].style.borderRadius = '8px';
         }
@@ -2808,7 +3126,11 @@ export function RichDocumentEditor({
         {showAllComponentsSidebar && (
           <aside
             className={`shrink-0 bg-slate-50/90 dark:bg-card/70 border-r border-border/80 flex flex-col justify-between select-none overflow-y-auto transition-all duration-200 ${
-              sidebarCollapsed ? 'w-12 p-1.5 items-center' : 'w-52 sm:w-56 p-3'
+              sidebarCollapsed
+                ? 'w-12 p-1.5 items-center'
+                : sidebarView === 'backgrounds'
+                ? 'w-60 sm:w-68 p-3'
+                : 'w-52 sm:w-56 p-3'
             }`}
           >
             {sidebarCollapsed ? (
@@ -2855,7 +3177,7 @@ export function RichDocumentEditor({
                   #
                 </button>
               </div>
-            ) : (
+            ) : sidebarView === 'components' ? (
               /* Expanded 2-Column Component Drawer */
               <div>
                 <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-border/70">
@@ -3009,9 +3331,12 @@ export function RichDocumentEditor({
                     draggable
                     onDragStart={(e) => handleComponentDragStart(e, 'BACKGROUND')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
-                    onClick={() => handleInsertComponentTile('BACKGROUND')}
+                    onClick={() => {
+                      setSidebarView('backgrounds');
+                      setBgTargetScope('document');
+                    }}
                     className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                    title="Change document background color"
+                    title="Browse 24 background pattern themes and colors"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <PaintBucket className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
@@ -3019,6 +3344,180 @@ export function RichDocumentEditor({
                     <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">BACKGROUND</span>
                   </div>
                 </div>
+              </div>
+            ) : (
+              /* Expanded 3-Column Background Themes & Patterns Drawer (Matching User Screenshot) */
+              <div className="space-y-2">
+                {/* Back button & Title */}
+                <div className="flex items-center justify-between pb-2 border-b border-border/70">
+                  <button
+                    type="button"
+                    onClick={() => setSidebarView('components')}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Components</span>
+                  </button>
+                  <span className="text-[10px] bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-mono px-1.5 py-0.5 rounded font-bold">
+                    24 Themes
+                  </span>
+                </div>
+
+                {/* Target Scope Selection */}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                    Apply To:
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['document', 'block', 'sheet'] as const).map((sc) => (
+                      <button
+                        key={sc}
+                        type="button"
+                        onClick={() => setBgTargetScope(sc)}
+                        className={`h-6 text-[10px] rounded font-semibold capitalize transition-all cursor-pointer ${
+                          bgTargetScope === sc
+                            ? 'bg-primary text-primary-foreground shadow-2xs'
+                            : 'bg-muted/70 hover:bg-muted text-foreground'
+                        }`}
+                      >
+                        {sc === 'document' ? 'Page' : sc}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Sub-tab Switcher: Patterns (24) vs Solid Colors */}
+                <div className="flex items-center rounded-lg border border-border p-0.5 bg-background">
+                  <button
+                    type="button"
+                    onClick={() => setBgPaletteTab('themes')}
+                    className={`flex-1 h-6 rounded text-[10px] font-semibold transition-all cursor-pointer ${
+                      bgPaletteTab === 'themes'
+                        ? 'bg-purple-600 text-white shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Patterns (24)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBgPaletteTab('colors')}
+                    className={`flex-1 h-6 rounded text-[10px] font-semibold transition-all cursor-pointer ${
+                      bgPaletteTab === 'colors'
+                        ? 'bg-purple-600 text-white shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Solid Colors
+                  </button>
+                </div>
+
+                {bgPaletteTab === 'themes' ? (
+                  /* 3-Column Pattern Grid directly matching media_1793347055658_e6ed3d99.png */
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-1.5 max-h-[360px] overflow-y-auto pr-0.5 py-1">
+                      {BACKGROUND_THEME_PRESETS.map((theme) => {
+                        const isSelected = selectedThemeId === theme.id;
+                        return (
+                          <button
+                            key={theme.id}
+                            type="button"
+                            onClick={() => applyBackgroundTheme(theme)}
+                            className={`aspect-square rounded-lg border shadow-2xs hover:scale-105 transition-all relative overflow-hidden group cursor-pointer ${
+                              isSelected
+                                ? 'border-primary ring-2 ring-primary ring-offset-1'
+                                : 'border-slate-300 dark:border-slate-700 hover:border-primary'
+                            }`}
+                            style={{
+                              backgroundColor: theme.style.backgroundColor,
+                              backgroundImage: theme.style.backgroundImage || 'none',
+                              backgroundSize: theme.style.backgroundSize || 'auto',
+                              backgroundPosition: theme.style.backgroundPosition || '0 0',
+                              backgroundRepeat: theme.style.backgroundRepeat || 'repeat',
+                            }}
+                            title={theme.name}
+                          >
+                            {isSelected && (
+                              <div className="absolute top-1 right-1 h-3.5 w-3.5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-xs">
+                                <Check className="h-2 w-2" />
+                              </div>
+                            )}
+                            <div className="absolute inset-x-0 bottom-0 bg-slate-900/80 text-white text-[8px] font-semibold px-1 py-0.5 truncate opacity-0 group-hover:opacity-100 transition-opacity text-center backdrop-blur-2xs">
+                              {theme.name}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => applyBackgroundTheme(null)}
+                      className="w-full h-7 rounded-lg border border-dashed border-border hover:bg-muted text-muted-foreground hover:text-foreground text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <Eraser className="h-3 w-3" />
+                      <span>Clear / Reset Background</span>
+                    </button>
+                  </div>
+                ) : (
+                  /* Solid Colors Palette */
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { label: 'White', color: '#ffffff' },
+                        { label: 'Cool Gray', color: '#f8fafc' },
+                        { label: 'Slate Soft', color: '#f1f5f9' },
+                        { label: 'Subtle Blue', color: '#eff6ff' },
+                        { label: 'Soft Indigo', color: '#eef2ff' },
+                        { label: 'Mint Green', color: '#f0fdf4' },
+                        { label: 'Warm Amber', color: '#fffbeb' },
+                        { label: 'Soft Rose', color: '#fff1f2' },
+                        { label: 'Lavender', color: '#faf5ff' },
+                        { label: 'Dark Navy', color: '#0f172a' },
+                        { label: 'Charcoal', color: '#1e293b' },
+                        { label: 'Transparent', color: 'transparent' },
+                      ].map((swatch) => (
+                        <button
+                          key={swatch.color}
+                          type="button"
+                          onClick={() => applyBackgroundColor(swatch.color)}
+                          className={`h-7 rounded-md border shadow-2xs hover:scale-105 transition-transform flex items-center justify-center cursor-pointer ${
+                            selectedBgColor === swatch.color && !selectedThemeId
+                              ? 'ring-2 ring-primary ring-offset-1'
+                              : 'border-slate-300 dark:border-slate-700'
+                          }`}
+                          style={{
+                            backgroundColor: swatch.color === 'transparent' ? '#ffffff' : swatch.color,
+                          }}
+                          title={swatch.label}
+                        >
+                          {swatch.color === 'transparent' && (
+                            <span className="text-[8px] text-slate-500 font-bold">None</span>
+                          )}
+                          {selectedBgColor === swatch.color && !selectedThemeId && swatch.color !== 'transparent' && (
+                            <Check className="h-3 w-3 text-primary" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <input
+                        type="color"
+                        value={selectedBgColor.startsWith('#') ? selectedBgColor : '#ffffff'}
+                        onChange={(e) => applyBackgroundColor(e.target.value)}
+                        className="h-7 w-8 rounded border border-input p-0.5 cursor-pointer bg-background"
+                      />
+                      <input
+                        type="text"
+                        value={selectedBgColor}
+                        onChange={(e) => applyBackgroundColor(e.target.value)}
+                        placeholder="#ffffff"
+                        className="h-7 flex-1 px-2 rounded border border-input bg-background font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -5018,11 +5517,11 @@ export function RichDocumentEditor({
       ========================================================================= */}
       {backgroundModalOpen && (
         <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-xl w-full max-h-[88vh] flex flex-col p-6 space-y-4 animate-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                 <PaintBucket className="h-5 w-5 text-purple-600" />
-                Background &amp; Fill Customization
+                <span>Background &amp; Pattern Customization</span>
               </h3>
               <button
                 type="button"
@@ -5035,7 +5534,7 @@ export function RichDocumentEditor({
 
             {/* Target Scope Selection */}
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Apply Background Color To:</label>
+              <label className="text-xs font-semibold text-foreground">Apply Background To:</label>
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
@@ -5064,58 +5563,120 @@ export function RichDocumentEditor({
               </div>
             </div>
 
-            {/* Curated Color Swatches */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-foreground">Color Palette Presets</label>
-              <div className="grid grid-cols-6 gap-2">
-                {[
-                  { label: 'White', color: '#ffffff', border: 'border-slate-300' },
-                  { label: 'Cool Gray', color: '#f8fafc', border: 'border-slate-300' },
-                  { label: 'Slate Soft', color: '#f1f5f9', border: 'border-slate-300' },
-                  { label: 'Subtle Blue', color: '#eff6ff', border: 'border-blue-200' },
-                  { label: 'Soft Indigo', color: '#eef2ff', border: 'border-indigo-200' },
-                  { label: 'Mint Green', color: '#f0fdf4', border: 'border-emerald-200' },
-                  { label: 'Warm Amber', color: '#fffbeb', border: 'border-amber-200' },
-                  { label: 'Soft Rose', color: '#fff1f2', border: 'border-rose-200' },
-                  { label: 'Lavender', color: '#faf5ff', border: 'border-purple-200' },
-                  { label: 'Dark Navy', color: '#0f172a', border: 'border-slate-900' },
-                  { label: 'Charcoal', color: '#1e293b', border: 'border-slate-800' },
-                  { label: 'Transparent', color: 'transparent', border: 'border-dashed border-slate-400' },
-                ].map((swatch) => (
-                  <button
-                    key={swatch.color}
-                    type="button"
-                    onClick={() => applyBackgroundColor(swatch.color)}
-                    className={`h-9 rounded-lg border ${swatch.border} shadow-2xs hover:scale-105 transition-transform flex items-center justify-center cursor-pointer ${selectedBgColor === swatch.color ? 'ring-2 ring-primary ring-offset-2' : ''}`}
-                    style={{ backgroundColor: swatch.color === 'transparent' ? '#ffffff' : swatch.color }}
-                    title={swatch.label}
-                  >
-                    {swatch.color === 'transparent' && <span className="text-[10px] text-slate-500 font-bold">None</span>}
-                    {selectedBgColor === swatch.color && swatch.color !== 'transparent' && (
-                      <Check className={`h-4 w-4 ${swatch.color === '#0f172a' || swatch.color === '#1e293b' ? 'text-white' : 'text-primary'}`} />
-                    )}
-                  </button>
-                ))}
-              </div>
+            {/* Sub-tab Switcher: Pattern Themes vs Solid Colors */}
+            <div className="flex items-center rounded-lg border border-border p-0.5 bg-background">
+              <button
+                type="button"
+                onClick={() => setBgPaletteTab('themes')}
+                className={`flex-1 h-7 rounded text-xs font-semibold transition-all cursor-pointer ${bgPaletteTab === 'themes' ? 'bg-purple-600 text-white shadow-2xs' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                Patterns &amp; Textures (24 Themes)
+              </button>
+              <button
+                type="button"
+                onClick={() => setBgPaletteTab('colors')}
+                className={`flex-1 h-7 rounded text-xs font-semibold transition-all cursor-pointer ${bgPaletteTab === 'colors' ? 'bg-purple-600 text-white shadow-2xs' : 'text-muted-foreground hover:text-foreground'}`}
+              >
+                Solid Colors &amp; Custom Hex
+              </button>
             </div>
 
-            {/* Custom Color Input */}
-            <div className="space-y-1.5 pt-1">
-              <label className="text-xs font-semibold text-foreground">Custom Color Hex</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={selectedBgColor.startsWith('#') ? selectedBgColor : '#ffffff'}
-                  onChange={(e) => applyBackgroundColor(e.target.value)}
-                  className="h-9 w-12 rounded border border-input p-1 cursor-pointer bg-background"
-                />
-                <Input
-                  value={selectedBgColor}
-                  onChange={(e) => applyBackgroundColor(e.target.value)}
-                  placeholder="#ffffff or rgba(...)"
-                  className="font-mono text-xs"
-                />
-              </div>
+            <div className="flex-1 overflow-y-auto pr-1">
+              {bgPaletteTab === 'themes' ? (
+                /* 4-Column Pattern Gallery in Modal */
+                <div className="space-y-3">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 py-1">
+                    {BACKGROUND_THEME_PRESETS.map((theme) => {
+                      const isSelected = selectedThemeId === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          onClick={() => applyBackgroundTheme(theme)}
+                          className={`aspect-square rounded-xl border shadow-2xs hover:scale-105 transition-all relative overflow-hidden group cursor-pointer ${
+                            isSelected
+                              ? 'border-primary ring-2 ring-primary ring-offset-2'
+                              : 'border-slate-300 dark:border-slate-700 hover:border-primary'
+                          }`}
+                          style={{
+                            backgroundColor: theme.style.backgroundColor,
+                            backgroundImage: theme.style.backgroundImage || 'none',
+                            backgroundSize: theme.style.backgroundSize || 'auto',
+                            backgroundPosition: theme.style.backgroundPosition || '0 0',
+                            backgroundRepeat: theme.style.backgroundRepeat || 'repeat',
+                          }}
+                          title={theme.name}
+                        >
+                          {isSelected && (
+                            <div className="absolute top-1.5 right-1.5 h-4 w-4 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-xs">
+                              <Check className="h-2.5 w-2.5" />
+                            </div>
+                          )}
+                          <div className="absolute inset-x-0 bottom-0 bg-slate-900/85 text-white text-[9px] font-semibold px-1 py-1 truncate opacity-0 group-hover:opacity-100 transition-opacity text-center backdrop-blur-2xs">
+                            {theme.name}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                /* Solid Colors */
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-foreground">Color Palette Presets</label>
+                    <div className="grid grid-cols-6 gap-2">
+                      {[
+                        { label: 'White', color: '#ffffff', border: 'border-slate-300' },
+                        { label: 'Cool Gray', color: '#f8fafc', border: 'border-slate-300' },
+                        { label: 'Slate Soft', color: '#f1f5f9', border: 'border-slate-300' },
+                        { label: 'Subtle Blue', color: '#eff6ff', border: 'border-blue-200' },
+                        { label: 'Soft Indigo', color: '#eef2ff', border: 'border-indigo-200' },
+                        { label: 'Mint Green', color: '#f0fdf4', border: 'border-emerald-200' },
+                        { label: 'Warm Amber', color: '#fffbeb', border: 'border-amber-200' },
+                        { label: 'Soft Rose', color: '#fff1f2', border: 'border-rose-200' },
+                        { label: 'Lavender', color: '#faf5ff', border: 'border-purple-200' },
+                        { label: 'Dark Navy', color: '#0f172a', border: 'border-slate-900' },
+                        { label: 'Charcoal', color: '#1e293b', border: 'border-slate-800' },
+                        { label: 'Transparent', color: 'transparent', border: 'border-dashed border-slate-400' },
+                      ].map((swatch) => (
+                        <button
+                          key={swatch.color}
+                          type="button"
+                          onClick={() => applyBackgroundColor(swatch.color)}
+                          className={`h-9 rounded-lg border ${swatch.border} shadow-2xs hover:scale-105 transition-transform flex items-center justify-center cursor-pointer ${selectedBgColor === swatch.color && !selectedThemeId ? 'ring-2 ring-primary ring-offset-2' : ''}`}
+                          style={{ backgroundColor: swatch.color === 'transparent' ? '#ffffff' : swatch.color }}
+                          title={swatch.label}
+                        >
+                          {swatch.color === 'transparent' && <span className="text-[10px] text-slate-500 font-bold">None</span>}
+                          {selectedBgColor === swatch.color && !selectedThemeId && swatch.color !== 'transparent' && (
+                            <Check className={`h-4 w-4 ${swatch.color === '#0f172a' || swatch.color === '#1e293b' ? 'text-white' : 'text-primary'}`} />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Custom Color Input */}
+                  <div className="space-y-1.5 pt-1">
+                    <label className="text-xs font-semibold text-foreground">Custom Color Hex</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={selectedBgColor.startsWith('#') ? selectedBgColor : '#ffffff'}
+                        onChange={(e) => applyBackgroundColor(e.target.value)}
+                        className="h-9 w-12 rounded border border-input p-1 cursor-pointer bg-background"
+                      />
+                      <Input
+                        value={selectedBgColor}
+                        onChange={(e) => applyBackgroundColor(e.target.value)}
+                        placeholder="#ffffff or rgba(...)"
+                        className="font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between border-t pt-3">
@@ -5123,16 +5684,17 @@ export function RichDocumentEditor({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => applyBackgroundColor('transparent')}
-                className="h-8 text-xs text-muted-foreground"
+                onClick={() => applyBackgroundTheme(null)}
+                className="h-8 text-xs text-muted-foreground flex items-center gap-1.5 cursor-pointer"
               >
-                Clear / Reset Background
+                <Eraser className="h-3.5 w-3.5" />
+                <span>Clear / Reset Background</span>
               </Button>
               <Button
                 type="button"
                 size="sm"
                 onClick={() => setBackgroundModalOpen(false)}
-                className="h-8 text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
+                className="h-8 text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-semibold cursor-pointer"
               >
                 Done
               </Button>

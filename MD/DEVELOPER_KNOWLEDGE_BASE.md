@@ -326,13 +326,18 @@ npm run dev
    - **General Blocks & Containers (`activeBlockEl`)**: Clicking dropped components (Columns, Text cards, Image+Text) displays a block toolbar offering padding presets (0px, 8px, 16px, 24px), background fill trigger, Move Up / Down reordering, duplicate block, and delete.
    - **Tables**: Selected tables expose an interactive toolbar for toggling `<thead>` headers, inserting/deleting rows/columns, cell background fills, alignment, and table deletion.
    - **Images**: Images support direct file upload, public URL with live preview, 4-corner interactive resizing handles ("dots to expand"), and a two-stroke delete pattern (first backspace highlights image with bounding cursor, second backspace removes from DOM). Images can also be inserted directly into table cells.
-4. **Background & Fill Customization Modal**:
-   - Accessible via the "BACKGROUND" component tile and the top formatting toolbar.
-   - **Scope Selector**: Allows applying background color to:
+4. **Background Themes, Patterns & Fill Customization**:
+   - Accessible via the "BACKGROUND" component tile (switches the sidebar to the 3-column Themes drawer) and the top toolbar `PaintBucket` modal.
+   - **Scope Selector**: Allows applying patterns or solid colors to:
      - 📄 **Entire Document Canvas**: Fills the document paper and root container.
      - 📦 **Selected Block**: Fills the currently active block with automated padding and rounded corners.
      - 📑 **Invoice Sheet / Container**: Fills inner sheet wrappers (e.g., `.swipe-invoice-sheet`).
-   - Features 12 curated swatches, native HTML5 color picker, manual Hex input, and a 1-click Clear/Reset button.
+   - **24 Curated Pattern & Texture Themes (`BACKGROUND_THEME_PRESETS`)**:
+     - *Minimal & Grids*: Horizontal Stripes, Dotted Matrix, Slate Mosaic, Graph Grid, Deep Teal Ceramic, Green Diagonal Stripes, Soft Blue Sky.
+     - *Geometric Lattices & Waves*: Argyle Diamond Lattice, Coral Polka Lattice, Retro Cyan Squares, Cyan Chevron Waves, Rose Chevron Waves, Cyan Crosshatch, Cream Quatrefoil.
+     - *Textures & Materials*: Paper Parchment, Kraft Cork, Botanical Grass Meadow.
+     - *Festive, Aura & Watermarks*: Golden Snowflake, Turquoise Swirl, Soft Heart Aura, Pink Floating Hearts, Warm Peach Hearts, Ruby Heart Glow, Midnight Constellation Stars.
+   - **Solid Colors**: 12 curated swatches, native HTML5 color picker, manual Hex input, and a 1-click Clear/Reset button.
 
 ---
 

@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { TEMPLATE_GALLERY_PRESETS } from '../src/lib/templateGalleryPresets';
-import { scopeCssToCanvas, extractDropCandidateBlocks } from '../src/components/views/RichDocumentEditor';
+import {
+  scopeCssToCanvas,
+  extractDropCandidateBlocks,
+  BACKGROUND_THEME_PRESETS,
+} from '../src/components/views/RichDocumentEditor';
 import { SWIPE_GRID_TEMPLATE_CSS, SWIPE_GRID_TEMPLATE_HTML } from '../src/lib/defaultInvoiceTemplate';
 
 describe('Layro Pro Template Gallery & Studio Engine', () => {
@@ -200,5 +204,41 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(BG_SCOPES).toContain('document');
     expect(BG_SCOPES).toContain('block');
     expect(BG_SCOPES).toContain('sheet');
+  });
+
+  it('provides all 24 curated background pattern themes matching the template builder specifications', () => {
+    expect(BACKGROUND_THEME_PRESETS).toBeDefined();
+    expect(BACKGROUND_THEME_PRESETS.length).toBe(24);
+
+    const ids = BACKGROUND_THEME_PRESETS.map((t) => t.id);
+    expect(ids).toContain('horizontal-stripes');
+    expect(ids).toContain('dotted-matrix');
+    expect(ids).toContain('slate-mosaic');
+    expect(ids).toContain('textured-paper');
+    expect(ids).toContain('diamond-lattice');
+    expect(ids).toContain('graph-blueprint');
+    expect(ids).toContain('coral-lattice-dots');
+    expect(ids).toContain('retro-cyan-grid');
+    expect(ids).toContain('golden-snowflake');
+    expect(ids).toContain('cream-quatrefoil');
+    expect(ids).toContain('cyan-chevron');
+    expect(ids).toContain('rose-chevron');
+    expect(ids).toContain('blue-sky-gradient');
+    expect(ids).toContain('kraft-cork');
+    expect(ids).toContain('cyan-crosshatch');
+    expect(ids).toContain('turquoise-swirl');
+    expect(ids).toContain('soft-heart-watermark');
+    expect(ids).toContain('pink-hearts-confetti');
+    expect(ids).toContain('peach-hearts');
+    expect(ids).toContain('green-diagonal-stripes');
+    expect(ids).toContain('botanical-grass');
+    expect(ids).toContain('deep-teal-tiles');
+    expect(ids).toContain('ruby-heart-glow');
+    expect(ids).toContain('midnight-stars');
+
+    for (const theme of BACKGROUND_THEME_PRESETS) {
+      expect(theme.name).toBeTruthy();
+      expect(theme.style.backgroundColor).toBeTruthy();
+    }
   });
 });
