@@ -691,6 +691,14 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
 }
 
 /**
+ * Generates an interactive image placeholder block with a centered plus (+) icon and upload prompt.
+ * Clicking on the placeholder opens the file picker or upload dialog to insert an image.
+ */
+export function getImagePlaceholderSnippet(): string {
+  return '<div data-block="image-placeholder" contenteditable="false" style="margin: 18px 0; text-align: center; user-select: none;"><div data-image-uploader="true" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 320px; height: 160px; border: 2px dashed #94a3b8; border-radius: 12px; background-color: #f8fafc; cursor: pointer; padding: 20px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 44px; height: 44px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; color: #2563eb; font-size: 26px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease;">+</div><div style="font-size: 13px; font-weight: 600; color: #1e293b; margin-bottom: 2px;">Upload Image</div><div style="font-size: 11px; color: #64748b;">Click or drag image here</div></div></div>';
+}
+
+/**
  * Safely scopes template CSS so that rules only apply inside the visual canvas
  * and never contaminate the application's root document.body, header, or sidebars.
  */
@@ -868,6 +876,19 @@ export function RichDocumentEditor({
   outline: 2px dashed #3b82f6 !important;
   outline-offset: 3px !important;
 }
+[data-canvas-paper] [data-image-uploader="true"]:hover {
+  border-color: #2563eb !important;
+  background-color: #eff6ff !important;
+}
+[data-canvas-paper] [data-image-uploader="true"]:hover .uploader-plus-circle {
+  background-color: #dbeafe !important;
+  transform: scale(1.08);
+}
+@media print {
+  [data-block="image-placeholder"], [data-image-uploader="true"] {
+    display: none !important;
+  }
+}
 `;
     return `${base}\n${activeIndicators}`;
   }, [cssContent]);
@@ -982,6 +1003,8 @@ export function RichDocumentEditor({
   const [imagePreviewStatus, setImagePreviewStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [imageNaturalDims, setImageNaturalDims] = useState<{ width: number; height: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const placeholderFileInputRef = useRef<HTMLInputElement | null>(null);
+  const activePlaceholderRef = useRef<HTMLElement | null>(null);
 
   // Inline Token Autocomplete State (Triggered on typing '#')
   const [inlineMention, setInlineMention] = useState<{
@@ -1890,6 +1913,55 @@ export function RichDocumentEditor({
     reader.readAsDataURL(file);
   };
 
+  const handlePlaceholderFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string;
+      if (!dataUrl) return;
+
+      const targetPlaceholder = activePlaceholderRef.current;
+      if (targetPlaceholder && targetPlaceholder.parentNode) {
+        const imgBlock = document.createElement('div');
+        imgBlock.setAttribute('data-block', 'image');
+        imgBlock.setAttribute('contenteditable', 'false');
+        imgBlock.style.textAlign = 'center';
+        imgBlock.style.margin = '18px 0';
+
+        const img = document.createElement('img');
+        img.src = dataUrl;
+        img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
+        img.style.width = '200px';
+        img.style.height = 'auto';
+        img.style.maxWidth = '100%';
+        img.style.borderRadius = '8px';
+        img.style.display = 'inline-block';
+        img.style.cursor = 'pointer';
+
+        imgBlock.appendChild(img);
+
+        const uploader = targetPlaceholder.hasAttribute('data-image-uploader')
+          ? targetPlaceholder
+          : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder;
+
+        if (targetPlaceholder.getAttribute('data-block') === 'image-placeholder') {
+          targetPlaceholder.parentNode?.replaceChild(imgBlock, targetPlaceholder);
+        } else if (uploader.parentNode) {
+          uploader.parentNode.replaceChild(img, uploader);
+        }
+
+        setSelectedImageEl(img);
+        setActiveBlockEl(imgBlock);
+        setActiveBlockType('image');
+        activePlaceholderRef.current = null;
+        syncDomContent();
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   // Helper to execute document commands safely without losing caret
   const execCmd = (cmd: string, val: string | undefined = undefined) => {
     restoreSelection();
@@ -2327,6 +2399,26 @@ export function RichDocumentEditor({
       return;
     }
 
+    // 0. Check if clicked an image placeholder or upload trigger
+    const placeholder = target.closest('[data-block="image-placeholder"]') as HTMLElement | null;
+    const uploader = target.closest('[data-image-uploader="true"]') as HTMLElement | null;
+    if ((placeholder || uploader) && editableRef.current?.contains(placeholder || uploader)) {
+      const targetPlaceholder = placeholder || (uploader?.closest('[data-block]') as HTMLElement) || uploader;
+      activePlaceholderRef.current = targetPlaceholder;
+      setActiveBlockEl(targetPlaceholder);
+      setActiveBlockType('image-placeholder');
+      setActiveButtonEl(null);
+      setActiveSpacerEl(null);
+      setActiveTableEl(null);
+      setSelectedImageEl(null);
+      updateElementSelectionAttrs(null, null, targetPlaceholder);
+
+      // Trigger file picker
+      placeholderFileInputRef.current?.click();
+      saveSelection();
+      return;
+    }
+
     // 1. Check if clicked an image inside canvas
     const img = target.closest('img');
     if (img && editableRef.current?.contains(img)) {
@@ -2578,11 +2670,11 @@ export function RichDocumentEditor({
       case 'TEXT':
         return '<div data-block="text" style="margin: 14px 0;"><h2 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0 0 6px 0;">Heading Title</h2><p style="font-size: 13px; color: #334155; line-height: 1.6; margin: 0;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div>';
       case 'IMAGE':
-        return '<div data-block="image" style="text-align: center; margin: 18px 0;"><img src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&q=80" alt="Document Graphic" style="width: 180px; height: auto; max-width: 100%; border-radius: 8px; display: inline-block; cursor: pointer;" /></div>';
+        return getImagePlaceholderSnippet();
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; gap: 20px; align-items: center; margin: 18px 0;"><div style="flex: 1; text-align: center;"><img src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&q=80" alt="Item Graphic" style="width: 100%; max-width: 160px; border-radius: 8px; display: inline-block;" /></div><div style="flex: 2;"><h3 style="margin: 0 0 6px; font-size: 16px; color: #0f172a; font-weight: 700;">Feature Headline</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5;">This is your welcome paragraph. Highlight your brand, promotional announcements, or customer terms here.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; gap: 20px; align-items: center; margin: 18px 0;"><div style="flex: 1; text-align: center;"><div data-image-uploader="true" contenteditable="false" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 180px; height: 130px; border: 2px dashed #94a3b8; border-radius: 10px; background-color: #f8fafc; cursor: pointer; padding: 12px; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 34px; height: 34px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; transition: transform 0.2s ease;">+</div><div style="font-size: 11px; font-weight: 600; color: #1e293b;">Upload Image</div></div></div><div style="flex: 2;"><h3 style="margin: 0 0 6px; font-size: 16px; color: #0f172a; font-weight: 700;">Feature Headline</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5;">This is your welcome paragraph. Highlight your brand, promotional announcements, or customer terms here.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
@@ -2608,7 +2700,8 @@ export function RichDocumentEditor({
       return;
     }
     if (type === 'IMAGE') {
-      setImageModalOpen(true);
+      const snippet = getImagePlaceholderSnippet();
+      insertHtmlAtCursor(snippet);
       return;
     }
     const snippet = getSnippetForComponent(type);
@@ -2700,6 +2793,64 @@ export function RichDocumentEditor({
     e.preventDefault();
     const compType = e.dataTransfer.getData('text/plain') || draggedComponent;
     if (!compType) {
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        const file = e.dataTransfer.files[0];
+        if (file.type.startsWith('image/')) {
+          const target = e.target as HTMLElement;
+          const placeholder = (target.closest('[data-block="image-placeholder"]') || target.closest('[data-image-uploader="true"]')) as HTMLElement | null;
+          const reader = new FileReader();
+          reader.onload = (event) => {
+            const dataUrl = event.target?.result as string;
+            if (!dataUrl) return;
+
+            const imgBlock = document.createElement('div');
+            imgBlock.setAttribute('data-block', 'image');
+            imgBlock.setAttribute('contenteditable', 'false');
+            imgBlock.style.textAlign = 'center';
+            imgBlock.style.margin = '18px 0';
+
+            const img = document.createElement('img');
+            img.src = dataUrl;
+            img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
+            img.style.width = '200px';
+            img.style.height = 'auto';
+            img.style.maxWidth = '100%';
+            img.style.borderRadius = '8px';
+            img.style.display = 'inline-block';
+            img.style.cursor = 'pointer';
+
+            imgBlock.appendChild(img);
+
+            if (placeholder && placeholder.parentNode) {
+              const uploader = placeholder.hasAttribute('data-image-uploader')
+                ? placeholder
+                : placeholder.querySelector('[data-image-uploader="true"]') || placeholder;
+              if (placeholder.getAttribute('data-block') === 'image-placeholder') {
+                placeholder.parentNode.replaceChild(imgBlock, placeholder);
+              } else if (uploader.parentNode) {
+                uploader.parentNode.replaceChild(img, uploader);
+              }
+            } else if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
+              if (dropTargetInfo.position === 'before') {
+                dropTargetInfo.targetEl.before(imgBlock);
+              } else {
+                dropTargetInfo.targetEl.after(imgBlock);
+              }
+            } else if (editableRef.current) {
+              editableRef.current.appendChild(imgBlock);
+            }
+
+            setSelectedImageEl(img);
+            setActiveBlockEl(imgBlock);
+            setActiveBlockType('image');
+            syncDomContent();
+          };
+          reader.readAsDataURL(file);
+          setDropTargetInfo(null);
+          setDraggedComponent(null);
+          return;
+        }
+      }
       setDropTargetInfo(null);
       setDraggedComponent(null);
       return;
@@ -2790,6 +2941,42 @@ export function RichDocumentEditor({
       img.alt = imageAlt || 'Table Cell Image';
       img.style.cssText = `width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: block; margin: 4px auto; cursor: pointer;`;
       cell.appendChild(img);
+      syncDomContent();
+      setImageModalOpen(false);
+      setImageUrl('');
+      return;
+    }
+
+    // If an image placeholder was active, replace it directly
+    if (activePlaceholderRef.current && activePlaceholderRef.current.parentNode) {
+      const targetPlaceholder = activePlaceholderRef.current;
+      const uploader = targetPlaceholder.hasAttribute('data-image-uploader')
+        ? targetPlaceholder
+        : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder;
+
+      const imgBlock = document.createElement('div');
+      imgBlock.setAttribute('data-block', 'image');
+      imgBlock.setAttribute('contenteditable', 'false');
+      imgBlock.style.textAlign = imageAlignment || 'center';
+      imgBlock.style.margin = '18px 0';
+
+      const img = document.createElement('img');
+      img.src = imageUrl.trim();
+      img.alt = imageAlt || 'Document Image';
+      img.style.cssText = `width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: inline-block; vertical-align: middle; cursor: pointer;`;
+
+      imgBlock.appendChild(img);
+
+      if (targetPlaceholder.getAttribute('data-block') === 'image-placeholder') {
+        targetPlaceholder.parentNode?.replaceChild(imgBlock, targetPlaceholder);
+      } else if (uploader.parentNode) {
+        uploader.parentNode.replaceChild(img, uploader);
+      }
+
+      setSelectedImageEl(img);
+      setActiveBlockEl(imgBlock);
+      setActiveBlockType('image');
+      activePlaceholderRef.current = null;
       syncDomContent();
       setImageModalOpen(false);
       setImageUrl('');
@@ -3482,10 +3669,11 @@ export function RichDocumentEditor({
             type="button"
             onClick={() => {
               saveSelection();
-              setImageModalOpen(true);
+              const snippet = getImagePlaceholderSnippet();
+              insertHtmlAtCursor(snippet);
             }}
             className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
-            title="Insert Image (Configure dimensions, alignment & style)"
+            title="Insert Image Placeholder (+ Click to upload)"
           >
             <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
           </button>
@@ -4629,8 +4817,38 @@ export function RichDocumentEditor({
               >
                 <div className="flex items-center gap-1.5 pr-2.5 border-r border-border font-semibold text-primary">
                   <Layers className="h-4 w-4" />
-                  <span className="capitalize">{activeBlockType} Block</span>
+                  <span className="capitalize">{activeBlockType === 'image-placeholder' ? 'Image' : activeBlockType} Block</span>
                 </div>
+
+                {activeBlockType === 'image-placeholder' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        activePlaceholderRef.current = activeBlockEl;
+                        placeholderFileInputRef.current?.click();
+                      }}
+                      className="h-7 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      title="Upload an image to replace this placeholder"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Upload Image</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        activePlaceholderRef.current = activeBlockEl;
+                        setImageModalOpen(true);
+                      }}
+                      className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
+                      title="Insert from web URL or presets"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>URL</span>
+                    </button>
+                    <div className="h-4 w-px bg-border" />
+                  </>
+                )}
 
                 {/* Padding Presets */}
                 <div className="flex items-center gap-1">
@@ -4880,6 +5098,15 @@ export function RichDocumentEditor({
                 </div>
               </div>
             )}
+
+            {/* Hidden file input for image placeholder uploads */}
+            <input
+              ref={placeholderFileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handlePlaceholderFileChange}
+            />
 
             {/* Visual Canvas Surface (Kept permanently in DOM so references, styles, and inner elements never get wiped) */}
             <div

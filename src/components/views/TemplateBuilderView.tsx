@@ -912,7 +912,7 @@ export function TemplateBuilderView({
                 className="btn-save h-8 gap-1.5 text-xs font-semibold shadow-2xs cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>+ Create Template</span>
+                <span>Create Template</span>
               </Button>
             </div>
           </div>

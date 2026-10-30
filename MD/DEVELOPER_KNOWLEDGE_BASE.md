@@ -404,7 +404,35 @@ npm run build
 
 ---
 
-## 11. Git Workflow & Remote Push Policy
+## 11. Image Placeholder & Upload System (RichDocumentEditor)
+
+### How It Works
+- **IMAGE** and **IMAGE+TEXT** component insertions now create a placeholder block instead of embedding a stock photo.
+- The placeholder is a dashed-border box with a centered `+` circle and "Upload Image" text.
+- Clicking the placeholder triggers a hidden `<input type="file">` to open the system file picker.
+- Once a file is selected, the placeholder is replaced with the actual `<img>` element.
+- Drag-and-drop of image files onto the canvas or onto a placeholder is also supported.
+- The block toolbar for `image-placeholder` type offers "Upload Image" and "URL" buttons.
+
+### Key DOM Attributes
+| Attribute | Purpose |
+|---|---|
+| `data-block="image-placeholder"` | Identifies the placeholder block |
+| `data-image-uploader="true"` | Click target for the upload trigger |
+| `contenteditable="false"` | Prevents text editing inside the placeholder |
+
+### Key Functions
+- `getImagePlaceholderSnippet()` — returns the placeholder HTML snippet (exported).
+- `handlePlaceholderFileChange()` — reads the selected file and replaces the placeholder with an `<img>`.
+- `handleCanvasClick()` — detects clicks on `[data-image-uploader="true"]` and triggers the file picker.
+- `handleCanvasDrop()` — handles drag-and-drop of image files onto the canvas.
+
+### Print Behavior
+Placeholders are hidden via `@media print` CSS so they don't appear in printed/exported documents.
+
+---
+
+## 12. Git Workflow & Remote Push Policy
 
 > [!IMPORTANT]
 > **Strict Local-First & Explicit Push Policy**:
