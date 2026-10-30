@@ -342,10 +342,18 @@ npm run dev
      - 📄 **Entire Document Canvas**: Fills the document paper and root container.
      - 📦 **Selected Block**: Fills the currently active block with automated padding and rounded corners.
      - 📑 **Invoice Sheet / Container**: Fills inner sheet wrappers (e.g., `.swipe-invoice-sheet`).
-   - **Background Transparency / Opacity Control**:
-     - Interactive slider (0% to 100% in 5% increments) with live percentage readout.
-     - Quick preset buttons (`25%`, `50%`, `75%`, `100%`).
-     - Backed by `colorWithOpacity(color, opacityPercent)` which transforms hex/rgb/rgba values into alpha channels without making document text transparent.
+   - **Background Transparency / Opacity Control & Gradient Pattern Scaling**:
+     - Interactive slider (0% to 100% in 5% increments) with live percentage readout and quick preset buttons (`25%`, `50%`, `75%`, `100%`).
+     - **Gradient Color Stop Scaling (`scalePatternOpacity`)**:
+       - Scales the opacity of all individual color stops inside CSS `backgroundImage` gradient definitions across all 24 curated pattern presets (`repeating-linear-gradient`, `radial-gradient`, `linear-gradient`, `conic-gradient`).
+       - Converts opaque hex stops (`#RRGGBB` or `#RGB`) and `rgb(...)` into scaled `rgba(r, g, b, alpha)`.
+       - Scales existing `rgba(r, g, b, a)` alpha values proportionally (`a * (opacityPercent / 100)`).
+       - At `0%` opacity, returns `'none'`, completely removing patterns. At `100%`, returns the full preset definition.
+     - **Document Paper & Sheet Scope Blending (`blendColorWithWhite`)**:
+       - For document paper and sheet scopes, blends base background colors linearly towards pure white (`#ffffff`).
+       - Prevents grey canvas bleed-through and ensures patterns render as soft, legible watermarks on physical invoice paper.
+     - **Element Attribute Tracking**:
+       - Elements store `data-theme-id` and `data-bg-opacity` attributes for precise 2-way synchronization when clicking blocks or toggling scopes (`document`, `block`, `sheet`).
    - **Remove Background / Clear Fill**:
      - Dedicated, high-visibility "Remove Background" action with `Ban` icon in both the sidebar drawer, the background modal, and the block toolbar.
      - Clears any applied pattern themes and resets fills to clean transparent (`#ffffff` for document canvas) with immediate DOM synchronization.

@@ -558,6 +558,100 @@ export const BLOCK_BORDER_WIDTHS = [1, 2, 3, 4] as const;
 export const BLOCK_BORDER_RADII = ['0px', '6px', '12px', '20px'] as const;
 
 /**
+ * Scales the opacity of all color stops inside a CSS background-image gradient string.
+ * Supports rgba(), rgb(), and hex colors (#ffffff, #fff) within radial-gradient,
+ * linear-gradient, repeating-linear-gradient, and conic-gradient definitions.
+ * When opacityPercent is 0, returns 'none'. When 100, returns original bgImage.
+ */
+export function scalePatternOpacity(bgImage: string, opacityPercent: number): string {
+  if (!bgImage || bgImage === 'none') return 'none';
+  if (opacityPercent <= 0) return 'none';
+  if (opacityPercent >= 100) return bgImage;
+
+  const factor = Math.max(0, Math.min(1, opacityPercent / 100));
+
+  // 1. Scale existing rgba(r, g, b, a) -> rgba(r, g, b, a * factor)
+  let scaled = bgImage.replace(/rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9]*\.?[0-9]+)\s*\)/gi, (_, r, g, b, a) => {
+    const originalAlpha = parseFloat(a);
+    const newA = Math.round(originalAlpha * factor * 1000) / 1000;
+    return `rgba(${r}, ${g}, ${b}, ${newA})`;
+  });
+
+  // 2. Convert rgb(r, g, b) -> rgba(r, g, b, factor)
+  scaled = scaled.replace(/\brgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/gi, (_, r, g, b) => {
+    const newA = Math.round(factor * 1000) / 1000;
+    return `rgba(${r}, ${g}, ${b}, ${newA})`;
+  });
+
+  // 3. Convert hex (#ffffff or #fff) -> rgba(r, g, b, factor)
+  scaled = scaled.replace(/#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g, (_, hexVal) => {
+    let hex = hexVal;
+    if (hex.length === 3) {
+      hex = hex.split('').map((c: string) => c + c).join('');
+    }
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    const newA = Math.round(factor * 1000) / 1000;
+    return `rgba(${r}, ${g}, ${b}, ${newA})`;
+  });
+
+  return scaled;
+}
+
+/**
+ * Blends a color (hex, rgb, or rgba) with a white (#ffffff) background given an opacity percentage (0-100).
+ * Produces crisp, watermark-style pastel shades on document paper without exposing underlying grey workspace canvas.
+ */
+export function blendColorWithWhite(color: string, opacityPercent: number): string {
+  if (!color || color === 'transparent') return '#ffffff';
+  const factor = Math.max(0, Math.min(1, opacityPercent / 100));
+  if (factor <= 0) return '#ffffff';
+
+  let r = 255;
+  let g = 255;
+  let b = 255;
+
+  const rgbaMatch = color.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i);
+  const rgbMatch = color.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
+
+  if (rgbaMatch) {
+    r = parseInt(rgbaMatch[1], 10);
+    g = parseInt(rgbaMatch[2], 10);
+    b = parseInt(rgbaMatch[3], 10);
+  } else if (rgbMatch) {
+    r = parseInt(rgbMatch[1], 10);
+    g = parseInt(rgbMatch[2], 10);
+    b = parseInt(rgbMatch[3], 10);
+  } else {
+    let hex = color.trim().replace(/^#/, '');
+    if (hex.length === 3) {
+      hex = hex.split('').map((c) => c + c).join('');
+    }
+    if (hex.length === 6) {
+      const parsedR = parseInt(hex.slice(0, 2), 16);
+      const parsedG = parseInt(hex.slice(2, 4), 16);
+      const parsedB = parseInt(hex.slice(4, 6), 16);
+      if (!isNaN(parsedR) && !isNaN(parsedG) && !isNaN(parsedB)) {
+        r = parsedR;
+        g = parsedG;
+        b = parsedB;
+      }
+    }
+  }
+
+  if (factor >= 1) {
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  const blendedR = Math.round(r * factor + 255 * (1 - factor));
+  const blendedG = Math.round(g * factor + 255 * (1 - factor));
+  const blendedB = Math.round(b * factor + 255 * (1 - factor));
+
+  return `rgb(${blendedR}, ${blendedG}, ${blendedB})`;
+}
+
+/**
  * Converts a hex, rgb, or rgba color string to an rgba string with custom opacity percentage (0-100).
  */
 export function colorWithOpacity(color: string, opacityPercent: number): string {
@@ -1230,6 +1324,43 @@ export function RichDocumentEditor({
     if (block) block.setAttribute('data-selected-block', 'true');
   };
 
+  const syncBackgroundStateFromElement = (el: HTMLElement | null) => {
+    if (!el) return;
+    const themeId = el.getAttribute('data-theme-id');
+    if (themeId) {
+      setSelectedThemeId(themeId);
+      const theme = BACKGROUND_THEME_PRESETS.find((t) => t.id === themeId);
+      if (theme) setSelectedBgColor(theme.style.backgroundColor);
+    } else {
+      setSelectedThemeId(null);
+      if (el.style.backgroundColor && el.style.backgroundColor !== 'transparent') {
+        setSelectedBgColor(el.style.backgroundColor);
+      }
+    }
+    const storedOpacity = el.getAttribute('data-bg-opacity');
+    if (storedOpacity) {
+      const num = parseInt(storedOpacity, 10);
+      if (!isNaN(num)) setBgOpacity(num);
+    } else {
+      setBgOpacity(100);
+    }
+  };
+
+  const handleSelectBgTargetScope = (scope: 'document' | 'block' | 'sheet') => {
+    setBgTargetScope(scope);
+    let targetEl: HTMLElement | null = null;
+    if (scope === 'document') {
+      targetEl = paperRef.current;
+    } else if (scope === 'sheet') {
+      targetEl =
+        (editableRef.current?.querySelector('.swipe-invoice-sheet') as HTMLElement | null) ||
+        (editableRef.current?.firstElementChild instanceof HTMLElement ? editableRef.current.firstElementChild : null);
+    } else if (scope === 'block') {
+      targetEl = activeBlockEl;
+    }
+    syncBackgroundStateFromElement(targetEl);
+  };
+
   const handleRemoveBackground = () => {
     setSelectedThemeId(null);
     setSelectedBgColor('transparent');
@@ -1238,6 +1369,8 @@ export function RichDocumentEditor({
     const applyRemoval = (el: HTMLElement, isDocument: boolean) => {
       el.style.backgroundColor = isDocument ? '#ffffff' : 'transparent';
       el.style.backgroundImage = 'none';
+      el.removeAttribute('data-theme-id');
+      el.removeAttribute('data-bg-opacity');
     };
 
     if (bgTargetScope === 'document') {
@@ -1267,16 +1400,29 @@ export function RichDocumentEditor({
     setSelectedBgColor(color);
     setSelectedThemeId(null);
 
-    const effectiveColor = color === 'transparent' ? 'transparent' : colorWithOpacity(color, opacity);
+    const isPageScope = bgTargetScope === 'document' || bgTargetScope === 'sheet';
+    const effectiveColor =
+      color === 'transparent'
+        ? 'transparent'
+        : isPageScope
+        ? blendColorWithWhite(color, opacity)
+        : colorWithOpacity(color, opacity);
 
     const applyToElement = (el: HTMLElement) => {
       el.style.backgroundColor = effectiveColor;
       el.style.backgroundImage = 'none';
+      el.removeAttribute('data-theme-id');
+      el.setAttribute('data-bg-opacity', String(opacity));
     };
 
     if (bgTargetScope === 'document') {
       if (paperRef.current) applyToElement(paperRef.current);
-      if (editableRef.current) applyToElement(editableRef.current);
+      if (editableRef.current) {
+        editableRef.current.style.backgroundColor = 'transparent';
+        editableRef.current.style.backgroundImage = 'none';
+        editableRef.current.removeAttribute('data-theme-id');
+        editableRef.current.removeAttribute('data-bg-opacity');
+      }
     } else if (bgTargetScope === 'sheet') {
       const sheet = editableRef.current?.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
       if (sheet) {
@@ -1312,19 +1458,31 @@ export function RichDocumentEditor({
     setSelectedThemeId(preset.id);
     setSelectedBgColor(preset.style.backgroundColor);
 
-    const effectiveColor = colorWithOpacity(preset.style.backgroundColor, opacity);
+    const isPageScope = bgTargetScope === 'document' || bgTargetScope === 'sheet';
+    const effectiveColor = isPageScope
+      ? blendColorWithWhite(preset.style.backgroundColor, opacity)
+      : colorWithOpacity(preset.style.backgroundColor, opacity);
+
+    const effectiveBgImage = scalePatternOpacity(preset.style.backgroundImage || 'none', opacity);
 
     const applyToElement = (el: HTMLElement) => {
       el.style.backgroundColor = effectiveColor;
-      el.style.backgroundImage = preset.style.backgroundImage || 'none';
+      el.style.backgroundImage = effectiveBgImage;
       el.style.backgroundSize = preset.style.backgroundSize || 'auto';
       el.style.backgroundPosition = preset.style.backgroundPosition || '0 0';
       el.style.backgroundRepeat = preset.style.backgroundRepeat || 'repeat';
+      el.setAttribute('data-theme-id', preset.id);
+      el.setAttribute('data-bg-opacity', String(opacity));
     };
 
     if (bgTargetScope === 'document') {
       if (paperRef.current) applyToElement(paperRef.current);
-      if (editableRef.current) applyToElement(editableRef.current);
+      if (editableRef.current) {
+        editableRef.current.style.backgroundColor = 'transparent';
+        editableRef.current.style.backgroundImage = 'none';
+        editableRef.current.removeAttribute('data-theme-id');
+        editableRef.current.removeAttribute('data-bg-opacity');
+      }
     } else if (bgTargetScope === 'sheet') {
       const sheet = editableRef.current?.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
       if (sheet) {
@@ -1354,14 +1512,38 @@ export function RichDocumentEditor({
   const handleOpacityChange = (newOpacity: number) => {
     setBgOpacity(newOpacity);
 
-    if (selectedThemeId) {
-      const theme = BACKGROUND_THEME_PRESETS.find((t) => t.id === selectedThemeId);
-      if (theme) {
-        applyBackgroundTheme(theme, newOpacity);
-        return;
+    // 1. Check if selectedThemeId is set in React state
+    let themeToApply = selectedThemeId
+      ? BACKGROUND_THEME_PRESETS.find((t) => t.id === selectedThemeId)
+      : null;
+
+    // 2. If not, inspect target element's data-theme-id
+    if (!themeToApply) {
+      let targetEl: HTMLElement | null = null;
+      if (bgTargetScope === 'document') {
+        targetEl = paperRef.current;
+      } else if (bgTargetScope === 'sheet') {
+        targetEl =
+          (editableRef.current?.querySelector('.swipe-invoice-sheet') as HTMLElement | null) ||
+          (editableRef.current?.firstElementChild instanceof HTMLElement ? editableRef.current.firstElementChild : null);
+      } else if (bgTargetScope === 'block') {
+        targetEl = activeBlockEl;
+      }
+      const existingThemeId = targetEl?.getAttribute('data-theme-id');
+      if (existingThemeId) {
+        themeToApply = BACKGROUND_THEME_PRESETS.find((t) => t.id === existingThemeId) || null;
+        if (themeToApply) {
+          setSelectedThemeId(existingThemeId);
+        }
       }
     }
 
+    if (themeToApply) {
+      applyBackgroundTheme(themeToApply, newOpacity);
+      return;
+    }
+
+    // 3. Solid color fallback
     if (selectedBgColor && selectedBgColor !== 'transparent') {
       applyBackgroundColor(selectedBgColor, newOpacity);
     }
@@ -2242,6 +2424,7 @@ export function RichDocumentEditor({
       setActiveSpacerEl(null);
       updateElementSelectionAttrs(null, null, block);
       syncBlockBorderState(block);
+      syncBackgroundStateFromElement(block);
       saveSelection();
       return;
     } else if (editableRef.current) {
@@ -2252,6 +2435,7 @@ export function RichDocumentEditor({
         setActiveBlockType(hit.getAttribute('data-block') || hit.tagName.toLowerCase());
         updateElementSelectionAttrs(null, null, hit);
         syncBlockBorderState(hit);
+        syncBackgroundStateFromElement(hit);
       } else {
         setActiveBlockEl(null);
         updateElementSelectionAttrs(null, null, null);
@@ -2415,7 +2599,7 @@ export function RichDocumentEditor({
   // Insert Component from "All Components" sidebar (Matching Image & Video)
   const handleInsertComponentTile = (type: string) => {
     if (type === 'BACKGROUND') {
-      setBgTargetScope('document');
+      handleSelectBgTargetScope('document');
       setBackgroundModalOpen(true);
       return;
     }
@@ -2522,7 +2706,7 @@ export function RichDocumentEditor({
     }
 
     if (compType === 'BACKGROUND') {
-      setBgTargetScope('document');
+      handleSelectBgTargetScope('document');
       setBackgroundModalOpen(true);
       setDropTargetInfo(null);
       setDraggedComponent(null);
@@ -3336,7 +3520,7 @@ export function RichDocumentEditor({
             type="button"
             onClick={() => {
               saveSelection();
-              setBgTargetScope('document');
+              handleSelectBgTargetScope('document');
               setBackgroundModalOpen(true);
             }}
             className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-purple-50 dark:hover:bg-purple-950/40 transition-colors text-foreground cursor-pointer"
@@ -3576,7 +3760,7 @@ export function RichDocumentEditor({
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => {
                       setSidebarView('backgrounds');
-                      setBgTargetScope('document');
+                      handleSelectBgTargetScope('document');
                     }}
                     className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
                     title="Browse 24 background pattern themes and colors"
@@ -3616,7 +3800,7 @@ export function RichDocumentEditor({
                       <button
                         key={sc}
                         type="button"
-                        onClick={() => setBgTargetScope(sc)}
+                        onClick={() => handleSelectBgTargetScope(sc)}
                         className={`h-6 text-[10px] rounded font-semibold capitalize transition-all cursor-pointer ${
                           bgTargetScope === sc
                             ? 'bg-primary text-primary-foreground shadow-2xs'
@@ -4480,7 +4664,7 @@ export function RichDocumentEditor({
                   <button
                     type="button"
                     onClick={() => {
-                      setBgTargetScope('block');
+                      handleSelectBgTargetScope('block');
                       setBackgroundModalOpen(true);
                     }}
                     className="h-7 px-2.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer"
@@ -5957,7 +6141,7 @@ export function RichDocumentEditor({
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => setBgTargetScope('document')}
+                  onClick={() => handleSelectBgTargetScope('document')}
                   className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${bgTargetScope === 'document' ? 'border-primary bg-primary/10 text-primary font-bold shadow-xs' : 'border-border bg-background hover:bg-muted text-foreground'}`}
                 >
                   <div className="text-xs font-semibold">Entire Document</div>
@@ -5965,7 +6149,7 @@ export function RichDocumentEditor({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBgTargetScope('block')}
+                  onClick={() => handleSelectBgTargetScope('block')}
                   className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${bgTargetScope === 'block' ? 'border-primary bg-primary/10 text-primary font-bold shadow-xs' : 'border-border bg-background hover:bg-muted text-foreground'}`}
                 >
                   <div className="text-xs font-semibold">Selected Block</div>
@@ -5973,7 +6157,7 @@ export function RichDocumentEditor({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBgTargetScope('sheet')}
+                  onClick={() => handleSelectBgTargetScope('sheet')}
                   className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${bgTargetScope === 'sheet' ? 'border-primary bg-primary/10 text-primary font-bold shadow-xs' : 'border-border bg-background hover:bg-muted text-foreground'}`}
                 >
                   <div className="text-xs font-semibold">Invoice Card</div>

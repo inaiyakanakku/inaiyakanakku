@@ -5,6 +5,8 @@ import {
   extractDropCandidateBlocks,
   BACKGROUND_THEME_PRESETS,
   colorWithOpacity,
+  scalePatternOpacity,
+  blendColorWithWhite,
   BLOCK_BORDER_STYLES,
   BLOCK_BORDER_WIDTHS,
   BLOCK_BORDER_RADII,
@@ -279,6 +281,58 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     // Pre-existing rgba string
     const rgbaConverted = colorWithOpacity('rgba(10, 20, 30, 0.9)', 70);
     expect(rgbaConverted).toBe('rgba(10, 20, 30, 0.70)');
+  });
+
+  it('scales pattern gradient colors according to opacity percentage across all 24 presets', () => {
+    for (const preset of BACKGROUND_THEME_PRESETS) {
+      const original = preset.style.backgroundImage || 'none';
+      if (original === 'none') continue;
+
+      // At 100% opacity, returns original string intact
+      expect(scalePatternOpacity(original, 100)).toBe(original);
+
+      // At 0% opacity, returns 'none'
+      expect(scalePatternOpacity(original, 0)).toBe('none');
+
+      // At 50% opacity, scales color stops to rgba and removes raw hex
+      const scaled50 = scalePatternOpacity(original, 50);
+      expect(scaled50).not.toBe(original);
+      expect(scaled50).toContain('rgba(');
+      expect(scaled50).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
+    }
+
+    // Specific preset tests
+    // 1. Horizontal Stripes
+    const stripes = 'repeating-linear-gradient(to bottom, #ffffff, #ffffff 14px, #f1f5f9 14px, #f1f5f9 28px)';
+    const scaledStripes = scalePatternOpacity(stripes, 50);
+    expect(scaledStripes).toBe('repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.5) 14px, rgba(241, 245, 249, 0.5) 14px, rgba(241, 245, 249, 0.5) 28px)');
+
+    // 2. Pre-existing rgba stops (Golden Snowflake)
+    const snowflake = 'radial-gradient(circle at center, rgba(255,255,255,0.85) 0%, rgba(254,243,199,0.3) 60%), radial-gradient(#d97706 1px, transparent 1px)';
+    const scaledSnowflake = scalePatternOpacity(snowflake, 50);
+    expect(scaledSnowflake).toContain('rgba(255, 255, 255, 0.425)');
+    expect(scaledSnowflake).toContain('rgba(254, 243, 199, 0.15)');
+    expect(scaledSnowflake).toContain('rgba(217, 119, 6, 0.5)');
+    expect(scaledSnowflake).toContain('transparent');
+  });
+
+  it('blends background color stops with white paper background for document and sheet scopes', () => {
+    // 100% opacity retains pure original color
+    expect(blendColorWithWhite('#000000', 100)).toBe('rgb(0, 0, 0)');
+    expect(blendColorWithWhite('#22c55e', 100)).toBe('rgb(34, 197, 94)');
+
+    // 0% opacity returns pure white paper
+    expect(blendColorWithWhite('#000000', 0)).toBe('#ffffff');
+    expect(blendColorWithWhite('#22c55e', 0)).toBe('#ffffff');
+
+    // 50% opacity blends linearly with white (255, 255, 255)
+    expect(blendColorWithWhite('#000000', 50)).toBe('rgb(128, 128, 128)');
+    expect(blendColorWithWhite('#ffffff', 50)).toBe('rgb(255, 255, 255)');
+    expect(blendColorWithWhite('#22c55e', 50)).toBe('rgb(145, 226, 175)');
+
+    // Transparent remains white paper
+    expect(blendColorWithWhite('transparent', 50)).toBe('#ffffff');
+    expect(blendColorWithWhite('', 50)).toBe('#ffffff');
   });
 
   it('verifies template studio action buttons order: Preview, Save, then Cancel', () => {
