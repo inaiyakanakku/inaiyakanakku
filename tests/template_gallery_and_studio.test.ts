@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { TEMPLATE_GALLERY_PRESETS } from '../src/lib/templateGalleryPresets';
-import { scopeCssToCanvas } from '../src/components/views/RichDocumentEditor';
-import { SWIPE_GRID_TEMPLATE_CSS } from '../src/lib/defaultInvoiceTemplate';
+import { scopeCssToCanvas, extractDropCandidateBlocks } from '../src/components/views/RichDocumentEditor';
+import { SWIPE_GRID_TEMPLATE_CSS, SWIPE_GRID_TEMPLATE_HTML } from '../src/lib/defaultInvoiceTemplate';
 
 describe('Layro Pro Template Gallery & Studio Engine', () => {
   it('contains all required gallery presets with valid HTML and CSS', () => {
@@ -91,5 +91,90 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     const realScoped = scopeCssToCanvas(SWIPE_GRID_TEMPLATE_CSS, '[data-canvas-paper]');
     expect(realScoped).toContain('[data-canvas-paper] {');
     expect(/(^|[\s,;{}])body([\s,{.:])/g.test(realScoped)).toBe(false);
+  });
+
+  it('unwraps single-container templates to extract in-between block targets for drag-and-drop', () => {
+    function createMockElement(tag: string, children: any[] = [], attrs: any = {}) {
+      return {
+        tagName: tag.toUpperCase(),
+        nodeType: 1,
+        children,
+        firstElementChild: children[0] || null,
+        className: attrs.className || '',
+        id: attrs.id || '',
+      } as any;
+    }
+
+    // Single outer wrapper with multiple sections (like .swipe-invoice-sheet)
+    const headerTopBar = createMockElement('div', [], { className: 'header-top-bar' });
+    const headerGrid = createMockElement('div', [
+      createMockElement('div', [], { className: 'col-1' }),
+      createMockElement('div', [], { className: 'col-2' }),
+      createMockElement('div', [], { className: 'col-3' }),
+    ], { className: 'header-grid' });
+    const itemsTable = createMockElement('table', [], { className: 'items-table' });
+    const totalsSection = createMockElement('div', [], { className: 'totals-section' });
+    const footerGrid = createMockElement('div', [], { className: 'footer-grid' });
+
+    const swipeSheet = createMockElement('div', [
+      headerTopBar,
+      headerGrid,
+      itemsTable,
+      totalsSection,
+      footerGrid,
+    ], { className: 'swipe-invoice-sheet' });
+
+    const root = createMockElement('div', [swipeSheet]);
+
+    const candidates = extractDropCandidateBlocks(root);
+
+    // Must unwrap the single outer sheet and extract each section/table as a drop candidate!
+    expect(candidates.length).toBeGreaterThanOrEqual(5);
+
+    const tagNames = candidates.map((el) => el.tagName);
+    expect(tagNames).toContain('TABLE');
+    expect(tagNames).toContain('DIV');
+
+    const classNames = candidates.map((el) => el.className);
+    expect(classNames).toContain('header-top-bar');
+    expect(classNames).toContain('header-grid');
+    expect(classNames).toContain('items-table');
+    expect(classNames).toContain('totals-section');
+    expect(classNames).toContain('footer-grid');
+  });
+
+  it('extracts candidate drop blocks for flat and multi-paragraph templates', () => {
+    function createMockElement(tag: string, children: any[] = [], attrs: any = {}) {
+      return {
+        tagName: tag.toUpperCase(),
+        nodeType: 1,
+        children,
+        firstElementChild: children[0] || null,
+        className: attrs.className || '',
+        id: attrs.id || '',
+      } as any;
+    }
+
+    const title = createMockElement('h1', [], { id: 'title' });
+    const divider = createMockElement('hr', [], { id: 'divider' });
+    const p1 = createMockElement('p', [], { id: 'p1' });
+    const card = createMockElement('div', [
+      createMockElement('p', [], { id: 'card-p1' }),
+      createMockElement('p', [], { id: 'card-p2' }),
+    ], { id: 'card' });
+    const p2 = createMockElement('p', [], { id: 'p2' });
+
+    const wrapper = createMockElement('div', [title, divider, p1, card, p2]);
+    const root = createMockElement('div', [wrapper]);
+
+    const candidates = extractDropCandidateBlocks(root);
+    expect(candidates.length).toBeGreaterThanOrEqual(5);
+
+    const ids = candidates.map((el) => el.id);
+    expect(ids).toContain('title');
+    expect(ids).toContain('divider');
+    expect(ids).toContain('p1');
+    expect(ids).toContain('card');
+    expect(ids).toContain('p2');
   });
 });

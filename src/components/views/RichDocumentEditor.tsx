@@ -363,6 +363,69 @@ export function scopeCssToCanvas(css: string, scopeSelector: string = '[data-can
   return transformBlock(cleanCss);
 }
 
+/**
+ * Extracts all valid drop candidate block elements in the document.
+ * Unwraps single outer containers (e.g. .swipe-invoice-sheet or outer divs)
+ * to expose all in-between content sections, tables, paragraphs, and sub-blocks.
+ */
+export function extractDropCandidateBlocks(root: HTMLElement): HTMLElement[] {
+  const blocks: HTMLElement[] = [];
+  if (!root) return blocks;
+
+  const isHtmlElement = (el: any): boolean => {
+    if (!el) return false;
+    if (typeof HTMLElement !== 'undefined') return el instanceof HTMLElement;
+    return typeof el === 'object' && el.nodeType === 1;
+  };
+
+  // Drill down through single-wrapper containers (like <div class="swipe-invoice-sheet"> or <div style="...">)
+  let container: HTMLElement = root;
+  while (container.children.length === 1) {
+    const firstChild = container.firstElementChild as HTMLElement | null;
+    if (!firstChild || !isHtmlElement(firstChild) || firstChild.children.length === 0) break;
+    if (['TABLE', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'IMG'].includes(firstChild.tagName)) break;
+    container = firstChild;
+  }
+
+  const isCandidate = (el: HTMLElement) => {
+    if (!isHtmlElement(el)) return false;
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      try {
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+      } catch {
+        // Fallback for mock environments
+      }
+    }
+    return true;
+  };
+
+  const directChildren = Array.from(container.children) as HTMLElement[];
+  for (const child of directChildren) {
+    if (!isCandidate(child)) continue;
+    blocks.push(child);
+
+    // If child is a section/div/header/footer with multiple block children, also include them
+    // so users can drop precisely in between paragraphs or elements inside sections
+    if (['DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER'].includes(child.tagName)) {
+      const subChildren = Array.from(child.children) as HTMLElement[];
+      if (subChildren.length > 1) {
+        for (const sub of subChildren) {
+          if (isCandidate(sub)) {
+            blocks.push(sub);
+          }
+        }
+      }
+    }
+  }
+
+  if (blocks.length === 0 && isCandidate(container) && container !== root) {
+    blocks.push(container);
+  }
+
+  return blocks;
+}
+
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
@@ -1529,45 +1592,69 @@ export function RichDocumentEditor({
     setDraggedComponent(type);
   };
 
+  // Helper to retrieve all valid drop candidate block elements in the document
+  const getDropCandidateBlocks = (root: HTMLElement): HTMLElement[] => {
+    return extractDropCandidateBlocks(root);
+  };
+
   const handleCanvasDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    if (!editableRef.current) return;
+    if (!editableRef.current || !paperRef.current) return;
 
-    const paperBounds = paperRef.current?.getBoundingClientRect() || editableRef.current.getBoundingClientRect();
-    const children = Array.from(editableRef.current.children) as HTMLElement[];
+    const paperBounds = paperRef.current.getBoundingClientRect();
+    const blocks = getDropCandidateBlocks(editableRef.current);
 
-    if (children.length === 0) {
-      setDropTargetInfo({ targetEl: null, position: 'append', yOffset: 20 });
+    if (blocks.length === 0) {
+      setDropTargetInfo({ targetEl: null, position: 'append', yOffset: 48 });
       return;
     }
 
+    const mouseX = e.clientX;
     const mouseY = e.clientY;
-    let closestEl: HTMLElement | null = null;
-    let closestDist = Infinity;
+
+    let targetBlock: HTMLElement | null = null;
     let isBefore = true;
 
-    for (const child of children) {
-      const rect = child.getBoundingClientRect();
-      const midY = rect.top + rect.height / 2;
-      const dist = Math.abs(mouseY - midY);
-      if (dist < closestDist) {
-        closestDist = dist;
-        closestEl = child;
-        isBefore = mouseY < midY;
+    // 1. Try to find the candidate block directly under the mouse cursor
+    const hitEl = document.elementFromPoint(mouseX, mouseY) as HTMLElement | null;
+    if (hitEl && editableRef.current.contains(hitEl)) {
+      // Find the deepest candidate block that contains hitEl
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        if (blocks[i].contains(hitEl)) {
+          targetBlock = blocks[i];
+          break;
+        }
       }
     }
 
-    if (closestEl) {
-      const childRect = closestEl.getBoundingClientRect();
-      const yPos = isBefore ? childRect.top - paperBounds.top : childRect.bottom - paperBounds.top;
+    // 2. If mouse is in margins/padding between blocks, find closest block by vertical distance
+    if (!targetBlock) {
+      let closestDist = Infinity;
+      for (const block of blocks) {
+        const rect = block.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        const dist = Math.abs(mouseY - midY);
+        if (dist < closestDist) {
+          closestDist = dist;
+          targetBlock = block;
+        }
+      }
+    }
+
+    if (targetBlock) {
+      const rect = targetBlock.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      isBefore = mouseY < midY;
+
+      // Calculate y position relative to the paper container
+      const yPos = isBefore ? rect.top - paperBounds.top : rect.bottom - paperBounds.top;
+
       setDropTargetInfo({
-        targetEl: closestEl,
+        targetEl: targetBlock,
         position: isBefore ? 'before' : 'after',
-        yOffset: Math.max(0, yPos),
+        yOffset: Math.max(12, Math.min(paperBounds.height - 12, yPos)),
       });
-    } else {
-      setDropTargetInfo({ targetEl: null, position: 'append', yOffset: 20 });
     }
   };
 
@@ -1580,7 +1667,11 @@ export function RichDocumentEditor({
   const handleCanvasDrop = (e: React.DragEvent) => {
     e.preventDefault();
     const compType = e.dataTransfer.getData('text/plain') || draggedComponent;
-    if (!compType) return;
+    if (!compType) {
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      return;
+    }
 
     if (compType === 'BACKGROUND') {
       setColorPickerOpen(true);
@@ -1588,25 +1679,17 @@ export function RichDocumentEditor({
       setDraggedComponent(null);
       return;
     }
-    if (compType === 'IMAGE') {
-      setImageModalOpen(true);
-      setDropTargetInfo(null);
-      setDraggedComponent(null);
-      return;
-    }
-    if (compType === 'TABLE') {
-      setTableModalOpen(true);
-      setDropTargetInfo(null);
-      setDraggedComponent(null);
-      return;
-    }
 
     const snippet = getSnippetForComponent(compType);
-    if (!snippet) return;
+    if (!snippet) {
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      return;
+    }
 
     const wrapper = document.createElement('div');
     wrapper.innerHTML = snippet.trim();
-    const newElement = wrapper.firstElementChild || wrapper;
+    const newElement = (wrapper.firstElementChild as HTMLElement) || wrapper;
 
     if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
       if (dropTargetInfo.position === 'before') {
@@ -1615,7 +1698,15 @@ export function RichDocumentEditor({
         dropTargetInfo.targetEl.after(newElement);
       }
     } else if (editableRef.current) {
-      editableRef.current.appendChild(newElement);
+      // Find effective container
+      let container: HTMLElement = editableRef.current;
+      while (container.children.length === 1) {
+        const firstChild = container.firstElementChild as HTMLElement | null;
+        if (!firstChild || firstChild.children.length === 0) break;
+        if (['TABLE', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'IMG'].includes(firstChild.tagName)) break;
+        container = firstChild;
+      }
+      container.appendChild(newElement);
     }
 
     syncDomContent();
@@ -2919,16 +3010,31 @@ export function RichDocumentEditor({
                   lineHeight: 1.5,
                 }}
               >
-                {/* Visual Drag Drop Indicator Banner ("⬇ Drop it here") */}
+                {/* Visual Drag Drop Indicator Banner ("Drop it here" with expanded drop slot giving space in between contents) */}
                 {dropTargetInfo && (
                   <div
-                    className="absolute left-6 right-6 z-40 pointer-events-none flex items-center justify-center transition-all duration-75"
-                    style={{ top: `${dropTargetInfo.yOffset}px` }}
+                    className="absolute left-4 right-4 z-40 pointer-events-none flex items-center justify-center transition-all duration-75"
+                    style={{
+                      top: `${dropTargetInfo.yOffset}px`,
+                      transform: 'translateY(-50%)',
+                    }}
                   >
-                    <div className="w-full h-1 bg-blue-500 rounded-full shadow-md relative flex items-center justify-center">
-                      <span className="bg-blue-600 text-white text-[11px] font-bold px-3 py-1 rounded-full shadow-lg border border-white flex items-center gap-1.5 -translate-y-1/2">
-                        <span>⬇ Drop it here</span>
-                      </span>
+                    {/* Expanded visual drop slot background giving clear, visible space in between contents */}
+                    <div className="w-full relative flex items-center justify-center py-2.5">
+                      {/* Soft translucent drop gap wash giving space between blocks */}
+                      <div className="absolute inset-0 bg-sky-500/10 dark:bg-sky-400/15 rounded-xl border-2 border-dashed border-sky-500/70 shadow-sm pointer-events-none animate-in fade-in zoom-in-95 duration-100" />
+                      
+                      {/* Left blue line */}
+                      <div className="flex-1 h-0.5 bg-sky-500 dark:bg-sky-400 shadow-xs relative z-10 mx-3" />
+
+                      {/* Center "Drop it here" Pill matching Loom Video & Zoho Builder */}
+                      <div className="relative z-10 px-4 py-1.5 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[12px] font-bold shadow-lg flex items-center gap-1.5 border-2 border-white dark:border-slate-900 select-none">
+                        <span className="text-[11px]">⬇</span>
+                        <span>Drop it here</span>
+                      </div>
+
+                      {/* Right blue line */}
+                      <div className="flex-1 h-0.5 bg-sky-500 dark:bg-sky-400 shadow-xs relative z-10 mx-3" />
                     </div>
                   </div>
                 )}
