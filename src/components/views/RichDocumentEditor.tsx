@@ -66,6 +66,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Layers,
+  Copy,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -448,7 +451,23 @@ export function RichDocumentEditor({
 
   // Safely scope template CSS so it strictly targets data-canvas-paper without polluting document.body
   const scopedCss = useMemo(() => {
-    return scopeCssToCanvas(cssContent, '[data-canvas-paper]');
+    const base = scopeCssToCanvas(cssContent, '[data-canvas-paper]');
+    const activeIndicators = `
+[data-canvas-paper] [data-selected-button="true"] {
+  outline: 2px solid #2563eb !important;
+  outline-offset: 2px !important;
+}
+[data-canvas-paper] [data-selected-spacer="true"] {
+  outline: 2px solid #2563eb !important;
+  outline-offset: 1px !important;
+  background-color: rgba(37, 99, 235, 0.05) !important;
+}
+[data-canvas-paper] [data-selected-block="true"] {
+  outline: 2px dashed #3b82f6 !important;
+  outline-offset: 3px !important;
+}
+`;
+    return `${base}\n${activeIndicators}`;
   }, [cssContent]);
 
   const [viewMode, setViewMode] = useState<'visual' | 'code' | 'split'>('visual');
@@ -515,6 +534,29 @@ export function RichDocumentEditor({
     height: number;
   } | null>(null);
   const paperRef = useRef<HTMLDivElement | null>(null);
+
+  // Button Customization & Selection State
+  const [activeButtonEl, setActiveButtonEl] = useState<HTMLElement | null>(null);
+  const [buttonLabel, setButtonLabel] = useState('Pay Invoice / View Online →');
+  const [buttonUrl, setButtonUrl] = useState('https://example.com');
+  const [buttonBgColor, setButtonBgColor] = useState('#2563eb');
+  const [buttonTextColor, setButtonTextColor] = useState('#ffffff');
+  const [buttonRadius, setButtonRadius] = useState<'square' | 'rounded' | 'pill'>('rounded');
+  const [buttonAlign, setButtonAlign] = useState<'left' | 'center' | 'right'>('center');
+
+  // Spacer Customization & Selection State
+  const [activeSpacerEl, setActiveSpacerEl] = useState<HTMLElement | null>(null);
+  const [spacerHeight, setSpacerHeight] = useState<number>(20);
+  const [spacerStyle, setSpacerStyle] = useState<'blank' | 'dashed' | 'solid' | 'dotted'>('dashed');
+
+  // General Block Customization State (Text, Columns, Media, Cards)
+  const [activeBlockEl, setActiveBlockEl] = useState<HTMLElement | null>(null);
+  const [activeBlockType, setActiveBlockType] = useState<string>('block');
+
+  // Background Customization Modal State (Entire Document vs Particular Block vs Sheet)
+  const [backgroundModalOpen, setBackgroundModalOpen] = useState(false);
+  const [bgTargetScope, setBgTargetScope] = useState<'document' | 'block' | 'sheet'>('document');
+  const [selectedBgColor, setSelectedBgColor] = useState('#ffffff');
 
   // Left Sidebar Component Drawer & Drag-and-Drop States
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -796,7 +838,12 @@ export function RichDocumentEditor({
   const syncDomContent = () => {
     if (editableRef.current) {
       isInternalEditRef.current = true;
-      const updated = editableRef.current.innerHTML;
+      const clone = editableRef.current.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('[data-selected-button]').forEach((el) => el.removeAttribute('data-selected-button'));
+      clone.querySelectorAll('[data-selected-spacer]').forEach((el) => el.removeAttribute('data-selected-spacer'));
+      clone.querySelectorAll('[data-selected-block]').forEach((el) => el.removeAttribute('data-selected-block'));
+
+      const updated = clone.innerHTML;
       lastLoadedHtmlRef.current = updated;
       setHtmlContent(updated);
       saveSelection();
@@ -815,6 +862,57 @@ export function RichDocumentEditor({
       height: elBounds.height,
     };
   }, []);
+
+  // Helper to mark DOM element selection attributes
+  const updateElementSelectionAttrs = (
+    btn: HTMLElement | null,
+    spacer: HTMLElement | null,
+    block: HTMLElement | null
+  ) => {
+    if (!editableRef.current) return;
+    editableRef.current.querySelectorAll('[data-selected-button="true"]').forEach((el) => el.removeAttribute('data-selected-button'));
+    editableRef.current.querySelectorAll('[data-selected-spacer="true"]').forEach((el) => el.removeAttribute('data-selected-spacer'));
+    editableRef.current.querySelectorAll('[data-selected-block="true"]').forEach((el) => el.removeAttribute('data-selected-block'));
+
+    if (btn) btn.setAttribute('data-selected-button', 'true');
+    if (spacer) spacer.setAttribute('data-selected-spacer', 'true');
+    if (block) block.setAttribute('data-selected-block', 'true');
+  };
+
+  const applyBackgroundColor = (color: string) => {
+    setSelectedBgColor(color);
+    if (bgTargetScope === 'document') {
+      if (paperRef.current) {
+        paperRef.current.style.backgroundColor = color === 'transparent' ? '#ffffff' : color;
+      }
+      if (editableRef.current) {
+        editableRef.current.style.backgroundColor = color === 'transparent' ? '#ffffff' : color;
+      }
+    } else if (bgTargetScope === 'sheet') {
+      const sheet = editableRef.current?.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
+      if (sheet) {
+        sheet.style.backgroundColor = color;
+      } else if (editableRef.current?.firstElementChild instanceof HTMLElement) {
+        editableRef.current.firstElementChild.style.backgroundColor = color;
+      }
+    } else if (bgTargetScope === 'block') {
+      if (activeBlockEl) {
+        activeBlockEl.style.backgroundColor = color;
+        if (color !== 'transparent' && (!activeBlockEl.style.padding || activeBlockEl.style.padding === '0px')) {
+          activeBlockEl.style.padding = '16px';
+          activeBlockEl.style.borderRadius = '8px';
+        }
+      } else if (editableRef.current) {
+        const candidates = extractDropCandidateBlocks(editableRef.current);
+        if (candidates.length > 0) {
+          candidates[0].style.backgroundColor = color;
+          candidates[0].style.padding = '16px';
+          candidates[0].style.borderRadius = '8px';
+        }
+      }
+    }
+    syncDomContent();
+  };
 
   // Keep overlay rect in sync with selected image
   useEffect(() => {
@@ -1284,6 +1382,21 @@ export function RichDocumentEditor({
         setActiveTableCellEl(null);
         return;
       }
+      if (activeButtonEl) {
+        setActiveButtonEl(null);
+        updateElementSelectionAttrs(null, null, null);
+        return;
+      }
+      if (activeSpacerEl) {
+        setActiveSpacerEl(null);
+        updateElementSelectionAttrs(null, null, null);
+        return;
+      }
+      if (activeBlockEl) {
+        setActiveBlockEl(null);
+        updateElementSelectionAttrs(null, null, null);
+        return;
+      }
     }
 
     // If an image is selected with dots/outline:
@@ -1295,6 +1408,50 @@ export function RichDocumentEditor({
         setImageOverlayRect(null);
         syncDomContent();
         return;
+      }
+    }
+
+    // If a spacer is selected:
+    if (activeSpacerEl && (e.key === 'Backspace' || e.key === 'Delete')) {
+      const activeEl = document.activeElement;
+      if (activeEl?.tagName !== 'INPUT' && activeEl?.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        activeSpacerEl.remove();
+        setActiveSpacerEl(null);
+        updateElementSelectionAttrs(null, null, null);
+        syncDomContent();
+        return;
+      }
+    }
+
+    // If a button is selected:
+    if (activeButtonEl && (e.key === 'Backspace' || e.key === 'Delete')) {
+      const activeEl = document.activeElement;
+      if (activeEl?.tagName !== 'INPUT' && activeEl?.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        const container = activeButtonEl.closest('[data-block="button"]') || activeButtonEl.parentElement || activeButtonEl;
+        container.remove();
+        setActiveButtonEl(null);
+        updateElementSelectionAttrs(null, null, null);
+        syncDomContent();
+        return;
+      }
+    }
+
+    // If a block is selected:
+    if (activeBlockEl && (e.key === 'Backspace' || e.key === 'Delete')) {
+      const activeEl = document.activeElement;
+      if (activeEl?.tagName !== 'INPUT' && activeEl?.tagName !== 'TEXTAREA') {
+        // Only delete block if selection is not active typing text
+        const sel = window.getSelection();
+        if (sel && sel.toString().length === 0) {
+          e.preventDefault();
+          activeBlockEl.remove();
+          setActiveBlockEl(null);
+          updateElementSelectionAttrs(null, null, null);
+          syncDomContent();
+          return;
+        }
       }
     }
 
@@ -1385,33 +1542,130 @@ export function RichDocumentEditor({
   const handleCanvasClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
 
-    // Check if clicked an image inside canvas
+    // Ignore clicks inside floating action toolbars
+    if (
+      target.closest('[data-table-toolbar="true"]') ||
+      target.closest('[data-button-toolbar="true"]') ||
+      target.closest('[data-spacer-toolbar="true"]') ||
+      target.closest('[data-block-toolbar="true"]') ||
+      target.closest('[data-image-overlay="true"]') ||
+      target.closest('[data-modal="true"]')
+    ) {
+      return;
+    }
+
+    // 1. Check if clicked an image inside canvas
     const img = target.closest('img');
     if (img && editableRef.current?.contains(img)) {
       setSelectedImageEl(img);
       setActiveTableEl(null);
       setActiveTableCellEl(null);
+      setActiveButtonEl(null);
+      setActiveSpacerEl(null);
+      setActiveBlockEl(null);
+      updateElementSelectionAttrs(null, null, null);
       saveSelection();
       return;
     }
-
-    // If didn't click inside image overlay, deselect image
     if (!target.closest('[data-image-overlay="true"]')) {
       setSelectedImageEl(null);
     }
 
-    // Check if clicked inside a table
+    // 2. Check if clicked a spacer
+    const spacer = target.closest('[data-block="spacer"]') as HTMLElement | null;
+    if (spacer && editableRef.current?.contains(spacer)) {
+      setActiveSpacerEl(spacer);
+      const h = parseInt(spacer.style.height || '20', 10) || 20;
+      setSpacerHeight(h);
+      let s: 'blank' | 'dashed' | 'solid' | 'dotted' = 'blank';
+      if (spacer.style.borderTop?.includes('dashed')) s = 'dashed';
+      else if (spacer.style.borderTop?.includes('dotted')) s = 'dotted';
+      else if (spacer.style.borderTop?.includes('solid')) s = 'solid';
+      setSpacerStyle(s);
+
+      setActiveTableEl(null);
+      setActiveTableCellEl(null);
+      setActiveButtonEl(null);
+      setActiveBlockEl(null);
+      updateElementSelectionAttrs(null, spacer, null);
+      saveSelection();
+      return;
+    } else {
+      setActiveSpacerEl(null);
+    }
+
+    // 3. Check if clicked a button (an anchor or button or [data-block="button"])
+    const btn = (target.closest('a') || target.closest('button') || target.closest('[data-block="button"] a')) as (HTMLElement | null);
+    if (btn && editableRef.current?.contains(btn)) {
+      setActiveButtonEl(btn);
+      setButtonLabel(btn.textContent?.trim() || 'Button');
+      setButtonUrl(btn.getAttribute('href') || '');
+      setButtonBgColor(btn.style.backgroundColor || '#2563eb');
+      setButtonTextColor(btn.style.color || '#ffffff');
+
+      const r = btn.style.borderRadius;
+      if (r === '0px') setButtonRadius('square');
+      else if (r === '9999px') setButtonRadius('pill');
+      else setButtonRadius('rounded');
+
+      const parentAlign = (btn.parentElement?.style.textAlign as any) || 'center';
+      setButtonAlign(parentAlign);
+
+      setActiveTableEl(null);
+      setActiveTableCellEl(null);
+      setActiveSpacerEl(null);
+      setActiveBlockEl(null);
+      updateElementSelectionAttrs(btn, null, null);
+      saveSelection();
+      return;
+    } else {
+      setActiveButtonEl(null);
+    }
+
+    // 4. Check if clicked inside a table
     const table = target.closest('table');
     const cell = target.closest('td, th') as HTMLTableCellElement | null;
     if (table && editableRef.current?.contains(table)) {
       setActiveTableEl(table);
       setActiveTableCellEl(cell);
       activeTableCellRef.current = cell;
+      setActiveButtonEl(null);
+      setActiveSpacerEl(null);
+      setActiveBlockEl(null);
+      updateElementSelectionAttrs(null, null, null);
+      saveSelection();
+      return;
     } else {
       if (!target.closest('[data-table-toolbar="true"]')) {
         setActiveTableEl(null);
         setActiveTableCellEl(null);
       }
+    }
+
+    // 5. Check if clicked a dropped component block (e.g. text, image-text, columns)
+    const block = target.closest('[data-block]') as HTMLElement | null;
+    if (block && editableRef.current?.contains(block) && block.getAttribute('data-block') !== 'spacer' && block.getAttribute('data-block') !== 'button') {
+      setActiveBlockEl(block);
+      setActiveBlockType(block.getAttribute('data-block') || 'block');
+      setActiveButtonEl(null);
+      setActiveSpacerEl(null);
+      updateElementSelectionAttrs(null, null, block);
+      saveSelection();
+      return;
+    } else if (editableRef.current) {
+      const candidates = extractDropCandidateBlocks(editableRef.current);
+      const hit = candidates.find((c) => c.contains(target) && c !== editableRef.current && c.tagName !== 'TABLE' && c.tagName !== 'IMG');
+      if (hit) {
+        setActiveBlockEl(hit);
+        setActiveBlockType(hit.getAttribute('data-block') || hit.tagName.toLowerCase());
+        updateElementSelectionAttrs(null, null, hit);
+      } else {
+        setActiveBlockEl(null);
+        updateElementSelectionAttrs(null, null, null);
+      }
+    } else {
+      setActiveBlockEl(null);
+      updateElementSelectionAttrs(null, null, null);
     }
 
     saveSelection();
@@ -1568,7 +1822,8 @@ export function RichDocumentEditor({
   // Insert Component from "All Components" sidebar (Matching Image & Video)
   const handleInsertComponentTile = (type: string) => {
     if (type === 'BACKGROUND') {
-      setColorPickerOpen(true);
+      setBgTargetScope('document');
+      setBackgroundModalOpen(true);
       return;
     }
     if (type === 'TABLE') {
@@ -1674,7 +1929,8 @@ export function RichDocumentEditor({
     }
 
     if (compType === 'BACKGROUND') {
-      setColorPickerOpen(true);
+      setBgTargetScope('document');
+      setBackgroundModalOpen(true);
       setDropTargetInfo(null);
       setDraggedComponent(null);
       return;
@@ -2482,6 +2738,20 @@ export function RichDocumentEditor({
             <Sparkles className="h-3.5 w-3.5 text-amber-500" />
           </button>
 
+          {/* Background customization button in toolbar */}
+          <button
+            type="button"
+            onClick={() => {
+              saveSelection();
+              setBgTargetScope('document');
+              setBackgroundModalOpen(true);
+            }}
+            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-purple-50 dark:hover:bg-purple-950/40 transition-colors text-foreground cursor-pointer"
+            title="Background Color & Fill Options (Page or Blocks)"
+          >
+            <PaintBucket className="h-3.5 w-3.5 text-purple-600" />
+          </button>
+
           <button
             type="button"
             onClick={handleClearFormat}
@@ -2636,18 +2906,41 @@ export function RichDocumentEditor({
                   </div>
 
                   {/* 3. SPACER */}
-                  <div
-                    draggable
-                    onDragStart={(e) => handleComponentDragStart(e, 'SPACER')}
-                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
-                    onClick={() => handleInsertComponentTile('SPACER')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                    title="Drag onto canvas or click to insert blank space"
-                  >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
-                      <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                  <div className="relative group/spacer">
+                    <div
+                      draggable
+                      onDragStart={(e) => handleComponentDragStart(e, 'SPACER')}
+                      onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                      onClick={() => handleInsertComponentTile('SPACER')}
+                      className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                      title="Drag onto canvas or click to insert configurable spacer"
+                    >
+                      <div className="h-7 flex items-center justify-center mb-0.5">
+                        <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                      </div>
+                      <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">SPACER</span>
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">SPACER</span>
+
+                    {/* Quick Spacer Heights popover on hover */}
+                    <div className="hidden group-hover/spacer:flex absolute left-full top-0 ml-1.5 z-40 bg-card border border-border shadow-xl rounded-xl p-1.5 flex-col gap-1 w-28 animate-in fade-in zoom-in-95 duration-100">
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground px-1 pb-0.5 border-b border-border">
+                        Quick Heights
+                      </div>
+                      {[10, 15, 20, 30, 40].map((px) => (
+                        <button
+                          key={px}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            insertHtmlAtCursor(`<div data-block="spacer" style="height: ${px}px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 12px 0;"></div>`);
+                          }}
+                          className="h-6 px-2 rounded-md hover:bg-primary/10 hover:text-primary text-[11px] font-semibold text-left flex items-center justify-between cursor-pointer"
+                        >
+                          <span>{px}px</span>
+                          <span className="text-[10px] text-muted-foreground font-mono">↕</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* 4. IMAGE+TEXT */}
@@ -2993,6 +3286,515 @@ export function RichDocumentEditor({
               </div>
             )}
 
+            {/* Sticky Button Customization Bar */}
+            {activeButtonEl && (
+              <div
+                data-button-toolbar="true"
+                className="sticky top-0 z-20 mb-3 bg-card border border-border/90 rounded-xl shadow-lg p-2.5 flex flex-wrap items-center gap-2.5 text-xs backdrop-blur-md animate-in slide-in-from-top-2 duration-150 max-w-4xl"
+              >
+                <div className="flex items-center gap-1.5 pr-2.5 border-r border-border font-semibold text-blue-600 dark:text-blue-400">
+                  <RectangleHorizontal className="h-4 w-4" />
+                  <span>Button Settings</span>
+                </div>
+
+                {/* Text Label */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground font-medium">Label:</span>
+                  <input
+                    type="text"
+                    value={buttonLabel}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setButtonLabel(val);
+                      if (activeButtonEl) {
+                        activeButtonEl.textContent = val;
+                        syncDomContent();
+                      }
+                    }}
+                    placeholder="Button text"
+                    className="h-7 w-40 px-2 rounded-lg border border-border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary outline-none"
+                  />
+                </div>
+
+                {/* Destination URL */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-muted-foreground font-medium">Link:</span>
+                  <input
+                    type="text"
+                    value={buttonUrl}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setButtonUrl(val);
+                      if (activeButtonEl) {
+                        activeButtonEl.setAttribute('href', val);
+                        syncDomContent();
+                      }
+                    }}
+                    placeholder="https://..."
+                    className="h-7 w-36 px-2 rounded-lg border border-border bg-background text-foreground text-xs font-mono focus:ring-1 focus:ring-primary outline-none"
+                  />
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Color Palette Swatches */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">Color:</span>
+                  {[
+                    { label: 'Blue', bg: '#2563eb', text: '#ffffff' },
+                    { label: 'Green', bg: '#059669', text: '#ffffff' },
+                    { label: 'Slate', bg: '#0f172a', text: '#ffffff' },
+                    { label: 'Red', bg: '#dc2626', text: '#ffffff' },
+                    { label: 'Amber', bg: '#d97706', text: '#ffffff' },
+                    { label: 'Purple', bg: '#7c3aed', text: '#ffffff' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.bg}
+                      type="button"
+                      onClick={() => {
+                        setButtonBgColor(preset.bg);
+                        setButtonTextColor(preset.text);
+                        if (activeButtonEl) {
+                          activeButtonEl.style.backgroundColor = preset.bg;
+                          activeButtonEl.style.color = preset.text;
+                          syncDomContent();
+                        }
+                      }}
+                      className="h-5 w-5 rounded-full border border-white dark:border-slate-800 shadow-xs hover:scale-110 transition-transform cursor-pointer"
+                      style={{ backgroundColor: preset.bg }}
+                      title={preset.label}
+                    />
+                  ))}
+                  <label className="h-5 w-5 rounded-full border border-border overflow-hidden relative cursor-pointer" title="Custom Color">
+                    <input
+                      type="color"
+                      value={buttonBgColor.startsWith('#') ? buttonBgColor : '#2563eb'}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setButtonBgColor(val);
+                        if (activeButtonEl) {
+                          activeButtonEl.style.backgroundColor = val;
+                          syncDomContent();
+                        }
+                      }}
+                      className="absolute -top-2 -left-2 w-8 h-8 cursor-pointer opacity-0"
+                    />
+                    <div className="w-full h-full" style={{ backgroundColor: buttonBgColor }} />
+                  </label>
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Corner Radius */}
+                <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-background">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setButtonRadius('square');
+                      if (activeButtonEl) {
+                        activeButtonEl.style.borderRadius = '0px';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`h-6 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${buttonRadius === 'square' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="Square corners"
+                  >
+                    Square
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setButtonRadius('rounded');
+                      if (activeButtonEl) {
+                        activeButtonEl.style.borderRadius = '6px';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`h-6 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${buttonRadius === 'rounded' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="Rounded corners (6px)"
+                  >
+                    Rounded
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setButtonRadius('pill');
+                      if (activeButtonEl) {
+                        activeButtonEl.style.borderRadius = '9999px';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`h-6 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${buttonRadius === 'pill' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="Pill / Oval shape"
+                  >
+                    Pill
+                  </button>
+                </div>
+
+                {/* Alignment */}
+                <div className="flex items-center gap-0.5 border border-border rounded-lg p-0.5 bg-background">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setButtonAlign('left');
+                      const container = (activeButtonEl?.closest('[data-block="button"]') as HTMLElement | null) || activeButtonEl?.parentElement;
+                      if (container) {
+                        container.style.textAlign = 'left';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`p-1 rounded cursor-pointer ${buttonAlign === 'left' ? 'bg-muted text-foreground font-bold' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="Align Left"
+                  >
+                    <AlignLeft className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setButtonAlign('center');
+                      const container = (activeButtonEl?.closest('[data-block="button"]') as HTMLElement | null) || activeButtonEl?.parentElement;
+                      if (container) {
+                        container.style.textAlign = 'center';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`p-1 rounded cursor-pointer ${buttonAlign === 'center' ? 'bg-muted text-foreground font-bold' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="Align Center"
+                  >
+                    <AlignCenter className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setButtonAlign('right');
+                      const container = (activeButtonEl?.closest('[data-block="button"]') as HTMLElement | null) || activeButtonEl?.parentElement;
+                      if (container) {
+                        container.style.textAlign = 'right';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`p-1 rounded cursor-pointer ${buttonAlign === 'right' ? 'bg-muted text-foreground font-bold' : 'text-muted-foreground hover:text-foreground'}`}
+                    title="Align Right"
+                  >
+                    <AlignRight className="h-3 w-3" />
+                  </button>
+                </div>
+
+                <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeButtonEl) {
+                        const container = activeButtonEl.closest('[data-block="button"]') || activeButtonEl.parentElement || activeButtonEl;
+                        container.remove();
+                        setActiveButtonEl(null);
+                        updateElementSelectionAttrs(null, null, null);
+                        syncDomContent();
+                      }
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
+                    title="Delete Button"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveButtonEl(null);
+                      updateElementSelectionAttrs(null, null, null);
+                    }}
+                    className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
+                    title="Close Toolbar"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Sticky Spacer Customization Bar */}
+            {activeSpacerEl && (
+              <div
+                data-spacer-toolbar="true"
+                className="sticky top-0 z-20 mb-3 bg-card border border-border/90 rounded-xl shadow-lg p-2.5 flex flex-wrap items-center gap-2.5 text-xs backdrop-blur-md animate-in slide-in-from-top-2 duration-150 max-w-4xl"
+              >
+                <div className="flex items-center gap-1.5 pr-2.5 border-r border-border font-semibold text-sky-600 dark:text-sky-400">
+                  <MoveHorizontal className="h-4 w-4" />
+                  <span>Spacer Bar</span>
+                  <span className="text-[10px] bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-mono px-1.5 py-0.5 rounded font-bold">
+                    {spacerHeight}px
+                  </span>
+                </div>
+
+                {/* Quick Height Presets */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">Height:</span>
+                  {[10, 15, 20, 30, 40, 60].map((px) => (
+                    <button
+                      key={px}
+                      type="button"
+                      onClick={() => {
+                        setSpacerHeight(px);
+                        if (activeSpacerEl) {
+                          activeSpacerEl.style.height = `${px}px`;
+                          syncDomContent();
+                        }
+                      }}
+                      className={`h-7 px-2 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${spacerHeight === px ? 'bg-primary text-primary-foreground border-primary shadow-xs' : 'border-border bg-background hover:bg-muted text-foreground'}`}
+                    >
+                      {px}px
+                    </button>
+                  ))}
+                </div>
+
+                {/* Slider for fine-tuning */}
+                <div className="flex items-center gap-1.5 px-1">
+                  <input
+                    type="range"
+                    min={5}
+                    max={120}
+                    step={5}
+                    value={spacerHeight}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setSpacerHeight(val);
+                      if (activeSpacerEl) {
+                        activeSpacerEl.style.height = `${val}px`;
+                        syncDomContent();
+                      }
+                    }}
+                    className="w-20 accent-primary cursor-pointer"
+                    title={`Adjust height: ${spacerHeight}px`}
+                  />
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Border / Line Style */}
+                <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-background">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpacerStyle('blank');
+                      if (activeSpacerEl) {
+                        activeSpacerEl.style.borderTop = 'none';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`h-6 px-2 rounded text-[11px] font-medium cursor-pointer ${spacerStyle === 'blank' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    Blank
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpacerStyle('dashed');
+                      if (activeSpacerEl) {
+                        activeSpacerEl.style.borderTop = '1px dashed #cbd5e1';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`h-6 px-2 rounded text-[11px] font-medium cursor-pointer ${spacerStyle === 'dashed' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    Dashed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpacerStyle('solid');
+                      if (activeSpacerEl) {
+                        activeSpacerEl.style.borderTop = '1px solid #cbd5e1';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`h-6 px-2 rounded text-[11px] font-medium cursor-pointer ${spacerStyle === 'solid' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    Solid
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpacerStyle('dotted');
+                      if (activeSpacerEl) {
+                        activeSpacerEl.style.borderTop = '1px dotted #cbd5e1';
+                        syncDomContent();
+                      }
+                    }}
+                    className={`h-6 px-2 rounded text-[11px] font-medium cursor-pointer ${spacerStyle === 'dotted' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    Dotted
+                  </button>
+                </div>
+
+                <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeSpacerEl) {
+                        activeSpacerEl.remove();
+                        setActiveSpacerEl(null);
+                        updateElementSelectionAttrs(null, null, null);
+                        syncDomContent();
+                      }
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
+                    title="Delete Spacer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSpacerEl(null);
+                      updateElementSelectionAttrs(null, null, null);
+                    }}
+                    className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
+                    title="Close Toolbar"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Sticky Dropped Block Customization Bar */}
+            {activeBlockEl && (
+              <div
+                data-block-toolbar="true"
+                className="sticky top-0 z-20 mb-3 bg-card border border-border/90 rounded-xl shadow-lg p-2.5 flex flex-wrap items-center gap-2.5 text-xs backdrop-blur-md animate-in slide-in-from-top-2 duration-150 max-w-4xl"
+              >
+                <div className="flex items-center gap-1.5 pr-2.5 border-r border-border font-semibold text-primary">
+                  <Layers className="h-4 w-4" />
+                  <span className="capitalize">{activeBlockType} Block</span>
+                </div>
+
+                {/* Padding Presets */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">Padding:</span>
+                  {[
+                    { label: '0px', val: '0px' },
+                    { label: '8px', val: '8px' },
+                    { label: '16px', val: '16px' },
+                    { label: '24px', val: '24px' },
+                  ].map((p) => (
+                    <button
+                      key={p.val}
+                      type="button"
+                      onClick={() => {
+                        if (activeBlockEl) {
+                          activeBlockEl.style.padding = p.val;
+                          syncDomContent();
+                        }
+                      }}
+                      className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Fill Background Color */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBgTargetScope('block');
+                    setBackgroundModalOpen(true);
+                  }}
+                  className="h-7 px-2.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  title="Fill background color for this block"
+                >
+                  <PaintBucket className="h-3.5 w-3.5 text-purple-600" />
+                  <span>Block Background</span>
+                </button>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Reorder: Move Up / Down */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeBlockEl && activeBlockEl.previousElementSibling) {
+                        activeBlockEl.previousElementSibling.before(activeBlockEl);
+                        syncDomContent();
+                      }
+                    }}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
+                    title="Move block up"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                    <span>Up</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeBlockEl && activeBlockEl.nextElementSibling) {
+                        activeBlockEl.nextElementSibling.after(activeBlockEl);
+                        syncDomContent();
+                      }
+                    }}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
+                    title="Move block down"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                    <span>Down</span>
+                  </button>
+                </div>
+
+                {/* Duplicate Block */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeBlockEl) {
+                      const clone = activeBlockEl.cloneNode(true) as HTMLElement;
+                      clone.removeAttribute('data-selected-block');
+                      activeBlockEl.after(clone);
+                      syncDomContent();
+                    }
+                  }}
+                  className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
+                  title="Duplicate this block"
+                >
+                  <Copy className="h-3.5 w-3.5 text-blue-600" />
+                  <span>Duplicate</span>
+                </button>
+
+                <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeBlockEl) {
+                        activeBlockEl.remove();
+                        setActiveBlockEl(null);
+                        updateElementSelectionAttrs(null, null, null);
+                        syncDomContent();
+                      }
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
+                    title="Delete Block"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveBlockEl(null);
+                      updateElementSelectionAttrs(null, null, null);
+                    }}
+                    className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
+                    title="Close Toolbar"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {viewMode === 'visual' ? (
               <div
                 ref={paperRef}
@@ -3010,31 +3812,22 @@ export function RichDocumentEditor({
                   lineHeight: 1.5,
                 }}
               >
-                {/* Visual Drag Drop Indicator Banner ("Drop it here" with expanded drop slot giving space in between contents) */}
+                {/* Slim Visual Drag Drop Indicator Line ("Drop it here" zero-height guideline with zero vertical overlap) */}
                 {dropTargetInfo && (
                   <div
-                    className="absolute left-4 right-4 z-40 pointer-events-none flex items-center justify-center transition-all duration-75"
+                    className="absolute left-6 right-6 z-40 pointer-events-none flex items-center justify-center transition-all duration-100 ease-out"
                     style={{
                       top: `${dropTargetInfo.yOffset}px`,
                       transform: 'translateY(-50%)',
                     }}
                   >
-                    {/* Expanded visual drop slot background giving clear, visible space in between contents */}
-                    <div className="w-full relative flex items-center justify-center py-2.5">
-                      {/* Soft translucent drop gap wash giving space between blocks */}
-                      <div className="absolute inset-0 bg-sky-500/10 dark:bg-sky-400/15 rounded-xl border-2 border-dashed border-sky-500/70 shadow-sm pointer-events-none animate-in fade-in zoom-in-95 duration-100" />
-                      
-                      {/* Left blue line */}
-                      <div className="flex-1 h-0.5 bg-sky-500 dark:bg-sky-400 shadow-xs relative z-10 mx-3" />
-
-                      {/* Center "Drop it here" Pill matching Loom Video & Zoho Builder */}
-                      <div className="relative z-10 px-4 py-1.5 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[12px] font-bold shadow-lg flex items-center gap-1.5 border-2 border-white dark:border-slate-900 select-none">
-                        <span className="text-[11px]">⬇</span>
+                    <div className="w-full relative flex items-center justify-center h-0">
+                      <div className="flex-1 h-0.5 bg-blue-500 dark:bg-blue-400 shadow-xs" />
+                      <div className="relative px-3.5 py-1 rounded-full bg-blue-600 text-white text-[11px] font-bold shadow-md flex items-center gap-1.5 border-2 border-white dark:border-slate-900 select-none mx-2 shrink-0 animate-in fade-in zoom-in-95 duration-100">
+                        <span className="text-[10px]">⬇</span>
                         <span>Drop it here</span>
                       </div>
-
-                      {/* Right blue line */}
-                      <div className="flex-1 h-0.5 bg-sky-500 dark:bg-sky-400 shadow-xs relative z-10 mx-3" />
+                      <div className="flex-1 h-0.5 bg-blue-500 dark:bg-blue-400 shadow-xs" />
                     </div>
                   </div>
                 )}
@@ -4214,6 +5007,134 @@ export function RichDocumentEditor({
                 className="h-8 text-xs"
               >
                 Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL 5: Background Fill Options (Entire Document, Selected Block, Invoice Sheet)
+      ========================================================================= */}
+      {backgroundModalOpen && (
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                <PaintBucket className="h-5 w-5 text-purple-600" />
+                Background &amp; Fill Customization
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBackgroundModalOpen(false)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Target Scope Selection */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Apply Background Color To:</label>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBgTargetScope('document')}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${bgTargetScope === 'document' ? 'border-primary bg-primary/10 text-primary font-bold shadow-xs' : 'border-border bg-background hover:bg-muted text-foreground'}`}
+                >
+                  <div className="text-xs font-semibold">Entire Document</div>
+                  <div className="text-[10px] text-muted-foreground">Full canvas sheet</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBgTargetScope('block')}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${bgTargetScope === 'block' ? 'border-primary bg-primary/10 text-primary font-bold shadow-xs' : 'border-border bg-background hover:bg-muted text-foreground'}`}
+                >
+                  <div className="text-xs font-semibold">Selected Block</div>
+                  <div className="text-[10px] text-muted-foreground">Active element card</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBgTargetScope('sheet')}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${bgTargetScope === 'sheet' ? 'border-primary bg-primary/10 text-primary font-bold shadow-xs' : 'border-border bg-background hover:bg-muted text-foreground'}`}
+                >
+                  <div className="text-xs font-semibold">Invoice Card</div>
+                  <div className="text-[10px] text-muted-foreground">Inner paper container</div>
+                </button>
+              </div>
+            </div>
+
+            {/* Curated Color Swatches */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-foreground">Color Palette Presets</label>
+              <div className="grid grid-cols-6 gap-2">
+                {[
+                  { label: 'White', color: '#ffffff', border: 'border-slate-300' },
+                  { label: 'Cool Gray', color: '#f8fafc', border: 'border-slate-300' },
+                  { label: 'Slate Soft', color: '#f1f5f9', border: 'border-slate-300' },
+                  { label: 'Subtle Blue', color: '#eff6ff', border: 'border-blue-200' },
+                  { label: 'Soft Indigo', color: '#eef2ff', border: 'border-indigo-200' },
+                  { label: 'Mint Green', color: '#f0fdf4', border: 'border-emerald-200' },
+                  { label: 'Warm Amber', color: '#fffbeb', border: 'border-amber-200' },
+                  { label: 'Soft Rose', color: '#fff1f2', border: 'border-rose-200' },
+                  { label: 'Lavender', color: '#faf5ff', border: 'border-purple-200' },
+                  { label: 'Dark Navy', color: '#0f172a', border: 'border-slate-900' },
+                  { label: 'Charcoal', color: '#1e293b', border: 'border-slate-800' },
+                  { label: 'Transparent', color: 'transparent', border: 'border-dashed border-slate-400' },
+                ].map((swatch) => (
+                  <button
+                    key={swatch.color}
+                    type="button"
+                    onClick={() => applyBackgroundColor(swatch.color)}
+                    className={`h-9 rounded-lg border ${swatch.border} shadow-2xs hover:scale-105 transition-transform flex items-center justify-center cursor-pointer ${selectedBgColor === swatch.color ? 'ring-2 ring-primary ring-offset-2' : ''}`}
+                    style={{ backgroundColor: swatch.color === 'transparent' ? '#ffffff' : swatch.color }}
+                    title={swatch.label}
+                  >
+                    {swatch.color === 'transparent' && <span className="text-[10px] text-slate-500 font-bold">None</span>}
+                    {selectedBgColor === swatch.color && swatch.color !== 'transparent' && (
+                      <Check className={`h-4 w-4 ${swatch.color === '#0f172a' || swatch.color === '#1e293b' ? 'text-white' : 'text-primary'}`} />
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Custom Color Input */}
+            <div className="space-y-1.5 pt-1">
+              <label className="text-xs font-semibold text-foreground">Custom Color Hex</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={selectedBgColor.startsWith('#') ? selectedBgColor : '#ffffff'}
+                  onChange={(e) => applyBackgroundColor(e.target.value)}
+                  className="h-9 w-12 rounded border border-input p-1 cursor-pointer bg-background"
+                />
+                <Input
+                  value={selectedBgColor}
+                  onChange={(e) => applyBackgroundColor(e.target.value)}
+                  placeholder="#ffffff or rgba(...)"
+                  className="font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-t pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => applyBackgroundColor('transparent')}
+                className="h-8 text-xs text-muted-foreground"
+              >
+                Clear / Reset Background
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setBackgroundModalOpen(false)}
+                className="h-8 text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-semibold"
+              >
+                Done
               </Button>
             </div>
           </div>

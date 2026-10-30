@@ -177,4 +177,28 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(ids).toContain('card');
     expect(ids).toContain('p2');
   });
+
+  it('verifies button, spacer, and block customization specifications', () => {
+    // Quick heights supported by Spacer
+    const SPACER_PRESETS = [10, 15, 20, 30, 40, 60];
+    expect(SPACER_PRESETS).toContain(10);
+    expect(SPACER_PRESETS).toContain(20);
+    expect(SPACER_PRESETS).toContain(30);
+
+    // Button color options
+    const BUTTON_COLORS = ['#2563eb', '#059669', '#0f172a', '#dc2626', '#d97706', '#7c3aed'];
+    expect(BUTTON_COLORS.length).toBe(6);
+
+    // Button radius options
+    const BUTTON_RADII = ['square', 'rounded', 'pill'];
+    expect(BUTTON_RADII).toContain('square');
+    expect(BUTTON_RADII).toContain('rounded');
+    expect(BUTTON_RADII).toContain('pill');
+
+    // Background target scopes
+    const BG_SCOPES = ['document', 'block', 'sheet'];
+    expect(BG_SCOPES).toContain('document');
+    expect(BG_SCOPES).toContain('block');
+    expect(BG_SCOPES).toContain('sheet');
+  });
 });

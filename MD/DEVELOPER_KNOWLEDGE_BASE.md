@@ -314,14 +314,24 @@ npm run dev
    - Define the HTML snippet generated on drag/drop or click in `getSnippetForComponent(type)`.
    - The drop targeting engine uses `extractDropCandidateBlocks()` to drill down past single-child root wrappers (such as `<div class="swipe-invoice-sheet">` or styled page containers) and collect all content blocks (headers, grids, tables, totals, paragraphs).
    - `handleCanvasDragOver` combines `document.elementFromPoint()` with viewport coordinate calculations relative to `paperRef.current` to position the drop indicator at the exact boundary (`before` / `after`).
-   - Visually renders an expanded 32px drop slot with dashed borders and a blue `"⬇ Drop it here"` center capsule to give clear visual space between contents. On drop, immediately inserts the DOM element at the target position without blocking modals.
+   - **Slim Zero-Height Drop Guideline**: Visually renders a razor-thin 2px blue hairline with smooth transition (`transition-all duration-100 ease-out`) and a compact `"⬇ Drop it here"` center pill. Zero vertical box height prevents overlapping or obscuring nearby content. On drop, immediately inserts the DOM element at the target position.
 2. **Adding Dynamic Merge Tokens**:
    - Universal common modules (`company`, `signature`, `current_user`) are declared in `TOKEN_MODULES_BASE` in [`src/components/views/RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) and are automatically exposed across all template modules.
    - Target module tokens are loaded via `GET /api/v1/templates/merge-fields/:module` and merged with custom module schema fields.
    - When users type `#` inside the paper content editable area, the inline popover activates, displays the Module dropdown with quick-filter pills (`🏢 Company`, `✍️ Signature`, `👤 Users`, `📌 Current Module`), filters fields in real-time, and replaces `#` with `${module.field}` on selection.
-3. **Table & Image Customizations**:
-   - **Tables**: Selected tables expose an interactive toolbar for toggling `<thead>` headers, inserting/deleting rows/columns, and resizing cell widths.
-   - **Images**: Images support direct file upload, public URL with preview, 4-corner interactive resizing handles, and a two-stroke delete pattern (first backspace highlights image with bounding cursor, second backspace removes from DOM). Images can be dropped directly into table cells.
+3. **Interactive Component Selection, Customization & Actions**:
+   - **Buttons (`activeButtonEl`)**: Clicking any button opens a sticky customization bar with label editing, destination URL, curated color palette swatches + native color picker, corner radius options (Square, Rounded 6px, Pill oval), alignment (Left, Center, Right), and quick delete.
+   - **Spacers (`activeSpacerEl`)**: The sidebar `SPACER` tile provides a hover popover for 1-click height insertion (`10px`, `15px`, `20px`, `30px`, `40px`). Clicking any spacer opens a sticky bar with preset height pills, an interactive slider (5px to 120px), divider line style options (Blank, Dashed, Solid, Dotted), and quick delete.
+   - **General Blocks & Containers (`activeBlockEl`)**: Clicking dropped components (Columns, Text cards, Image+Text) displays a block toolbar offering padding presets (0px, 8px, 16px, 24px), background fill trigger, Move Up / Down reordering, duplicate block, and delete.
+   - **Tables**: Selected tables expose an interactive toolbar for toggling `<thead>` headers, inserting/deleting rows/columns, cell background fills, alignment, and table deletion.
+   - **Images**: Images support direct file upload, public URL with live preview, 4-corner interactive resizing handles ("dots to expand"), and a two-stroke delete pattern (first backspace highlights image with bounding cursor, second backspace removes from DOM). Images can also be inserted directly into table cells.
+4. **Background & Fill Customization Modal**:
+   - Accessible via the "BACKGROUND" component tile and the top formatting toolbar.
+   - **Scope Selector**: Allows applying background color to:
+     - 📄 **Entire Document Canvas**: Fills the document paper and root container.
+     - 📦 **Selected Block**: Fills the currently active block with automated padding and rounded corners.
+     - 📑 **Invoice Sheet / Container**: Fills inner sheet wrappers (e.g., `.swipe-invoice-sheet`).
+   - Features 12 curated swatches, native HTML5 color picker, manual Hex input, and a 1-click Clear/Reset button.
 
 ---
 
