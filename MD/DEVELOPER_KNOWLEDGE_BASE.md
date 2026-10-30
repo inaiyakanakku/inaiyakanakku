@@ -16,6 +16,7 @@
 8. [API Endpoints Reference](#8-api-endpoints-reference)
 9. [Developer Guide: How to Extend the Platform](#9-developer-guide-how-to-extend-the-platform)
 10. [Testing, Build & Quality Assurance](#10-testing-build--quality-assurance)
+11. [Git Workflow & Remote Push Policy](#11-git-workflow--remote-push-policy)
 
 ---
 
@@ -357,6 +358,17 @@ npx tsc -b
 # 2. Build production bundle
 npm run build
 ```
+
+---
+
+## 11. Git Workflow & Remote Push Policy
+
+> [!IMPORTANT]
+> **Strict Local-First & Explicit Push Policy**:
+> - All code modifications, bug fixes, UI enhancements, and local commits must remain strictly in the **local Git repository**.
+> - **NEVER run `git push` automatically** upon completing a task or running tests.
+> - Only push commits to the remote repository when the user explicitly commands to push (e.g., *"push the changes"*, *"push to repo"*, *"push it"*).
+> - Keep documentation in `MD/DEVELOPER_KNOWLEDGE_BASE.md` synchronized with every feature change before committing locally.
 
 ---
 
