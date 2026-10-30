@@ -92,6 +92,7 @@ interface ProductsViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  initialProductId?: string;
   isGstRegistered?: boolean;
 }
 
@@ -109,7 +110,15 @@ const PRODUCT_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
-export function ProductsView({ token, companyId, roles = [], permissions = [], initialCreate = false, isGstRegistered }: ProductsViewProps) {
+export function ProductsView({
+  token,
+  companyId,
+  roles = [],
+  permissions = [],
+  initialCreate = false,
+  initialProductId,
+  isGstRegistered,
+}: ProductsViewProps) {
   const [isRegisteredGst, setIsRegisteredGst] = useState<boolean>(isGstRegistered ?? true);
 
   useEffect(() => {
@@ -165,10 +174,14 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
   const isHashCreate = typeof window !== 'undefined' && (
     window.location.hash === '#/products/new' ||
     window.location.hash === '#/products/create' ||
-    window.location.hash.startsWith('#/products/new?')
+    window.location.hash.startsWith('#/products/new?') ||
+    window.location.hash.startsWith('#/products/edit/')
   );
-  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
-  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const hashEditId = typeof window !== 'undefined' && window.location.hash.startsWith('#/products/edit/')
+    ? window.location.hash.replace(/^#\/products\/edit\//, '').split('?')[0].trim()
+    : null;
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate || !!initialProductId);
+  const [editingProductId, setEditingProductId] = useState<string | null>(initialProductId || hashEditId);
 
   const openCreateProduct = (editId?: string) => {
     setIsCreating(true);
@@ -516,6 +529,26 @@ export function ProductsView({ token, companyId, roles = [], permissions = [], i
     setItemDescription('');
     openCreateProduct(p.id);
   };
+
+  // Auto-populate form when editingProductId is present from URL / reload
+  useEffect(() => {
+    if (!editingProductId) return;
+    const prod = products.find((p) => p.id === editingProductId);
+    if (prod) {
+      if (itemName !== prod.name || itemBarcode !== (prod.sku || '')) {
+        handleEditProduct(prod);
+      }
+    } else if (token) {
+      fetch(`/api/v1/products/${editingProductId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.data) handleEditProduct(d.data);
+        })
+        .catch(() => {});
+    }
+  }, [editingProductId, products, token]);
 
   const handleToggleProductStatus = async (
     prod: Product,

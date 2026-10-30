@@ -1,0 +1,333 @@
+# KanakkuPro — Developer Knowledge Base & Feature Component Matrix
+
+> **Welcome to the KanakkuPro Billing & Enterprise ERP Platform Developer Knowledge Base.**  
+> This comprehensive manual documents the complete application architecture, feature catalog, component dependencies, database migrations, routing engine, and extension patterns. Any developer onboarding to this codebase should start here.
+
+---
+
+## Table of Contents
+1. [Platform Overview & Vision](#1-platform-overview--vision)
+2. [Technology Stack](#2-technology-stack)
+3. [Architecture & Design Principles](#3-architecture--design-principles)
+4. [Feature Catalog & Component Dependency Matrix](#4-feature-catalog--component-dependency-matrix)
+5. [URL Routing, Permalinks & Reload State Restoration](#5-url-routing-permalinks--reload-state-restoration)
+6. [Design System, Theme Engine & UI Patterns](#6-design-system-theme-engine--ui-patterns)
+7. [Database Schema & Migrations (V001–V031)](#7-database-schema--migrations-v001v031)
+8. [API Endpoints Reference](#8-api-endpoints-reference)
+9. [Developer Guide: How to Extend the Platform](#9-developer-guide-how-to-extend-the-platform)
+10. [Testing, Build & Quality Assurance](#10-testing-build--quality-assurance)
+
+---
+
+## 1. Platform Overview & Vision
+
+**KanakkuPro** is a modern, full-stack, enterprise-grade GST billing, invoicing, inventory management, visual document studio, and custom ERP platform crafted specifically for Indian businesses.
+
+### Key Capabilities
+- **GST Compliance**: Automated CGST/SGST/IGST calculation, place-of-supply matrix, HSN/SAC lookups, e-Way bill & e-Invoice preparation, GSTIN auto-verification, and GSTR-1/3B audit-ready summaries.
+- **Visual Document Studio**: In-browser WYSIWYG document designer with draggable merge tokens, PDFKit server rendering, thermal print support (58mm/80mm), and customizable multi-format print engines.
+- **Dynamic Module Visual Builder**: Enterprise drag-and-drop custom module builder supporting 23+ data field types, multi-column sections, formula calculations, picklists, subforms, and role-based sharing.
+- **Workflow Automation & Communication Hub**: Event-driven webhook and email/SMS/WhatsApp dispatchers with conditional triggers and action nodes.
+- **Full-Page Creator & Single-Rule Bar Workflows**: Strict elimination of cramped modals in favor of full-page creation forms, single-row toolbars, and deep history URLs.
+
+---
+
+## 2. Technology Stack
+
+### Frontend
+- **Framework**: [React 19](https://react.dev/) (`^19.0.0`) with TypeScript 5.7
+- **Styling**: [Tailwind CSS v4](https://tailwindcss.com/) with `@tailwindcss/vite`
+- **Component Primitives**: [Radix UI](https://www.radix-ui.com/) (Dialog, Dropdown Menu, Tabs, Checkbox, Avatar, Tooltip, Slot)
+- **Data Tables**: [@tanstack/react-table](https://tanstack.com/table/v8)
+- **Icons**: [Lucide React](https://lucide.dev/) (`^1.61.0`)
+- **Charts & Visualizations**: [Recharts](https://recharts.org/) (`^3.10.1`)
+- **Animation**: [Framer Motion](https://www.framer.com/motion/) (`^13.5.1`)
+- **Build Tool**: [Vite 6](https://vitejs.dev/) (`^6.2.0`)
+
+### Backend
+- **Runtime**: Node.js (ES Modules, `"type": "module"`)
+- **Web Framework**: Express 4 (`^4.21.2`)
+- **Database Engine**: Embedded [PGlite](https://pglite.dev/) (`@electric-sql/pglite` `^0.2.17`) — true in-memory or persisted PostgreSQL WASM engine requiring zero external daemon dependencies.
+- **Authentication**: JWT (`jsonwebtoken`) with salted `bcryptjs` hashing.
+- **Document Generation**: [PDFKit](https://pdfkit.org/) (`^0.20.2`) with custom font embedding and thermal layouts.
+
+---
+
+## 3. Architecture & Design Principles
+
+```
+ ┌─────────────────────────────────────────────────────────────────────────────┐
+ │                           REACT 19 FRONTEND                                 │
+ │                                                                             │
+ │   ┌────────────────┐   ┌─────────────────┐   ┌──────────────────────────┐  │
+ │   │  Sidebar Nav   │   │  Global Topbar  │   │  Freeze Screen Backdrop  │  │
+ │   └───────┬────────┘   └────────┬────────┘   └────────────┬─────────────┘  │
+ │           │                     │                         │                 │
+ │           ▼                     ▼                         ▼                 │
+ │   ┌─────────────────────────────────────────────────────────────────────┐  │
+ │   │               App.tsx (Route Router & Session Manager)              │  │
+ │   └─────────────────────────────┬───────────────────────────────────────┘  │
+ │                                 │                                           │
+ │            ┌────────────────────┼────────────────────┐                      │
+ │            ▼                    ▼                    ▼                      │
+ │   ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐            │
+ │   │  List & Studio  │  │  Full-Page Form │  │ Visual Builder  │            │
+ │   │  Views (Table/  │  │  (Customers,    │  │ (Templates &    │            │
+ │   │  Kanban/Icon)   │  │  Products, Inv) │  │ Custom Modules) │            │
+ │   └────────┬────────┘  └────────┬────────┘  └────────┬────────┘            │
+ └────────────┼────────────────────┼────────────────────┼─────────────────────┘
+              │                    │                    │
+              ▼ REST API (JWT)     ▼ REST API (JWT)     ▼ REST API (JWT)
+ ┌─────────────────────────────────────────────────────────────────────────────┐
+ │                           EXPRESS BACKEND                                   │
+ │                                                                             │
+ │   ┌────────────────┐   ┌─────────────────┐   ┌──────────────────────────┐  │
+ │   │  Auth & RBAC   │   │ Business Logic  │   │ PDF & Document Engine    │  │
+ │   │  Middleware    │   │ Controllers     │   │ (PDFKit & Merge Fields)  │  │
+ │   └───────┬────────┘   └────────┬────────┘   └────────────┬─────────────┘  │
+ │           │                     │                         │                 │
+ │           └─────────────────────┼─────────────────────────┘                 │
+ │                                 ▼                                           │
+ │   ┌─────────────────────────────────────────────────────────────────────┐  │
+ │   │       PGlite Embedded PostgreSQL Database (server/db/migrate.js)    │  │
+ │   └─────────────────────────────────────────────────────────────────────┘  │
+ └─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Core Architecture Rules
+1. **Zero-Popup Philosophy**: Complex records (Invoices, Customers, Products, Quotations, Payments, Expenses) never edit in small cramped popups. They toggle into clean full-page creation/edit screens (`isCreating = true`).
+2. **Deep Permalinks & Browser History**: Every entity detail view, edit screen, or visual builder pushes a permalink URL to `window.history.pushState` (e.g. `#/customers/edit/cust-123`, `#/settings/modules/registrations`). Browser Back/Forward buttons and page reloads (`F5`) **must always restore the exact state**, never resetting back to the list view.
+3. **Single Rule Bar Toolbars**: Avoid vertical toolbar stacking. Customizations, styles, formatting actions, and buttons must align inside a streamlined single rule bar to maximize vertical canvas space.
+4. **Unscoped CSS Isolation**: When rendering user-created templates, always render inside an isolated `<iframe>` or strict sandboxed container to prevent user CSS rules from corrupting the application UI.
+5. **Configurable Screen Freeze**: All backdrop overlays use the `.freeze-screen-backdrop` CSS class and dynamically read user-configured color, opacity, and blur settings from `Company Settings -> Appearance`.
+
+---
+
+## 4. Feature Catalog & Component Dependency Matrix
+
+Below is the definitive mapping between every feature, its primary view, dependent UI components, utility libraries, API routes, and database tables:
+
+| Feature / Domain | Primary View Component | Dependent Components & Primitives | Library Helpers | Backend API Routes | Database Tables |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Workspace Overview & Analytics** | [`OverviewDashboardView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/OverviewDashboardView.tsx) | `chart.tsx`, `badge.tsx`, `button.tsx`, `card.tsx` | `theme.ts`, `notify.ts` | `/api/v1/dashboard/overview`, `/api/v1/reports` | `invoices`, `customers`, `payments`, `expenses` |
+| **Invoices Management** | [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx) | `CreateInvoiceView.tsx`, `InvoiceDetailView.tsx`, `InvoicePreviewModal.tsx`, `RowActionMenu.tsx`, `view-mode-bar.tsx`, `bulk-action-bar.tsx` | `gst.ts`, `numberToWords.ts`, `barcodeGenerator.ts`, `filenameFormula.ts` | `/api/v1/invoices`, `/api/v1/credit-notes` | `invoices`, `invoice_lines`, `credit_debit_notes` |
+| **Invoice Full-Page Creator** | [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) | `AddressFieldsGroup.tsx`, `ProductImageUpload.tsx`, `input.tsx`, `tabs.tsx` | `pincode.ts`, `gst.ts`, `numberToWords.ts` | `/api/v1/invoices`, `/api/v1/products`, `/api/v1/customers` | `invoices`, `invoice_lines`, `customers`, `products` |
+| **Quotations & Estimates** | [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx) | `kanban-board.tsx`, `data-table.tsx`, `drawer.tsx`, `RowActionMenu.tsx`, `bulk-action-bar.tsx` | `gst.ts`, `notify.ts` | `/api/v1/quotations`, `/api/v1/quotations/:id/convert` | `quotations`, `quotation_lines` |
+| **Sales Orders Hub** | [`OrdersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/OrdersView.tsx) | `kanban-board.tsx`, `data-table.tsx`, `RowActionMenu.tsx`, `bulk-action-bar.tsx` | `gst.ts`, `notify.ts` | `/api/v1/orders`, `/api/v1/orders/:id/convert-to-invoice` | `orders`, `order_lines` |
+| **Customer CRM & Ledgers** | [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx) | `AddressFieldsGroup.tsx`, `data-table.tsx`, `kanban-board.tsx`, `RowActionMenu.tsx`, `avatar.tsx` | `pincode.ts`, `gst.ts`, `savedViews.ts` | `/api/v1/customers`, `/api/v1/customers/:id` | `customers`, `customer_addresses`, `saved_views` |
+| **Product Catalog & Pricing** | [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) | `ProductImageUpload.tsx`, `BarcodeDisplay.tsx`, `data-table.tsx`, `kanban-board.tsx`, `RowActionMenu.tsx` | `barcodeGenerator.ts`, `savedViews.ts` | `/api/v1/products`, `/api/v1/products/categories` | `products`, `product_categories`, `product_barcodes` |
+| **Payments & Allocations** | [`PaymentsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/PaymentsView.tsx) | `kanban-board.tsx`, `data-table.tsx`, `drawer.tsx`, `RowActionMenu.tsx`, `badge.tsx` | `numberToWords.ts`, `notify.ts` | `/api/v1/payments`, `/api/v1/payments/:id/refund` | `payments`, `payment_allocations`, `payment_refunds` |
+| **Expenses & Payables** | [`ExpensesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ExpensesView.tsx) | `kanban-board.tsx`, `data-table.tsx`, `drawer.tsx`, `RowActionMenu.tsx` | `notify.ts` | `/api/v1/expenses`, `/api/v1/expenses/categories` | `expenses`, `expense_categories` |
+| **Inventory & Warehouses** | [`InventoryView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InventoryView.tsx) | `data-table.tsx`, `badge.tsx`, `input.tsx`, `button.tsx` | `notify.ts` | `/api/v1/inventory` | `inventory_items`, `inventory_transactions` |
+| **Bank Accounts & Cash** | [`AccountsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/AccountsView.tsx) | `data-table.tsx`, `dialog.tsx`, `input.tsx`, `badge.tsx` | `notify.ts` | `/api/v1/accounts` | `accounts`, `account_transactions` |
+| **Document Templates Studio** | [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) | [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `InvoicePreviewModal.tsx`, `button.tsx` | `templateGalleryPresets.ts`, `defaultInvoiceTemplate.ts` | `/api/v1/templates`, `/api/v1/templates/merge-fields/:module` | `document_templates`, `template_versions` |
+| **Custom Module Visual Studio** | [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx) | `DraggableFieldReorder.tsx`, `ModuleViewsDropdown.tsx`, `dialog.tsx`, `field.tsx` | `moduleTheme.ts`, `notify.ts` | `/api/v1/custom-modules`, `/api/v1/custom-modules/:id/fields` | `custom_modules`, `custom_fields`, `custom_sections` |
+| **Custom Records Data Hub** | [`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx) | `data-table.tsx`, `kanban-board.tsx`, `drawer.tsx`, `RowActionMenu.tsx` | `notify.ts` | `/api/v1/custom-records/:moduleId` | `custom_record_entries`, `custom_field_values` |
+| **Workflow Automation** | [`WorkflowsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/WorkflowsView.tsx) | `data-table.tsx`, `switch.tsx`, `dialog.tsx`, `badge.tsx` | `notify.ts` | `/api/v1/workflows` | `workflows`, `workflow_runs`, `workflow_actions` |
+| **Communications Hub** | [`CommunicationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CommunicationsView.tsx) | `tabs.tsx`, `data-table.tsx`, `textarea.tsx`, `badge.tsx` | `notify.ts` | `/api/v1/communications` | `communication_logs`, `notification_templates` |
+| **Vendors Hub** | [`VendorsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/VendorsView.tsx) | `data-table.tsx`, `AddressFieldsGroup.tsx`, `RowActionMenu.tsx` | `pincode.ts`, `gst.ts` | `/api/v1/vendors` | `vendors`, `vendor_addresses` |
+| **Tasks & Collaboration** | [`TasksView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TasksView.tsx) | `kanban-board.tsx`, `data-table.tsx`, `avatar.tsx` | `notify.ts` | `/api/v1/tasks` | `tasks`, `task_comments` |
+| **Reports & GST Auditing** | [`ReportsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ReportsView.tsx) | `chart.tsx`, `data-table.tsx`, `tabs.tsx`, `button.tsx` | `gst.ts` | `/api/v1/reports`, `/api/v1/reports/gstr1` | Computed from core transaction tables |
+| **Settings Hub (14 Subtabs)** | [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) | `CompanyLogoSettingsView.tsx`, `SalesPersonsSettingsView.tsx`, `LayoutCustomizationView.tsx`, `members-table.tsx` | `theme.ts`, `gst.ts`, `notify.ts` | `/api/v1/companies`, `/api/v1/auth/members`, `/api/v1/signatures` | `companies`, `company_gst_profiles`, `users`, `signatures` |
+
+---
+
+## 5. URL Routing, Permalinks & Reload State Restoration
+
+Routing is powered by a hash-based permalink architecture in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) via `parseRouteFromLocation()` and `buildPermalink()`.
+
+### Permalink Syntax Standards
+```
+#/invoices                           -> Invoices List (Table/Kanban/Icon View)
+#/invoices/new                       -> Full-Page Invoice Creation Form
+#/invoices/:invoiceId                -> Invoice Detail & Action Hub
+#/customers                          -> Customer CRM Directory
+#/customers/new                      -> Add Customer Full-Page Form
+#/customers/edit/:customerId         -> Customer Edit Full-Page Form
+#/products                           -> Product Catalog Hub
+#/products/new                       -> Add Product Full-Page Form
+#/products/edit/:productId           -> Product Edit Full-Page Form
+#/quotations                         -> Quotations List
+#/quotations/:quotationId            -> Quotation Detail Drawer
+#/payments                           -> Payments Ledger
+#/payments/:paymentId                -> Payment Receipt & Allocation Detail
+#/expenses                           -> Expenses List
+#/expenses/:expenseId                -> Expense Detail Drawer
+#/settings/:subtab                   -> Specific Settings Section (e.g. #/settings/gst)
+#/settings/modules                   -> Modules Studio Catalog Hub
+#/settings/modules/:moduleId         -> Visual Module Builder Studio for that module
+#/settings/templates                 -> Templates Studio Hub
+#/settings/templates/:templateId     -> Templates Visual WYSIWYG Designer for that template
+```
+
+### Reload State Restoration Pattern
+When a user hits reload on a detail/editor page:
+1. `parseRouteFromLocation()` extracts the `{ tab, subTab, detailId, isCreate }` object.
+2. The active view receives `initial[Entity]Id` (e.g. `initialInvoiceId`, `initialCustomerId`, `initialTemplateId`, `initialModuleId`).
+3. If the item is already present in the loaded list, it is selected immediately; otherwise, an asynchronous fetch query fetches the single record by ID.
+4. On browser back or modal/drawer close, the application transitions history with `window.history.back()` or `window.history.replaceState(...)`, ensuring the URL cleanly returns to the parent list.
+
+---
+
+## 6. Design System, Theme Engine & UI Patterns
+
+### Themes & Color Customization
+Theme configurations are managed in [`src/lib/theme.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/theme.ts) and [`src/index.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css).
+- **Themes**: Light, Dark, or System mode.
+- **Theme Presets**: Emerald, Blue, Purple, Orange, Amber, Rose, Slate, Custom Hex.
+- **Border Radius**: Small (`rounded-xs`), Medium (`rounded-md`), Large (`rounded-xl`), Extra Large (`rounded-2xl`).
+- **Font Families**: Inter, Segoe UI, Plus Jakarta Sans, Outfit, DM Sans, Roboto.
+
+### Screen Freeze Customizer
+Customizable screen backdrop controls accessible via `Settings -> Appearance`:
+- Custom backdrop color (Hex picker).
+- Custom opacity level (0% to 100%).
+- Custom background blur strength (`none`, `backdrop-blur-xs`, `backdrop-blur-sm`, `backdrop-blur-md`).
+- Applied across all modals, drawers, and overlay panels via the `.freeze-screen-backdrop` class.
+
+### Single-Rule Bar Toolbar Design
+All rich editors and module builders avoid vertically stacked ribbons:
+- Formatting commands (`Bold`, `Italic`, `Underline`, `Strikethrough`), Fonts, Sizing, Colors, Alignments, Links, Images, Tables, and Pre-designed sections fit horizontally within a single cohesive rule bar.
+- Pre-designed section insertion is a one-click toolbar popover button.
+
+---
+
+## 7. Database Schema & Migrations (V001–V031)
+
+Database migrations reside in [`server/db/migrations/`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/) and run automatically at application boot via [`server/db/migrate.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrate.js).
+
+| Migration File | Description & Core Changes |
+| :--- | :--- |
+| `V001__platform_core_schema.sql` | Users, roles, companies, user_companies, audit_logs. |
+| `V002__seed_system_metadata.sql` | Seed default roles (Owner, Admin, Member, Viewer) & initial permissions. |
+| `V003__company_settings_users_and_gst.sql` | Company profiles, GST profiles, numbering sequence tables. |
+| `V004__system_modules_products_and_tasks.sql` | Products, categories, units of measurement, system tasks. |
+| `V005__custom_module_builder.sql` | Custom module definitions, custom fields, sections, validation rules. |
+| `V006__custom_records_and_lookups.sql` | Dynamic records storage, EAV data values, foreign key lookup indices. |
+| `V007__template_builder_and_pdf.sql` | Document templates, HTML/CSS layout templates, page orientations. |
+| `V008__phase7_quotations_and_estimates.sql` | Quotations header & line items, expiration dates, conversion to invoice. |
+| `V009__phase8_payments_expenses_inventory.sql` | Payment receipts, invoice allocations, refunds, expenses, and inventory tracking. |
+| `V010__phase9_workflows_and_communications.sql` | Workflow automation rules, communication logs, dispatch templates. |
+| `V011__phase10_reports_and_export_presets.sql` | Reporting cache tables, export job tracking, saved custom query filters. |
+| `V012__customer_addresses_and_enhancements.sql` | Multi-line structured billing & shipping address fields. |
+| `V013__product_image_and_barcode.sql` | Product photo upload URI, barcode generation formats (EAN-13, Code 128). |
+| `V014__digital_signatures.sql` | Authorized signatory profiles, signature upload file storage, default flags. |
+| `V015__company_logo.sql` | High-resolution company brand logo storage and dimensions metadata. |
+| `V016__sales_persons.sql` | Sales representatives, commission targets, team assignment linkages. |
+| `V017__saved_views_rbac.sql` | Table/Kanban/Grid column persistence and private/public view sharing. |
+| `V018__orders_module.sql` | Sales Orders tables, fulfillment statuses, delivery date tracking. |
+| `V019__user_image_upload.sql` | User avatar storage, profile personalization fields. |
+| `V020__custom_module_reorder.sql` | Custom field & section display order indices for drag-and-drop. |
+| `V021__clean_grid_template.sql` | Clean Grid standard Indian GST invoice template preset. |
+| `V022__invoice_discounts_and_delivery_address.sql` | Bulk item discount matrices, shipping addresses on invoice headers. |
+| `V023__credit_notes.sql` | Sales return credit notes, debit adjustments, invoice balance offsets. |
+| `V024__thermal_printer_templates.sql` | 58mm and 80mm POS thermal receipt templates and ESC/POS styling. |
+| `V025__custom_module_subforms.sql` | Nested repeating subform grids inside custom modules. |
+| `V026__multi_currency_and_exchange_rates.sql` | Multi-currency transactions, exchange rate conversion tables. |
+| `V027__barcode_label_customization.sql` | Printable barcode label sizing (A4 24-up, 40-up, roll labels). |
+| `V028__default_invoice_for_orders.sql` | Automatic order-to-invoice mapping and document generation defaults. |
+| `V029__swipe_clean_grid_template_and_api_content.sql` | Modern Swipe clean grid HTML/CSS engine and token dictionaries. |
+| `V030__clean_grid_tax_invoice_template.sql` | Standard Tax Invoice compliant with Rule 46 of CGST Rules, 2017. |
+| `V031__add_custom_modules_updated_by.sql` | Audit tracking: `updated_by` user foreign key for custom module schema edits. |
+
+---
+
+## 8. API Endpoints Reference
+
+All API routes require `Authorization: Bearer <JWT>` header unless marked Public.
+
+### Authentication & User Profile
+- `POST /api/v1/auth/login` — Public: Email/Password login.
+- `POST /api/v1/auth/register` — Public: Account registration.
+- `GET /api/v1/me` — Current user profile, company affiliations, and permissions.
+- `PATCH /api/v1/me` — Update user name, phone, or profile image.
+
+### Company & Settings
+- `GET /api/v1/companies/active` — Active company profile and settings.
+- `PATCH /api/v1/companies/active` — Update company profile, branding, and theme.
+- `GET /api/v1/companies/:id/gst-profile` — Active company GSTIN details.
+- `PUT /api/v1/companies/:id/gst-profile` — Update GST registration and legal trade names.
+- `GET /api/v1/companies/:id/logo` — Download/retrieve brand logo.
+- `POST /api/v1/companies/:id/logo` — Upload company brand logo image.
+
+### Transactions & Documents
+- `GET /api/v1/invoices` — List invoices (supports `?search=`, `?status=`, `?page=`, `?limit=`).
+- `POST /api/v1/invoices` — Create invoice with line items, tax breakdowns, and discounts.
+- `GET /api/v1/invoices/:id` — Full invoice detail with lines, customer, and payments.
+- `GET /api/v1/invoices/:id/pdf` — Stream PDF document rendered with PDFKit.
+- `POST /api/v1/invoices/:id/cancel` — Cancel invoice with mandatory reason.
+- `GET /api/v1/quotations` — List quotations & estimates.
+- `POST /api/v1/quotations/:id/convert` — Convert quotation directly to draft or issued invoice.
+- `GET /api/v1/orders` — List sales orders.
+- `POST /api/v1/orders/:id/convert-to-invoice` — Convert sales order to invoice.
+- `GET /api/v1/payments` — Payment ledger and advance receipts.
+- `POST /api/v1/payments/:id/refund` — Process full or partial payment refund.
+- `GET /api/v1/expenses` — Expense vouchers and business payables.
+
+### Studio & Visual Customization
+- `GET /api/v1/templates` — List document templates.
+- `GET /api/v1/templates/:id` — Full HTML/CSS content and layout settings.
+- `POST /api/v1/templates` — Create or update document template layout.
+- `GET /api/v1/templates/merge-fields/:module` — Dynamic merge tokens for document template editor.
+- `GET /api/v1/custom-modules` — List system and custom module definitions.
+- `POST /api/v1/custom-modules` — Create new custom module.
+- `PUT /api/v1/custom-modules/:id` — Update custom fields, section layouts, and picklists.
+
+---
+
+## 9. Developer Guide: How to Extend the Platform
+
+### Starting the Development Environment
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Run both Vite dev server and Node.js API server concurrently
+npm run dev
+
+# Frontend will be live on: http://localhost:5173
+# Backend will be live on:  http://localhost:5001
+```
+
+### Adding a New Settings Subtab
+1. **Define the Subtab Type**: Add the new identifier to `SettingsSubTab` in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx).
+2. **Register the Route in `ROUTE_TO_TAB`**: Add `'settings/<subtab>'` to `ROUTE_TO_TAB` in `src/App.tsx`.
+3. **Register Item in Settings Sidebar**: Add the item definition into `ALL_IMPLEMENTED_GROUPS` inside [`src/components/views/SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx).
+4. **Implement the Content Panel**: Add the corresponding case in `renderActiveContent()` in `SettingsView.tsx`.
+5. **Verify Routing Tests**: Run `npx vitest run tests/routing.test.js` to ensure URL restoration works on reload.
+
+### Adding a New Custom Field Type to Module Builder
+1. **Define Field Type**: Add the type to `CustomFieldType` union in [`src/components/views/ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx).
+2. **Add to Palette**: Register the field with its icon and default properties in `PALETTE_CATEGORIES` in `ModuleBuilderView.tsx`.
+3. **Render Field in Designer**: Update `renderFieldItem()` and the corresponding preview card inside `ModuleBuilderView.tsx`.
+4. **Render in Dynamic Form**: Update `renderDynamicField()` in [`src/components/views/CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx).
+
+---
+
+## 10. Testing, Build & Quality Assurance
+
+### Running Tests
+All 36 test suites run with Vitest against an automated in-memory PGlite PostgreSQL instance with real SQL migrations:
+```bash
+# Run entire test suite (all 36 test files, 256+ tests)
+npm test
+
+# Run a specific test suite
+npx vitest run tests/routing.test.js
+npx vitest run tests/phase6.test.js
+```
+
+### Production Build Verification
+Always run TypeScript compilation and Vite build before committing:
+```bash
+# 1. Verify TypeScript types
+npx tsc -b
+
+# 2. Build production bundle
+npm run build
+```
+
+---
+
+*Document Version*: `1.0.0`  
+*Maintained by*: KanakkuPro Core Engineering Team

@@ -88,6 +88,7 @@ interface QuotationsViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  initialQuotationId?: string;
   onNavigateToInvoice?: (invoiceId?: string) => void;
 }
 
@@ -126,6 +127,7 @@ export function QuotationsView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  initialQuotationId,
   onNavigateToInvoice,
 }: QuotationsViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
@@ -141,9 +143,11 @@ export function QuotationsView({
     window.location.hash.startsWith('#/quotations/new?')
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
+  const [selectedQuotation, setSelectedQuotation] = useState<Quotation | null>(null);
 
   const openCreateQuotation = () => {
     setIsCreating(true);
+    setSelectedQuotation(null);
     if (typeof window !== 'undefined' && window.location.hash !== '#/quotations/new') {
       window.history.pushState({ tab: 'quotations', isCreate: true }, '', '#/quotations/new');
     }
@@ -160,25 +164,81 @@ export function QuotationsView({
     }
   };
 
+  const openQuotationDetail = (quo: Quotation) => {
+    setSelectedQuotation(quo);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#/quotations/${quo.id}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'quotations', quotationId: quo.id }, '', targetHash);
+      }
+    }
+  };
+
+  const closeQuotationDetail = () => {
+    setSelectedQuotation(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/quotations/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'quotations' }, '', '#/quotations');
+      }
+    }
+  };
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
       const hash = window.location.hash;
       if (hash === '#/quotations/new' || hash === '#/quotations/create' || hash.startsWith('#/quotations/new?')) {
         setIsCreating(true);
+        setSelectedQuotation(null);
+      } else if (hash.startsWith('#/quotations/')) {
+        const id = hash.replace(/^#\/quotations\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          setQuotations((currentQuotations) => {
+            const found = currentQuotations.find((q) => q.id === id);
+            if (found) {
+              setSelectedQuotation(found);
+            } else if (token) {
+              fetch(`/api/v1/quotations/${id}`, {
+                headers: { Authorization: `Bearer ${token}` },
+              })
+                .then((r) => r.json())
+                .then((d) => {
+                  if (d.data) setSelectedQuotation(d.data);
+                })
+                .catch(() => {});
+            }
+            return currentQuotations;
+          });
+        }
       } else if (hash === '#/quotations' || hash === '#/quotation') {
         setIsCreating(false);
+        setSelectedQuotation(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', syncFromLocation);
-    syncFromLocation();
+
+    if (initialQuotationId && token) {
+      fetch(`/api/v1/quotations/${initialQuotationId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.data) setSelectedQuotation(d.data);
+        })
+        .catch(() => {});
+    } else {
+      syncFromLocation();
+    }
+
     return () => {
       window.removeEventListener('popstate', syncFromLocation);
       window.removeEventListener('hashchange', syncFromLocation);
     };
-  }, []);
-  const [selectedQuotation, setSelectedQuotation] = useState<Quotation | null>(null);
+  }, [token, initialQuotationId]);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [conversionSuccess, setConversionSuccess] = useState<{ quotationNumber: string; invoiceNumber: string } | null>(null);
 
@@ -1324,9 +1384,9 @@ export function QuotationsView({
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end">
                           <RowActionMenu
-                            onView={() => setSelectedQuotation(quo)}
+                            onView={() => openQuotationDetail(quo)}
                             viewLabel="View Quotation"
-                            onEdit={() => setSelectedQuotation(quo)}
+                            onEdit={() => openQuotationDetail(quo)}
                             editLabel="Edit Quotation"
                             onDelete={() => handleDeleteQuotation(quo)}
                             deleteLabel="Delete Quotation"
@@ -1392,7 +1452,7 @@ export function QuotationsView({
             onAddTask={openCreateQuotation}
             onTaskClick={(task) => {
               const quo = quotations.find((q) => q.id === task.id);
-              if (quo) setSelectedQuotation(quo);
+              if (quo) openQuotationDetail(quo);
             }}
           />
         </div>
@@ -1404,7 +1464,7 @@ export function QuotationsView({
           {displayedQuotations.map((quo) => (
             <div
               key={quo.id}
-              onClick={() => setSelectedQuotation(quo)}
+              onClick={() => openQuotationDetail(quo)}
               className="bg-card border border-border rounded-xl p-4 shadow-2xs hover:shadow-sm cursor-pointer transition-all space-y-3"
             >
               <div className="flex items-start justify-between">
@@ -1461,7 +1521,7 @@ export function QuotationsView({
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedQuotation(null)}
+                onClick={closeQuotationDetail}
                 className="p-1 hover:bg-muted rounded text-muted-foreground"
               >
                 <X className="h-5 w-5" />
@@ -1515,7 +1575,7 @@ export function QuotationsView({
                   size="sm"
                   onClick={(e) => {
                     handleConvertToInvoice(selectedQuotation.id, e);
-                    setSelectedQuotation(null);
+                    closeQuotationDetail();
                   }}
                   className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold"
                 >
@@ -1525,7 +1585,7 @@ export function QuotationsView({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setSelectedQuotation(null)}
+                onClick={closeQuotationDetail}
                 className="h-8 text-xs font-semibold"
               >
                 Close

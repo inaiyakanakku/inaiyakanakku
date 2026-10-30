@@ -88,6 +88,7 @@ interface PaymentsViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  initialPaymentId?: string;
 }
 
 const PAYMENT_COLUMNS: ColumnDefinition[] = [
@@ -103,7 +104,14 @@ const PAYMENT_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
-export function PaymentsView({ token, companyId, roles = [], permissions = [], initialCreate = false }: PaymentsViewProps) {
+export function PaymentsView({
+  token,
+  companyId,
+  roles = [],
+  permissions = [],
+  initialCreate = false,
+  initialPaymentId,
+}: PaymentsViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -121,9 +129,46 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
     window.location.hash.startsWith('#/payments/new?')
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
+  const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+
+  const fetchPaymentDetails = async (id: string) => {
+    try {
+      const res = await fetch(`/api/v1/payments/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setSelectedPayment(json.data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch payment details:', err);
+    }
+  };
+
+  const openPaymentDetail = (id: string) => {
+    fetchPaymentDetails(id);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#/payments/${id}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'payments', paymentId: id }, '', targetHash);
+      }
+    }
+  };
+
+  const closePaymentDetail = () => {
+    setSelectedPayment(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/payments/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'payments' }, '', '#/payments');
+      }
+    }
+  };
 
   const openCreatePayment = () => {
     setIsCreating(true);
+    setSelectedPayment(null);
     if (typeof window !== 'undefined' && window.location.hash !== '#/payments/new') {
       window.history.pushState({ tab: 'payments', isCreate: true }, '', '#/payments/new');
     }
@@ -146,19 +191,32 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
       const hash = window.location.hash;
       if (hash === '#/payments/new' || hash === '#/payments/create' || hash.startsWith('#/payments/new?')) {
         setIsCreating(true);
+        setSelectedPayment(null);
+      } else if (hash.startsWith('#/payments/')) {
+        const id = hash.replace(/^#\/payments\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          fetchPaymentDetails(id);
+        }
       } else if (hash === '#/payments' || hash === '#/payment') {
         setIsCreating(false);
+        setSelectedPayment(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', syncFromLocation);
-    syncFromLocation();
+
+    if (initialPaymentId && token) {
+      fetchPaymentDetails(initialPaymentId);
+    } else {
+      syncFromLocation();
+    }
+
     return () => {
       window.removeEventListener('popstate', syncFromLocation);
       window.removeEventListener('hashchange', syncFromLocation);
     };
-  }, []);
-  const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+  }, [token, initialPaymentId]);
   const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
 
   // Refund Modal State
@@ -379,20 +437,6 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
       loadUnpaidInvoices();
     }
   }, [isCreating]);
-
-  const fetchPaymentDetails = async (id: string) => {
-    try {
-      const res = await fetch(`/api/v1/payments/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setSelectedPayment(json.data);
-      }
-    } catch (err) {
-      console.error('Failed to fetch payment details:', err);
-    }
-  };
 
   // Allocation math helper
   const totalAllocatedAmount = Object.values(selectedAllocations).reduce((acc, v) => acc + (v || 0), 0);
@@ -1110,7 +1154,7 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
                         <td className="p-3 text-right">
                           <div className="flex items-center justify-end">
                             <RowActionMenu
-                              onView={() => fetchPaymentDetails(p.id)}
+                              onView={() => openPaymentDetail(p.id)}
                               viewLabel="View Payment Details"
                               extraItems={
                                 p.status === 'COMPLETED'
@@ -1158,7 +1202,7 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
             label="Payments Board"
             onAddTask={openCreatePayment}
             onTaskClick={(task) => {
-              fetchPaymentDetails(task.id);
+              openPaymentDetail(task.id);
             }}
           />
         </div>
@@ -1170,7 +1214,7 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
           {displayedPayments.map((p) => (
             <div
               key={p.id}
-              onClick={() => fetchPaymentDetails(p.id)}
+              onClick={() => openPaymentDetail(p.id)}
               className="bg-card border border-border rounded-xl p-4 shadow-2xs hover:border-violet-500/50 cursor-pointer transition-all space-y-3"
             >
               <div className="flex items-center justify-between">
@@ -1207,8 +1251,8 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
                 {getStatusBadge(selectedPayment.status)}
               </div>
               <button
-                onClick={() => setSelectedPayment(null)}
-                className="text-muted-foreground hover:text-foreground text-sm font-bold p-1"
+                onClick={closePaymentDetail}
+                className="text-muted-foreground hover:text-foreground text-sm font-bold p-1 cursor-pointer"
               >
                 ✕
               </button>
@@ -1316,8 +1360,8 @@ export function PaymentsView({ token, companyId, roles = [], permissions = [], i
               </Button>
               <Button
                 size="sm"
-                onClick={() => setSelectedPayment(null)}
-                className="text-xs"
+                onClick={closePaymentDetail}
+                className="text-xs cursor-pointer"
               >
                 Close
               </Button>

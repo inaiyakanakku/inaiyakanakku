@@ -183,6 +183,7 @@ interface ModuleBuilderViewProps {
   mode?: 'list' | 'builder';
   onModeChange?: (mode: 'list' | 'builder') => void;
   hideInnerBackButton?: boolean;
+  initialModuleId?: string;
 }
 
 // 23 curated field types grouped by functional domain
@@ -407,6 +408,7 @@ export function ModuleBuilderView({
   mode,
   onModeChange,
   hideInnerBackButton,
+  initialModuleId,
 }: ModuleBuilderViewProps) {
   const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
 
@@ -429,6 +431,21 @@ export function ModuleBuilderView({
   useEffect(() => {
     onModeChange?.(selectedModule ? 'builder' : 'list');
   }, [selectedModule, onModeChange]);
+
+  const handleCloseStudio = () => {
+    setSelectedModule(null);
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings');
+      const listHash = isSettings ? '#/settings/modules' : '#/module-builder';
+      if (window.location.hash.startsWith(listHash + '/')) {
+        if (window.history.length > 1) {
+          window.history.back();
+        } else {
+          window.history.replaceState({ tab: 'modules' }, '', listHash);
+        }
+      }
+    }
+  };
 
   const [viewMode, setViewMode] = useState<ModuleViewMode>('create');
   const [loading, setLoading] = useState(false);
@@ -759,6 +776,14 @@ export function ModuleBuilderView({
   // Open Studio for a specific module
   const handleOpenStudio = (mod: CustomModule) => {
     setSelectedModule(mod);
+    const modSlug = mod.api_name || mod.id;
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings');
+      const targetHash = isSettings ? `#/settings/modules/${modSlug}` : `#/module-builder/${modSlug}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'modules', moduleId: modSlug }, '', targetHash);
+      }
+    }
     const singTitle = mod.label_singular || mod.label_plural || 'Record';
     const plurTitle = mod.label_plural || `${singTitle}s`;
     setActiveSingularName(singTitle);
@@ -842,6 +867,44 @@ export function ModuleBuilderView({
       }),
     });
   };
+
+  // Restore and sync selected module from URL permalink upon load or history navigation
+  useEffect(() => {
+    if (typeof window === 'undefined' || modules.length === 0) return;
+
+    const syncModuleFromUrl = () => {
+      const hash = window.location.hash;
+      const isSettings = hash.startsWith('#/settings/modules');
+      const isDirect = hash.startsWith('#/module-builder') || hash.startsWith('#/custom-modules') || hash.startsWith('#/modules');
+      let targetId = initialModuleId;
+      if (!targetId && (isSettings || isDirect)) {
+        const parts = hash.split('?')[0].split('/');
+        const lastPart = parts[parts.length - 1];
+        if (lastPart && lastPart !== 'modules' && lastPart !== 'module-builder' && lastPart !== 'custom-modules' && lastPart !== 'new') {
+          targetId = lastPart;
+        }
+      }
+
+      if (targetId) {
+        const match = modules.find((m) => m.api_name === targetId || m.id === targetId);
+        if (match && selectedModule?.id !== match.id && selectedModule?.api_name !== match.api_name) {
+          handleOpenStudio(match);
+        }
+      } else if (isSettings || isDirect) {
+        if (selectedModule !== null && mode !== 'builder') {
+          setSelectedModule(null);
+        }
+      }
+    };
+
+    syncModuleFromUrl();
+    window.addEventListener('popstate', syncModuleFromUrl);
+    window.addEventListener('hashchange', syncModuleFromUrl);
+    return () => {
+      window.removeEventListener('popstate', syncModuleFromUrl);
+      window.removeEventListener('hashchange', syncModuleFromUrl);
+    };
+  }, [modules, initialModuleId, selectedModule?.id, mode]);
 
   // Open New Custom Module Modal
   const handleOpenCreateModuleModal = () => {
@@ -2436,7 +2499,7 @@ export function ModuleBuilderView({
           {!shouldHideBack && (
             <>
               <button
-                onClick={() => setSelectedModule(null)}
+                onClick={handleCloseStudio}
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold text-foreground transition-colors cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
@@ -2543,7 +2606,7 @@ export function ModuleBuilderView({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setSelectedModule(null)}
+            onClick={handleCloseStudio}
             className="h-8 text-xs gap-1.5 cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />

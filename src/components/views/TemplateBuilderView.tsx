@@ -207,6 +207,7 @@ interface TemplateBuilderViewProps {
   mode?: 'manager' | 'gallery' | 'designer';
   onModeChange?: (mode: 'manager' | 'gallery' | 'designer') => void;
   hideInnerBackButton?: boolean;
+  initialTemplateId?: string;
 }
 
 export function TemplateBuilderView({
@@ -216,6 +217,7 @@ export function TemplateBuilderView({
   mode,
   onModeChange,
   hideInnerBackButton,
+  initialTemplateId,
 }: TemplateBuilderViewProps) {
   const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
 
@@ -224,6 +226,22 @@ export function TemplateBuilderView({
 
   // Studio Flow Modes: Manager (hub table) -> Gallery (presets for selected module) -> Designer (canvas)
   const [templateViewMode, setTemplateViewMode] = useState<'manager' | 'gallery' | 'designer'>(mode || 'manager');
+
+  const handleExitDesigner = () => {
+    setTemplateViewMode('manager');
+    setSelectedTemplate(null);
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings');
+      const listHash = isSettings ? '#/settings/templates' : '#/template-builder';
+      if (window.location.hash.startsWith(listHash + '/')) {
+        if (window.history.length > 1) {
+          window.history.back();
+        } else {
+          window.history.replaceState({ tab: 'templates' }, '', listHash);
+        }
+      }
+    }
+  };
 
   useEffect(() => {
     if (mode && mode !== templateViewMode) {
@@ -438,6 +456,13 @@ export function TemplateBuilderView({
     loadPreview(tmpl.id, html, css);
     loadMergeFields(tmpl.module_api_name);
     setTemplateViewMode('designer');
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings');
+      const targetHash = isSettings ? `#/settings/templates/${tmpl.id}` : `#/template-builder/${tmpl.id}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'templates', templateId: tmpl.id }, '', targetHash);
+      }
+    }
   };
 
   // Delete template
@@ -512,6 +537,45 @@ export function TemplateBuilderView({
     }
   };
 
+  // Sync template from URL hash upon reload or history navigation
+  useEffect(() => {
+    if (typeof window === 'undefined' || !token) return;
+
+    const syncTemplateFromUrl = () => {
+      const hash = window.location.hash;
+      const isSettings = hash.startsWith('#/settings/templates');
+      const isDirect = hash.startsWith('#/template-builder') || hash.startsWith('#/templates');
+      let targetId = initialTemplateId;
+      if (!targetId && (isSettings || isDirect)) {
+        const parts = hash.split('?')[0].split('/');
+        const lastPart = parts[parts.length - 1];
+        if (lastPart && lastPart !== 'templates' && lastPart !== 'template-builder' && lastPart !== 'new') {
+          targetId = lastPart;
+        }
+      }
+
+      if (targetId) {
+        setTemplateViewMode('designer');
+        loadTemplateDetail(targetId);
+      } else if (isSettings || isDirect) {
+        if (hash.includes('/new')) {
+          setTemplateViewMode('gallery');
+        } else if (mode === undefined) {
+          setTemplateViewMode('manager');
+          setSelectedTemplate(null);
+        }
+      }
+    };
+
+    syncTemplateFromUrl();
+    window.addEventListener('popstate', syncTemplateFromUrl);
+    window.addEventListener('hashchange', syncTemplateFromUrl);
+    return () => {
+      window.removeEventListener('popstate', syncTemplateFromUrl);
+      window.removeEventListener('hashchange', syncTemplateFromUrl);
+    };
+  }, [token, initialTemplateId, mode]);
+
   // Load merge fields
   const loadMergeFields = async (modName: string) => {
     setLoadingFields(true);
@@ -580,7 +644,7 @@ export function TemplateBuilderView({
       setSuccessMessage(msg);
       notifySuccess(msg);
       setTimeout(() => setSuccessMessage(null), 4000);
-      setTemplateViewMode('manager');
+      handleExitDesigner();
       loadTemplates();
       if (data.data?.id) loadTemplateDetail(data.data.id);
     } catch (err: any) {
@@ -1013,7 +1077,7 @@ export function TemplateBuilderView({
                 <>
                   <button
                     type="button"
-                    onClick={() => setTemplateViewMode('manager')}
+                    onClick={handleExitDesigner}
                     className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                   >
                     <ArrowLeft className="h-4 w-4" />
@@ -1099,7 +1163,7 @@ export function TemplateBuilderView({
                 <>
                   <button
                     type="button"
-                    onClick={() => setTemplateViewMode('manager')}
+                    onClick={handleExitDesigner}
                     className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                     title="Back to Templates Hub"
                   >
@@ -1172,7 +1236,7 @@ export function TemplateBuilderView({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setTemplateViewMode('manager')}
+                onClick={handleExitDesigner}
                 className="h-8 text-xs cursor-pointer"
               >
                 Cancel
@@ -1208,7 +1272,7 @@ export function TemplateBuilderView({
             templateName={editorData.name}
             currentModule={editorData.module_api_name || 'invoices'}
             onNameChange={(name) => setEditorData((prev) => ({ ...prev, name }))}
-            onCancel={() => setTemplateViewMode('manager')}
+            onCancel={handleExitDesigner}
             onPdfPreview={() => setPdfPreviewModalOpen(true)}
             onSave={() => handleSaveTemplate()}
             initialHtml={editorData.content_html}

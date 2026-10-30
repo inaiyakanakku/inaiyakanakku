@@ -80,6 +80,7 @@ interface CustomersViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  initialCustomerId?: string;
 }
 
 const CUSTOMER_COLUMNS: ColumnDefinition[] = [
@@ -95,7 +96,14 @@ const CUSTOMER_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
-export function CustomersView({ token, companyId, roles = [], permissions = [], initialCreate = false }: CustomersViewProps) {
+export function CustomersView({
+  token,
+  companyId,
+  roles = [],
+  permissions = [],
+  initialCreate = false,
+  initialCustomerId,
+}: CustomersViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(false);
@@ -108,10 +116,14 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
   const isHashCreate = typeof window !== 'undefined' && (
     window.location.hash === '#/customers/new' ||
     window.location.hash === '#/customers/create' ||
-    window.location.hash.startsWith('#/customers/new?')
+    window.location.hash.startsWith('#/customers/new?') ||
+    window.location.hash.startsWith('#/customers/edit/')
   );
-  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
-  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const hashEditId = typeof window !== 'undefined' && window.location.hash.startsWith('#/customers/edit/')
+    ? window.location.hash.replace(/^#\/customers\/edit\//, '').split('?')[0].trim()
+    : null;
+  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate || !!initialCustomerId);
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(initialCustomerId || hashEditId);
 
   const openCreateCustomer = (editId?: string) => {
     setIsCreating(true);
@@ -474,6 +486,26 @@ export function CustomersView({ token, companyId, roles = [], permissions = [], 
     setSameAsBilling(false);
     openCreateCustomer(cust.id);
   };
+
+  // Auto-populate form when editingCustomerId is present from URL / reload
+  useEffect(() => {
+    if (!editingCustomerId) return;
+    const cust = customers.find((c) => c.id === editingCustomerId);
+    if (cust) {
+      if (form.customerCode !== cust.customer_code || form.displayName !== cust.display_name) {
+        handleEditCustomer(cust);
+      }
+    } else if (token) {
+      fetch(`/api/v1/customers/${editingCustomerId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.data) handleEditCustomer(d.data);
+        })
+        .catch(() => {});
+    }
+  }, [editingCustomerId, customers, token]);
 
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
   const [bulkProcessing, setBulkProcessing] = useState(false);

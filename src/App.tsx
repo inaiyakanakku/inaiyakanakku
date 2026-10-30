@@ -451,9 +451,17 @@ export function parseRouteFromLocation(): ParsedRoute {
   const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
   const normalizedHash = rawHash.replace(/^\//, '').toLowerCase();
 
-  // Dynamic Settings subtab matching: e.g. #/settings/<subtab>
+  // Dynamic Settings subtab matching: e.g. #/settings/<subtab> or #/settings/<subtab>/<id>
   if (normalizedHash.startsWith('settings/')) {
     const subRaw = normalizedHash.replace(/^settings\//, '').trim();
+    const slashIdx = subRaw.indexOf('/');
+    if (slashIdx > 0) {
+      const section = subRaw.slice(0, slashIdx);
+      const detailId = rawHash.slice(rawHash.indexOf(section) + section.length + 1).split('?')[0].trim();
+      const cleanSub = section.replace(/-/g, '_') as SettingsSubTab;
+      return { tab: 'settings', subTab: cleanSub || 'profile', detailId };
+    }
+
     if (ROUTE_TO_TAB[normalizedHash]) {
       const match = ROUTE_TO_TAB[normalizedHash];
       return { tab: 'settings', subTab: match.subTab || 'profile' };
@@ -465,18 +473,41 @@ export function parseRouteFromLocation(): ParsedRoute {
   // Dynamic /new or /create routes: e.g. #/invoices/new, #/customers/new
   if (normalizedHash.endsWith('/new') || normalizedHash.endsWith('/create')) {
     const base = normalizedHash.split('/')[0];
+    if (base === 'template-builder' || base === 'templates') {
+      return { tab: 'template-builder', subTab: 'profile', isCreate: true };
+    }
+    if (base === 'module-builder' || base === 'custom-modules') {
+      return { tab: 'module-builder', subTab: 'profile', isCreate: true };
+    }
     if (ROUTE_TO_TAB[base]) {
       return { tab: ROUTE_TO_TAB[base].tab, subTab: 'profile', isCreate: true };
     }
   }
 
-  // Dynamic detail item ID route: e.g. #/invoices/<id>, #/orders/<id>
+  // Dynamic /edit routes: e.g. #/customers/edit/<id>, #/products/edit/<id>
+  if (normalizedHash.includes('/edit/')) {
+    const base = normalizedHash.split('/edit/')[0];
+    const editId = rawHash.split(/\/edit\//i)[1]?.split('?')[0]?.trim();
+    if (base && ROUTE_TO_TAB[base] && editId) {
+      return { tab: ROUTE_TO_TAB[base].tab, subTab: 'profile', detailId: editId, isCreate: true };
+    }
+  }
+
+  // Dynamic detail item ID route: e.g. #/invoices/<id>, #/orders/<id>, #/quotations/<id>, #/payments/<id>, #/expenses/<id>
   const slashIndex = normalizedHash.indexOf('/');
   if (slashIndex > 0) {
     const base = normalizedHash.slice(0, slashIndex);
     const sub = normalizedHash.slice(slashIndex + 1);
+    if (base === 'templates' || base === 'template-builder') {
+      const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
+      return { tab: 'template-builder', subTab: 'profile', detailId: id };
+    }
+    if (base === 'custom-modules' || base === 'module-builder' || base === 'modules') {
+      const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
+      return { tab: 'module-builder', subTab: 'profile', detailId: id };
+    }
     if (ROUTE_TO_TAB[base] && base !== 'settings' && sub !== 'new' && sub !== 'create') {
-      const id = rawHash.replace(new RegExp(`^${base}/`, 'i'), '').trim();
+      const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
       return { tab: ROUTE_TO_TAB[base].tab, subTab: 'profile', detailId: id };
     }
   }
@@ -2554,6 +2585,7 @@ export default function App() {
                     : settingsSubTab
                 }
                 onTabChange={(tab: any) => handleSettingsSubTabChange(tab)}
+                initialDetailId={parseRouteFromLocation().tab === 'settings' ? parseRouteFromLocation().detailId : undefined}
                 onBackToHome={() => navigateToTab('overview')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
@@ -3012,6 +3044,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'products' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'products')}
+                initialProductId={parseRouteFromLocation().tab === 'products' ? parseRouteFromLocation().detailId : undefined}
                 isGstRegistered={gstProfile?.registration_type !== 'UNREGISTERED'}
               />
             )}
@@ -3023,6 +3056,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'customers' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'customers')}
+                initialCustomerId={parseRouteFromLocation().tab === 'customers' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 
@@ -3052,6 +3086,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'quotations' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'quotations')}
+                initialQuotationId={parseRouteFromLocation().tab === 'quotations' ? parseRouteFromLocation().detailId : undefined}
                 onNavigateToInvoice={() => navigateToTab('invoices')}
               />
             )}
@@ -3064,6 +3099,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'payments' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'payments')}
+                initialPaymentId={parseRouteFromLocation().tab === 'payments' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 
@@ -3075,6 +3111,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'expenses' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'expenses')}
+                initialExpenseId={parseRouteFromLocation().tab === 'expenses' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 
@@ -3132,6 +3169,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 permissions={permissions}
+                initialModuleId={parseRouteFromLocation().tab === 'module-builder' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 
@@ -3150,6 +3188,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 permissions={permissions}
+                initialTemplateId={parseRouteFromLocation().tab === 'template-builder' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 

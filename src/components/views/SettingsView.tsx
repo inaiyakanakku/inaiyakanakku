@@ -139,6 +139,7 @@ export interface SettingsViewProps {
   savingCustomerSetting?: boolean;
   customerSettingSavedNotice?: boolean;
   initialCustomerMode?: string;
+  initialDetailId?: string;
   onLogoUpdated?: (newLogoUrl: string | null) => void;
   showToast?: (msg: string, isError?: boolean) => void;
 }
@@ -222,13 +223,30 @@ export function SettingsView({
   savingCustomerSetting = false,
   customerSettingSavedNotice = false,
   initialCustomerMode = 'EMPTY',
+  initialDetailId,
   onLogoUpdated,
   permissions = [],
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
   const [currentSection, setCurrentSection] = useState<string>(activeTab);
-  const [templateStudioMode, setTemplateStudioMode] = useState<'manager' | 'gallery' | 'designer'>('manager');
-  const [moduleStudioMode, setModuleStudioMode] = useState<'list' | 'builder'>('list');
+  const [templateStudioMode, setTemplateStudioMode] = useState<'manager' | 'gallery' | 'designer'>(() => {
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash.toLowerCase();
+      if (hash.startsWith('#/settings/templates/') && !hash.endsWith('/templates')) {
+        return hash.includes('/new') ? 'gallery' : 'designer';
+      }
+    }
+    return 'manager';
+  });
+  const [moduleStudioMode, setModuleStudioMode] = useState<'list' | 'builder'>(() => {
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash.toLowerCase();
+      if (hash.startsWith('#/settings/modules/') && !hash.endsWith('/modules')) {
+        return 'builder';
+      }
+    }
+    return 'list';
+  });
   const [previousNormalSection, setPreviousNormalSection] = useState<string>(
     activeTab && activeTab !== 'modules' ? activeTab : 'company_details'
   );
@@ -238,6 +256,44 @@ export function SettingsView({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [gstFetchLoading, setGstFetchLoading] = useState(false);
   const [gstSuccessNotice, setGstSuccessNotice] = useState<string | null>(null);
+
+  // Sync settings sub-views with browser history / URL hash changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      const lower = hash.toLowerCase();
+      if (lower.startsWith('#/settings/modules/')) {
+        const id = hash.slice('#/settings/modules/'.length).split('?')[0].trim();
+        if (id) {
+          setCurrentSection('modules');
+          setModuleStudioMode('builder');
+        }
+      } else if (lower === '#/settings/modules') {
+        setCurrentSection('modules');
+        setModuleStudioMode('list');
+      } else if (lower.startsWith('#/settings/templates/')) {
+        const id = hash.slice('#/settings/templates/'.length).split('?')[0].trim();
+        if (id === 'new') {
+          setCurrentSection('templates');
+          setTemplateStudioMode('gallery');
+        } else if (id) {
+          setCurrentSection('templates');
+          setTemplateStudioMode('designer');
+        }
+      } else if (lower === '#/settings/templates') {
+        setCurrentSection('templates');
+        setTemplateStudioMode('manager');
+      }
+    };
+
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, []);
 
   // User Customizable Search Keywords & Tags (stored per company in localStorage)
   const KEYWORDS_STORAGE_KEY = `kanakku_custom_search_keywords_${activeCompany?.id || 'default'}`;
@@ -1135,8 +1191,22 @@ export function SettingsView({
               onClick={() => {
                 if (currentSection === 'modules' && moduleStudioMode === 'builder') {
                   setModuleStudioMode('list');
+                  if (typeof window !== 'undefined' && window.location.hash.startsWith('#/settings/modules/')) {
+                    if (window.history.length > 1) {
+                      window.history.back();
+                    } else {
+                      window.history.replaceState({ tab: 'settings', subTab: 'modules' }, '', '#/settings/modules');
+                    }
+                  }
                 } else if (currentSection === 'templates' && templateStudioMode !== 'manager') {
                   setTemplateStudioMode('manager');
+                  if (typeof window !== 'undefined' && window.location.hash.startsWith('#/settings/templates/')) {
+                    if (window.history.length > 1) {
+                      window.history.back();
+                    } else {
+                      window.history.replaceState({ tab: 'settings', subTab: 'templates' }, '', '#/settings/templates');
+                    }
+                  }
                 } else {
                   selectSection(previousNormalSection || 'company_details');
                 }
@@ -1363,6 +1433,7 @@ export function SettingsView({
                 companyId={activeCompany.id}
                 mode={moduleStudioMode}
                 onModeChange={setModuleStudioMode}
+                initialModuleId={currentSection === 'modules' ? initialDetailId : undefined}
                 hideInnerBackButton
               />
             )}
@@ -1376,6 +1447,7 @@ export function SettingsView({
                 permissions={permissions || []}
                 mode={templateStudioMode}
                 onModeChange={setTemplateStudioMode}
+                initialTemplateId={currentSection === 'templates' ? initialDetailId : undefined}
                 hideInnerBackButton
               />
             )}

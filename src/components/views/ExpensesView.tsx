@@ -66,6 +66,7 @@ interface ExpensesViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  initialExpenseId?: string;
 }
 
 const EXPENSE_COLUMNS: ColumnDefinition[] = [
@@ -81,7 +82,14 @@ const EXPENSE_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
-export function ExpensesView({ token, companyId, roles = [], permissions = [], initialCreate = false }: ExpensesViewProps) {
+export function ExpensesView({
+  token,
+  companyId,
+  roles = [],
+  permissions = [],
+  initialCreate = false,
+  initialExpenseId,
+}: ExpensesViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
@@ -97,9 +105,11 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
     window.location.hash.startsWith('#/expenses/new?')
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
+  const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
 
   const openCreateExpense = () => {
     setIsCreating(true);
+    setSelectedExpense(null);
     if (typeof window !== 'undefined' && window.location.hash !== '#/expenses/new') {
       window.history.pushState({ tab: 'expenses', isCreate: true }, '', '#/expenses/new');
     }
@@ -116,25 +126,81 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
     }
   };
 
+  const openExpenseDetail = (exp: Expense) => {
+    setSelectedExpense(exp);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#/expenses/${exp.id}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'expenses', expenseId: exp.id }, '', targetHash);
+      }
+    }
+  };
+
+  const closeExpenseDetail = () => {
+    setSelectedExpense(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/expenses/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'expenses' }, '', '#/expenses');
+      }
+    }
+  };
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
       const hash = window.location.hash;
       if (hash === '#/expenses/new' || hash === '#/expenses/create' || hash.startsWith('#/expenses/new?')) {
         setIsCreating(true);
+        setSelectedExpense(null);
+      } else if (hash.startsWith('#/expenses/')) {
+        const id = hash.replace(/^#\/expenses\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          setExpenses((currentExpenses) => {
+            const found = currentExpenses.find((e) => e.id === id);
+            if (found) {
+              setSelectedExpense(found);
+            } else if (token) {
+              fetch(`/api/v1/expenses/${id}`, {
+                headers: { Authorization: `Bearer ${token}` },
+              })
+                .then((r) => r.json())
+                .then((d) => {
+                  if (d.data) setSelectedExpense(d.data);
+                })
+                .catch(() => {});
+            }
+            return currentExpenses;
+          });
+        }
       } else if (hash === '#/expenses' || hash === '#/expense') {
         setIsCreating(false);
+        setSelectedExpense(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', syncFromLocation);
-    syncFromLocation();
+
+    if (initialExpenseId && token) {
+      fetch(`/api/v1/expenses/${initialExpenseId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.data) setSelectedExpense(d.data);
+        })
+        .catch(() => {});
+    } else {
+      syncFromLocation();
+    }
+
     return () => {
       window.removeEventListener('popstate', syncFromLocation);
       window.removeEventListener('hashchange', syncFromLocation);
     };
-  }, []);
-  const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
+  }, [token, initialExpenseId]);
 
   // New Category inline toggle
   const [showNewCatInput, setShowNewCatInput] = useState(false);
@@ -936,9 +1002,9 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
                         <td className="p-3 text-right">
                           <div className="flex items-center justify-end">
                             <RowActionMenu
-                              onView={() => setSelectedExpense(e)}
+                              onView={() => openExpenseDetail(e)}
                               viewLabel="View Expense"
-                              onEdit={() => setSelectedExpense(e)}
+                              onEdit={() => openExpenseDetail(e)}
                               editLabel="Edit Expense"
                               onDelete={() => handleDeleteExpense(e)}
                               deleteLabel="Delete Expense"
@@ -973,7 +1039,7 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
             onAddTask={openCreateExpense}
             onTaskClick={(task) => {
               const exp = expenses.find((e) => e.id === task.id);
-              if (exp) setSelectedExpense(exp);
+              if (exp) openExpenseDetail(exp);
             }}
           />
         </div>
@@ -985,7 +1051,7 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
           {displayedExpenses.map((e) => (
             <div
               key={e.id}
-              onClick={() => setSelectedExpense(e)}
+              onClick={() => openExpenseDetail(e)}
               className="bg-card border border-border rounded-xl p-4 shadow-2xs hover:border-rose-500/50 cursor-pointer transition-all space-y-3"
             >
               <div className="flex items-center justify-between">
@@ -1022,8 +1088,8 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
                 <h2 className="text-base font-bold text-foreground">{selectedExpense.expense_number}</h2>
               </div>
               <button
-                onClick={() => setSelectedExpense(null)}
-                className="text-muted-foreground hover:text-foreground text-sm font-bold p-1"
+                onClick={closeExpenseDetail}
+                className="text-muted-foreground hover:text-foreground text-sm font-bold p-1 cursor-pointer"
               >
                 ✕
               </button>
@@ -1079,8 +1145,8 @@ export function ExpensesView({ token, companyId, roles = [], permissions = [], i
             <div className="pt-6 border-t border-border mt-auto">
               <Button
                 size="sm"
-                onClick={() => setSelectedExpense(null)}
-                className="w-full text-xs"
+                onClick={closeExpenseDetail}
+                className="w-full text-xs cursor-pointer"
               >
                 Close
               </Button>

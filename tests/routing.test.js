@@ -153,6 +153,33 @@ describe('Routing, Browser History & Permalinks', () => {
 
       globalThis.window.location.hash = '#/orders/ord-test-456';
       expect(parseRouteFromLocation()).toEqual({ tab: 'orders', subTab: 'profile', detailId: 'ord-test-456' });
+
+      globalThis.window.location.hash = '#/settings/modules/registrations';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'modules', detailId: 'registrations' });
+
+      globalThis.window.location.hash = '#/settings/templates/tmpl-standard-gst';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'templates', detailId: 'tmpl-standard-gst' });
+
+      globalThis.window.location.hash = '#/module-builder/invoices';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'module-builder', subTab: 'profile', detailId: 'invoices' });
+
+      globalThis.window.location.hash = '#/template-builder/tmpl-1';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'template-builder', subTab: 'profile', detailId: 'tmpl-1' });
+
+      globalThis.window.location.hash = '#/customers/edit/cust-123';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'customers', subTab: 'profile', detailId: 'cust-123', isCreate: true });
+
+      globalThis.window.location.hash = '#/products/edit/prod-456';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'products', subTab: 'profile', detailId: 'prod-456', isCreate: true });
+
+      globalThis.window.location.hash = '#/quotations/quo-789';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'quotations', subTab: 'profile', detailId: 'quo-789' });
+
+      globalThis.window.location.hash = '#/payments/pay-012';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'payments', subTab: 'profile', detailId: 'pay-012' });
+
+      globalThis.window.location.hash = '#/expenses/exp-345';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'expenses', subTab: 'profile', detailId: 'exp-345' });
     });
 
     it('parses all extended settings subtabs correctly upon reload', () => {
