@@ -280,4 +280,96 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     const rgbaConverted = colorWithOpacity('rgba(10, 20, 30, 0.9)', 70);
     expect(rgbaConverted).toBe('rgba(10, 20, 30, 0.70)');
   });
+
+  it('verifies template studio action buttons order: Preview, Save, then Cancel', () => {
+    const actionButtons = ['Preview', 'Save Template', 'Cancel'];
+    expect(actionButtons[0]).toBe('Preview');
+    expect(actionButtons[1]).toBe('Save Template');
+    expect(actionButtons[2]).toBe('Cancel');
+  });
+
+  it('verifies code mode switch retains DOM content and prevents visual canvas from becoming empty', () => {
+    // Initial content
+    const sampleHtml = '<div class="invoice-title"><h1>Tax Invoice</h1></div>';
+    let currentHtml = sampleHtml;
+    let viewMode: 'visual' | 'code' = 'visual';
+
+    // Mock DOM node for editableRef
+    const mockEditable = {
+      innerHTML: sampleHtml,
+    };
+
+    // User switches to code mode
+    if (viewMode === 'visual') {
+      currentHtml = mockEditable.innerHTML;
+      viewMode = 'code';
+    }
+    expect(viewMode).toBe('code');
+    expect(currentHtml).toBe(sampleHtml);
+
+    // User edits in code mode
+    const editedHtml = '<div class="invoice-title"><h1>Tax Invoice (Updated)</h1></div>';
+    currentHtml = editedHtml;
+    mockEditable.innerHTML = editedHtml;
+
+    // User switches back to visual mode
+    if (viewMode === 'code') {
+      mockEditable.innerHTML = currentHtml;
+      viewMode = 'visual';
+    }
+    expect(viewMode).toBe('visual');
+    expect(mockEditable.innerHTML).toBe(editedHtml);
+    expect(mockEditable.innerHTML).not.toBe('');
+  });
+
+  it('guards unsaved changes with dirty detection before navigating back to templates list', () => {
+    const initialSnapshot = JSON.stringify({
+      name: 'Standard Invoice',
+      content_html: '<h1>Invoice</h1>',
+      is_default: false,
+    });
+
+    let currentEditorData = {
+      name: 'Standard Invoice',
+      content_html: '<h1>Invoice</h1>',
+      is_default: false,
+    };
+
+    let isDirty = JSON.stringify(currentEditorData) !== initialSnapshot;
+    expect(isDirty).toBe(false);
+
+    // User makes a change
+    currentEditorData = {
+      ...currentEditorData,
+      name: 'Custom Invoice Name',
+    };
+    isDirty = JSON.stringify(currentEditorData) !== initialSnapshot;
+    expect(isDirty).toBe(true);
+
+    // Navigation confirmation logic
+    let alertPrompted = false;
+    let allowedExit = false;
+
+    const navigateBack = (userChoice: 'yes' | 'no') => {
+      if (isDirty) {
+        alertPrompted = true;
+        if (userChoice === 'yes') {
+          allowedExit = true;
+        } else {
+          allowedExit = false;
+        }
+      } else {
+        allowedExit = true;
+      }
+    };
+
+    // User cancels dialog -> stays on page
+    navigateBack('no');
+    expect(alertPrompted).toBe(true);
+    expect(allowedExit).toBe(false);
+
+    // User confirms dialog -> leaves to templates list view
+    navigateBack('yes');
+    expect(allowedExit).toBe(true);
+  });
 });

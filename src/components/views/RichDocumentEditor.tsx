@@ -15,7 +15,6 @@ import {
   Link,
   Image as ImageIcon,
   Eraser,
-  Printer,
   Code,
   Maximize2,
   Minimize2,
@@ -1098,6 +1097,16 @@ export function RichDocumentEditor({
     }
   }, [initialCss]);
 
+  // Ensure visual canvas DOM stays in sync when returning to visual view
+  useEffect(() => {
+    if (viewMode === 'visual' && editableRef.current) {
+      if (editableRef.current.innerHTML !== htmlContent && htmlContent) {
+        editableRef.current.innerHTML = htmlContent;
+        lastLoadedHtmlRef.current = htmlContent;
+      }
+    }
+  }, [viewMode, htmlContent]);
+
   // Auto-close popovers on outside click
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -1166,6 +1175,30 @@ export function RichDocumentEditor({
       setHtmlContent(updated);
       saveSelection();
       onChange(updated, cssContent);
+    }
+  };
+
+  const handleToggleCodeView = () => {
+    if (viewMode === 'visual') {
+      // Switching from visual to code: read latest HTML directly from DOM
+      if (editableRef.current) {
+        const clone = editableRef.current.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('[data-selected-button]').forEach((el) => el.removeAttribute('data-selected-button'));
+        clone.querySelectorAll('[data-selected-spacer]').forEach((el) => el.removeAttribute('data-selected-spacer'));
+        clone.querySelectorAll('[data-selected-block]').forEach((el) => el.removeAttribute('data-selected-block'));
+        const latest = clone.innerHTML;
+        setHtmlContent(latest);
+        lastLoadedHtmlRef.current = latest;
+        onChange(latest, cssContent);
+      }
+      setViewMode('code');
+    } else {
+      // Switching back to visual: immediately sync textarea content to DOM
+      if (editableRef.current) {
+        editableRef.current.innerHTML = htmlContent;
+        lastLoadedHtmlRef.current = htmlContent;
+      }
+      setViewMode('visual');
     }
   };
 
@@ -2769,18 +2802,6 @@ export function RichDocumentEditor({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onCancel && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onCancel}
-                className="h-8 px-3 text-xs font-medium cursor-pointer"
-              >
-                Cancel
-              </Button>
-            )}
-
             {onPdfPreview && (
               <Button
                 type="button"
@@ -2789,7 +2810,8 @@ export function RichDocumentEditor({
                 onClick={onPdfPreview}
                 className="h-8 px-3 text-xs font-semibold cursor-pointer"
               >
-                PDF Preview
+                <Eye className="h-3.5 w-3.5 mr-1" />
+                <span>Preview</span>
               </Button>
             )}
 
@@ -2801,8 +2823,19 @@ export function RichDocumentEditor({
                 className="btn-save h-8 px-4 text-xs font-semibold rounded-lg shadow-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <span>Save</span>
-                <ChevronDown className="h-3 w-3 opacity-80" />
               </button>
+            )}
+
+            {onCancel && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onCancel}
+                className="h-8 px-3 text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </Button>
             )}
           </div>
         </div>
@@ -3327,26 +3360,17 @@ export function RichDocumentEditor({
 
         <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
 
-        {/* Source Code, Print, Fullscreen */}
+        {/* Source Code, Fullscreen */}
         <div className="flex items-center gap-0.5 shrink-0 ml-auto">
           <button
             type="button"
-            onClick={() => setViewMode(viewMode === 'code' ? 'visual' : 'code')}
+            onClick={handleToggleCodeView}
             className={`w-7.5 h-7.5 rounded flex items-center justify-center transition-colors cursor-pointer ${
-              viewMode === 'code' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted text-foreground'
+              viewMode === 'code' ? 'bg-primary text-primary-foreground shadow-2xs' : 'hover:bg-muted text-foreground'
             }`}
             title="Toggle HTML Source Code (</>)"
           >
             <Code className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
-            title="Print Canvas"
-          >
-            <Printer className="h-3.5 w-3.5" />
           </button>
 
           <button
@@ -4673,14 +4697,16 @@ export function RichDocumentEditor({
               </div>
             )}
 
-            {viewMode === 'visual' ? (
-              <div
-                ref={paperRef}
-                data-canvas-paper="true"
-                onDragOver={handleCanvasDragOver}
-                onDragLeave={handleCanvasDragLeave}
-                onDrop={handleCanvasDrop}
-                className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text shrink-0"
+            {/* Visual Canvas Surface (Kept permanently in DOM so references, styles, and inner elements never get wiped) */}
+            <div
+              ref={paperRef}
+              data-canvas-paper="true"
+              onDragOver={handleCanvasDragOver}
+              onDragLeave={handleCanvasDragLeave}
+              onDrop={handleCanvasDrop}
+              className={`relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text shrink-0 ${
+                viewMode === 'visual' ? 'block' : 'hidden'
+              }`}
                 style={{
                   width: `${canvasWidthPx}px`,
                   minHeight: `${canvasMinHeightPx}px`,
@@ -4880,30 +4906,40 @@ export function RichDocumentEditor({
                   <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
                 )}
               </div>
-            ) : (
-              /* Raw HTML Code Editor Mode */
-              <div className="w-full max-w-4xl bg-card border border-border/80 rounded-xl overflow-hidden shadow-xl p-4 space-y-4">
-                <div className="flex items-center justify-between border-b pb-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                    <Code className="h-4 w-4 text-primary" />
-                    Raw HTML Template Structure
+
+              {/* Raw HTML Code Editor Mode */}
+              {viewMode === 'code' && (
+                <div className="w-full max-w-4xl bg-card border border-border/80 rounded-xl overflow-hidden shadow-xl p-4 space-y-4 animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between border-b pb-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                      <Code className="h-4 w-4 text-primary" />
+                      <span>Raw HTML Template Structure</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-muted-foreground hidden sm:inline">Tokens like {'${document.document_number}'} are evaluated safely.</span>
+                      <button
+                        type="button"
+                        onClick={handleToggleCodeView}
+                        className="px-2.5 py-1 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-all cursor-pointer shadow-xs"
+                      >
+                        Return to Visual Editor
+                      </button>
+                    </div>
                   </div>
-                  <span className="text-xs text-muted-foreground">Tokens like {'${document.document_number}'} are evaluated safely.</span>
+                  <textarea
+                    value={htmlContent}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setHtmlContent(val);
+                      if (editableRef.current) editableRef.current.innerHTML = val;
+                      lastLoadedHtmlRef.current = val;
+                      debouncedOnChange(val, cssContent);
+                    }}
+                    rows={22}
+                    className="w-full font-mono text-xs p-4 rounded-lg border border-input bg-background text-foreground focus:ring-1 focus:ring-primary leading-relaxed"
+                  />
                 </div>
-                <textarea
-                  value={htmlContent}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setHtmlContent(val);
-                    if (editableRef.current) editableRef.current.innerHTML = val;
-                    lastLoadedHtmlRef.current = val;
-                    debouncedOnChange(val, cssContent);
-                  }}
-                  rows={22}
-                  className="w-full font-mono text-xs p-4 rounded-lg border border-input bg-background text-foreground focus:ring-1 focus:ring-primary leading-relaxed"
-                />
-              </div>
-            )}
+              )}
           </div>
         </div>
       </div>

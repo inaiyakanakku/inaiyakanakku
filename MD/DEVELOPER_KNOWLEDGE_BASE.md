@@ -355,6 +355,19 @@ npm run dev
      - *Textures & Materials*: Paper Parchment, Kraft Cork, Botanical Grass Meadow.
      - *Festive, Aura & Watermarks*: Golden Snowflake, Turquoise Swirl, Soft Heart Aura, Pink Floating Hearts, Warm Peach Hearts, Ruby Heart Glow, Midnight Constellation Stars.
    - **Solid Colors**: 12 curated swatches, native HTML5 color picker, manual Hex input, and 1-click Remove Background.
+5. **Top Bar Actions, Code View Integrity & Unsaved Changes Protection**:
+   - **Action Buttons Ordering**: The template studio header standardizes the action sequence strictly as **Preview**, **Save Template**, then **Cancel**.
+   - **Print Option Removal**: The print action was removed from the template designer page for a clean, streamlined workflow.
+   - **Raw HTML Code View Switch-Back Integrity**:
+     - The visual paper DOM container (`paperRef` and `editableRef`) remains permanently mounted in the DOM using responsive `block` / `hidden` class toggling rather than conditional unmounting.
+     - `handleToggleCodeView` synchronizes live DOM content to `htmlContent` when entering code mode, and immediately restores `editableRef.current.innerHTML` when switching back to visual mode.
+     - Switching back from raw code view to visual canvas is completely seamless and **never renders an empty page**.
+   - **Unsaved Changes Guard on "Back to Templates"**:
+     - Tracks changes in `editorData` against `initialEditorSnapshot` via `isEditorDirty`.
+     - Clicking **Back to Templates** (either in the top header or inner navigation) or **Cancel** with unsaved modifications triggers an explicit confirmation alert:
+       `"You have unsaved changes. Are you sure you want to leave without saving?"`
+     - If the user confirms ("OK" / "Yes"), navigation proceeds to the templates list view. If cancelled ("No"), the user stays on the editor canvas with all changes preserved.
+     - Saving the template automatically marks changes clean and returns to the list view without prompting.
 
 ---
 

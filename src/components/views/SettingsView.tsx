@@ -238,6 +238,7 @@ export function SettingsView({
     }
     return 'manager';
   });
+  const [isTemplateDirty, setIsTemplateDirty] = useState(false);
   const [moduleStudioMode, setModuleStudioMode] = useState<'list' | 'builder'>(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
@@ -425,6 +426,11 @@ export function SettingsView({
 
   // Enhanced selection: immediately loads the selected setting in the visible area at the top
   const selectSection = (id: string) => {
+    if (currentSection === 'templates' && templateStudioMode !== 'manager' && isTemplateDirty && id !== 'templates') {
+      const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+      if (!confirmLeave) return;
+      setIsTemplateDirty(false);
+    }
     setPreviousNormalSection(id);
     if (id === 'templates') {
       setTemplateStudioMode('manager');
@@ -1199,6 +1205,11 @@ export function SettingsView({
                     }
                   }
                 } else if (currentSection === 'templates' && templateStudioMode !== 'manager') {
+                  if (isTemplateDirty) {
+                    const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+                    if (!confirmLeave) return;
+                  }
+                  setIsTemplateDirty(false);
                   setTemplateStudioMode('manager');
                   if (typeof window !== 'undefined' && window.location.hash.startsWith('#/settings/templates/')) {
                     if (window.history.length > 1) {
@@ -1225,7 +1236,14 @@ export function SettingsView({
           ) : (
             <button
               type="button"
-              onClick={onBackToHome}
+              onClick={() => {
+                if (currentSection === 'templates' && templateStudioMode !== 'manager' && isTemplateDirty) {
+                  const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+                  if (!confirmLeave) return;
+                  setIsTemplateDirty(false);
+                }
+                onBackToHome();
+              }}
               className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1 px-2.5 -ml-2 rounded-lg hover:bg-muted"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -1447,6 +1465,7 @@ export function SettingsView({
                 permissions={permissions || []}
                 mode={templateStudioMode}
                 onModeChange={setTemplateStudioMode}
+                onDirtyChange={setIsTemplateDirty}
                 initialTemplateId={currentSection === 'templates' ? initialDetailId : undefined}
                 hideInnerBackButton
               />

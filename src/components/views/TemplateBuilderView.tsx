@@ -206,6 +206,7 @@ interface TemplateBuilderViewProps {
   permissions: string[];
   mode?: 'manager' | 'gallery' | 'designer';
   onModeChange?: (mode: 'manager' | 'gallery' | 'designer') => void;
+  onDirtyChange?: (isDirty: boolean) => void;
   hideInnerBackButton?: boolean;
   initialTemplateId?: string;
 }
@@ -216,6 +217,7 @@ export function TemplateBuilderView({
   permissions,
   mode,
   onModeChange,
+  onDirtyChange,
   hideInnerBackButton,
   initialTemplateId,
 }: TemplateBuilderViewProps) {
@@ -227,9 +229,16 @@ export function TemplateBuilderView({
   // Studio Flow Modes: Manager (hub table) -> Gallery (presets for selected module) -> Designer (canvas)
   const [templateViewMode, setTemplateViewMode] = useState<'manager' | 'gallery' | 'designer'>(mode || 'manager');
 
-  const handleExitDesigner = () => {
+  const handleExitDesigner = (force?: boolean | React.MouseEvent) => {
+    const isForced = force === true;
+    if (!isForced && isEditorDirty) {
+      const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+      if (!confirmLeave) return;
+    }
     setTemplateViewMode('manager');
     setSelectedTemplate(null);
+    setInitialEditorSnapshot('');
+    onDirtyChange?.(false);
     if (typeof window !== 'undefined') {
       const isSettings = window.location.hash.startsWith('#/settings');
       const listHash = isSettings ? '#/settings/templates' : '#/template-builder';
@@ -316,8 +325,15 @@ export function TemplateBuilderView({
   });
 
   const [initialEditorSnapshot, setInitialEditorSnapshot] = useState<string>('');
-  const isEditorDirty = !editorData.id || JSON.stringify(editorData) !== initialEditorSnapshot;
-  const canSaveTemplate = isEditorDirty && editorData.name.trim() !== '';
+  const isEditorDirty =
+    templateViewMode === 'designer' &&
+    initialEditorSnapshot !== '' &&
+    JSON.stringify(editorData) !== initialEditorSnapshot;
+  const canSaveTemplate = (!editorData.id || isEditorDirty) && editorData.name.trim() !== '';
+
+  useEffect(() => {
+    onDirtyChange?.(isEditorDirty);
+  }, [isEditorDirty, onDirtyChange]);
 
   const [previewHtml, setPreviewHtml] = useState<string>('');
   const [savingTemplate, setSavingTemplate] = useState(false);
@@ -402,7 +418,7 @@ export function TemplateBuilderView({
       change_summary: `Created from ${preset.name} preset`,
     };
     setEditorData(initial);
-    setInitialEditorSnapshot('');
+    setInitialEditorSnapshot(JSON.stringify(initial));
     setSelectedTemplate(null);
     setTemplateViewMode('designer');
     loadMergeFields(galleryModule);
@@ -644,7 +660,7 @@ export function TemplateBuilderView({
       setSuccessMessage(msg);
       notifySuccess(msg);
       setTimeout(() => setSuccessMessage(null), 4000);
-      handleExitDesigner();
+      handleExitDesigner(true);
       loadTemplates();
       if (data.data?.id) loadTemplateDetail(data.data.id);
     } catch (err: any) {
@@ -1242,16 +1258,6 @@ export function TemplateBuilderView({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleExitDesigner}
-                className="h-7.5 px-2.5 text-xs cursor-pointer"
-              >
-                Cancel
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
                 onClick={() => setPdfPreviewModalOpen(true)}
                 className="h-7.5 px-2.5 text-xs cursor-pointer"
               >
@@ -1267,6 +1273,16 @@ export function TemplateBuilderView({
                 className="btn-save h-7.5 px-3 text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-50"
               >
                 <span>{savingTemplate ? 'Saving...' : 'Save Template'}</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleExitDesigner(false)}
+                className="h-7.5 px-2.5 text-xs cursor-pointer"
+              >
+                Cancel
               </Button>
             </div>
           </div>
@@ -1452,7 +1468,7 @@ export function TemplateBuilderView({
                 type="button"
                 size="sm"
                 onClick={() => {
-                  setEditorData({
+                  const initial = {
                     name: activeNewTemplateName || 'Custom HTML Template',
                     description: 'Custom imported HTML template',
                     module_api_name: galleryModule,
@@ -1464,7 +1480,9 @@ export function TemplateBuilderView({
                     content_html: rawHtmlInput || '<p>Start typing...</p>',
                     content_css: '',
                     change_summary: 'Imported from raw HTML',
-                  });
+                  };
+                  setEditorData(initial);
+                  setInitialEditorSnapshot(JSON.stringify(initial));
                   setInsertHtmlModalOpen(false);
                   setTemplateViewMode('designer');
                   loadMergeFields(galleryModule);
