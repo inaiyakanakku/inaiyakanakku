@@ -57,6 +57,15 @@ import {
   Scissors,
   FilePlus,
   Eye,
+  Upload,
+  Trash2,
+  Rows,
+  Grid,
+  RectangleHorizontal,
+  MousePointerClick,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Layers,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -429,6 +438,36 @@ export function RichDocumentEditor({
   const [linkTargetBlank, setLinkTargetBlank] = useState(true);
   const [linkStyle, setLinkStyle] = useState<'underline' | 'button' | 'muted'>('underline');
 
+  // Table Customization & Selection State
+  const [activeTableEl, setActiveTableEl] = useState<HTMLTableElement | null>(null);
+  const [activeTableCellEl, setActiveTableCellEl] = useState<HTMLTableCellElement | null>(null);
+  const activeTableCellRef = useRef<HTMLTableCellElement | null>(null);
+
+  // Image Selection, Drag-to-Resize Handles ("Dots to Expand"), & Overlay
+  const [selectedImageEl, setSelectedImageEl] = useState<HTMLImageElement | null>(null);
+  const [imageOverlayRect, setImageOverlayRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const paperRef = useRef<HTMLDivElement | null>(null);
+
+  // Left Sidebar Component Drawer & Drag-and-Drop States
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [draggedComponent, setDraggedComponent] = useState<string | null>(null);
+  const [dropTargetInfo, setDropTargetInfo] = useState<{
+    targetEl: HTMLElement | null;
+    position: 'before' | 'after' | 'append';
+    yOffset: number;
+  } | null>(null);
+
+  // Image Source Mode & Live Preview
+  const [imageSourceMode, setImageSourceMode] = useState<'upload' | 'url'>('upload');
+  const [imagePreviewStatus, setImagePreviewStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [imageNaturalDims, setImageNaturalDims] = useState<{ width: number; height: number } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   // Inline Token Autocomplete State (Triggered on typing '#')
   const [inlineMention, setInlineMention] = useState<{
     active: boolean;
@@ -651,6 +690,13 @@ export function RichDocumentEditor({
       if (!target.closest('#inline-hash-mention-popup') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
       }
+      if (!target.closest('[data-table-toolbar="true"]') && !target.closest('table') && !editableRef.current?.contains(target)) {
+        setActiveTableEl(null);
+        setActiveTableCellEl(null);
+      }
+      if (!target.closest('[data-image-overlay="true"]') && !target.closest('img')) {
+        setSelectedImageEl(null);
+      }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
@@ -661,6 +707,17 @@ export function RichDocumentEditor({
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0) {
       savedSelectionRef.current = sel.getRangeAt(0).cloneRange();
+      const node = sel.anchorNode;
+      const el = (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement) as HTMLElement | null;
+      if (el && editableRef.current?.contains(el)) {
+        const cell = el.closest('td, th') as HTMLTableCellElement | null;
+        if (cell) {
+          activeTableCellRef.current = cell;
+          setActiveTableCellEl(cell);
+          const tbl = cell.closest('table');
+          if (tbl) setActiveTableEl(tbl);
+        }
+      }
     }
   };
 
@@ -670,6 +727,292 @@ export function RichDocumentEditor({
       sel.removeAllRanges();
       sel.addRange(savedSelectionRef.current);
     }
+  };
+
+  // Synchronize internal DOM HTML directly to state and parent onChange
+  const syncDomContent = () => {
+    if (editableRef.current) {
+      isInternalEditRef.current = true;
+      const updated = editableRef.current.innerHTML;
+      lastLoadedHtmlRef.current = updated;
+      setHtmlContent(updated);
+      saveSelection();
+      onChange(updated, cssContent);
+    }
+  };
+
+  const getRelativeRect = useCallback((el: HTMLElement) => {
+    if (!paperRef.current) return null;
+    const paperBounds = paperRef.current.getBoundingClientRect();
+    const elBounds = el.getBoundingClientRect();
+    return {
+      top: elBounds.top - paperBounds.top,
+      left: elBounds.left - paperBounds.left,
+      width: elBounds.width,
+      height: elBounds.height,
+    };
+  }, []);
+
+  // Keep overlay rect in sync with selected image
+  useEffect(() => {
+    if (!selectedImageEl) {
+      setImageOverlayRect(null);
+      return;
+    }
+    const updateRect = () => {
+      if (selectedImageEl && paperRef.current?.contains(selectedImageEl)) {
+        setImageOverlayRect(getRelativeRect(selectedImageEl));
+      } else {
+        setSelectedImageEl(null);
+        setImageOverlayRect(null);
+      }
+    };
+    updateRect();
+    window.addEventListener('resize', updateRect);
+    return () => {
+      window.removeEventListener('resize', updateRect);
+    };
+  }, [selectedImageEl, getRelativeRect]);
+
+  const handleStartResize = (e: React.PointerEvent, corner: 'nw' | 'ne' | 'se' | 'sw') => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!selectedImageEl || !paperRef.current) return;
+
+    const startX = e.clientX;
+    const startWidth = selectedImageEl.offsetWidth;
+    const paperWidth = paperRef.current.clientWidth - 96;
+
+    const onPointerMove = (moveEvt: PointerEvent) => {
+      const deltaX = moveEvt.clientX - startX;
+      let newWidth = startWidth;
+      if (corner === 'se' || corner === 'ne') {
+        newWidth = startWidth + deltaX;
+      } else {
+        newWidth = startWidth - deltaX;
+      }
+
+      newWidth = Math.max(30, Math.min(paperWidth, Math.round(newWidth)));
+      selectedImageEl.style.width = `${newWidth}px`;
+      selectedImageEl.style.height = 'auto';
+
+      setImageOverlayRect(getRelativeRect(selectedImageEl));
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      syncDomContent();
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  };
+
+  // Toggle Header Row (<thead> vs pure <tbody> rows)
+  const toggleActiveTableHeader = () => {
+    if (!activeTableEl) return;
+    const existingThead = activeTableEl.querySelector('thead');
+    let tbody = activeTableEl.querySelector('tbody');
+    if (!tbody) {
+      tbody = document.createElement('tbody');
+      activeTableEl.appendChild(tbody);
+    }
+
+    if (existingThead) {
+      // Convert <thead> <th> to regular <td> and move to top of <tbody>
+      const headerTr = existingThead.querySelector('tr');
+      if (headerTr) {
+        const thList = Array.from(headerTr.querySelectorAll('th'));
+        headerTr.innerHTML = '';
+        thList.forEach((th) => {
+          const td = document.createElement('td');
+          td.innerHTML = th.innerHTML;
+          td.style.cssText = 'padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: normal;';
+          headerTr.appendChild(td);
+        });
+        tbody.insertBefore(headerTr, tbody.firstChild);
+      }
+      existingThead.remove();
+    } else {
+      // Turn header ON: Take first row of tbody, convert to <th>, and wrap in <thead>
+      const firstTr = tbody.querySelector('tr');
+      if (firstTr) {
+        const cells = Array.from(firstTr.querySelectorAll('td, th'));
+        firstTr.innerHTML = '';
+        cells.forEach((cell, idx) => {
+          const th = document.createElement('th');
+          th.innerHTML = cell.innerHTML.trim() || `Column ${idx + 1}`;
+          th.style.cssText = 'padding: 8px 10px; border: 1px solid #cbd5e1; background-color: #f1f5f9; text-align: left; font-weight: 600;';
+          firstTr.appendChild(th);
+        });
+        const thead = document.createElement('thead');
+        thead.appendChild(firstTr);
+        activeTableEl.insertBefore(thead, tbody);
+      }
+    }
+
+    syncDomContent();
+  };
+
+  const insertTableRow = (above: boolean) => {
+    if (!activeTableEl) return;
+    let tbody = activeTableEl.querySelector('tbody');
+    if (!tbody) {
+      tbody = document.createElement('tbody');
+      activeTableEl.appendChild(tbody);
+    }
+
+    const currentTr = activeTableCellEl?.closest('tr');
+    const colsCount =
+      currentTr?.children.length ||
+      activeTableEl.querySelector('tr')?.children.length ||
+      3;
+
+    const newTr = document.createElement('tr');
+    for (let i = 0; i < colsCount; i++) {
+      const td = document.createElement('td');
+      td.style.cssText = 'padding: 8px 10px; border: 1px solid #cbd5e1;';
+      td.innerHTML = '&nbsp;';
+      newTr.appendChild(td);
+    }
+
+    if (currentTr && currentTr.parentElement === tbody) {
+      if (above) {
+        tbody.insertBefore(newTr, currentTr);
+      } else {
+        currentTr.after(newTr);
+      }
+    } else {
+      if (above) {
+        tbody.insertBefore(newTr, tbody.firstChild);
+      } else {
+        tbody.appendChild(newTr);
+      }
+    }
+
+    syncDomContent();
+  };
+
+  const deleteTableRow = () => {
+    if (!activeTableEl) return;
+    const currentTr = activeTableCellEl?.closest('tr');
+    if (currentTr) {
+      currentTr.remove();
+      setActiveTableCellEl(null);
+      activeTableCellRef.current = null;
+      const remainingRows = activeTableEl.querySelectorAll('tr');
+      if (remainingRows.length === 0) {
+        activeTableEl.remove();
+        setActiveTableEl(null);
+      }
+      syncDomContent();
+    }
+  };
+
+  const insertTableColumn = (left: boolean) => {
+    if (!activeTableEl) return;
+    let colIndex = 0;
+    if (activeTableCellEl) {
+      colIndex = Array.from(activeTableCellEl.parentElement?.children || []).indexOf(activeTableCellEl);
+      if (colIndex === -1) colIndex = 0;
+    }
+
+    const targetIndex = left ? colIndex : colIndex + 1;
+    const rows = Array.from(activeTableEl.querySelectorAll('tr'));
+    rows.forEach((row) => {
+      const isHead = row.closest('thead') !== null;
+      const newCell = document.createElement(isHead ? 'th' : 'td');
+      newCell.style.cssText = isHead
+        ? 'padding: 8px 10px; border: 1px solid #cbd5e1; background-color: #f1f5f9; font-weight: 600; text-align: left;'
+        : 'padding: 8px 10px; border: 1px solid #cbd5e1;';
+      newCell.innerHTML = isHead ? `Header` : '&nbsp;';
+
+      const children = Array.from(row.children);
+      if (targetIndex >= children.length) {
+        row.appendChild(newCell);
+      } else {
+        row.insertBefore(newCell, children[targetIndex]);
+      }
+    });
+
+    syncDomContent();
+  };
+
+  const deleteTableColumn = () => {
+    if (!activeTableEl) return;
+    let colIndex = 0;
+    if (activeTableCellEl) {
+      colIndex = Array.from(activeTableCellEl.parentElement?.children || []).indexOf(activeTableCellEl);
+      if (colIndex === -1) colIndex = 0;
+    }
+
+    const rows = Array.from(activeTableEl.querySelectorAll('tr'));
+    rows.forEach((row) => {
+      const cell = row.children[colIndex];
+      if (cell) cell.remove();
+    });
+
+    setActiveTableCellEl(null);
+    activeTableCellRef.current = null;
+
+    const firstRow = activeTableEl.querySelector('tr');
+    if (!firstRow || firstRow.children.length === 0) {
+      activeTableEl.remove();
+      setActiveTableEl(null);
+    }
+
+    syncDomContent();
+  };
+
+  const setTableCellBg = (color: string) => {
+    if (activeTableCellEl) {
+      activeTableCellEl.style.backgroundColor = color;
+      syncDomContent();
+    }
+  };
+
+  const setTableCellAlign = (align: 'left' | 'center' | 'right') => {
+    if (activeTableCellEl) {
+      activeTableCellEl.style.textAlign = align;
+      syncDomContent();
+    }
+  };
+
+  const setTableWidthStyle = (width: string) => {
+    if (activeTableEl) {
+      activeTableEl.style.width = width;
+      syncDomContent();
+    }
+  };
+
+  const deleteActiveTable = () => {
+    if (activeTableEl) {
+      activeTableEl.remove();
+      setActiveTableEl(null);
+      setActiveTableCellEl(null);
+      activeTableCellRef.current = null;
+      syncDomContent();
+    }
+  };
+
+  const handleImageFileChange = (file: File) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    setImagePreviewStatus('loading');
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const result = e.target?.result as string;
+      if (result) {
+        setImageUrl(result);
+        if (!imageAlt || imageAlt === 'Tax Invoice Asset') {
+          setImageAlt(file.name.replace(/\.[^/.]+$/, ''));
+        }
+      }
+    };
+    reader.onerror = () => {
+      setImagePreviewStatus('error');
+    };
+    reader.readAsDataURL(file);
   };
 
   // Helper to execute document commands safely without losing caret
@@ -865,8 +1208,65 @@ export function RichDocumentEditor({
     });
   };
 
-  // Keyboard navigation inside inline mention and shortcuts
+  // Keyboard navigation inside inline mention, shortcuts, and image backspace deletion
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Escape dismisses active selections
+    if (e.key === 'Escape') {
+      if (selectedImageEl) {
+        setSelectedImageEl(null);
+        return;
+      }
+      if (activeTableEl) {
+        setActiveTableEl(null);
+        setActiveTableCellEl(null);
+        return;
+      }
+    }
+
+    // If an image is selected with dots/outline:
+    if (selectedImageEl) {
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        selectedImageEl.remove();
+        setSelectedImageEl(null);
+        setImageOverlayRect(null);
+        syncDomContent();
+        return;
+      }
+    }
+
+    // If cursor is next to an image and user hits Backspace:
+    // First backspace selects the image ("one backspace select image. another delete it")
+    if (e.key === 'Backspace') {
+      const sel = window.getSelection();
+      if (sel && sel.isCollapsed && sel.rangeCount > 0) {
+        const range = sel.getRangeAt(0);
+        let prevNode: Node | null = null;
+        if (range.startContainer.nodeType === Node.TEXT_NODE) {
+          if (range.startOffset === 0) {
+            prevNode = range.startContainer.previousSibling;
+          }
+        } else if (range.startContainer.nodeType === Node.ELEMENT_NODE) {
+          const el = range.startContainer as HTMLElement;
+          if (range.startOffset > 0) {
+            prevNode = el.childNodes[range.startOffset - 1];
+          }
+        }
+        const targetImg =
+          prevNode instanceof HTMLImageElement
+            ? prevNode
+            : prevNode instanceof HTMLElement
+            ? prevNode.querySelector('img')
+            : null;
+
+        if (targetImg && editableRef.current?.contains(targetImg)) {
+          e.preventDefault();
+          setSelectedImageEl(targetImg);
+          return;
+        }
+      }
+    }
+
     if (inlineMention.active) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -917,6 +1317,41 @@ export function RichDocumentEditor({
   const handleKeyUp = () => {
     saveSelection();
     checkInlineHashMention();
+  };
+
+  const handleCanvasClick = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+
+    // Check if clicked an image inside canvas
+    const img = target.closest('img');
+    if (img && editableRef.current?.contains(img)) {
+      setSelectedImageEl(img);
+      setActiveTableEl(null);
+      setActiveTableCellEl(null);
+      saveSelection();
+      return;
+    }
+
+    // If didn't click inside image overlay, deselect image
+    if (!target.closest('[data-image-overlay="true"]')) {
+      setSelectedImageEl(null);
+    }
+
+    // Check if clicked inside a table
+    const table = target.closest('table');
+    const cell = target.closest('td, th') as HTMLTableCellElement | null;
+    if (table && editableRef.current?.contains(table)) {
+      setActiveTableEl(table);
+      setActiveTableCellEl(cell);
+      activeTableCellRef.current = cell;
+    } else {
+      if (!target.closest('[data-table-toolbar="true"]')) {
+        setActiveTableEl(null);
+        setActiveTableCellEl(null);
+      }
+    }
+
+    saveSelection();
   };
 
   // Formatting Actions
@@ -1044,46 +1479,148 @@ export function RichDocumentEditor({
     setTableModalOpen(false);
   };
 
-  // Insert Component from "All Components" sidebar (Matching Image 2)
-  const handleInsertComponentTile = (type: 'TEXT' | 'IMAGE' | 'SPACER' | 'COLUMNS' | 'TABLE' | 'BACKGROUND' | 'PAGE_BREAK') => {
+  const getSnippetForComponent = (type: string): string => {
     switch (type) {
       case 'TEXT':
-        insertHtmlAtCursor('<p style="font-size: 13px; color: #334155; line-height: 1.6; margin: 8px 0;">New text section. Double-click or type to edit...</p>');
-        break;
+        return '<div data-block="text" style="margin: 14px 0;"><h2 style="font-size: 18px; font-weight: 700; color: #0f172a; margin: 0 0 6px 0;">Heading Title</h2><p style="font-size: 13px; color: #334155; line-height: 1.6; margin: 0;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div>';
       case 'IMAGE':
-        setImageModalOpen(true);
-        break;
+        return '<div data-block="image" style="text-align: center; margin: 18px 0;"><img src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&q=80" alt="Document Graphic" style="width: 180px; height: auto; max-width: 100%; border-radius: 8px; display: inline-block; cursor: pointer;" /></div>';
       case 'SPACER':
-        insertHtmlAtCursor('<div style="height: 24px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>');
-        break;
+        return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
+      case 'IMAGE+TEXT':
+        return '<div data-block="image-text" style="display: flex; gap: 20px; align-items: center; margin: 18px 0;"><div style="flex: 1; text-align: center;"><img src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&q=80" alt="Item Graphic" style="width: 100%; max-width: 160px; border-radius: 8px; display: inline-block;" /></div><div style="flex: 2;"><h3 style="margin: 0 0 6px; font-size: 16px; color: #0f172a; font-weight: 700;">Feature Headline</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5;">This is your welcome paragraph. Highlight your brand, promotional announcements, or customer terms here.</p></div></div>';
+      case 'BUTTON':
+        return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
-        insertHtmlAtCursor(
-          '<div style="display: flex; gap: 20px; margin: 16px 0;">' +
-            '<div style="flex: 1; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">' +
-              '<strong style="font-size: 12px; color: #0f172a;">Left Column</strong>' +
-              '<p style="margin: 4px 0 0; font-size: 12px; color: #64748b;">Add content here...</p>' +
-            '</div>' +
-            '<div style="flex: 1; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">' +
-              '<strong style="font-size: 12px; color: #0f172a;">Right Column</strong>' +
-              '<p style="margin: 4px 0 0; font-size: 12px; color: #64748b;">Add content here...</p>' +
-            '</div>' +
-          '</div>'
-        );
-        break;
+        return '<div data-block="columns" style="display: flex; gap: 20px; margin: 16px 0;"><div style="flex: 1; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
       case 'TABLE':
-        setTableModalOpen(true);
-        break;
-      case 'BACKGROUND':
-        setColorPickerOpen(true);
-        break;
+        return '<table data-block="table" style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">#</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">Item Description</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">HSN/SAC</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: right; font-weight: 600;">Qty</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: right; font-weight: 600;">Total (₹)</th></tr></thead><tbody><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">1</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">Organic Barnyard Millet Flakes</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">19041090</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">10</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">840.00</td></tr><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">2</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">Kodo Millet Crunch Mix</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">19041090</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">5</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">420.00</td></tr></tbody></table>';
       case 'PAGE_BREAK':
-        insertHtmlAtCursor(
-          '<div style="page-break-after: always; height: 1px; border-top: 2px dashed #94a3b8; margin: 32px 0; text-align: center;">' +
-            '<span style="background: #ffffff; padding: 2px 8px; font-size: 10px; color: #94a3b8; font-weight: bold; text-transform: uppercase;">PAGE BREAK</span>' +
-          '</div>'
-        );
-        break;
+        return '<div style="page-break-after: always; height: 1px; border-top: 2px dashed #94a3b8; margin: 32px 0; text-align: center;"><span style="background: #ffffff; padding: 2px 8px; font-size: 10px; color: #94a3b8; font-weight: bold; text-transform: uppercase;">PAGE BREAK</span></div>';
+      default:
+        return '';
     }
+  };
+
+  // Insert Component from "All Components" sidebar (Matching Image & Video)
+  const handleInsertComponentTile = (type: string) => {
+    if (type === 'BACKGROUND') {
+      setColorPickerOpen(true);
+      return;
+    }
+    if (type === 'TABLE') {
+      setTableModalOpen(true);
+      return;
+    }
+    if (type === 'IMAGE') {
+      setImageModalOpen(true);
+      return;
+    }
+    const snippet = getSnippetForComponent(type);
+    if (snippet) {
+      insertHtmlAtCursor(snippet);
+    }
+  };
+
+  // Drag-and-Drop Event Handlers for Sidebar Components onto Canvas
+  const handleComponentDragStart = (e: React.DragEvent, type: string) => {
+    e.dataTransfer.setData('text/plain', type);
+    e.dataTransfer.effectAllowed = 'copy';
+    setDraggedComponent(type);
+  };
+
+  const handleCanvasDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!editableRef.current) return;
+
+    const paperBounds = paperRef.current?.getBoundingClientRect() || editableRef.current.getBoundingClientRect();
+    const children = Array.from(editableRef.current.children) as HTMLElement[];
+
+    if (children.length === 0) {
+      setDropTargetInfo({ targetEl: null, position: 'append', yOffset: 20 });
+      return;
+    }
+
+    const mouseY = e.clientY;
+    let closestEl: HTMLElement | null = null;
+    let closestDist = Infinity;
+    let isBefore = true;
+
+    for (const child of children) {
+      const rect = child.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      const dist = Math.abs(mouseY - midY);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestEl = child;
+        isBefore = mouseY < midY;
+      }
+    }
+
+    if (closestEl) {
+      const childRect = closestEl.getBoundingClientRect();
+      const yPos = isBefore ? childRect.top - paperBounds.top : childRect.bottom - paperBounds.top;
+      setDropTargetInfo({
+        targetEl: closestEl,
+        position: isBefore ? 'before' : 'after',
+        yOffset: Math.max(0, yPos),
+      });
+    } else {
+      setDropTargetInfo({ targetEl: null, position: 'append', yOffset: 20 });
+    }
+  };
+
+  const handleCanvasDragLeave = (e: React.DragEvent) => {
+    if (paperRef.current && !paperRef.current.contains(e.relatedTarget as Node)) {
+      setDropTargetInfo(null);
+    }
+  };
+
+  const handleCanvasDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const compType = e.dataTransfer.getData('text/plain') || draggedComponent;
+    if (!compType) return;
+
+    if (compType === 'BACKGROUND') {
+      setColorPickerOpen(true);
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      return;
+    }
+    if (compType === 'IMAGE') {
+      setImageModalOpen(true);
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      return;
+    }
+    if (compType === 'TABLE') {
+      setTableModalOpen(true);
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      return;
+    }
+
+    const snippet = getSnippetForComponent(compType);
+    if (!snippet) return;
+
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = snippet.trim();
+    const newElement = wrapper.firstElementChild || wrapper;
+
+    if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
+      if (dropTargetInfo.position === 'before') {
+        dropTargetInfo.targetEl.before(newElement);
+      } else {
+        dropTargetInfo.targetEl.after(newElement);
+      }
+    } else if (editableRef.current) {
+      editableRef.current.appendChild(newElement);
+    }
+
+    syncDomContent();
+    setDropTargetInfo(null);
+    setDraggedComponent(null);
   };
 
   const triggerHashMention = () => {
@@ -1092,7 +1629,7 @@ export function RichDocumentEditor({
       x: 240,
       y: 200,
       query: '',
-      selectedModule: null,
+      selectedModule: 'company',
       selectedIndex: 0,
       hashNode: null,
       hashOffset: 0,
@@ -1117,7 +1654,25 @@ export function RichDocumentEditor({
     const widthStyle = imageWidth === 'custom' && imageCustomWidth ? imageCustomWidth : imageWidth;
     const heightStyle = imageHeight || 'auto';
 
-    const imgTag = `<img src="${imageUrl.trim()}" alt="${imageAlt || 'Document Image'}" style="width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: inline-block;" />`;
+    // If cursor was in a table cell, insert directly into that cell without breaking table formatting
+    if (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current)) {
+      const cell = activeTableCellRef.current;
+      const cellText = cell.textContent?.trim() || '';
+      if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+        cell.innerHTML = '';
+      }
+      const img = document.createElement('img');
+      img.src = imageUrl.trim();
+      img.alt = imageAlt || 'Table Cell Image';
+      img.style.cssText = `width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: block; margin: 4px auto; cursor: pointer;`;
+      cell.appendChild(img);
+      syncDomContent();
+      setImageModalOpen(false);
+      setImageUrl('');
+      return;
+    }
+
+    const imgTag = `<img src="${imageUrl.trim()}" alt="${imageAlt || 'Document Image'}" style="width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: inline-block; vertical-align: middle; cursor: pointer;" />`;
 
     let finalHtml = imgTag;
     if (imageDisplay === 'block') {
@@ -1888,146 +2443,472 @@ export function RichDocumentEditor({
           EDITOR WORKSPACE: "All Components" Sidebar + Responsive Paper Surface
       ========================================================================= */}
       <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
-        {/* Left Sidebar: All Components (Matching Image 2) */}
+        {/* Left Sidebar: All Components (Matching Reference & Video) */}
         {showAllComponentsSidebar && (
-          <aside className="w-44 sm:w-48 shrink-0 bg-slate-50/80 dark:bg-card/60 border-r border-border/80 flex flex-col justify-between p-3 select-none overflow-y-auto">
-            <div>
-              <div className="text-xs font-bold text-foreground mb-3 px-1">
-                All Components
-              </div>
-
-              {/* Stacked Component Cards */}
-              <div className="space-y-2">
-                {/* 1. TEXT */}
+          <aside
+            className={`shrink-0 bg-slate-50/90 dark:bg-card/70 border-r border-border/80 flex flex-col justify-between select-none overflow-y-auto transition-all duration-200 ${
+              sidebarCollapsed ? 'w-12 p-1.5 items-center' : 'w-52 sm:w-56 p-3'
+            }`}
+          >
+            {sidebarCollapsed ? (
+              /* Collapsed Mini Rail */
+              <div className="flex flex-col items-center gap-2 w-full pt-1">
                 <button
                   type="button"
-                  onClick={() => handleInsertComponentTile('TEXT')}
-                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                  title="Insert Text Paragraph"
+                  onClick={() => setSidebarCollapsed(false)}
+                  className="w-8 h-8 rounded-lg bg-card border border-border hover:bg-muted text-foreground flex items-center justify-center transition-colors cursor-pointer shadow-2xs mb-2"
+                  title="Expand All Components Panel"
                 >
-                  <Type className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
-                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">TEXT</span>
+                  <PanelLeftOpen className="h-4 w-4 text-primary" />
                 </button>
 
-                {/* 2. IMAGE */}
-                <button
-                  type="button"
-                  onClick={() => handleInsertComponentTile('IMAGE')}
-                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                  title="Insert Image / Logo"
-                >
-                  <ImageIcon className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
-                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">IMAGE</span>
-                </button>
+                {[
+                  { type: 'TEXT', icon: <Type className="h-4 w-4" />, label: 'Text' },
+                  { type: 'IMAGE', icon: <ImageIcon className="h-4 w-4" />, label: 'Image' },
+                  { type: 'SPACER', icon: <MoveHorizontal className="h-4 w-4" />, label: 'Spacer' },
+                  { type: 'IMAGE+TEXT', icon: <Layers className="h-4 w-4" />, label: 'Media' },
+                  { type: 'BUTTON', icon: <RectangleHorizontal className="h-4 w-4" />, label: 'Button' },
+                  { type: 'COLUMNS', icon: <Columns className="h-4 w-4" />, label: 'Columns' },
+                  { type: 'TABLE', icon: <Table className="h-4 w-4" />, label: 'Table' },
+                  { type: 'BACKGROUND', icon: <PaintBucket className="h-4 w-4" />, label: 'Bg' },
+                ].map((item) => (
+                  <div
+                    key={item.type}
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, item.type)}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile(item.type)}
+                    className="w-8 h-8 rounded-lg bg-card border border-border/70 hover:border-primary hover:text-primary flex items-center justify-center text-muted-foreground transition-all cursor-grab active:cursor-grabbing shadow-2xs"
+                    title={`Drag or Click: ${item.label}`}
+                  >
+                    {item.icon}
+                  </div>
+                ))}
 
-                {/* 3. SPACER */}
-                <button
-                  type="button"
-                  onClick={() => handleInsertComponentTile('SPACER')}
-                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                  title="Insert Horizontal Divider / Spacer"
-                >
-                  <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
-                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">SPACER</span>
-                </button>
-
-                {/* 4. COLUMNS */}
-                <button
-                  type="button"
-                  onClick={() => handleInsertComponentTile('COLUMNS')}
-                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                  title="Insert 2-Column Split Section"
-                >
-                  <Columns className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
-                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">COLUMNS</span>
-                </button>
-
-                {/* 5. TABLE */}
-                <button
-                  type="button"
-                  onClick={() => handleInsertComponentTile('TABLE')}
-                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                  title="Insert Itemized Table"
-                >
-                  <Table className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
-                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">TABLE</span>
-                </button>
-
-                {/* 6. BACKGROUND */}
-                <button
-                  type="button"
-                  onClick={() => handleInsertComponentTile('BACKGROUND')}
-                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                  title="Change Document Background Color"
-                >
-                  <PaintBucket className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
-                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">BACKGROUND</span>
-                </button>
-
-                {/* 7. PAGE BREAK */}
-                <button
-                  type="button"
-                  onClick={() => handleInsertComponentTile('PAGE_BREAK')}
-                  className="w-full relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs before:absolute before:-bottom-1 before:right-1.5 before:left-1.5 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
-                  title="Insert Printable Page Break"
-                >
-                  <Scissors className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors mb-1" />
-                  <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">PAGE BREAK</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Bottom Merge Field Hint & Action Icons */}
-            <div className="pt-4 mt-4 border-t border-slate-200 dark:border-border/60 space-y-3">
-              <div className="text-[11px] text-slate-600 dark:text-slate-400">
-                <span className="font-bold text-slate-800 dark:text-foreground block mb-0.5">HINT:</span>
-                Type <code className="bg-slate-200/70 dark:bg-muted px-1 py-0.5 rounded text-blue-600 dark:text-blue-400 font-mono font-bold">#</code> to insert merge field.{' '}
                 <button
                   type="button"
                   onClick={triggerHashMention}
-                  className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                  className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-xs mt-2 cursor-pointer shadow-2xs"
+                  title="Insert Merge Field (#)"
                 >
-                  More
+                  #
                 </button>
               </div>
+            ) : (
+              /* Expanded 2-Column Component Drawer */
+              <div>
+                <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-border/70">
+                  <div className="flex items-center gap-1.5">
+                    <Layers className="h-4 w-4 text-primary" />
+                    <span className="text-xs font-bold text-foreground tracking-tight">All Components</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarCollapsed(true)}
+                    className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    title="Collapse to maximize editor space"
+                  >
+                    <PanelLeftClose className="h-3.5 w-3.5" />
+                  </button>
+                </div>
 
-              {/* Bottom control icons */}
-              <div className="flex items-center justify-around pt-2 border-t border-slate-200/60 dark:border-border/40 text-slate-400">
-                <button
-                  type="button"
-                  onClick={() => alert('Layro Pro Visual Designer: Click any component on the left to insert it, or type # anywhere in the document to search merge tokens.')}
-                  className="hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded cursor-pointer"
-                  title="Designer Help"
-                >
-                  <HelpCircle className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode(viewMode === 'split' ? 'visual' : 'split')}
-                  className="hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded cursor-pointer"
-                  title="Toggle Split View"
-                >
-                  <Columns className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsFullscreen(!isFullscreen)}
-                  className="hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded cursor-pointer"
-                  title="Toggle Fullscreen"
-                >
-                  <Maximize2 className="h-4 w-4" />
-                </button>
+                {/* 2-Column Component Cards Grid */}
+                <div className="grid grid-cols-2 gap-2">
+                  {/* 1. TEXT */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'TEXT')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('TEXT')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Drag onto canvas or click to insert text"
+                  >
+                    <div className="h-7 flex items-center justify-center mb-0.5">
+                      <span className="font-serif font-black text-lg text-slate-800 dark:text-slate-100 group-hover:text-blue-600 transition-colors">T</span>
+                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">TEXT</span>
+                  </div>
+
+                  {/* 2. IMAGE */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'IMAGE')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('IMAGE')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Drag onto canvas or click to insert image"
+                  >
+                    <div className="h-7 flex items-center justify-center mb-0.5">
+                      <ImageIcon className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">IMAGE</span>
+                  </div>
+
+                  {/* 3. SPACER */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'SPACER')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('SPACER')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Drag onto canvas or click to insert blank space"
+                  >
+                    <div className="h-7 flex items-center justify-center mb-0.5">
+                      <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">SPACER</span>
+                  </div>
+
+                  {/* 4. IMAGE+TEXT */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'IMAGE+TEXT')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('IMAGE+TEXT')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Drag onto canvas or click to insert media block"
+                  >
+                    <div className="h-7 flex items-center justify-center gap-1 mb-0.5">
+                      <ImageIcon className="h-4 w-4 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                      <span className="font-serif font-black text-xs text-slate-800 dark:text-slate-100 group-hover:text-blue-600 transition-colors">T</span>
+                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">IMAGE+TEXT</span>
+                  </div>
+
+                  {/* 5. BUTTON */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'BUTTON')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('BUTTON')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Drag onto canvas or click to insert button"
+                  >
+                    <div className="h-7 flex items-center justify-center mb-0.5">
+                      <RectangleHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">BUTTON</span>
+                  </div>
+
+                  {/* 6. COLUMNS */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'COLUMNS')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('COLUMNS')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Drag onto canvas or click to insert columns"
+                  >
+                    <div className="h-7 flex items-center justify-center mb-0.5">
+                      <Columns className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">COLUMNS</span>
+                  </div>
+
+                  {/* 7. TABLE */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'TABLE')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('TABLE')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Drag onto canvas or click to insert table"
+                  >
+                    <div className="h-7 flex items-center justify-center mb-0.5">
+                      <Table className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">TABLE</span>
+                  </div>
+
+                  {/* 8. BACKGROUND */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'BACKGROUND')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('BACKGROUND')}
+                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    title="Change document background color"
+                  >
+                    <div className="h-7 flex items-center justify-center mb-0.5">
+                      <PaintBucket className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                    </div>
+                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">BACKGROUND</span>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
+
+            {/* Bottom Merge Field Hint & Action Icons */}
+            {!sidebarCollapsed && (
+              <div className="pt-3 mt-3 border-t border-slate-200 dark:border-border/60 space-y-2.5">
+                <div className="text-[11px] text-slate-600 dark:text-slate-400">
+                  <span className="font-bold text-slate-800 dark:text-foreground block mb-0.5">HINT:</span>
+                  Type <code className="bg-slate-200/80 dark:bg-muted px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-400 font-mono font-bold">#</code> to insert merge field.{' '}
+                  <button
+                    type="button"
+                    onClick={triggerHashMention}
+                    className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                  >
+                    More
+                  </button>
+                </div>
+
+                {/* Bottom control icons */}
+                <div className="flex items-center justify-around pt-1 text-slate-400 dark:text-muted-foreground">
+                  <button
+                    type="button"
+                    onClick={() => alert('Layro Pro Visual Designer: Drag any component from this drawer onto the paper canvas to insert it. Type # inside any text area to browse and insert dynamic placeholder tokens.')}
+                    className="hover:text-foreground p-1 rounded cursor-pointer"
+                    title="Designer Help"
+                  >
+                    <HelpCircle className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode(viewMode === 'split' ? 'visual' : 'split')}
+                    className="hover:text-foreground p-1 rounded cursor-pointer"
+                    title="Toggle Split View"
+                  >
+                    <Columns className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsFullscreen(!isFullscreen)}
+                    className="hover:text-foreground p-1 rounded cursor-pointer"
+                    title="Toggle Fullscreen"
+                  >
+                    <Maximize2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
           </aside>
         )}
 
         {/* Center: Responsive Paper Canvas */}
         <div className="flex-1 min-h-0 min-w-0 overflow-auto p-2 sm:p-4 bg-slate-100/70 dark:bg-muted/20 relative">
-          <div className="min-w-full w-fit flex justify-center py-2">
+          <div className="min-w-full w-fit flex flex-col items-center py-2">
+            {/* Sticky Table Customization Bar */}
+            {activeTableEl && (
+              <div
+                data-table-toolbar="true"
+                className="sticky top-0 z-20 mb-3 bg-card border border-border/90 rounded-xl shadow-lg p-2.5 flex flex-wrap items-center gap-2 text-xs backdrop-blur-md animate-in slide-in-from-top-2 duration-150 max-w-4xl"
+              >
+                <div className="flex items-center gap-1.5 pr-2 border-r border-border font-semibold text-primary">
+                  <Table className="h-4 w-4" />
+                  <span>Table Settings</span>
+                  {activeTableCellEl && (
+                    <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-mono">
+                      {activeTableCellEl.tagName}
+                    </span>
+                  )}
+                </div>
+
+                {/* Header Toggle */}
+                <button
+                  type="button"
+                  onClick={toggleActiveTableHeader}
+                  className={`h-7 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    activeTableEl.querySelector('thead')
+                      ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-300'
+                      : 'bg-background border-border text-muted-foreground hover:bg-muted'
+                  }`}
+                  title="Toggle table header row on or off"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  <span>Header: {activeTableEl.querySelector('thead') ? 'ON' : 'OFF'}</span>
+                </button>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Table Width */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">Width:</span>
+                  {(['100%', '80%', '60%', 'auto'] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => setTableWidthStyle(w === 'auto' ? 'auto' : w)}
+                      className={`h-7 px-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                        activeTableEl.style.width === (w === 'auto' ? 'auto' : w)
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-background border-border text-foreground hover:bg-muted'
+                      }`}
+                    >
+                      {w === 'auto' ? 'Auto' : w}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Row Operations */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => insertTableRow(true)}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                    title="Insert row above"
+                  >
+                    <Plus className="h-3 w-3 text-emerald-600" />
+                    <span>Row Above</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => insertTableRow(false)}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                    title="Insert row below"
+                  >
+                    <Plus className="h-3 w-3 text-emerald-600" />
+                    <span>Row Below</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteTableRow}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                    title="Delete current row"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Delete Row</span>
+                  </button>
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Column Operations */}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => insertTableColumn(true)}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                    title="Insert column to the left"
+                  >
+                    <Plus className="h-3 w-3 text-indigo-600" />
+                    <span>Col Left</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => insertTableColumn(false)}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                    title="Insert column to the right"
+                  >
+                    <Plus className="h-3 w-3 text-indigo-600" />
+                    <span>Col Right</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteTableColumn}
+                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                    title="Delete current column"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Delete Col</span>
+                  </button>
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Cell Background Color */}
+                {activeTableCellEl && (
+                  <div className="flex items-center gap-1">
+                    <span className="text-[11px] text-muted-foreground font-medium">Cell Bg:</span>
+                    <button
+                      type="button"
+                      onClick={() => setTableCellBg('transparent')}
+                      className="h-6 w-6 rounded border border-border bg-white text-[10px] font-bold text-slate-500 hover:scale-105"
+                      title="Reset background"
+                    >
+                      ✕
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTableCellBg('#f8fafc')}
+                      className="h-6 w-6 rounded border border-slate-300 bg-slate-100 hover:scale-105"
+                      title="Light Gray"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTableCellBg('#eff6ff')}
+                      className="h-6 w-6 rounded border border-blue-300 bg-blue-100 hover:scale-105"
+                      title="Subtle Blue"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTableCellBg('#f0fdf4')}
+                      className="h-6 w-6 rounded border border-emerald-300 bg-emerald-100 hover:scale-105"
+                      title="Subtle Green"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTableCellBg('#fffbeb')}
+                      className="h-6 w-6 rounded border border-amber-300 bg-amber-100 hover:scale-105"
+                      title="Subtle Amber"
+                    />
+                  </div>
+                )}
+
+                {/* Cell Alignment */}
+                {activeTableCellEl && (
+                  <div className="flex items-center gap-0.5 border border-border rounded-lg p-0.5 bg-background">
+                    <button
+                      type="button"
+                      onClick={() => setTableCellAlign('left')}
+                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                      title="Align cell left"
+                    >
+                      <AlignLeft className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTableCellAlign('center')}
+                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                      title="Align cell center"
+                    >
+                      <AlignCenter className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTableCellAlign('right')}
+                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
+                      title="Align cell right"
+                    >
+                      <AlignRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={deleteActiveTable}
+                    className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
+                    title="Delete the entire table"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Table</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTableEl(null);
+                      setActiveTableCellEl(null);
+                    }}
+                    className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
+                    title="Close Table Toolbar"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {viewMode === 'visual' ? (
               <div
+                ref={paperRef}
                 data-canvas-paper="true"
+                onDragOver={handleCanvasDragOver}
+                onDragLeave={handleCanvasDragLeave}
+                onDrop={handleCanvasDrop}
                 className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text shrink-0"
                 style={{
                   width: `${canvasWidthPx}px`,
@@ -2038,6 +2919,20 @@ export function RichDocumentEditor({
                   lineHeight: 1.5,
                 }}
               >
+                {/* Visual Drag Drop Indicator Banner ("⬇ Drop it here") */}
+                {dropTargetInfo && (
+                  <div
+                    className="absolute left-6 right-6 z-40 pointer-events-none flex items-center justify-center transition-all duration-75"
+                    style={{ top: `${dropTargetInfo.yOffset}px` }}
+                  >
+                    <div className="w-full h-1 bg-blue-500 rounded-full shadow-md relative flex items-center justify-center">
+                      <span className="bg-blue-600 text-white text-[11px] font-bold px-3 py-1 rounded-full shadow-lg border border-white flex items-center gap-1.5 -translate-y-1/2">
+                        <span>⬇ Drop it here</span>
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 {/* Scalloped paper tear styling for thermal rolls */}
                 {isThermalRoll && (
                   <div className="absolute top-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
@@ -2057,10 +2952,147 @@ export function RichDocumentEditor({
                   onInput={handleInput}
                   onKeyDown={handleKeyDown}
                   onKeyUp={handleKeyUp}
-                  onClick={saveSelection}
+                  onClick={handleCanvasClick}
                   onFocus={saveSelection}
                   className="outline-none min-h-[500px]"
                 />
+
+                {/* Interactive Image Resize Overlay with 4 Corner Dots & Action Bar */}
+                {selectedImageEl && imageOverlayRect && (
+                  <div
+                    data-image-overlay="true"
+                    className="absolute pointer-events-none z-30 border-2 border-blue-500 rounded-xs select-none"
+                    style={{
+                      top: `${imageOverlayRect.top}px`,
+                      left: `${imageOverlayRect.left}px`,
+                      width: `${imageOverlayRect.width}px`,
+                      height: `${imageOverlayRect.height}px`,
+                    }}
+                  >
+                    {/* Floating Action Bar */}
+                    <div
+                      className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2 py-1 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        title="25% Width"
+                        onClick={() => {
+                          selectedImageEl.style.width = '25%';
+                          selectedImageEl.style.height = 'auto';
+                          setImageOverlayRect(getRelativeRect(selectedImageEl));
+                          syncDomContent();
+                        }}
+                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                      >
+                        25%
+                      </button>
+                      <button
+                        type="button"
+                        title="50% Width"
+                        onClick={() => {
+                          selectedImageEl.style.width = '50%';
+                          selectedImageEl.style.height = 'auto';
+                          setImageOverlayRect(getRelativeRect(selectedImageEl));
+                          syncDomContent();
+                        }}
+                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                      >
+                        50%
+                      </button>
+                      <button
+                        type="button"
+                        title="100% Width"
+                        onClick={() => {
+                          selectedImageEl.style.width = '100%';
+                          selectedImageEl.style.height = 'auto';
+                          setImageOverlayRect(getRelativeRect(selectedImageEl));
+                          syncDomContent();
+                        }}
+                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                      >
+                        100%
+                      </button>
+                      <div className="h-3 w-px bg-slate-700" />
+                      <button
+                        type="button"
+                        title="Align Left"
+                        onClick={() => {
+                          selectedImageEl.style.display = 'block';
+                          selectedImageEl.style.margin = '8px auto 8px 0';
+                          setImageOverlayRect(getRelativeRect(selectedImageEl));
+                          syncDomContent();
+                        }}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignLeft className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align Center"
+                        onClick={() => {
+                          selectedImageEl.style.display = 'block';
+                          selectedImageEl.style.margin = '8px auto';
+                          setImageOverlayRect(getRelativeRect(selectedImageEl));
+                          syncDomContent();
+                        }}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignCenter className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align Right"
+                        onClick={() => {
+                          selectedImageEl.style.display = 'block';
+                          selectedImageEl.style.margin = '8px 0 8px auto';
+                          setImageOverlayRect(getRelativeRect(selectedImageEl));
+                          syncDomContent();
+                        }}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignRight className="h-3 w-3" />
+                      </button>
+                      <div className="h-3 w-px bg-slate-700" />
+                      <button
+                        type="button"
+                        title="Delete image (or press Backspace)"
+                        onClick={() => {
+                          selectedImageEl.remove();
+                          setSelectedImageEl(null);
+                          setImageOverlayRect(null);
+                          syncDomContent();
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-red-600/90 hover:bg-red-600 text-white flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+
+                    {/* 4 Corner Resize Handles ("Dots to Expand") */}
+                    <div
+                      onPointerDown={(e) => handleStartResize(e, 'nw')}
+                      className="absolute -top-1.5 -left-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-full cursor-nwse-resize hover:scale-125 transition-transform shadow-md pointer-events-auto"
+                      title="Drag to resize"
+                    />
+                    <div
+                      onPointerDown={(e) => handleStartResize(e, 'ne')}
+                      className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-full cursor-nesw-resize hover:scale-125 transition-transform shadow-md pointer-events-auto"
+                      title="Drag to resize"
+                    />
+                    <div
+                      onPointerDown={(e) => handleStartResize(e, 'sw')}
+                      className="absolute -bottom-1.5 -left-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-full cursor-nesw-resize hover:scale-125 transition-transform shadow-md pointer-events-auto"
+                      title="Drag to resize"
+                    />
+                    <div
+                      onPointerDown={(e) => handleStartResize(e, 'se')}
+                      className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-full cursor-nwse-resize hover:scale-125 transition-transform shadow-md pointer-events-auto"
+                      title="Drag to resize"
+                    />
+                  </div>
+                )}
 
                 {/* Bottom tear indicator for thermal */}
                 {isThermalRoll && (
@@ -2130,12 +3162,12 @@ export function RichDocumentEditor({
           </div>
 
           {/* Module Dropdown & Quick Search Filter */}
-          <div className="p-3 bg-slate-50/70 dark:bg-muted/40 border-b border-slate-200 dark:border-border space-y-2">
-            <div className="space-y-1">
+          <div className="p-3 bg-slate-50/80 dark:bg-muted/40 border-b border-slate-200 dark:border-border space-y-2.5">
+            <div className="space-y-1.5">
               <label htmlFor="token-module-dropdown" className="text-[11px] font-bold text-slate-700 dark:text-foreground flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Package className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  Select Module (Dropdown)
+                  Select Module
                 </span>
                 {inlineMention.selectedModule && inlineMention.selectedModule !== 'all_context' && (
                   <button
@@ -2143,11 +3175,12 @@ export function RichDocumentEditor({
                     onClick={() => setInlineMention((prev) => ({ ...prev, selectedModule: 'all_context', query: '', selectedIndex: 0 }))}
                     className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-semibold cursor-pointer"
                   >
-                    Reset to All Context
+                    View All Context
                   </button>
                 )}
               </label>
 
+              {/* Module Dropdown Selector */}
               <select
                 id="token-module-dropdown"
                 value={inlineMention.selectedModule || 'all_context'}
@@ -2159,30 +3192,28 @@ export function RichDocumentEditor({
                     selectedIndex: 0,
                   }));
                 }}
-                className="w-full h-8.5 px-2.5 rounded-lg border border-slate-300 dark:border-border bg-white dark:bg-background text-xs font-semibold text-slate-900 dark:text-foreground focus:ring-2 focus:ring-blue-500 focus:outline-hidden cursor-pointer"
+                className="w-full h-8.5 px-2.5 rounded-lg border border-slate-300 dark:border-border bg-white dark:bg-background text-xs font-semibold text-slate-900 dark:text-foreground focus:ring-2 focus:ring-blue-500 focus:outline-hidden cursor-pointer shadow-2xs"
               >
-                <option value="all_context">⭐ All Context Fields (Module, Related, Org, User)</option>
-                <optgroup label="Core Template Context">
+                <optgroup label="⭐ Common Modules (All Templates)">
+                  <option value="company">🏢 Company (Legal Name, GSTIN, Address, Bank, GPay)</option>
+                  <option value="signature">✍️ Signature (Authorized Stamp, Signer, Designation)</option>
+                  <option value="current_user">👤 Users (Current Staff Name, Email, Role)</option>
+                </optgroup>
+
+                <optgroup label="📄 Document Context">
                   {currentMod && (
                     <option value={currentMod.id}>📌 Current Module ({currentMod.name})</option>
                   )}
-                  {relatedMods.length > 0 && (
-                    <option value="related_all">
-                      🔗 All Related Fields ({relatedMods.map((m) => m.name).join(', ')})
-                    </option>
-                  )}
-                  {relatedMods.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      ↳ Related: {m.name}
-                    </option>
-                  ))}
-                  <option value="company">🏢 Organization (Company Profile &amp; Bank)</option>
-                  <option value="current_user">👤 Current User (Staff / Operator)</option>
-                  <option value="signature">✍️ Signatures &amp; Verification</option>
+                  <option value="customers">👥 Customers (Party Details, GSTIN, Address)</option>
+                  <option value="lines">📋 Line Items (Repeating Item Rows)</option>
+                  <option value="orders">📦 Sales Orders (Order #, Dates, Total)</option>
+                  <option value="products">🏷️ Products (Item Catalog, SKU, HSN, Stock)</option>
                 </optgroup>
 
+                <option value="all_context">🌐 All Context Fields Combined</option>
+
                 {otherMods.length > 0 && (
-                  <optgroup label="Other Available Modules">
+                  <optgroup label="Custom Studio Modules">
                     {otherMods.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
@@ -2191,6 +3222,67 @@ export function RichDocumentEditor({
                   </optgroup>
                 )}
               </select>
+
+              {/* Quick 1-Click Module Filter Pills */}
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+                <button
+                  type="button"
+                  onClick={() => setInlineMention((p) => ({ ...p, selectedModule: 'company', selectedIndex: 0 }))}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                    inlineMention.selectedModule === 'company'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'bg-muted hover:bg-muted/80 text-foreground'
+                  }`}
+                >
+                  🏢 Company
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInlineMention((p) => ({ ...p, selectedModule: 'signature', selectedIndex: 0 }))}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                    inlineMention.selectedModule === 'signature'
+                      ? 'bg-purple-600 text-white shadow-2xs'
+                      : 'bg-muted hover:bg-muted/80 text-foreground'
+                  }`}
+                >
+                  ✍️ Signature
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInlineMention((p) => ({ ...p, selectedModule: 'current_user', selectedIndex: 0 }))}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                    inlineMention.selectedModule === 'current_user'
+                      ? 'bg-cyan-600 text-white shadow-2xs'
+                      : 'bg-muted hover:bg-muted/80 text-foreground'
+                  }`}
+                >
+                  👤 Users
+                </button>
+                {currentMod && (
+                  <button
+                    type="button"
+                    onClick={() => setInlineMention((p) => ({ ...p, selectedModule: currentMod.id, selectedIndex: 0 }))}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                      inlineMention.selectedModule === currentMod.id
+                        ? 'bg-indigo-600 text-white shadow-2xs'
+                        : 'bg-muted hover:bg-muted/80 text-foreground'
+                    }`}
+                  >
+                    📌 {currentMod.name}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setInlineMention((p) => ({ ...p, selectedModule: 'all_context', selectedIndex: 0 }))}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                    inlineMention.selectedModule === 'all_context'
+                      ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 shadow-2xs'
+                      : 'bg-muted hover:bg-muted/80 text-foreground'
+                  }`}
+                >
+                  🌐 All Fields
+                </button>
+              </div>
             </div>
 
             {/* Quick field search filter input */}
@@ -2199,7 +3291,7 @@ export function RichDocumentEditor({
               <input
                 type="text"
                 autoFocus
-                placeholder="Filter fields (e.g. number, name, gstin, total, bank)..."
+                placeholder="Filter fields (e.g. name, gstin, total, bank, email)..."
                 value={inlineMention.query}
                 onChange={(e) =>
                   setInlineMention((prev) => ({
@@ -2432,18 +3524,45 @@ export function RichDocumentEditor({
               </div>
             </div>
 
-            {/* Header Options */}
+            {/* Header Mode Setting */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-foreground flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={tableIncludeHeader}
-                    onChange={(e) => setTableIncludeHeader(e.target.checked)}
-                    className="rounded text-indigo-600 cursor-pointer"
-                  />
-                  <span>Include Header Row</span>
-                </label>
+              <label className="text-xs font-semibold text-foreground">Table Header Setting</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTableIncludeHeader(true)}
+                  className={`p-2.5 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                    tableIncludeHeader
+                      ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/40 ring-1 ring-indigo-600'
+                      : 'border-border bg-card hover:bg-muted'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-foreground">With Column Headers</span>
+                    {tableIncludeHeader && <Check className="h-4 w-4 text-indigo-600" />}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Includes styled header row (&lt;thead&gt;) with custom titles.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTableIncludeHeader(false)}
+                  className={`p-2.5 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                    !tableIncludeHeader
+                      ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/40 ring-1 ring-indigo-600'
+                      : 'border-border bg-card hover:bg-muted'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-foreground">No Header (Simple Grid)</span>
+                    {!tableIncludeHeader && <Check className="h-4 w-4 text-indigo-600" />}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Pure data grid (&lt;tbody&gt; only) without header row.
+                  </span>
+                </button>
               </div>
 
               {tableIncludeHeader && (
@@ -2557,49 +3676,158 @@ export function RichDocumentEditor({
               </button>
             </div>
 
-            {/* Quick Logo Presets */}
-            <div>
-              <span className="text-[11px] font-semibold text-muted-foreground block mb-1.5">
-                Quick Asset Presets:
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImageUrl('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&q=80');
-                    setImageAlt('AK Millet Snacks Brand Logo');
-                    setImageWidth('160px');
-                    setImageAlignment('left');
-                  }}
-                  className="p-2 text-xs rounded border border-border hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-left font-medium"
-                >
-                  🏢 Company Logo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImageUrl('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" stroke="%231e40af" stroke-width="3" fill="none"/><text x="50" y="55" font-size="12" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="%231e40af">VERIFIED</text></svg>');
-                    setImageAlt('Authorized Digital Stamp');
-                    setImageWidth('110px');
-                    setImageAlignment('right');
-                  }}
-                  className="p-2 text-xs rounded border border-border hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-left font-medium"
-                >
-                  🛡️ Official Stamp
-                </button>
+            {/* Target indicator if inside a table column */}
+            {activeTableCellRef.current && (
+              <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>Target: Image will be inserted directly inside the active Table Column.</span>
               </div>
+            )}
+
+            {/* Source Mode Selector: Upload File vs Public URL */}
+            <div className="flex items-center rounded-lg border border-border p-1 bg-muted/30">
+              <button
+                type="button"
+                onClick={() => setImageSourceMode('upload')}
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  imageSourceMode === 'upload'
+                    ? 'bg-card text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Upload Image File</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setImageSourceMode('url')}
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  imageSourceMode === 'url'
+                    ? 'bg-card text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Public URL &amp; Presets</span>
+              </button>
             </div>
 
-            {/* Image URL input */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-foreground">Image Source URL or Data URI</label>
-              <Input
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://example.com/logo.png or data:image/..."
-                required
-              />
-            </div>
+            {imageSourceMode === 'upload' ? (
+              <div className="space-y-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files?.[0]) {
+                      handleImageFileChange(e.target.files[0]);
+                    }
+                  }}
+                />
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (e.dataTransfer.files?.[0]) {
+                      handleImageFileChange(e.dataTransfer.files[0]);
+                    }
+                  }}
+                  className="border-2 border-dashed border-border hover:border-emerald-500 rounded-xl p-5 text-center cursor-pointer transition-colors hover:bg-emerald-50/20 group"
+                >
+                  <Upload className="h-7 w-7 text-muted-foreground group-hover:text-emerald-600 mx-auto mb-2 transition-colors" />
+                  <p className="text-xs font-semibold text-foreground">Click to choose image or drag &amp; drop</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">PNG, JPG, SVG, WebP, GIF</p>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* Quick Logo Presets */}
+                <div>
+                  <span className="text-[11px] font-semibold text-muted-foreground block mb-1.5">
+                    Quick Asset Presets:
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImageUrl('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&q=80');
+                        setImageAlt('AK Millet Snacks Brand Logo');
+                        setImageWidth('160px');
+                        setImageAlignment('left');
+                      }}
+                      className="p-2 text-xs rounded border border-border hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-left font-medium"
+                    >
+                      🏢 Company Logo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImageUrl('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" stroke="%231e40af" stroke-width="3" fill="none"/><text x="50" y="55" font-size="12" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="%231e40af">VERIFIED</text></svg>');
+                        setImageAlt('Authorized Digital Stamp');
+                        setImageWidth('110px');
+                        setImageAlignment('right');
+                      }}
+                      className="p-2 text-xs rounded border border-border hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-left font-medium"
+                    >
+                      🛡️ Official Stamp
+                    </button>
+                  </div>
+                </div>
+
+                {/* Image URL input */}
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">Image Source URL or Data URI</label>
+                  <Input
+                    value={imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    placeholder="https://example.com/logo.png or data:image/..."
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Live Loading Preview Card */}
+            {imageUrl.trim() && (
+              <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-muted-foreground">Live Image Preview:</span>
+                  {imageNaturalDims && (
+                    <span className="text-[10px] font-mono bg-background border px-1.5 py-0.5 rounded text-foreground">
+                      {imageNaturalDims.width} × {imageNaturalDims.height} px
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center justify-center min-h-[90px] max-h-36 overflow-hidden rounded-lg bg-background/60 border border-border/80 p-2 relative">
+                  <img
+                    src={imageUrl.trim()}
+                    alt={imageAlt || 'Preview'}
+                    onLoad={(e) => {
+                      setImagePreviewStatus('success');
+                      setImageNaturalDims({
+                        width: e.currentTarget.naturalWidth,
+                        height: e.currentTarget.naturalHeight,
+                      });
+                    }}
+                    onError={() => {
+                      setImagePreviewStatus('error');
+                      setImageNaturalDims(null);
+                    }}
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '120px',
+                      objectFit: 'contain',
+                    }}
+                  />
+                </div>
+                {imagePreviewStatus === 'error' && (
+                  <p className="text-[11px] text-destructive font-medium">
+                    ⚠️ Failed to load image preview. Please check your URL or choose another file.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Alt text */}
             <div className="space-y-1">

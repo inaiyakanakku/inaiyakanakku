@@ -121,6 +121,12 @@ Below is the definitive mapping between every feature, its primary view, depende
 | **Inventory & Warehouses** | [`InventoryView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InventoryView.tsx) | `data-table.tsx`, `badge.tsx`, `input.tsx`, `button.tsx` | `notify.ts` | `/api/v1/inventory` | `inventory_items`, `inventory_transactions` |
 | **Bank Accounts & Cash** | [`AccountsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/AccountsView.tsx) | `data-table.tsx`, `dialog.tsx`, `input.tsx`, `badge.tsx` | `notify.ts` | `/api/v1/accounts` | `accounts`, `account_transactions` |
 | **Document Templates Studio** | [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) | [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `InvoicePreviewModal.tsx`, `button.tsx` | `templateGalleryPresets.ts`, `defaultInvoiceTemplate.ts` | `/api/v1/templates`, `/api/v1/templates/merge-fields/:module` | `document_templates`, `template_versions` |
+  - *Core Capabilities*:
+    - **Ultra-Spacious WYSIWYG Canvas**: 38px ultra-compact topbar, single rule bar, and collapsible 2-column sidebar drawer (`220px` expanded / `48px` minimized) giving maximum screen space to the document canvas.
+    - **Interactive Drag-and-Drop Block Builder**: 8 modular component cards (`TEXT`, `IMAGE`, `SPACER`, `IMAGE+TEXT`, `BUTTON`, `COLUMNS`, `TABLE`, `BACKGROUND`) supporting both single-click insertion and HTML5 drag-and-drop with a live blue "⬇ Drop it here" indicator line between elements.
+    - **Advanced Table Customizer**: Contextual floating action toolbar for tables — toggle header row on/off, add/delete columns and rows, configure borders, and adjust column widths.
+    - **Full Image Lifecycle**: Drag/upload or public URL with real-time preview, 4-corner drag resize dots, selection bounding box with big cursor, and two-stroke delete (1st backspace selects image, 2nd backspace deletes). Image insertion inside table cells supported.
+    - **Inline `#` Dynamic Field Autocomplete**: Typing `#` opens a floating module-first token picker with **Company**, **Signature**, and **Users** as universal common modules across all templates, quick-filter pills, real-time search, and instant insertion of `${...}` tokens.
 | **Custom Module Visual Studio** | [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx) | `DraggableFieldReorder.tsx`, `ModuleViewsDropdown.tsx`, `dialog.tsx`, `field.tsx` | `moduleTheme.ts`, `notify.ts` | `/api/v1/custom-modules`, `/api/v1/custom-modules/:id/fields` | `custom_modules`, `custom_fields`, `custom_sections` |
 | **Custom Records Data Hub** | [`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx) | `data-table.tsx`, `kanban-board.tsx`, `drawer.tsx`, `RowActionMenu.tsx` | `notify.ts` | `/api/v1/custom-records/:moduleId` | `custom_record_entries`, `custom_field_values` |
 | **Workflow Automation** | [`WorkflowsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/WorkflowsView.tsx) | `data-table.tsx`, `switch.tsx`, `dialog.tsx`, `badge.tsx` | `notify.ts` | `/api/v1/workflows` | `workflows`, `workflow_runs`, `workflow_actions` |
@@ -301,6 +307,19 @@ npm run dev
 2. **Add to Palette**: Register the field with its icon and default properties in `PALETTE_CATEGORIES` in `ModuleBuilderView.tsx`.
 3. **Render Field in Designer**: Update `renderFieldItem()` and the corresponding preview card inside `ModuleBuilderView.tsx`.
 4. **Render in Dynamic Form**: Update `renderDynamicField()` in [`src/components/views/CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx).
+
+### Extending the Visual Document Studio & Dynamic Placeholder Engine
+1. **Registering New Draggable Components**:
+   - Add the component key and metadata to `SIDEBAR_COMPONENTS` in [`src/components/views/RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+   - Define the HTML snippet generated on drag/drop or click in `getSnippetForComponent(type)`.
+   - The drag-and-drop system uses HTML5 drag events with DOM bounding rectangle calculations on `paperRef.current` to render the blue insertion guide (`"⬇ Drop it here"`) and insert nodes without breaking caret history.
+2. **Adding Dynamic Merge Tokens**:
+   - Universal common modules (`company`, `signature`, `current_user`) are declared in `TOKEN_MODULES_BASE` in [`src/components/views/RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) and are automatically exposed across all template modules.
+   - Target module tokens are loaded via `GET /api/v1/templates/merge-fields/:module` and merged with custom module schema fields.
+   - When users type `#` inside the paper content editable area, the inline popover activates, displays the Module dropdown with quick-filter pills (`🏢 Company`, `✍️ Signature`, `👤 Users`, `📌 Current Module`), filters fields in real-time, and replaces `#` with `${module.field}` on selection.
+3. **Table & Image Customizations**:
+   - **Tables**: Selected tables expose an interactive toolbar for toggling `<thead>` headers, inserting/deleting rows/columns, and resizing cell widths.
+   - **Images**: Images support direct file upload, public URL with preview, 4-corner interactive resizing handles, and a two-stroke delete pattern (first backspace highlights image with bounding cursor, second backspace removes from DOM). Images can be dropped directly into table cells.
 
 ---
 

@@ -873,7 +873,9 @@ export function TemplateBuilderView({
                       </option>
                     ))}
                   </select>
-                  <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                  <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center">
+                    <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                  </div>
                 </div>
               )}
 
@@ -1154,11 +1156,11 @@ export function TemplateBuilderView({
           MODE 3: VISUAL CANVAS DESIGNER (Module Locked, Spacing Drastically Reduced)
       ========================================================================= */}
       {templateViewMode === 'designer' && (
-        <div className="flex-1 min-h-0 min-w-0 flex flex-col gap-2 overflow-hidden animate-in fade-in">
-          {/* Streamlined Compact Designer Top Bar: Single 44px Row */}
-          <div className="shrink-0 bg-card border border-border rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+        <div className="flex-1 min-h-0 min-w-0 flex flex-col gap-1 overflow-hidden animate-in fade-in">
+          {/* Streamlined Compact Designer Top Bar: Single Sleek 38px Row */}
+          <div className="shrink-0 bg-card border border-border rounded-lg px-2.5 py-1 flex items-center justify-between gap-2 shadow-2xs">
             {/* Left: Back Arrow (hidden when parent header has back bar), Inline Editable Name, and LOCKED Module Badge */}
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               {!shouldHideBack && (
                 <>
                   <button
@@ -1171,7 +1173,7 @@ export function TemplateBuilderView({
                     <span className="hidden sm:inline">Templates</span>
                   </button>
 
-                  <div className="h-4 w-[1px] bg-border mx-1" />
+                  <div className="h-4 w-[1px] bg-border mx-0.5" />
                 </>
               )}
 
@@ -1180,56 +1182,60 @@ export function TemplateBuilderView({
                 value={editorData.name}
                 onChange={(e) => setEditorData((prev) => ({ ...prev, name: e.target.value }))}
                 placeholder="Template Name"
-                className="h-8 px-2.5 rounded-lg border border-input bg-background font-bold text-xs text-foreground w-48 sm:w-64 focus:ring-1 focus:ring-primary focus:outline-none"
+                className="h-7.5 px-2.5 rounded-lg border border-input bg-background font-bold text-xs text-foreground w-44 sm:w-56 focus:ring-1 focus:ring-primary focus:outline-none"
               />
 
               {/* Locked Module Badge: Cannot be changed by user! */}
               <Badge
                 tone="outline"
-                className="gap-1.5 text-xs font-semibold bg-muted/60 text-foreground border-border/80 shrink-0"
+                className="gap-1 text-[11px] font-semibold bg-muted/60 text-foreground border-border/80 shrink-0 h-6"
                 title="Target module is locked to preserve template binding integrity"
               >
-                <Lock className="h-3 w-3 text-muted-foreground" />
+                <Lock className="h-2.5 w-2.5 text-muted-foreground" />
                 <span>Module: {getModuleLabel(editorData.module_api_name)}</span>
               </Badge>
             </div>
 
             {/* Right: Page Size, Orientation, Default Checkbox, Cancel, PDF Preview, Save */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <div className="relative inline-flex items-center">
                 <select
                   value={editorData.page_size}
                   onChange={(e) => setEditorData((prev) => ({ ...prev, page_size: e.target.value }))}
-                  className="h-8 pl-3 pr-8 appearance-none rounded-lg border border-input bg-background font-mono text-xs text-foreground cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary shadow-2xs"
+                  className="h-7.5 pl-2.5 pr-7 appearance-none rounded-lg border border-input bg-background font-mono text-xs text-foreground cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary shadow-2xs"
                 >
                   <option value="A4">A4 (210 x 297 mm)</option>
                   <option value="A5">A5 (148 x 210 mm)</option>
                   <option value="LETTER">Letter (8.5 x 11 in)</option>
                   <option value="THERMAL_80MM">Thermal 80mm</option>
                 </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center">
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                </div>
               </div>
 
               <div className="relative inline-flex items-center">
                 <select
                   value={editorData.orientation}
                   onChange={(e) => setEditorData((prev) => ({ ...prev, orientation: e.target.value }))}
-                  className="h-8 pl-3 pr-8 appearance-none rounded-lg border border-input bg-background text-xs font-medium text-foreground cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary shadow-2xs"
+                  className="h-7.5 pl-2.5 pr-7 appearance-none rounded-lg border border-input bg-background text-xs font-medium text-foreground cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary shadow-2xs"
                 >
                   <option value="PORTRAIT">Portrait</option>
                   <option value="LANDSCAPE">Landscape</option>
                 </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center">
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                </div>
               </div>
 
-              <label className="flex items-center gap-1.5 text-xs font-medium text-foreground cursor-pointer px-1">
+              <label className="flex items-center gap-1 text-xs font-medium text-foreground cursor-pointer px-1">
                 <input
                   type="checkbox"
                   checked={editorData.is_default}
                   onChange={(e) => setEditorData((prev) => ({ ...prev, is_default: e.target.checked }))}
-                  className="rounded text-primary cursor-pointer"
+                  className="rounded text-primary cursor-pointer h-3.5 w-3.5"
                 />
-                <span className="hidden md:inline">Default</span>
+                <span className="hidden md:inline text-xs">Default</span>
               </label>
 
               <Button
@@ -1237,7 +1243,7 @@ export function TemplateBuilderView({
                 variant="outline"
                 size="sm"
                 onClick={handleExitDesigner}
-                className="h-8 text-xs cursor-pointer"
+                className="h-7.5 px-2.5 text-xs cursor-pointer"
               >
                 Cancel
               </Button>
@@ -1247,7 +1253,7 @@ export function TemplateBuilderView({
                 variant="outline"
                 size="sm"
                 onClick={() => setPdfPreviewModalOpen(true)}
-                className="h-8 text-xs cursor-pointer"
+                className="h-7.5 px-2.5 text-xs cursor-pointer"
               >
                 <Eye className="h-3.5 w-3.5 mr-1" />
                 <span>Preview</span>
@@ -1258,17 +1264,17 @@ export function TemplateBuilderView({
                 size="sm"
                 onClick={() => handleSaveTemplate()}
                 disabled={!canSaveTemplate || savingTemplate}
-                className="btn-save h-8 text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-50"
+                className="btn-save h-7.5 px-3 text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-50"
               >
                 <span>{savingTemplate ? 'Saving...' : 'Save Template'}</span>
               </Button>
             </div>
           </div>
 
-          {/* Full WYSIWYG Visual Canvas Studio without Cramping Sidebar */}
+          {/* Full WYSIWYG Visual Canvas Studio with Components Sidebar & Canvas */}
           <RichDocumentEditor
             hideTopBar={true}
-            showAllComponentsSidebar={false}
+            showAllComponentsSidebar={true}
             templateName={editorData.name}
             currentModule={editorData.module_api_name || 'invoices'}
             onNameChange={(name) => setEditorData((prev) => ({ ...prev, name }))}
@@ -1371,7 +1377,9 @@ export function TemplateBuilderView({
                       </optgroup>
                     )}
                   </select>
-                  <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-muted-foreground" />
+                  <div className="pointer-events-none absolute inset-y-0 right-3 flex items-center">
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                  </div>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
                   Pre-designs matching this module will be presented in the next gallery step.
