@@ -402,6 +402,8 @@ npx tsc -b
 npm run build
 ```
 
+Bundle chunking is configured via `rollupOptions.output.manualChunks` in [vite.config.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/vite.config.ts) to separate heavy vendor libraries (`recharts`, `lucide-react`) and heavy domain views (`rich-document-editor`, `module-builder`, `settings-view`, `invoices-view`, `reports-view`) to keep all chunk sizes well below warning limits.
+
 ---
 
 ## 11. Image Placeholder & Upload System (RichDocumentEditor)

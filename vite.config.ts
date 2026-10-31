@@ -26,6 +26,39 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('recharts') || id.includes('d3-')) {
+              return 'vendor-charts';
+            }
+            if (id.includes('lucide-react')) {
+              return 'vendor-icons';
+            }
+            return 'vendor';
+          }
+          if (id.includes('src/components/views/RichDocumentEditor')) {
+            return 'rich-document-editor';
+          }
+          if (id.includes('src/components/views/ModuleBuilderView') || id.includes('src/components/views/LayoutCustomizationView')) {
+            return 'module-builder';
+          }
+          if (id.includes('src/components/views/SettingsView') || id.includes('src/components/views/CompanyLogoSettingsView') || id.includes('src/components/views/SalesPersonsSettingsView')) {
+            return 'settings-view';
+          }
+          if (id.includes('src/components/views/InvoicesView') || id.includes('src/components/views/CreateInvoiceView') || id.includes('src/components/views/InvoiceDetailView')) {
+            return 'invoices-view';
+          }
+          if (id.includes('src/components/views/ReportsView')) {
+            return 'reports-view';
+          }
+        },
+      },
+    },
+    chunkSizeWarningLimit: 600,
+  },
   preview: {
     port: 5174,
     strictPort: true,
