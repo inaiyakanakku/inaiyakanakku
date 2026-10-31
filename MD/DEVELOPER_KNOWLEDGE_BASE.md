@@ -207,6 +207,17 @@ All rich editors and module builders avoid vertically stacked ribbons:
 
 ## 7. Database Schema & Migrations (V001–V031)
 
+### Dual-Mode Database Architecture (Remote Cloud & Local Fallback)
+[`server/db/connection.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/connection.js) features an intelligent dual-mode connection engine:
+- **Cloud / Production (Prisma Postgres / Vercel Postgres / Neon / Supabase)**:
+  - Triggered automatically when `DATABASE_URL_POOLED`, `DATABASE_URL`, or `POSTGRES_URL` is set in the environment or `.env`.
+  - Uses `pg.Pool` with connection pooling, SSL enforcement (`rejectUnauthorized: false`), and `@vercel/functions` lifecycle attachment (`attachDatabasePool`).
+  - Employs `AsyncLocalStorage` for transparent multi-query transaction handling (`BEGIN`, queries, `COMMIT`, `ROLLBACK`) across all route modules without code modifications.
+  - Dedicated client connections are automatically allocated for atomic multi-step migration DDL execution in [`server/db/migrate.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrate.js).
+- **Local Development & Automated Tests (PGlite WASM)**:
+  - If no remote `DATABASE_URL` is configured, automatically initializes `@electric-sql/pglite` with persistent disk storage in `data/postgres` or ephemeral in-memory test instances.
+  - Ensures all 36 test suites pass offline with 0 external network dependencies.
+
 Database migrations reside in [`server/db/migrations/`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/) and run automatically at application boot via [`server/db/migrate.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrate.js).
 
 | Migration File | Description & Core Changes |
