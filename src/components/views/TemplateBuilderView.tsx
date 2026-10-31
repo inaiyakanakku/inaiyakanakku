@@ -1289,6 +1289,7 @@ export function TemplateBuilderView({
 
           {/* Full WYSIWYG Visual Canvas Studio with Components Sidebar & Canvas */}
           <RichDocumentEditor
+            key={selectedTemplate?.id || 'new-template'}
             hideTopBar={true}
             showAllComponentsSidebar={true}
             templateName={editorData.name}

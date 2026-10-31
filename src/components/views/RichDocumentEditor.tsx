@@ -1323,40 +1323,66 @@ export function RichDocumentEditor({
   const editableRef = useRef<HTMLDivElement>(null);
   const savedSelectionRef = useRef<Range | null>(null);
   const isInternalEditRef = useRef(false);
-  const lastLoadedHtmlRef = useRef<string>('');
+  const lastLoadedHtmlRef = useRef<string>(initialHtml || '');
+  const lastEmittedHtmlRef = useRef<string>(initialHtml || '');
+  const lastEmittedCssRef = useRef<string>(initialCss || '');
   const debounceTimerRef = useRef<any>(null);
   const isDeletingRef = useRef(false);
+
+  // Helper to reliably notify parent and track emitted state
+  const emitChange = useCallback((html: string, css: string) => {
+    lastEmittedHtmlRef.current = html;
+    lastEmittedCssRef.current = css;
+    onChange(html, css);
+  }, [onChange]);
 
   // Setup initial content safely without reset loop
   useEffect(() => {
     if (editableRef.current) {
       editableRef.current.innerHTML = initialHtml || '';
       lastLoadedHtmlRef.current = initialHtml || '';
+      lastEmittedHtmlRef.current = initialHtml || '';
       setHtmlContent(initialHtml || '');
     }
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (typingHistoryTimerRef.current) clearTimeout(typingHistoryTimerRef.current);
     };
   }, []);
 
-  // Synchronize incoming html ONLY on external changes (e.g. preset selection or template switch)
+  // Synchronize incoming html ONLY on genuine external changes (e.g. preset selection or template switch)
   useEffect(() => {
-    if (!isInternalEditRef.current && initialHtml !== lastLoadedHtmlRef.current) {
-      if (editableRef.current) {
-        editableRef.current.innerHTML = initialHtml || '';
-      }
-      lastLoadedHtmlRef.current = initialHtml || '';
-      setHtmlContent(initialHtml || '');
-      historyStackRef.current.reset({ html: initialHtml || '', css: initialCss || '' });
-      setCanUndo(false);
-      setCanRedo(false);
+    if (
+      initialHtml === lastEmittedHtmlRef.current &&
+      initialCss === lastEmittedCssRef.current
+    ) {
+      return;
     }
-    isInternalEditRef.current = false;
+
+    lastEmittedHtmlRef.current = initialHtml || '';
+    lastEmittedCssRef.current = initialCss || '';
+    lastLoadedHtmlRef.current = initialHtml || '';
+    setHtmlContent(initialHtml || '');
+    setCssContent(initialCss || '');
+    if (editableRef.current) {
+      editableRef.current.innerHTML = initialHtml || '';
+    }
+
+    if (historyStackRef.current.getCurrent()?.html === '' && !historyStackRef.current.canUndo()) {
+      historyStackRef.current.reset({ html: initialHtml || '', css: initialCss || '' });
+    } else {
+      const pushed = historyStackRef.current.push({ html: initialHtml || '', css: initialCss || '' });
+      if (pushed) {
+        setCanUndo(historyStackRef.current.canUndo());
+        setCanRedo(historyStackRef.current.canRedo());
+      }
+    }
   }, [initialHtml, initialCss]);
 
   useEffect(() => {
     if (initialCss !== cssContent) {
       setCssContent(initialCss);
+      lastEmittedCssRef.current = initialCss;
     }
   }, [initialCss]);
 
@@ -1399,8 +1425,19 @@ export function RichDocumentEditor({
   };
 
   const applyHistorySnapshot = (snapshot: HistorySnapshot) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (typingHistoryTimerRef.current) {
+      clearTimeout(typingHistoryTimerRef.current);
+      typingHistoryTimerRef.current = null;
+    }
+
     isInternalEditRef.current = true;
     lastLoadedHtmlRef.current = snapshot.html;
+    lastEmittedHtmlRef.current = snapshot.html;
+    lastEmittedCssRef.current = snapshot.css;
     setHtmlContent(snapshot.html);
     setCssContent(snapshot.css);
     if (editableRef.current) {
@@ -1413,32 +1450,45 @@ export function RichDocumentEditor({
     setActiveSpacerEl(null);
     setActiveBlockEl(null);
     setImageOverlayRect(null);
-    onChange(snapshot.html, snapshot.css);
+    emitChange(snapshot.html, snapshot.css);
   };
 
   const handleUndo = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     flushPendingTyping();
     const prevSnapshot = historyStackRef.current.undo();
     if (prevSnapshot) {
       applyHistorySnapshot(prevSnapshot);
       setCanUndo(historyStackRef.current.canUndo());
       setCanRedo(historyStackRef.current.canRedo());
+    } else {
+      setCanUndo(false);
     }
-  }, [cssContent]);
+  }, [emitChange]);
 
   const handleRedo = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     flushPendingTyping();
     const nextSnapshot = historyStackRef.current.redo();
     if (nextSnapshot) {
       applyHistorySnapshot(nextSnapshot);
       setCanUndo(historyStackRef.current.canUndo());
       setCanRedo(historyStackRef.current.canRedo());
+    } else {
+      setCanRedo(false);
     }
-  }, [cssContent]);
+  }, [emitChange]);
 
   // Global keyboard listener for Undo (Ctrl+Z / Cmd+Z) and Redo (Ctrl+Y / Cmd+Shift+Z)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (viewMode !== 'visual') return;
       const target = e.target as HTMLElement | null;
       if (
@@ -1646,7 +1696,7 @@ export function RichDocumentEditor({
       lastLoadedHtmlRef.current = updated;
       setHtmlContent(updated);
       saveSelection();
-      onChange(updated, cssContent);
+      emitChange(updated, cssContent);
       if (!skipHistory) {
         pushHistory(updated, cssContent);
       }
@@ -1660,7 +1710,7 @@ export function RichDocumentEditor({
         const latest = getCleanHtml(editableRef.current);
         setHtmlContent(latest);
         lastLoadedHtmlRef.current = latest;
-        onChange(latest, cssContent);
+        emitChange(latest, cssContent);
         pushHistory(latest, cssContent);
       }
       setViewMode('code');
@@ -1669,6 +1719,7 @@ export function RichDocumentEditor({
       if (editableRef.current) {
         editableRef.current.innerHTML = htmlContent;
         lastLoadedHtmlRef.current = htmlContent;
+        emitChange(htmlContent, cssContent);
         pushHistory(htmlContent, cssContent);
       }
       setViewMode('visual');
@@ -2320,6 +2371,7 @@ export function RichDocumentEditor({
 
   // Helper to execute document commands safely without losing caret
   const execCmd = (cmd: string, val: string | undefined = undefined) => {
+    flushPendingTyping();
     restoreSelection();
     document.execCommand(cmd, false, val);
     if (editableRef.current) {
@@ -2328,13 +2380,14 @@ export function RichDocumentEditor({
       lastLoadedHtmlRef.current = updated;
       setHtmlContent(updated);
       saveSelection();
-      onChange(updated, cssContent);
+      emitChange(updated, cssContent);
       pushHistory(updated, cssContent);
     }
   };
 
   // Insert arbitrary HTML fragment at cursor position
   const insertHtmlAtCursor = (htmlSnippet: string) => {
+    flushPendingTyping();
     restoreSelection();
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0) {
@@ -2365,7 +2418,7 @@ export function RichDocumentEditor({
       lastLoadedHtmlRef.current = updated;
       setHtmlContent(updated);
       saveSelection();
-      onChange(updated, cssContent);
+      emitChange(updated, cssContent);
       pushHistory(updated, cssContent);
     }
   };
@@ -2374,7 +2427,7 @@ export function RichDocumentEditor({
   const debouncedOnChange = (html: string, css: string) => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     debounceTimerRef.current = setTimeout(() => {
-      onChange(html, css);
+      emitChange(html, css);
     }, 250);
   };
 
@@ -2480,13 +2533,15 @@ export function RichDocumentEditor({
       checkInlineHashMention();
     }
 
-    debouncedOnChange(currentHtml, cssContent);
+    const clean = getCleanHtml(editableRef.current);
+    debouncedOnChange(clean, cssContent);
+    setCanUndo(true);
 
     if (typingHistoryTimerRef.current) clearTimeout(typingHistoryTimerRef.current);
     typingHistoryTimerRef.current = setTimeout(() => {
       if (editableRef.current) {
-        const clean = getCleanHtml(editableRef.current);
-        pushHistory(clean, cssContent);
+        const cleanUpdated = getCleanHtml(editableRef.current);
+        pushHistory(cleanUpdated, cssContent);
       }
     }, 400);
   };
@@ -2579,11 +2634,13 @@ export function RichDocumentEditor({
 
     if (isUndo) {
       e.preventDefault();
+      e.stopPropagation();
       handleUndo();
       return;
     }
     if (isRedo) {
       e.preventDefault();
+      e.stopPropagation();
       handleRedo();
       return;
     }
@@ -3654,6 +3711,7 @@ export function RichDocumentEditor({
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleUndo}
             disabled={!canUndo}
             className={`w-7.5 h-7.5 rounded flex items-center justify-center transition-colors ${
@@ -3667,6 +3725,7 @@ export function RichDocumentEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleRedo}
             disabled={!canRedo}
             className={`w-7.5 h-7.5 rounded flex items-center justify-center transition-colors ${

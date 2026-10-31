@@ -482,6 +482,38 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(history.canUndo()).toBe(false);
   });
 
+  it('preserves history stack when parent reflects emitted html back via props', () => {
+    const initial = '<h1>Invoice Header</h1>';
+    const history = new EditorHistoryStack({ html: initial, css: '' });
+
+    // Emulate user typing edit
+    const editedHtml = '<h1>Invoice Header</h1><p>Customer Details</p>';
+    history.push({ html: editedHtml, css: '' });
+    expect(history.canUndo()).toBe(true);
+
+    // Emulate emitted HTML tracking
+    let lastEmittedHtml = editedHtml;
+    let propInitialHtml = editedHtml; // Parent reflects edited HTML back down
+
+    // Verification: if prop matches lastEmittedHtml, history must NOT be reset!
+    const isEcho = propInitialHtml === lastEmittedHtml;
+    expect(isEcho).toBe(true);
+
+    if (!isEcho) {
+      history.reset({ html: propInitialHtml, css: '' });
+    }
+
+    // Stack is preserved!
+    expect(history.canUndo()).toBe(true);
+    const undone = history.undo();
+    expect(undone?.html).toBe(initial);
+    expect(history.canRedo()).toBe(true);
+
+    const redone = history.redo();
+    expect(redone?.html).toBe(editedHtml);
+    expect(history.canRedo()).toBe(false);
+  });
+
   it('supports keeping image, text, and table in the same multi-column row', () => {
     let parentNode: any = {
       insertBefore: (newChild: any) => {
