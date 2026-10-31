@@ -69,6 +69,9 @@ import {
   ArrowUp,
   ArrowDown,
   Ban,
+  GripVertical,
+  ArrowLeft,
+  Split,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -698,6 +701,118 @@ export function getImagePlaceholderSnippet(): string {
   return '<div data-block="image-placeholder" contenteditable="false" style="margin: 18px 0; text-align: center; user-select: none;"><div data-image-uploader="true" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 320px; height: 160px; border: 2px dashed #94a3b8; border-radius: 12px; background-color: #f8fafc; cursor: pointer; padding: 20px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 44px; height: 44px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; color: #2563eb; font-size: 26px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease;">+</div><div style="font-size: 13px; font-weight: 600; color: #1e293b; margin-bottom: 2px;">Upload Image</div><div style="font-size: 11px; color: #64748b;">Click or drag image here</div></div></div>';
 }
 
+export interface HistorySnapshot {
+  html: string;
+  css: string;
+}
+
+export class EditorHistoryStack {
+  private stack: HistorySnapshot[] = [];
+  private currentIndex: number = 0;
+  private maxDepth: number = 50;
+
+  constructor(initialSnapshot: HistorySnapshot, maxDepth: number = 50) {
+    this.stack = [initialSnapshot];
+    this.currentIndex = 0;
+    this.maxDepth = maxDepth;
+  }
+
+  public push(snapshot: HistorySnapshot): boolean {
+    const current = this.stack[this.currentIndex];
+    if (current && current.html === snapshot.html && current.css === snapshot.css) {
+      return false;
+    }
+    this.stack = this.stack.slice(0, this.currentIndex + 1);
+    this.stack.push(snapshot);
+    if (this.stack.length > this.maxDepth) {
+      this.stack.shift();
+    }
+    this.currentIndex = this.stack.length - 1;
+    return true;
+  }
+
+  public undo(): HistorySnapshot | null {
+    if (this.currentIndex > 0) {
+      this.currentIndex -= 1;
+      return this.stack[this.currentIndex];
+    }
+    return null;
+  }
+
+  public redo(): HistorySnapshot | null {
+    if (this.currentIndex < this.stack.length - 1) {
+      this.currentIndex += 1;
+      return this.stack[this.currentIndex];
+    }
+    return null;
+  }
+
+  public canUndo(): boolean {
+    return this.currentIndex > 0;
+  }
+
+  public canRedo(): boolean {
+    return this.currentIndex < this.stack.length - 1;
+  }
+
+  public getCurrent(): HistorySnapshot {
+    return this.stack[this.currentIndex];
+  }
+
+  public reset(snapshot: HistorySnapshot) {
+    this.stack = [snapshot];
+    this.currentIndex = 0;
+  }
+}
+
+/**
+ * Strips temporary selection outlines and editing attributes from cloned DOM tree
+ * so that clean, pristine HTML is saved to history and output.
+ */
+export function getCleanHtml(el: HTMLElement): string {
+  const clone = el.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('[data-selected-button]').forEach((e) => e.removeAttribute('data-selected-button'));
+  clone.querySelectorAll('[data-selected-spacer]').forEach((e) => e.removeAttribute('data-selected-spacer'));
+  clone.querySelectorAll('[data-selected-block]').forEach((e) => e.removeAttribute('data-selected-block'));
+  return clone.innerHTML;
+}
+
+/**
+ * Combines two blocks side-by-side into a single multi-column flex row container.
+ * Supports keeping any combination of image, text, and table in the same row.
+ */
+export function combineBlocksIntoRow(blockA: HTMLElement, blockB: HTMLElement): HTMLElement {
+  const row = document.createElement('div');
+  row.setAttribute('data-block', 'columns');
+  row.setAttribute('data-layout', 'row');
+  row.style.display = 'flex';
+  row.style.gap = '20px';
+  row.style.alignItems = 'flex-start';
+  row.style.margin = '16px 0';
+  row.style.width = '100%';
+  row.style.cssText = 'display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%;';
+
+  const colA = document.createElement('div');
+  colA.style.flex = '1';
+  colA.style.minWidth = '0';
+  colA.style.padding = '4px';
+  colA.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+
+  const colB = document.createElement('div');
+  colB.style.flex = '1';
+  colB.style.minWidth = '0';
+  colB.style.padding = '4px';
+  colB.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+
+  blockA.parentNode?.insertBefore(row, blockA);
+  colA.appendChild(blockA);
+  colB.appendChild(blockB);
+  row.appendChild(colA);
+  row.appendChild(colB);
+
+  return row;
+}
+
 /**
  * Safely scopes template CSS so that rules only apply inside the visual canvas
  * and never contaminate the application's root document.body, header, or sidebars.
@@ -826,6 +941,23 @@ export function extractDropCandidateBlocks(root: HTMLElement): HTMLElement[] {
         for (const sub of subChildren) {
           if (isCandidate(sub)) {
             blocks.push(sub);
+          }
+        }
+      }
+    }
+
+    // If child is a columns row container, also expose its columns and inner elements
+    // so users can drop precisely beside or inside existing multi-element rows
+    if ((typeof child.getAttribute === 'function' && child.getAttribute('data-block') === 'columns') || (child.style && child.style.display === 'flex')) {
+      const cols = Array.from(child.children) as HTMLElement[];
+      for (const col of cols) {
+        if (isCandidate(col)) {
+          blocks.push(col);
+          const colItems = Array.from(col.children) as HTMLElement[];
+          for (const item of colItems) {
+            if (isCandidate(item)) {
+              blocks.push(item);
+            }
           }
         }
       }
@@ -992,11 +1124,22 @@ export function RichDocumentEditor({
   // Left Sidebar Component Drawer & Drag-and-Drop States
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [draggedComponent, setDraggedComponent] = useState<string | null>(null);
+  const draggedCanvasBlockRef = useRef<HTMLElement | null>(null);
+  const [rowAddDropdownOpen, setRowAddDropdownOpen] = useState(false);
   const [dropTargetInfo, setDropTargetInfo] = useState<{
     targetEl: HTMLElement | null;
-    position: 'before' | 'after' | 'append';
+    position: 'before' | 'after' | 'left' | 'right' | 'append';
     yOffset: number;
+    rect?: { top: number; left: number; width: number; height: number };
   } | null>(null);
+
+  // Undo & Redo History Management
+  const historyStackRef = useRef<EditorHistoryStack>(
+    new EditorHistoryStack({ html: initialHtml || '', css: initialCss || '' })
+  );
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const typingHistoryTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Image Source Mode & Live Preview
   const [imageSourceMode, setImageSourceMode] = useState<'upload' | 'url'>('upload');
@@ -1204,9 +1347,12 @@ export function RichDocumentEditor({
       }
       lastLoadedHtmlRef.current = initialHtml || '';
       setHtmlContent(initialHtml || '');
+      historyStackRef.current.reset({ html: initialHtml || '', css: initialCss || '' });
+      setCanUndo(false);
+      setCanRedo(false);
     }
     isInternalEditRef.current = false;
-  }, [initialHtml]);
+  }, [initialHtml, initialCss]);
 
   useEffect(() => {
     if (initialCss !== cssContent) {
@@ -1224,6 +1370,219 @@ export function RichDocumentEditor({
     }
   }, [viewMode, htmlContent]);
 
+  // Push snapshot to Undo/Redo history stack
+  const pushHistory = (newHtml: string, newCss: string = cssContent) => {
+    if (typingHistoryTimerRef.current) {
+      clearTimeout(typingHistoryTimerRef.current);
+      typingHistoryTimerRef.current = null;
+    }
+    const pushed = historyStackRef.current.push({ html: newHtml, css: newCss });
+    if (pushed) {
+      setCanUndo(historyStackRef.current.canUndo());
+      setCanRedo(historyStackRef.current.canRedo());
+    }
+  };
+
+  const flushPendingTyping = () => {
+    if (typingHistoryTimerRef.current) {
+      clearTimeout(typingHistoryTimerRef.current);
+      typingHistoryTimerRef.current = null;
+      if (editableRef.current) {
+        const clean = getCleanHtml(editableRef.current);
+        const pushed = historyStackRef.current.push({ html: clean, css: cssContent });
+        if (pushed) {
+          setCanUndo(historyStackRef.current.canUndo());
+          setCanRedo(historyStackRef.current.canRedo());
+        }
+      }
+    }
+  };
+
+  const applyHistorySnapshot = (snapshot: HistorySnapshot) => {
+    isInternalEditRef.current = true;
+    lastLoadedHtmlRef.current = snapshot.html;
+    setHtmlContent(snapshot.html);
+    setCssContent(snapshot.css);
+    if (editableRef.current) {
+      editableRef.current.innerHTML = snapshot.html;
+    }
+    setSelectedImageEl(null);
+    setActiveTableEl(null);
+    setActiveTableCellEl(null);
+    setActiveButtonEl(null);
+    setActiveSpacerEl(null);
+    setActiveBlockEl(null);
+    setImageOverlayRect(null);
+    onChange(snapshot.html, snapshot.css);
+  };
+
+  const handleUndo = useCallback(() => {
+    flushPendingTyping();
+    const prevSnapshot = historyStackRef.current.undo();
+    if (prevSnapshot) {
+      applyHistorySnapshot(prevSnapshot);
+      setCanUndo(historyStackRef.current.canUndo());
+      setCanRedo(historyStackRef.current.canRedo());
+    }
+  }, [cssContent]);
+
+  const handleRedo = useCallback(() => {
+    flushPendingTyping();
+    const nextSnapshot = historyStackRef.current.redo();
+    if (nextSnapshot) {
+      applyHistorySnapshot(nextSnapshot);
+      setCanUndo(historyStackRef.current.canUndo());
+      setCanRedo(historyStackRef.current.canRedo());
+    }
+  }, [cssContent]);
+
+  // Global keyboard listener for Undo (Ctrl+Z / Cmd+Z) and Redo (Ctrl+Y / Cmd+Shift+Z)
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (viewMode !== 'visual') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') &&
+        !editableRef.current?.contains(target)
+      ) {
+        return;
+      }
+
+      const isUndo = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey;
+      const isRedo =
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && e.shiftKey) ||
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y');
+
+      if (isUndo) {
+        e.preventDefault();
+        handleUndo();
+      } else if (isRedo) {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [viewMode, handleUndo, handleRedo]);
+
+  // Helper to check if an element is inside a columns row
+  const isInFlexRow = (el: HTMLElement | null): boolean => {
+    if (!el) return false;
+    const row = el.closest('[data-block="columns"]');
+    return !!row;
+  };
+
+  // Helper to insert an element side-by-side with target element in a flex row
+  const insertSideBySide = (targetEl: HTMLElement, newEl: HTMLElement, side: 'left' | 'right') => {
+    const rowContainer = targetEl.closest('[data-block="columns"]') as HTMLElement | null;
+    const directCol = targetEl.parentElement;
+
+    if (rowContainer && directCol && directCol.parentElement === rowContainer) {
+      // Already inside a row container -> add a new column to this row
+      const newCol = document.createElement('div');
+      newCol.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+      newCol.appendChild(newEl);
+      if (side === 'left') {
+        directCol.before(newCol);
+      } else {
+        directCol.after(newCol);
+      }
+    } else {
+      // Create a new 2-column flex row
+      const row = document.createElement('div');
+      row.setAttribute('data-block', 'columns');
+      row.setAttribute('data-layout', 'row');
+      row.style.cssText = 'display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%;';
+
+      const colTarget = document.createElement('div');
+      colTarget.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+
+      const colNew = document.createElement('div');
+      colNew.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+
+      targetEl.parentNode?.insertBefore(row, targetEl);
+
+      if (side === 'left') {
+        colNew.appendChild(newEl);
+        colTarget.appendChild(targetEl);
+        row.appendChild(colNew);
+        row.appendChild(colTarget);
+      } else {
+        colTarget.appendChild(targetEl);
+        colNew.appendChild(newEl);
+        row.appendChild(colTarget);
+        row.appendChild(colNew);
+      }
+    }
+  };
+
+  // Combine active block with next or previous sibling into a same-row container
+  const handleCombineWithSibling = (direction: 'next' | 'prev') => {
+    if (!activeBlockEl || !activeBlockEl.parentNode) return;
+    const sibling = (direction === 'next'
+      ? activeBlockEl.nextElementSibling
+      : activeBlockEl.previousElementSibling) as HTMLElement | null;
+    if (!sibling) return;
+
+    if (direction === 'next') {
+      combineBlocksIntoRow(activeBlockEl, sibling);
+    } else {
+      combineBlocksIntoRow(sibling, activeBlockEl);
+    }
+    syncDomContent();
+  };
+
+  // Add an element (Text, Image, Table) beside the active block in the same row
+  const handleAddBeside = (type: 'TEXT' | 'IMAGE' | 'TABLE') => {
+    if (!activeBlockEl || !activeBlockEl.parentNode) return;
+    const snippet = getSnippetForComponent(type);
+    if (!snippet) return;
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML = snippet.trim();
+    const newEl = (wrapper.firstElementChild as HTMLElement) || wrapper;
+    insertSideBySide(activeBlockEl, newEl, 'right');
+    syncDomContent();
+  };
+
+  // Move column left or right inside a flex row
+  const handleMoveColumn = (direction: 'left' | 'right') => {
+    if (!activeBlockEl) return;
+    const col = activeBlockEl.closest('[data-block="columns"] > div') as HTMLElement | null;
+    if (!col) return;
+    if (direction === 'left' && col.previousElementSibling) {
+      col.previousElementSibling.before(col);
+      syncDomContent();
+    } else if (direction === 'right' && col.nextElementSibling) {
+      col.nextElementSibling.after(col);
+      syncDomContent();
+    }
+  };
+
+  // Break row back into vertical stacked blocks
+  const handleBreakRow = () => {
+    if (!activeBlockEl) return;
+    const row = activeBlockEl.closest('[data-block="columns"]') as HTMLElement | null;
+    if (!row || !row.parentNode) return;
+
+    const cols = Array.from(row.children) as HTMLElement[];
+    const items: HTMLElement[] = [];
+    for (const col of cols) {
+      const children = Array.from(col.children) as HTMLElement[];
+      for (const child of children) {
+        items.push(child);
+      }
+    }
+
+    for (const item of items) {
+      row.parentNode.insertBefore(item, row);
+    }
+    row.remove();
+    setActiveBlockEl(null);
+    syncDomContent();
+  };
+
   // Auto-close popovers on outside click
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -1235,6 +1594,7 @@ export function RichDocumentEditor({
         setHighlightPickerOpen(false);
         setBlockDropdownOpen(false);
         setAlignDropdownOpen(false);
+        setRowAddDropdownOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
@@ -1279,19 +1639,17 @@ export function RichDocumentEditor({
   };
 
   // Synchronize internal DOM HTML directly to state and parent onChange
-  const syncDomContent = () => {
+  const syncDomContent = (skipHistory = false) => {
     if (editableRef.current) {
       isInternalEditRef.current = true;
-      const clone = editableRef.current.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll('[data-selected-button]').forEach((el) => el.removeAttribute('data-selected-button'));
-      clone.querySelectorAll('[data-selected-spacer]').forEach((el) => el.removeAttribute('data-selected-spacer'));
-      clone.querySelectorAll('[data-selected-block]').forEach((el) => el.removeAttribute('data-selected-block'));
-
-      const updated = clone.innerHTML;
+      const updated = getCleanHtml(editableRef.current);
       lastLoadedHtmlRef.current = updated;
       setHtmlContent(updated);
       saveSelection();
       onChange(updated, cssContent);
+      if (!skipHistory) {
+        pushHistory(updated, cssContent);
+      }
     }
   };
 
@@ -1299,14 +1657,11 @@ export function RichDocumentEditor({
     if (viewMode === 'visual') {
       // Switching from visual to code: read latest HTML directly from DOM
       if (editableRef.current) {
-        const clone = editableRef.current.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll('[data-selected-button]').forEach((el) => el.removeAttribute('data-selected-button'));
-        clone.querySelectorAll('[data-selected-spacer]').forEach((el) => el.removeAttribute('data-selected-spacer'));
-        clone.querySelectorAll('[data-selected-block]').forEach((el) => el.removeAttribute('data-selected-block'));
-        const latest = clone.innerHTML;
+        const latest = getCleanHtml(editableRef.current);
         setHtmlContent(latest);
         lastLoadedHtmlRef.current = latest;
         onChange(latest, cssContent);
+        pushHistory(latest, cssContent);
       }
       setViewMode('code');
     } else {
@@ -1314,6 +1669,7 @@ export function RichDocumentEditor({
       if (editableRef.current) {
         editableRef.current.innerHTML = htmlContent;
         lastLoadedHtmlRef.current = htmlContent;
+        pushHistory(htmlContent, cssContent);
       }
       setViewMode('visual');
     }
@@ -1968,11 +2324,12 @@ export function RichDocumentEditor({
     document.execCommand(cmd, false, val);
     if (editableRef.current) {
       isInternalEditRef.current = true;
-      const updated = editableRef.current.innerHTML;
+      const updated = getCleanHtml(editableRef.current);
       lastLoadedHtmlRef.current = updated;
       setHtmlContent(updated);
       saveSelection();
       onChange(updated, cssContent);
+      pushHistory(updated, cssContent);
     }
   };
 
@@ -2004,11 +2361,12 @@ export function RichDocumentEditor({
     }
     if (editableRef.current) {
       isInternalEditRef.current = true;
-      const updated = editableRef.current.innerHTML;
+      const updated = getCleanHtml(editableRef.current);
       lastLoadedHtmlRef.current = updated;
       setHtmlContent(updated);
       saveSelection();
       onChange(updated, cssContent);
+      pushHistory(updated, cssContent);
     }
   };
 
@@ -2123,6 +2481,14 @@ export function RichDocumentEditor({
     }
 
     debouncedOnChange(currentHtml, cssContent);
+
+    if (typingHistoryTimerRef.current) clearTimeout(typingHistoryTimerRef.current);
+    typingHistoryTimerRef.current = setTimeout(() => {
+      if (editableRef.current) {
+        const clean = getCleanHtml(editableRef.current);
+        pushHistory(clean, cssContent);
+      }
+    }, 400);
   };
 
   // Replace '#' query with selected merge token and keep cursor in-place
@@ -2205,6 +2571,23 @@ export function RichDocumentEditor({
 
   // Keyboard navigation inside inline mention, shortcuts, and image backspace deletion
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Undo / Redo keyboard shortcuts
+    const isUndo = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey;
+    const isRedo =
+      ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && e.shiftKey) ||
+      ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y');
+
+    if (isUndo) {
+      e.preventDefault();
+      handleUndo();
+      return;
+    }
+    if (isRedo) {
+      e.preventDefault();
+      handleRedo();
+      return;
+    }
+
     // When deleting with Backspace or Delete, immediately flag deletion and dismiss mention popup
     if (e.key === 'Backspace' || e.key === 'Delete') {
       isDeletingRef.current = true;
@@ -2590,8 +2973,6 @@ export function RichDocumentEditor({
   const handleOutdent = () => execCmd('outdent');
   const handleIndent = () => execCmd('indent');
   const handleClearFormat = () => execCmd('removeFormat');
-  const handleUndo = () => execCmd('undo');
-  const handleRedo = () => execCmd('redo');
 
   const handleTransformCase = (type: 'upper' | 'lower' | 'capitalize') => {
     const sel = window.getSelection();
@@ -2769,16 +3150,36 @@ export function RichDocumentEditor({
 
     if (targetBlock) {
       const rect = targetBlock.getBoundingClientRect();
-      const midY = rect.top + rect.height / 2;
-      isBefore = mouseY < midY;
+      const relX = mouseX - rect.left;
+      const relY = mouseY - rect.top;
+      const width = rect.width;
+      const height = rect.height;
 
-      // Calculate y position relative to the paper container
-      const yPos = isBefore ? rect.top - paperBounds.top : rect.bottom - paperBounds.top;
+      // Determine drop zone:
+      // If cursor is in the left 28% of the block -> place to the left (same row)
+      // If cursor is in the right 28% of the block -> place to the right (same row)
+      // Otherwise: vertical before (top 50%) or after (bottom 50%)
+      let pos: 'before' | 'after' | 'left' | 'right';
+      if (relX < width * 0.28 && width > 100) {
+        pos = 'left';
+      } else if (relX > width * 0.72 && width > 100) {
+        pos = 'right';
+      } else {
+        pos = relY < height * 0.5 ? 'before' : 'after';
+      }
+
+      const yPos = pos === 'before' ? rect.top - paperBounds.top : rect.bottom - paperBounds.top;
 
       setDropTargetInfo({
         targetEl: targetBlock,
-        position: isBefore ? 'before' : 'after',
+        position: pos,
         yOffset: Math.max(12, Math.min(paperBounds.height - 12, yPos)),
+        rect: {
+          top: rect.top - paperBounds.top,
+          left: rect.left - paperBounds.left,
+          width: rect.width,
+          height: rect.height,
+        },
       });
     }
   };
@@ -2791,6 +3192,33 @@ export function RichDocumentEditor({
 
   const handleCanvasDrop = (e: React.DragEvent) => {
     e.preventDefault();
+
+    // 1. Handle rearranging existing blocks on canvas
+    const droppedCanvasEl = draggedCanvasBlockRef.current;
+    if (droppedCanvasEl) {
+      if (
+        dropTargetInfo &&
+        dropTargetInfo.targetEl &&
+        dropTargetInfo.targetEl.parentNode &&
+        dropTargetInfo.targetEl !== droppedCanvasEl &&
+        !droppedCanvasEl.contains(dropTargetInfo.targetEl)
+      ) {
+        const target = dropTargetInfo.targetEl;
+        if (dropTargetInfo.position === 'before') {
+          target.before(droppedCanvasEl);
+        } else if (dropTargetInfo.position === 'after') {
+          target.after(droppedCanvasEl);
+        } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
+          insertSideBySide(target, droppedCanvasEl, dropTargetInfo.position);
+        }
+        syncDomContent();
+      }
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      draggedCanvasBlockRef.current = null;
+      return;
+    }
+
     const compType = e.dataTransfer.getData('text/plain') || draggedComponent;
     if (!compType) {
       if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
@@ -2831,10 +3259,13 @@ export function RichDocumentEditor({
                 uploader.parentNode.replaceChild(img, uploader);
               }
             } else if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
+              const targetEl = dropTargetInfo.targetEl;
               if (dropTargetInfo.position === 'before') {
-                dropTargetInfo.targetEl.before(imgBlock);
-              } else {
-                dropTargetInfo.targetEl.after(imgBlock);
+                targetEl.before(imgBlock);
+              } else if (dropTargetInfo.position === 'after') {
+                targetEl.after(imgBlock);
+              } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
+                insertSideBySide(targetEl, imgBlock, dropTargetInfo.position);
               }
             } else if (editableRef.current) {
               editableRef.current.appendChild(imgBlock);
@@ -2876,10 +3307,13 @@ export function RichDocumentEditor({
     const newElement = (wrapper.firstElementChild as HTMLElement) || wrapper;
 
     if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
+      const target = dropTargetInfo.targetEl;
       if (dropTargetInfo.position === 'before') {
-        dropTargetInfo.targetEl.before(newElement);
-      } else {
-        dropTargetInfo.targetEl.after(newElement);
+        target.before(newElement);
+      } else if (dropTargetInfo.position === 'after') {
+        target.after(newElement);
+      } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
+        insertSideBySide(target, newElement, dropTargetInfo.position);
       }
     } else if (editableRef.current) {
       // Find effective container
@@ -3221,16 +3655,26 @@ export function RichDocumentEditor({
           <button
             type="button"
             onClick={handleUndo}
-            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
-            title="Undo (Ctrl+Z)"
+            disabled={!canUndo}
+            className={`w-7.5 h-7.5 rounded flex items-center justify-center transition-colors ${
+              canUndo
+                ? 'hover:bg-muted text-foreground cursor-pointer'
+                : 'opacity-35 cursor-not-allowed text-muted-foreground'
+            }`}
+            title="Undo (Ctrl+Z / Cmd+Z)"
           >
             <Undo className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={handleRedo}
-            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
-            title="Redo (Ctrl+Y)"
+            disabled={!canRedo}
+            className={`w-7.5 h-7.5 rounded flex items-center justify-center transition-colors ${
+              canRedo
+                ? 'hover:bg-muted text-foreground cursor-pointer'
+                : 'opacity-35 cursor-not-allowed text-muted-foreground'
+            }`}
+            title="Redo (Ctrl+Y / Cmd+Shift+Z)"
           >
             <Redo className="h-3.5 w-3.5" />
           </button>
@@ -5017,6 +5461,136 @@ export function RichDocumentEditor({
 
                 <div className="h-4 w-px bg-border" />
 
+                {/* Drag Handle to Move or Place Next To */}
+                <div
+                  draggable={true}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('text/plain', 'canvas-block');
+                    e.dataTransfer.effectAllowed = 'move';
+                    draggedCanvasBlockRef.current = activeBlockEl;
+                    setDraggedComponent('CANVAS_BLOCK');
+                  }}
+                  onDragEnd={() => {
+                    draggedCanvasBlockRef.current = null;
+                    setDraggedComponent(null);
+                    setDropTargetInfo(null);
+                  }}
+                  className="h-7 px-2 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1.5 cursor-grab active:cursor-grabbing select-none"
+                  title="Drag this handle to rearrange or place next to any element"
+                >
+                  <GripVertical className="h-3.5 w-3.5 text-primary" />
+                  <span>Drag to Move</span>
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
+                {/* Side-by-Side / Same Row Layout Controls */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleCombineWithSibling('next')}
+                    disabled={!activeBlockEl?.nextElementSibling}
+                    className={`h-7 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                      activeBlockEl?.nextElementSibling
+                        ? 'border-blue-500/50 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800 cursor-pointer shadow-xs'
+                        : 'border-border bg-muted/30 text-muted-foreground opacity-50 cursor-not-allowed'
+                    }`}
+                    title="Place this block and the next block side-by-side in the same row"
+                  >
+                    <Columns className="h-3.5 w-3.5" />
+                    <span>Same Row</span>
+                  </button>
+
+                  {/* Quick Add Beside in same row */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setRowAddDropdownOpen((prev) => !prev)}
+                      className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
+                      title="Add text, table, or image beside this element in the same row"
+                    >
+                      <Plus className="h-3.5 w-3.5 text-primary" />
+                      <span>Add Beside</span>
+                      <ChevronDown className="h-3 w-3 opacity-60" />
+                    </button>
+                    {rowAddDropdownOpen && (
+                      <div
+                        className="absolute top-8 left-0 z-50 w-44 bg-popover border border-border rounded-xl shadow-xl p-1.5 flex flex-col gap-1 text-xs select-none"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleAddBeside('TEXT');
+                            setRowAddDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted flex items-center gap-2 cursor-pointer"
+                        >
+                          <Type className="h-3.5 w-3.5 text-blue-600" />
+                          <span>+ Text Beside</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleAddBeside('IMAGE');
+                            setRowAddDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted flex items-center gap-2 cursor-pointer"
+                        >
+                          <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>+ Image Beside</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleAddBeside('TABLE');
+                            setRowAddDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted flex items-center gap-2 cursor-pointer"
+                        >
+                          <Table className="h-3.5 w-3.5 text-indigo-600" />
+                          <span>+ Table Beside</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* If already in a multi-column row: Move Left / Move Right / Stack */}
+                  {isInFlexRow(activeBlockEl) && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveColumn('left')}
+                        className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
+                        title="Move column to the left"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        <span>Move Left</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveColumn('right')}
+                        className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
+                        title="Move column to the right"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" />
+                        <span>Move Right</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBreakRow()}
+                        className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-amber-600 text-xs font-medium flex items-center gap-1 cursor-pointer"
+                        title="Break row back into stacked vertical blocks"
+                      >
+                        <Split className="h-3.5 w-3.5" />
+                        <span>Stack</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
                 {/* Reorder: Move Up / Down */}
                 <div className="flex items-center gap-1">
                   <button
@@ -5127,8 +5701,27 @@ export function RichDocumentEditor({
                   lineHeight: 1.5,
                 }}
               >
-                {/* Slim Visual Drag Drop Indicator Line ("Drop it here" zero-height guideline with zero vertical overlap) */}
-                {dropTargetInfo && (
+                {/* Slim Visual Drag Drop Indicator Line (Supports vertical before/after and horizontal left/right side-by-side) */}
+                {dropTargetInfo && (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') && dropTargetInfo.rect ? (
+                  <div
+                    className="absolute z-40 pointer-events-none flex flex-col items-center justify-center transition-all duration-100 ease-out"
+                    style={{
+                      top: `${dropTargetInfo.rect.top}px`,
+                      left: `${dropTargetInfo.position === 'left' ? dropTargetInfo.rect.left : dropTargetInfo.rect.left + dropTargetInfo.rect.width}px`,
+                      height: `${dropTargetInfo.rect.height}px`,
+                      transform: 'translateX(-50%)',
+                      width: '0px',
+                    }}
+                  >
+                    <div className="h-full relative flex flex-col items-center justify-center w-0">
+                      <div className="flex-1 w-0.5 bg-blue-500 dark:bg-blue-400 shadow-xs" />
+                      <div className="relative px-3 py-1 rounded-full bg-blue-600 text-white text-[11px] font-bold shadow-md flex items-center gap-1.5 border-2 border-white dark:border-slate-900 select-none my-1 shrink-0 animate-in fade-in zoom-in-95 duration-100 whitespace-nowrap">
+                        <span>{dropTargetInfo.position === 'left' ? '⬅ Place Next To' : 'Place Next To ➡'}</span>
+                      </div>
+                      <div className="flex-1 w-0.5 bg-blue-500 dark:bg-blue-400 shadow-xs" />
+                    </div>
+                  </div>
+                ) : dropTargetInfo ? (
                   <div
                     className="absolute left-6 right-6 z-40 pointer-events-none flex items-center justify-center transition-all duration-100 ease-out"
                     style={{
@@ -5145,7 +5738,7 @@ export function RichDocumentEditor({
                       <div className="flex-1 h-0.5 bg-blue-500 dark:bg-blue-400 shadow-xs" />
                     </div>
                   </div>
-                )}
+                ) : null}
 
                 {/* Scalloped paper tear styling for thermal rolls */}
                 {isThermalRoll && (
@@ -5231,6 +5824,58 @@ export function RichDocumentEditor({
                       >
                         100%
                       </button>
+                      <div className="h-3 w-px bg-slate-700" />
+                      {/* Place in Same Row with next element */}
+                      <button
+                        type="button"
+                        title="Place image and next element side-by-side in the same row"
+                        onClick={() => {
+                          const parentBlock = (selectedImageEl.closest('[data-block]') as HTMLElement) || selectedImageEl;
+                          const nextBlock = parentBlock.nextElementSibling as HTMLElement | null;
+                          if (nextBlock) {
+                            combineBlocksIntoRow(parentBlock, nextBlock);
+                            setImageOverlayRect(null);
+                            syncDomContent();
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1 text-[11px] font-semibold cursor-pointer shadow-xs"
+                      >
+                        <Columns className="h-3 w-3" />
+                        <span>Same Row</span>
+                      </button>
+
+                      {/* Wrap Text Left (Float Left) */}
+                      <button
+                        type="button"
+                        title="Wrap text around image (Float Left)"
+                        onClick={() => {
+                          selectedImageEl.style.float = 'left';
+                          selectedImageEl.style.display = 'inline-block';
+                          selectedImageEl.style.margin = '0 18px 12px 0';
+                          setImageOverlayRect(getRelativeRect(selectedImageEl));
+                          syncDomContent();
+                        }}
+                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                      >
+                        Wrap Text
+                      </button>
+
+                      {/* Block (No wrap) */}
+                      <button
+                        type="button"
+                        title="Block layout (no wrap)"
+                        onClick={() => {
+                          selectedImageEl.style.float = 'none';
+                          selectedImageEl.style.display = 'block';
+                          selectedImageEl.style.margin = '8px 0';
+                          setImageOverlayRect(getRelativeRect(selectedImageEl));
+                          syncDomContent();
+                        }}
+                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                      >
+                        Block
+                      </button>
+
                       <div className="h-3 w-px bg-slate-700" />
                       <button
                         type="button"
@@ -5345,6 +5990,10 @@ export function RichDocumentEditor({
                       if (editableRef.current) editableRef.current.innerHTML = val;
                       lastLoadedHtmlRef.current = val;
                       debouncedOnChange(val, cssContent);
+                      if (typingHistoryTimerRef.current) clearTimeout(typingHistoryTimerRef.current);
+                      typingHistoryTimerRef.current = setTimeout(() => {
+                        pushHistory(val, cssContent);
+                      }, 400);
                     }}
                     rows={22}
                     className="w-full font-mono text-xs p-4 rounded-lg border border-input bg-background text-foreground focus:ring-1 focus:ring-primary leading-relaxed"

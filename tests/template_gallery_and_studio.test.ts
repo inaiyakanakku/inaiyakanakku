@@ -10,6 +10,9 @@ import {
   BLOCK_BORDER_STYLES,
   BLOCK_BORDER_WIDTHS,
   BLOCK_BORDER_RADII,
+  EditorHistoryStack,
+  combineBlocksIntoRow,
+  getCleanHtml,
 } from '../src/components/views/RichDocumentEditor';
 import { SWIPE_GRID_TEMPLATE_CSS, SWIPE_GRID_TEMPLATE_HTML } from '../src/lib/defaultInvoiceTemplate';
 
@@ -425,5 +428,151 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     // User confirms dialog -> leaves to templates list view
     navigateBack('yes');
     expect(allowedExit).toBe(true);
+  });
+
+  it('manages undo and redo history stack correctly with branching and limits', () => {
+    const history = new EditorHistoryStack({ html: '<h1>Initial</h1>', css: '' }, 5);
+    expect(history.canUndo()).toBe(false);
+    expect(history.canRedo()).toBe(false);
+
+    // Push state 1
+    history.push({ html: '<h1>Initial</h1><p>Paragraph 1</p>', css: '' });
+    expect(history.canUndo()).toBe(true);
+    expect(history.canRedo()).toBe(false);
+    expect(history.getCurrent().html).toContain('Paragraph 1');
+
+    // Duplicate push is ignored
+    const duplicatePushed = history.push({ html: '<h1>Initial</h1><p>Paragraph 1</p>', css: '' });
+    expect(duplicatePushed).toBe(false);
+
+    // Push state 2
+    history.push({ html: '<h1>Initial</h1><p>Paragraph 1</p><table>Table 1</table>', css: '' });
+    expect(history.getCurrent().html).toContain('Table 1');
+
+    // Undo to state 1
+    const prev = history.undo();
+    expect(prev).toBeDefined();
+    expect(prev!.html).toBe('<h1>Initial</h1><p>Paragraph 1</p>');
+    expect(history.canUndo()).toBe(true);
+    expect(history.canRedo()).toBe(true);
+
+    // Redo to state 2
+    const next = history.redo();
+    expect(next).toBeDefined();
+    expect(next!.html).toContain('Table 1');
+    expect(history.canRedo()).toBe(false);
+
+    // Undo again, then make a new branch (truncate future)
+    history.undo();
+    history.push({ html: '<h1>Initial</h1><p>Brand New Branch</p>', css: '' });
+    expect(history.canRedo()).toBe(false);
+    expect(history.getCurrent().html).toContain('Brand New Branch');
+
+    // Test max depth (limit 5)
+    for (let i = 0; i < 10; i++) {
+      history.push({ html: `<div>State ${i}</div>`, css: '' });
+    }
+    expect(history.getCurrent().html).toBe('<div>State 9</div>');
+    // Cannot undo more than 4 times because stack size is 5
+    let undoCount = 0;
+    while (history.undo()) {
+      undoCount++;
+    }
+    expect(undoCount).toBe(4);
+    expect(history.canUndo()).toBe(false);
+  });
+
+  it('supports keeping image, text, and table in the same multi-column row', () => {
+    let parentNode: any = {
+      insertBefore: (newChild: any) => {
+        newChild.parentNode = parentNode;
+      },
+    };
+
+    const mockDocument = {
+      createElement: (tag: string) => {
+        const attrs: Record<string, string> = {};
+        const children: any[] = [];
+        const el: any = {
+          tagName: tag.toUpperCase(),
+          nodeType: 1,
+          style: {},
+          children,
+          innerHTML: '',
+          parentNode: null,
+          setAttribute: (name: string, val: string) => {
+            attrs[name] = val;
+          },
+          getAttribute: (name: string) => attrs[name] || null,
+          appendChild: (child: any) => {
+            child.parentNode = el;
+            children.push(child);
+            return child;
+          },
+        };
+        return el;
+      },
+    };
+
+    const origDoc = (globalThis as any).document;
+    (globalThis as any).document = mockDocument;
+
+    try {
+      const imageBlock = mockDocument.createElement('div');
+      imageBlock.setAttribute('data-block', 'image');
+      imageBlock.parentNode = parentNode;
+
+      const textBlock = mockDocument.createElement('div');
+      textBlock.setAttribute('data-block', 'text');
+      textBlock.parentNode = parentNode;
+
+      // Combine Image and Text side-by-side into a row
+      const row = combineBlocksIntoRow(imageBlock as any, textBlock as any);
+      expect(row.getAttribute('data-block')).toBe('columns');
+      expect(row.getAttribute('data-layout')).toBe('row');
+      expect(row.style.display).toBe('flex');
+      expect(row.children.length).toBe(2);
+
+      // Add a Table into the exact same row as column 3
+      const tableCol = mockDocument.createElement('div');
+      const table = mockDocument.createElement('table');
+      table.setAttribute('data-block', 'table');
+      tableCol.appendChild(table);
+      row.appendChild(tableCol);
+
+      expect(row.children.length).toBe(3);
+    } finally {
+      (globalThis as any).document = origDoc;
+    }
+  });
+
+  it('verifies getCleanHtml removes temporary selection indicators', () => {
+    const mockEl = {
+      cloneNode: () => {
+        const attrs: Record<string, boolean> = {
+          'data-selected-button': true,
+          'data-selected-spacer': true,
+          'data-selected-block': true,
+        };
+        return {
+          querySelectorAll: (sel: string) => {
+            if (sel.includes('data-selected-button')) return [{ removeAttribute: () => delete attrs['data-selected-button'] }];
+            if (sel.includes('data-selected-spacer')) return [{ removeAttribute: () => delete attrs['data-selected-spacer'] }];
+            if (sel.includes('data-selected-block')) return [{ removeAttribute: () => delete attrs['data-selected-block'] }];
+            return [];
+          },
+          get innerHTML() {
+            return `<div data-block="button"${attrs['data-selected-button'] ? ' data-selected-button="true"' : ''}>Pay</div><div data-block="spacer"${attrs['data-selected-spacer'] ? ' data-selected-spacer="true"' : ''}></div><div data-block="text"${attrs['data-selected-block'] ? ' data-selected-block="true"' : ''}>Text</div>`;
+          },
+        };
+      },
+    };
+
+    const cleaned = getCleanHtml(mockEl as any);
+    expect(cleaned).not.toContain('data-selected-button');
+    expect(cleaned).not.toContain('data-selected-spacer');
+    expect(cleaned).not.toContain('data-selected-block');
+    expect(cleaned).toContain('data-block="button"');
+    expect(cleaned).toContain('data-block="text"');
   });
 });
