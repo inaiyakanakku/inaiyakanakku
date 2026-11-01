@@ -19,6 +19,7 @@
 11. [Image Placeholder & Upload System (RichDocumentEditor)](#11-image-placeholder--upload-system-richdocumenteditor)
 12. [Git Workflow & Remote Push Policy](#12-git-workflow--remote-push-policy)
 13. [Authorized Signatures Engine: Drawing Notepad & Image Uploader](#13-authorized-signatures-engine-drawing-notepad--image-uploader)
+14. [Component Block Resizer & Fluid Child Shrinking (RichDocumentEditor)](#14-component-block-resizer--fluid-child-shrinking-richdocumenteditor)
 
 ---
 
@@ -500,5 +501,32 @@ The Signatures system in Settings (`SettingsView.tsx`) allows organizations to r
 
 ---
 
-*Document Version*: `1.1.0`  
+## 14. Component Block Resizer & Fluid Child Shrinking (RichDocumentEditor)
+
+### Overview
+In the visual WYSIWYG template designer (`RichDocumentEditor.tsx`), dropped components (such as multi-column blocks, Image+Text rows, placeholders, tables, and custom modules) can now be interactively resized while guaranteeing that all nested child elements proportionally shrink and adapt along with their parent.
+
+### Key Architectural Enhancements
+1. **Interactive Visual Canvas Resize Overlay (`data-block-resize-overlay="true"`)**:
+   - Automatically tracks the bounding box of the currently selected component (`activeBlockEl`).
+   - Drag handles:
+     - **East / West grab pills**: Drag horizontally to expand or shrink component width smoothly with percentage calculation against the page width.
+     - **South grab pill**: Drag vertically to adjust minimum block height.
+     - **South-East / South-West corner handles**: Circular drag handles for diagonal resizing.
+   - **Floating Quick Sizing Bar**:
+     - Real-time width readout badge (e.g. `50% (380px)`).
+     - One-click width presets: `25%`, `33%`, `50%`, `66%`, `75%`, `100%` (Full).
+     - Component alignment buttons: Left (`⇤`), Center (`↔`), Right (`⇥`).
+2. **Sticky Block Toolbar Width Controls**:
+   - Integrated width presets and alignment controls into the top sticky customization bar (`data-block-toolbar="true"`).
+3. **Fluid Child Shrinking & Constraint Engine**:
+   - Scoped canvas CSS ensures all elements inside `[data-block]` obey `box-sizing: border-box !important` and `max-width: 100% !important`.
+   - Multi-column and Image+Text children are configured with `flex: 1 1 0% !important; min-width: 0 !important; max-width: 100% !important;`, preventing flex items from resisting shrinkage below their content size.
+   - Image placeholder dropzones (`[data-image-uploader="true"]`) scale fluidly (`width: 100%; min-width: 0; min-height: 80px; padding: clamp(...)`).
+   - Embedded images (`<img>`) scale down automatically with `max-width: 100% !important; height: auto !important; object-fit: contain !important;`.
+   - Embedded tables and typography automatically break words (`word-break: break-word !important; overflow-wrap: break-word !important;`), preventing overflow when the component is shrunk.
+
+---
+
+*Document Version*: `1.2.0`  
 *Maintained by*: KanakkuPro Core Engineering Team

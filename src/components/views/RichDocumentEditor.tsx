@@ -698,7 +698,7 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
  * Clicking on the placeholder opens the file picker or upload dialog to insert an image.
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="margin: 18px 0; text-align: center; user-select: none;"><div data-image-uploader="true" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 320px; height: 160px; border: 2px dashed #94a3b8; border-radius: 12px; background-color: #f8fafc; cursor: pointer; padding: 20px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 44px; height: 44px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 10px; color: #2563eb; font-size: 26px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease;">+</div><div style="font-size: 13px; font-weight: 600; color: #1e293b; margin-bottom: 2px;">Upload Image</div><div style="font-size: 11px; color: #64748b;">Click or drag image here</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="margin: 18px 0; text-align: center; user-select: none; width: 100%; box-sizing: border-box;"><div data-image-uploader="true" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 100%; min-width: 0; min-height: 100px; border: 2px dashed #94a3b8; border-radius: 12px; background-color: #f8fafc; cursor: pointer; padding: 16px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 40px; height: 40px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; color: #2563eb; font-size: 24px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease; flex-shrink: 0;">+</div><div style="font-size: 13px; font-weight: 600; color: #1e293b; margin-bottom: 2px;">Upload Image</div><div style="font-size: 11px; color: #64748b;">Click or drag image here</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -790,19 +790,33 @@ export function combineBlocksIntoRow(blockA: HTMLElement, blockB: HTMLElement): 
   row.style.alignItems = 'flex-start';
   row.style.margin = '16px 0';
   row.style.width = '100%';
-  row.style.cssText = 'display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%;';
+  row.style.maxWidth = '100%';
+  row.style.boxSizing = 'border-box';
+  row.style.cssText = 'display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;';
 
   const colA = document.createElement('div');
-  colA.style.flex = '1';
+  colA.style.flex = '1 1 0%';
   colA.style.minWidth = '0';
+  colA.style.maxWidth = '100%';
+  colA.style.boxSizing = 'border-box';
   colA.style.padding = '4px';
-  colA.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+  colA.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
 
   const colB = document.createElement('div');
-  colB.style.flex = '1';
+  colB.style.flex = '1 1 0%';
   colB.style.minWidth = '0';
+  colB.style.maxWidth = '100%';
+  colB.style.boxSizing = 'border-box';
   colB.style.padding = '4px';
-  colB.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+  colB.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
+
+  // Ensure inside blocks shrink properly with column container
+  blockA.style.width = '100%';
+  blockA.style.maxWidth = '100%';
+  blockA.style.boxSizing = 'border-box';
+  blockB.style.width = '100%';
+  blockB.style.maxWidth = '100%';
+  blockB.style.boxSizing = 'border-box';
 
   blockA.parentNode?.insertBefore(row, blockA);
   colA.appendChild(blockA);
@@ -1007,6 +1021,74 @@ export function RichDocumentEditor({
 [data-canvas-paper] [data-selected-block="true"] {
   outline: 2px dashed #3b82f6 !important;
   outline-offset: 3px !important;
+}
+
+/* Fluid Component Children: Ensure all inside components shrink along with parent component */
+[data-canvas-paper] [data-block] {
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+}
+[data-canvas-paper] [data-block] * {
+  box-sizing: border-box;
+}
+[data-canvas-paper] [data-block="columns"],
+[data-canvas-paper] [data-block="image-text"] {
+  display: flex !important;
+  max-width: 100% !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+[data-canvas-paper] [data-block="columns"] > div,
+[data-canvas-paper] [data-block="image-text"] > div {
+  min-width: 0 !important;
+  flex: 1 1 0% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+[data-canvas-paper] [data-block] [data-image-uploader="true"],
+[data-canvas-paper] [data-image-uploader="true"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  height: auto !important;
+  min-height: 80px !important;
+  padding: clamp(8px, 2.5vw, 16px) !important;
+}
+[data-canvas-paper] [data-image-uploader="true"] .uploader-plus-circle {
+  width: clamp(28px, 4vw, 40px) !important;
+  height: clamp(28px, 4vw, 40px) !important;
+  font-size: clamp(18px, 3vw, 24px) !important;
+  margin-bottom: 6px !important;
+  flex-shrink: 0 !important;
+}
+[data-canvas-paper] [data-block] img {
+  max-width: 100% !important;
+  height: auto !important;
+  object-fit: contain !important;
+}
+[data-canvas-paper] [data-block] table,
+[data-canvas-paper] table[data-block] {
+  width: 100% !important;
+  max-width: 100% !important;
+  table-layout: auto !important;
+  box-sizing: border-box !important;
+}
+[data-canvas-paper] [data-block] td,
+[data-canvas-paper] [data-block] th {
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
+}
+[data-canvas-paper] [data-block] h1,
+[data-canvas-paper] [data-block] h2,
+[data-canvas-paper] [data-block] h3,
+[data-canvas-paper] [data-block] h4,
+[data-canvas-paper] [data-block] h5,
+[data-canvas-paper] [data-block] h6,
+[data-canvas-paper] [data-block] p,
+[data-canvas-paper] [data-block] div {
+  word-break: break-word;
+  overflow-wrap: break-word;
 }
 [data-canvas-paper] [data-image-uploader="true"]:hover {
   border-color: #2563eb !important;
@@ -1532,7 +1614,10 @@ export function RichDocumentEditor({
     if (rowContainer && directCol && directCol.parentElement === rowContainer) {
       // Already inside a row container -> add a new column to this row
       const newCol = document.createElement('div');
-      newCol.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+      newCol.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
+      newEl.style.width = '100%';
+      newEl.style.maxWidth = '100%';
+      newEl.style.boxSizing = 'border-box';
       newCol.appendChild(newEl);
       if (side === 'left') {
         directCol.before(newCol);
@@ -1544,13 +1629,21 @@ export function RichDocumentEditor({
       const row = document.createElement('div');
       row.setAttribute('data-block', 'columns');
       row.setAttribute('data-layout', 'row');
-      row.style.cssText = 'display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%;';
+      row.style.cssText = 'display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;';
 
       const colTarget = document.createElement('div');
-      colTarget.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+      colTarget.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
 
       const colNew = document.createElement('div');
-      colNew.style.cssText = 'flex: 1; min-width: 0; padding: 4px;';
+      colNew.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
+
+      targetEl.style.width = '100%';
+      targetEl.style.maxWidth = '100%';
+      targetEl.style.boxSizing = 'border-box';
+
+      newEl.style.width = '100%';
+      newEl.style.maxWidth = '100%';
+      newEl.style.boxSizing = 'border-box';
 
       targetEl.parentNode?.insertBefore(row, targetEl);
 
@@ -2112,6 +2205,122 @@ export function RichDocumentEditor({
 
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+  };
+
+  // Keep overlay rect in sync with active component/block
+  const [blockOverlayRect, setBlockOverlayRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [blockWidthDisplay, setBlockWidthDisplay] = useState<string>('');
+
+  useEffect(() => {
+    if (!activeBlockEl || selectedImageEl) {
+      setBlockOverlayRect(null);
+      setBlockWidthDisplay('');
+      return;
+    }
+    const updateRect = () => {
+      if (activeBlockEl && paperRef.current?.contains(activeBlockEl)) {
+        setBlockOverlayRect(getRelativeRect(activeBlockEl));
+        const w = activeBlockEl.style.width || '100%';
+        const px = activeBlockEl.offsetWidth;
+        setBlockWidthDisplay(`${w}${w.includes('%') ? ` (${px}px)` : ''}`);
+      } else {
+        setBlockOverlayRect(null);
+        setBlockWidthDisplay('');
+      }
+    };
+    updateRect();
+    window.addEventListener('resize', updateRect);
+    return () => {
+      window.removeEventListener('resize', updateRect);
+    };
+  }, [activeBlockEl, selectedImageEl, getRelativeRect]);
+
+  const handleStartBlockResize = (
+    e: React.PointerEvent,
+    handle: 'e' | 'w' | 'se' | 'sw' | 's'
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!activeBlockEl || !paperRef.current) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startWidth = activeBlockEl.offsetWidth;
+    const startHeight = activeBlockEl.offsetHeight;
+    const paperWidth = paperRef.current.clientWidth - (isThermalRoll ? 32 : 96);
+
+    const onPointerMove = (moveEvt: PointerEvent) => {
+      const deltaX = moveEvt.clientX - startX;
+      const deltaY = moveEvt.clientY - startY;
+      let newWidth = startWidth;
+
+      if (handle === 'e' || handle === 'se') {
+        newWidth = startWidth + deltaX;
+      } else if (handle === 'w' || handle === 'sw') {
+        newWidth = startWidth - deltaX;
+      }
+
+      if (handle !== 's') {
+        newWidth = Math.max(120, Math.min(paperWidth, Math.round(newWidth)));
+        const pct = Math.min(100, Math.max(15, Math.round((newWidth / paperWidth) * 100)));
+        activeBlockEl.style.width = `${pct}%`;
+        activeBlockEl.style.maxWidth = '100%';
+        activeBlockEl.style.boxSizing = 'border-box';
+        setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
+      }
+
+      if (handle === 's' || handle === 'se' || handle === 'sw') {
+        const newHeight = Math.max(30, startHeight + deltaY);
+        activeBlockEl.style.minHeight = `${newHeight}px`;
+      }
+
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      syncDomContent();
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  };
+
+  const handleSetBlockWidth = (widthStr: string) => {
+    if (!activeBlockEl) return;
+    activeBlockEl.style.width = widthStr;
+    activeBlockEl.style.maxWidth = '100%';
+    activeBlockEl.style.boxSizing = 'border-box';
+    if (widthStr === '100%') {
+      activeBlockEl.style.marginLeft = '0';
+      activeBlockEl.style.marginRight = '0';
+    }
+    setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    const px = activeBlockEl.offsetWidth;
+    setBlockWidthDisplay(`${widthStr}${widthStr.includes('%') ? ` (${px}px)` : ''}`);
+    syncDomContent();
+  };
+
+  const handleSetBlockAlign = (align: 'left' | 'center' | 'right') => {
+    if (!activeBlockEl) return;
+    if (align === 'center') {
+      activeBlockEl.style.marginLeft = 'auto';
+      activeBlockEl.style.marginRight = 'auto';
+    } else if (align === 'right') {
+      activeBlockEl.style.marginLeft = 'auto';
+      activeBlockEl.style.marginRight = '0';
+    } else {
+      activeBlockEl.style.marginLeft = '0';
+      activeBlockEl.style.marginRight = 'auto';
+    }
+    setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    syncDomContent();
   };
 
   // Toggle Header Row (<thead> vs pure <tbody> rows)
@@ -3112,11 +3321,11 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; gap: 20px; align-items: center; margin: 18px 0;"><div style="flex: 1; text-align: center;"><div data-image-uploader="true" contenteditable="false" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 180px; height: 130px; border: 2px dashed #94a3b8; border-radius: 10px; background-color: #f8fafc; cursor: pointer; padding: 12px; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 34px; height: 34px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; transition: transform 0.2s ease;">+</div><div style="font-size: 11px; font-weight: 600; color: #1e293b;">Upload Image</div></div></div><div style="flex: 2;"><h3 style="margin: 0 0 6px; font-size: 16px; color: #0f172a; font-weight: 700;">Feature Headline</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5;">This is your welcome paragraph. Highlight your brand, promotional announcements, or customer terms here.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; gap: 20px; align-items: center; margin: 18px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: center;"><div data-image-uploader="true" contenteditable="false" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 100%; min-width: 0; min-height: 100px; border: 2px dashed #94a3b8; border-radius: 10px; background-color: #f8fafc; cursor: pointer; padding: 12px; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 34px; height: 34px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; transition: transform 0.2s ease; flex-shrink: 0;">+</div><div style="font-size: 11px; font-weight: 600; color: #1e293b;">Upload Image</div><div style="font-size: 10px; color: #64748b;">Click or drag</div></div></div><div style="flex: 2 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box;"><h3 style="margin: 0 0 6px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Feature Headline</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your welcome paragraph. Highlight your brand, promotional announcements, or customer terms here.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
-        return '<div data-block="columns" style="display: flex; gap: 20px; margin: 16px 0;"><div style="flex: 1; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
+        return '<div data-block="columns" style="display: flex; gap: 20px; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
       case 'TABLE':
         return '<table data-block="table" style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">#</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">Item Description</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">HSN/SAC</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: right; font-weight: 600;">Qty</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: right; font-weight: 600;">Total (₹)</th></tr></thead><tbody><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">1</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">Organic Barnyard Millet Flakes</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">19041090</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">10</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">840.00</td></tr><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">2</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">Kodo Millet Crunch Mix</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">19041090</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">5</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">420.00</td></tr></tbody></table>';
       case 'PAGE_BREAK':
@@ -5353,6 +5562,63 @@ export function RichDocumentEditor({
                   </>
                 )}
 
+                {/* Component Width & Resizing Controls */}
+                <div className="flex items-center gap-1.5 bg-muted/40 border border-border/80 rounded-lg p-1">
+                  <span className="text-[11px] font-semibold text-foreground flex items-center gap-1 px-1">
+                    <Maximize2 className="h-3 w-3 text-primary" />
+                    <span>Width:</span>
+                  </span>
+
+                  {/* Width Presets */}
+                  {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => handleSetBlockWidth(w)}
+                      className={`h-6 px-1.5 rounded text-[11px] font-semibold cursor-pointer transition-all ${
+                        activeBlockEl?.style.width === w || (w === '100%' && (!activeBlockEl?.style.width || activeBlockEl.style.width === '100%'))
+                          ? 'bg-primary text-primary-foreground shadow-2xs'
+                          : 'bg-card text-muted-foreground hover:text-foreground hover:bg-muted'
+                      }`}
+                      title={`Resize component width to ${w}`}
+                    >
+                      {w === '100%' ? 'Full' : w}
+                    </button>
+                  ))}
+
+                  {/* Alignment buttons when width < 100% */}
+                  {activeBlockEl?.style.width && activeBlockEl.style.width !== '100%' && (
+                    <div className="flex items-center gap-0.5 border-l border-border pl-1 ml-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSetBlockAlign('left')}
+                        className="h-6 px-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                        title="Align Component Left"
+                      >
+                        <AlignLeft className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetBlockAlign('center')}
+                        className="h-6 px-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                        title="Align Component Center"
+                      >
+                        <AlignCenter className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSetBlockAlign('right')}
+                        className="h-6 px-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                        title="Align Component Right"
+                      >
+                        <AlignRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="h-4 w-px bg-border" />
+
                 {/* Padding Presets */}
                 <div className="flex items-center gap-1">
                   <span className="text-[11px] text-muted-foreground font-medium">Padding:</span>
@@ -6012,6 +6278,113 @@ export function RichDocumentEditor({
                       onPointerDown={(e) => handleStartResize(e, 'se')}
                       className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-white border-2 border-blue-600 rounded-full cursor-nwse-resize hover:scale-125 transition-transform shadow-md pointer-events-auto"
                       title="Drag to resize"
+                    />
+                  </div>
+                )}
+
+                {/* Interactive Component / Block Resize Overlay with Handles & Dimensions */}
+                {activeBlockEl && blockOverlayRect && !selectedImageEl && (
+                  <div
+                    data-block-resize-overlay="true"
+                    className="absolute pointer-events-none z-30 select-none border-2 border-blue-500 rounded-xs"
+                    style={{
+                      top: `${blockOverlayRect.top - 2}px`,
+                      left: `${blockOverlayRect.left - 2}px`,
+                      width: `${blockOverlayRect.width + 4}px`,
+                      height: `${blockOverlayRect.height + 4}px`,
+                    }}
+                  >
+                    {/* Floating Component Sizing & Alignment Bar */}
+                    <div
+                      className="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2.5 py-1 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="text-[11px] font-mono font-bold text-sky-300">
+                        {blockWidthDisplay || `${Math.round(blockOverlayRect.width)}px`}
+                      </span>
+
+                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
+
+                      {/* Width Presets */}
+                      {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => handleSetBlockWidth(w)}
+                          className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                        >
+                          {w}
+                        </button>
+                      ))}
+
+                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
+
+                      {/* Align Left / Center / Right */}
+                      <button
+                        type="button"
+                        title="Align Component Left"
+                        onClick={() => handleSetBlockAlign('left')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignLeft className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Center Component"
+                        onClick={() => handleSetBlockAlign('center')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignCenter className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align Component Right"
+                        onClick={() => handleSetBlockAlign('right')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignRight className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    {/* Right Edge Resize Handle (East) */}
+                    <div
+                      onPointerDown={(e) => handleStartBlockResize(e, 'e')}
+                      className="absolute top-1/2 -right-2.5 -translate-y-1/2 w-4 h-9 bg-white dark:bg-slate-800 border-2 border-blue-600 rounded-md shadow-md cursor-ew-resize hover:scale-110 transition-transform pointer-events-auto flex items-center justify-center z-40"
+                      title="Drag to resize component width"
+                    >
+                      <div className="w-0.5 h-3.5 bg-blue-600 rounded-full" />
+                    </div>
+
+                    {/* Left Edge Resize Handle (West) */}
+                    <div
+                      onPointerDown={(e) => handleStartBlockResize(e, 'w')}
+                      className="absolute top-1/2 -left-2.5 -translate-y-1/2 w-4 h-9 bg-white dark:bg-slate-800 border-2 border-blue-600 rounded-md shadow-md cursor-ew-resize hover:scale-110 transition-transform pointer-events-auto flex items-center justify-center z-40"
+                      title="Drag to resize component width"
+                    >
+                      <div className="w-0.5 h-3.5 bg-blue-600 rounded-full" />
+                    </div>
+
+                    {/* Bottom Edge Resize Handle (South) */}
+                    <div
+                      onPointerDown={(e) => handleStartBlockResize(e, 's')}
+                      className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 w-9 h-4 bg-white dark:bg-slate-800 border-2 border-blue-600 rounded-md shadow-md cursor-ns-resize hover:scale-110 transition-transform pointer-events-auto flex items-center justify-center z-40"
+                      title="Drag to adjust minimum height"
+                    >
+                      <div className="h-0.5 w-3.5 bg-blue-600 rounded-full" />
+                    </div>
+
+                    {/* Bottom-Right Corner Resize Handle (South-East) */}
+                    <div
+                      onPointerDown={(e) => handleStartBlockResize(e, 'se')}
+                      className="absolute -bottom-2 -right-2 w-4 h-4 bg-white dark:bg-slate-800 border-2 border-blue-600 rounded-full shadow-md cursor-nwse-resize hover:scale-125 transition-transform pointer-events-auto z-40"
+                      title="Drag to resize component"
+                    />
+
+                    {/* Bottom-Left Corner Resize Handle (South-West) */}
+                    <div
+                      onPointerDown={(e) => handleStartBlockResize(e, 'sw')}
+                      className="absolute -bottom-2 -left-2 w-4 h-4 bg-white dark:bg-slate-800 border-2 border-blue-600 rounded-full shadow-md cursor-nesw-resize hover:scale-125 transition-transform pointer-events-auto z-40"
+                      title="Drag to resize component"
                     />
                   </div>
                 )}
