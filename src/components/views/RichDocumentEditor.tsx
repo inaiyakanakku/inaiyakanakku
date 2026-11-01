@@ -704,7 +704,7 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
  * Absolutely no text labels ("Remove texts and all in placeholder").
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; border-radius: 14px; overflow: hidden; background-color: #c2e6f5; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#c2e6f5"/><circle cx="32" cy="31" r="16" fill="#f5e698"/><path d="M -5 105 L 18 70 Q 22 64 26 70 L 52 105 Z" fill="#83c79c"/><path d="M 18 105 L 61 44 Q 66 38 71 44 L 110 95 L 110 105 Z" fill="#63bb88"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: bold; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; aspect-ratio: 1 / 1; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #c2e6f5; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#c2e6f5"/><circle cx="32" cy="31" r="16" fill="#f5e698"/><path d="M -5 105 L 18 70 Q 22 64 26 70 L 52 105 Z" fill="#83c79c"/><path d="M 18 105 L 61 44 Q 66 38 71 44 L 110 95 L 110 105 Z" fill="#63bb88"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: bold; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -818,12 +818,19 @@ export function combineBlocksIntoRow(
   blockA.tagName === 'IMG' ||
   (typeof blockA.querySelector === 'function' && !!blockA.querySelector('img, [data-image-uploader="true"]'));
 
+  const isImgB = (typeof blockB.getAttribute === 'function' && (
+    blockB.getAttribute('data-block') === 'image' ||
+    blockB.getAttribute('data-block') === 'image-placeholder'
+  )) ||
+  blockB.tagName === 'IMG' ||
+  (typeof blockB.querySelector === 'function' && !!blockB.querySelector('img, [data-image-uploader="true"]'));
+
   let flexA = '1 1 0%';
   let maxW_A = '100%';
   let flexB = '1 1 0%';
   let maxW_B = '100%';
 
-  if (ratio === '25-75' || (ratio === 'auto' && isImgA)) {
+  if (ratio === '25-75') {
     flexA = '0 0 25%';
     maxW_A = '25%';
     flexB = '0 0 75%';
@@ -833,6 +840,18 @@ export function combineBlocksIntoRow(
     maxW_A = '33.33%';
     flexB = '0 0 66.67%';
     maxW_B = '66.67%';
+  } else if (ratio === 'auto') {
+    if (isImgA && !isImgB) {
+      flexA = '0 0 auto';
+      maxW_A = 'none';
+      flexB = '1 1 0%';
+      maxW_B = '100%';
+    } else if (!isImgA && isImgB) {
+      flexA = '1 1 0%';
+      maxW_A = '100%';
+      flexB = '0 0 auto';
+      maxW_B = 'none';
+    }
   }
 
   colA.style.flex = flexA;
@@ -849,12 +868,29 @@ export function combineBlocksIntoRow(
   colB.style.padding = '4px';
   colB.style.cssText = `flex: ${flexB}; min-width: 0; max-width: ${maxW_B}; box-sizing: border-box; padding: 4px;`;
 
-  // Ensure inside blocks shrink properly with column container
-  blockA.style.width = '100%';
-  blockA.style.maxWidth = '100%';
+  // Ensure inside blocks shrink properly with column container, preserving square placeholder
+  const isPlaceholderA = (typeof blockA.getAttribute === 'function' && blockA.getAttribute('data-block') === 'image-placeholder') ||
+    (typeof blockA.querySelector === 'function' && !!blockA.querySelector('[data-image-uploader="true"]'));
+  if (isPlaceholderA) {
+    blockA.style.width = '90px';
+    blockA.style.height = '90px';
+    blockA.style.aspectRatio = '1 / 1';
+  } else {
+    blockA.style.width = '100%';
+    blockA.style.maxWidth = '100%';
+  }
   blockA.style.boxSizing = 'border-box';
-  blockB.style.width = '100%';
-  blockB.style.maxWidth = '100%';
+
+  const isPlaceholderB = (typeof blockB.getAttribute === 'function' && blockB.getAttribute('data-block') === 'image-placeholder') ||
+    (typeof blockB.querySelector === 'function' && !!blockB.querySelector('[data-image-uploader="true"]'));
+  if (isPlaceholderB) {
+    blockB.style.width = '90px';
+    blockB.style.height = '90px';
+    blockB.style.aspectRatio = '1 / 1';
+  } else {
+    blockB.style.width = '100%';
+    blockB.style.maxWidth = '100%';
+  }
   blockB.style.boxSizing = 'border-box';
 
   blockA.parentNode?.insertBefore(row, blockA);
@@ -1090,8 +1126,14 @@ export function RichDocumentEditor({
 [data-canvas-paper] [data-block="image-text"] > div:not([style*="max-width"]) {
   max-width: 100%;
 }
+[data-canvas-paper] [data-block="image-placeholder"] {
+  display: inline-block;
+  aspect-ratio: 1 / 1;
+  box-sizing: border-box;
+}
 [data-canvas-paper] [data-block] [data-image-uploader="true"],
 [data-canvas-paper] [data-image-uploader="true"] {
+  aspect-ratio: 1 / 1;
   max-width: 100%;
   box-sizing: border-box;
 }
@@ -1760,13 +1802,38 @@ export function RichDocumentEditor({
       }
     }
 
+    const isNewImg = newEl.getAttribute?.('data-block') === 'image' ||
+      newEl.getAttribute?.('data-block') === 'image-placeholder' ||
+      newEl.tagName === 'IMG' ||
+      (typeof newEl.querySelector === 'function' && !!newEl.querySelector('img, [data-image-uploader="true"]'));
+
+    const isTargetImg = targetEl.getAttribute?.('data-block') === 'image' ||
+      targetEl.getAttribute?.('data-block') === 'image-placeholder' ||
+      targetEl.tagName === 'IMG' ||
+      (typeof targetEl.querySelector === 'function' && !!targetEl.querySelector('img, [data-image-uploader="true"]'));
+
+    const isNewPlaceholder = newEl.getAttribute?.('data-block') === 'image-placeholder' ||
+      (typeof newEl.querySelector === 'function' && !!newEl.querySelector('[data-image-uploader="true"]'));
+
+    const isTargetPlaceholder = targetEl.getAttribute?.('data-block') === 'image-placeholder' ||
+      (typeof targetEl.querySelector === 'function' && !!targetEl.querySelector('[data-image-uploader="true"]'));
+
     if (rowContainer && directCol && directCol.parentElement === rowContainer) {
       // Already inside a row container -> add a new column to this row
       const newCol = document.createElement('div');
       newCol.setAttribute('data-col', 'true');
-      newCol.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
-      newEl.style.width = '100%';
-      newEl.style.maxWidth = '100%';
+      if (isNewImg) {
+        newCol.style.cssText = 'flex: 0 0 auto; width: auto; box-sizing: border-box; padding: 4px;';
+        if (isNewPlaceholder) {
+          newEl.style.width = '90px';
+          newEl.style.height = '90px';
+          newEl.style.aspectRatio = '1 / 1';
+        }
+      } else {
+        newCol.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
+        newEl.style.width = '100%';
+        newEl.style.maxWidth = '100%';
+      }
       newEl.style.boxSizing = 'border-box';
       newCol.appendChild(newEl);
       if (side === 'left') {
@@ -1775,7 +1842,7 @@ export function RichDocumentEditor({
         directCol.after(newCol);
       }
     } else {
-      // Create a new 2-column flex row with smart proportional defaults (25%/75% if image + text)
+      // Create a new 2-column flex row with smart proportional defaults (square if image placeholder)
       const row = document.createElement('div');
       row.setAttribute('data-block', 'columns');
       row.setAttribute('data-layout', 'row');
@@ -1786,42 +1853,46 @@ export function RichDocumentEditor({
       const colNew = document.createElement('div');
       colNew.setAttribute('data-col', 'true');
 
-      const isTargetImg = targetEl.getAttribute?.('data-block') === 'image' ||
-        targetEl.getAttribute?.('data-block') === 'image-placeholder' ||
-        targetEl.tagName === 'IMG' ||
-        (typeof targetEl.querySelector === 'function' && !!targetEl.querySelector('img, [data-image-uploader="true"]'));
-
-      const isNewImg = newEl.getAttribute?.('data-block') === 'image' ||
-        newEl.getAttribute?.('data-block') === 'image-placeholder' ||
-        newEl.tagName === 'IMG' ||
-        (typeof newEl.querySelector === 'function' && !!newEl.querySelector('img, [data-image-uploader="true"]'));
-
       let targetFlex = '1 1 0%';
       let targetMaxW = '100%';
       let newFlex = '1 1 0%';
       let newMaxW = '100%';
 
       if (isTargetImg && !isNewImg) {
-        targetFlex = '0 0 25%';
-        targetMaxW = '25%';
-        newFlex = '0 0 75%';
-        newMaxW = '75%';
+        targetFlex = '0 0 auto';
+        targetMaxW = 'none';
+        newFlex = '1 1 0%';
+        newMaxW = '100%';
+        if (isTargetPlaceholder) {
+          targetEl.style.width = '90px';
+          targetEl.style.height = '90px';
+          targetEl.style.aspectRatio = '1 / 1';
+        }
+        newEl.style.width = '100%';
+        newEl.style.maxWidth = '100%';
       } else if (!isTargetImg && isNewImg) {
-        targetFlex = '0 0 75%';
-        targetMaxW = '75%';
-        newFlex = '0 0 25%';
-        newMaxW = '25%';
+        targetFlex = '1 1 0%';
+        targetMaxW = '100%';
+        newFlex = '0 0 auto';
+        newMaxW = 'none';
+        if (isNewPlaceholder) {
+          newEl.style.width = '90px';
+          newEl.style.height = '90px';
+          newEl.style.aspectRatio = '1 / 1';
+        }
+        targetEl.style.width = '100%';
+        targetEl.style.maxWidth = '100%';
+      } else {
+        targetEl.style.width = '100%';
+        targetEl.style.maxWidth = '100%';
+        newEl.style.width = '100%';
+        newEl.style.maxWidth = '100%';
       }
 
       colTarget.style.cssText = `flex: ${targetFlex}; min-width: 0; max-width: ${targetMaxW}; box-sizing: border-box; padding: 4px;`;
       colNew.style.cssText = `flex: ${newFlex}; min-width: 0; max-width: ${newMaxW}; box-sizing: border-box; padding: 4px;`;
 
-      targetEl.style.width = '100%';
-      targetEl.style.maxWidth = '100%';
       targetEl.style.boxSizing = 'border-box';
-
-      newEl.style.width = '100%';
-      newEl.style.maxWidth = '100%';
       newEl.style.boxSizing = 'border-box';
 
       targetEl.parentNode?.insertBefore(row, targetEl);
@@ -3913,7 +3984,7 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 auto; width: 90px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 90px; height: 90px; border-radius: 14px; overflow: hidden; background-color: #c2e6f5; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#c2e6f5"/><circle cx="32" cy="31" r="16" fill="#f5e698"/><path d="M -5 105 L 18 70 Q 22 64 26 70 L 52 105 Z" fill="#83c79c"/><path d="M 18 105 L 61 44 Q 66 38 71 44 L 110 95 L 110 105 Z" fill="#63bb88"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: bold; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 180px; min-width: 160px; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; overflow-wrap: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; overflow-wrap: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 auto; width: 90px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 90px; height: 90px; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #c2e6f5; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#c2e6f5"/><circle cx="32" cy="31" r="16" fill="#f5e698"/><path d="M -5 105 L 18 70 Q 22 64 26 70 L 52 105 Z" fill="#83c79c"/><path d="M 18 105 L 61 44 Q 66 38 71 44 L 110 95 L 110 105 Z" fill="#63bb88"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: bold; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 180px; min-width: 160px; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; overflow-wrap: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; overflow-wrap: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
@@ -4093,8 +4164,8 @@ export function RichDocumentEditor({
               ? ((placeholder.hasAttribute('data-image-uploader') ? placeholder : placeholder.querySelector('[data-image-uploader="true"]') || placeholder) as HTMLElement)
               : null;
 
-            // Square image: use exact square dimensions (e.g. 100px or placeholder dimensions)
-            let squareSize = 100;
+            // Square image: use exact square dimensions (e.g. 90px or placeholder dimensions)
+            let squareSize = 90;
             if (uploader) {
               const w = parseFloat(uploader.style.width) || uploader.offsetWidth;
               const h = parseFloat(uploader.style.height) || uploader.offsetHeight;
@@ -4191,6 +4262,12 @@ export function RichDocumentEditor({
     const wrapper = document.createElement('div');
     wrapper.innerHTML = snippet.trim();
     const newElement = (wrapper.firstElementChild as HTMLElement) || wrapper;
+
+    if (compType === 'IMAGE') {
+      newElement.style.width = '90px';
+      newElement.style.height = '90px';
+      newElement.style.aspectRatio = '1 / 1';
+    }
 
     if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
       const target = dropTargetInfo.targetEl;

@@ -618,11 +618,79 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(snippet).toContain('uploader-plus-circle');
     expect(snippet).toContain('data-upload-trigger="plus"');
     expect(snippet).toContain('vertical-align: middle');
+    expect(snippet).toContain('aspect-ratio: 1 / 1');
     expect(snippet).toContain('<svg');
     // Crucial: No text labels ("Remove texts and all in placeholder")
     expect(snippet).not.toContain('Upload Image');
     expect(snippet).not.toContain('Add Image');
     expect(snippet).not.toContain('Click or drag');
+  });
+
+  it('guarantees image placeholder by default opens as a 1:1 square in multi-column rows', () => {
+    const parentNode = {
+      insertBefore: (newChild: any) => {
+        newChild.parentNode = parentNode;
+      },
+    };
+
+    const mockDocument = {
+      createElement: (tag: string) => {
+        const attrs: Record<string, string> = {};
+        const children: any[] = [];
+        const el: any = {
+          tagName: tag.toUpperCase(),
+          nodeType: 1,
+          style: {},
+          children,
+          innerHTML: '',
+          parentNode: null,
+          setAttribute: (name: string, val: string) => {
+            attrs[name] = val;
+          },
+          getAttribute: (name: string) => attrs[name] || null,
+          appendChild: (child: any) => {
+            child.parentNode = el;
+            children.push(child);
+            return child;
+          },
+        };
+        return el;
+      },
+    };
+
+    const origDoc = (globalThis as any).document;
+    (globalThis as any).document = mockDocument;
+
+    try {
+      const placeholderBlock = mockDocument.createElement('div');
+      placeholderBlock.setAttribute('data-block', 'image-placeholder');
+      placeholderBlock.parentNode = parentNode;
+
+      const textBlock = mockDocument.createElement('div');
+      textBlock.setAttribute('data-block', 'text');
+      textBlock.parentNode = parentNode;
+
+      // Combine side-by-side: Placeholder + Text
+      const row = combineBlocksIntoRow(placeholderBlock as any, textBlock as any);
+      expect(row.children.length).toBe(2);
+
+      const colImage = row.children[0];
+      const colText = row.children[1];
+
+      // Col Image should be flex: 0 0 auto to prevent stretching into a rectangle
+      expect(colImage.style.flex).toBe('0 0 auto');
+      expect(colImage.style.maxWidth).toBe('none');
+
+      // Col Text should be flex: 1 1 0% to take remaining space
+      expect(colText.style.flex).toBe('1 1 0%');
+
+      // Placeholder block itself must strictly remain a 1:1 square
+      expect(placeholderBlock.style.width).toBe('90px');
+      expect(placeholderBlock.style.height).toBe('90px');
+      expect(placeholderBlock.style.aspectRatio).toBe('1 / 1');
+    } finally {
+      (globalThis as any).document = origDoc;
+    }
   });
 
   it('allows granular column selection and vertical alignment across flex row containers', () => {

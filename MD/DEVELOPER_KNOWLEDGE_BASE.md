@@ -24,6 +24,11 @@
 16. [Granular Column Selection, Interactive Column Splitter Dragging & Fluid Multi-Column Layouts (RichDocumentEditor)](#16-granular-column-selection-interactive-column-splitter-dragging--fluid-multi-column-layouts-richdocumenteditor)
 17. [Unified Floating Toolbar, Compact Image Placeholders, Flex Container Column Selection & Vertical Alignment (RichDocumentEditor)](#17-unified-floating-toolbar-compact-image-placeholders-flex-container-column-selection--vertical-alignment-richdocumenteditor)
 18. [Photo Artwork Image Placeholder (Zero Text), Wrap-Safe Image+Text & Clamped Grouped Toolbar (RichDocumentEditor)](#18-photo-artwork-image-placeholder-zero-text-wrap-safe-imagetext--clamped-grouped-toolbar-richdocumenteditor)
+19. [Vertical Alignment of Image Blocks Inside Multi-Column Rows (RichDocumentEditor)](#19-vertical-alignment-of-image-blocks-inside-multi-column-rows-richdocumenteditor)
+20. [Exact-Match Width & Height Rendering on Image Placeholder Upload (RichDocumentEditor)](#20-exact-match-width--height-rendering-on-image-placeholder-upload-richdocumenteditor)
+21. [Borderless Square Artwork Placeholder & Empty Space Shrinking ("Fit Height")](#21-borderless-square-artwork-placeholder--empty-space-shrinking-fit-height)
+22. [Guaranteed 1:1 Square Image Rendering on Drop & Upload (RichDocumentEditor)](#22-guaranteed-11-square-image-rendering-on-drop--upload-richdocumenteditor)
+23. [Default 1:1 Square Image Placeholder in Side-by-Side & Multi-Column Layouts (RichDocumentEditor)](#23-default-11-square-image-placeholder-in-side-by-side--multi-column-layouts-richdocumenteditor)
 
 ---
 
@@ -705,12 +710,31 @@ Ensures that images dropped onto the editor canvas or uploaded into placeholders
 
 ### Architectural Enhancements
 1. **Square Dimensions on Drop & File Upload**:
-   - In `handleCanvasDrop` and `handlePlaceholderFileChange`, dropped image files now calculate `squareSize = Math.min(w, h)` (defaulting to `100px × 100px` for canvas drops and `90px × 90px` for placeholders).
+   - In `handleCanvasDrop` and `handlePlaceholderFileChange`, dropped image files now calculate `squareSize = Math.min(w, h)` (defaulting to `90px × 90px` for placeholders and canvas drops).
    - Applied CSS: `width: ${squareSize}px; height: ${squareSize}px; aspect-ratio: 1 / 1; object-fit: contain; border-radius: 8px;`.
 2. **One-Click "1:1 Square" Preset**:
    - Added a dedicated "1:1 Square" button inside the Image Toolbar's `[ Size ▾ ]` popover so existing images can be converted to an exact square format with a single click.
 
 ---
 
-*Document Version*: `1.5.4`  
+## 23. Default 1:1 Square Image Placeholder in Side-by-Side & Multi-Column Layouts (RichDocumentEditor)
+
+### Overview
+Eliminates horizontal distortion and rectangular stretching when image placeholders are inserted or dropped side-by-side with text blocks (e.g. invoice headers, titles, or customer details):
+1. **Root Cause**: Previously, `insertSideBySide` and `combineBlocksIntoRow` assigned `width: 100%` and `flex: 0 0 25%` (or `flex: 1 1 0%`) to both columns. On a 750px canvas, a 25% or 50% flex column is 187px–375px wide, causing a 90px high placeholder to stretch into a wide horizontal rectangle.
+2. **Solution**: Configured side-by-side flex container generation to treat image placeholders as fixed-dimension compact elements (`flex: 0 0 auto; width: auto; max-width: none;`), while companion text columns receive flexible fluid allocation (`flex: 1 1 0%; min-width: 0; max-width: 100%;`).
+
+### Architectural Enhancements
+1. **Explicit 1:1 Aspect Ratio Enforcement**:
+   - Updated `getImagePlaceholderSnippet()` and `IMAGE+TEXT` snippets to set `aspect-ratio: 1 / 1; width: 90px; height: 90px;` on both the outer `[data-block="image-placeholder"]` and the inner `[data-image-uploader="true"]`.
+   - Added scoped CSS rules for `[data-canvas-paper] [data-block="image-placeholder"]` and `[data-canvas-paper] [data-image-uploader="true"]` with `aspect-ratio: 1 / 1;`.
+2. **Smart Column Allocation in `insertSideBySide` and `combineBlocksIntoRow`**:
+   - When dropping or placing an image placeholder next to a text block, the image placeholder column is assigned `flex: 0 0 auto; width: auto; max-width: none;` and preserves its `90px × 90px` square bounds instead of being forced to `width: 100%`.
+   - The companion content column receives `flex: 1 1 0%; min-width: 0; max-width: 100%;` with `width: 100%` to fill the remainder of the row seamlessly.
+3. **Square Dimension File Drops**:
+   - Image drops on canvas or placeholder replacement automatically default to `90px × 90px` with `aspect-ratio: 1 / 1; object-fit: contain;`, guaranteeing seamless visual fidelity without distortion.
+
+---
+
+*Document Version*: `1.5.5`  
 *Maintained by*: KanakkuPro Core Engineering Team
