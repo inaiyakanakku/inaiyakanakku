@@ -677,5 +677,26 @@ Addresses user feedback where uploading an image into an existing placeholder or
 
 ---
 
-*Document Version*: `1.5.2`  
+## 21. Borderless Square Artwork Placeholder & Empty Space Shrinking ("Fit Height")
+
+### Overview
+Addresses user feedback on visual placeholder appearance and height adjustment:
+1. **Placeholder Redesign to Match Reference Art**: Updated the image placeholder to exactly match the reference illustration in `media_1793572345443_821bd68f.png` (borderless, rounded square `90px × 90px` with soft sky background `#c2e6f5`, pastel sun `#f5e698`, mint peak `#83c79c`, and dark green peak `#63bb88`).
+2. **Eliminating Unwanted Empty Vertical Space**: In multi-column flex rows, `align-items: stretch` caused text columns to stretch to the height of taller siblings (e.g., logo + placeholder in Col 1), creating massive empty space below the text. Dragging the bottom handle upwards failed because `minHeight` did not prevent flex stretch.
+
+### Architectural Enhancements
+1. **Borderless Square Artwork Placeholder**:
+   - Updated `getImagePlaceholderSnippet()` and `IMAGE+TEXT` component snippet to a compact `90px × 90px` card with `border-radius: 14px`, eliminating the previous dashed border.
+   - SVG incorporates the exact coordinate geometry and colors from `media_1793572345443_821bd68f.png` with a clean, centered `+` circle upload trigger.
+2. **Empty Space Shrinking & "Fit Height" (`handleFitContentHeight`)**:
+   - `COLUMNS` and flex rows now enforce `align-items: flex-start` by default, preventing automatic column height stretching.
+   - In `handleStartBlockResize`, when dragging the bottom handle upwards (`deltaY < 0`):
+     - Sets `alignSelf: flex-start` on the column and `alignItems: flex-start` on the parent row to break free from flexbox stretch.
+     - Sets `minHeight: 0px` and dynamically contracts `height` to the cursor.
+     - On release, if height is near content height, automatically cleans up to `height: auto` and `minHeight: ''`.
+   - Added a visible **"Fit"** button (`FoldVertical`) directly on the Block Toolbar and enabled double-clicking the bottom handle `[-]` to immediately snap the block height to its content, eliminating all empty space.
+
+---
+
+*Document Version*: `1.5.3`  
 *Maintained by*: KanakkuPro Core Engineering Team

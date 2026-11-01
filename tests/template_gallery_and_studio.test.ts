@@ -613,7 +613,7 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     const snippet = getImagePlaceholderSnippet();
     expect(snippet).toContain('data-block="image-placeholder"');
     expect(snippet).toContain('display: inline-block');
-    expect(snippet).toContain('width: 120px');
+    expect(snippet).toContain('width: 90px');
     expect(snippet).toContain('height: 90px');
     expect(snippet).toContain('uploader-plus-circle');
     expect(snippet).toContain('data-upload-trigger="plus"');

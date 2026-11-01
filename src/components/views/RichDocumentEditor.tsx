@@ -76,6 +76,7 @@ import {
   AlignCenterVertical,
   AlignEndVertical,
   ArrowUpToLine,
+  FoldVertical,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -699,11 +700,11 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
 
 /**
  * Generates an interactive, compact image placeholder block matching user's photo artwork (Image 2).
- * Features a sky-blue card with golden sun, two green mountain peaks, and a centered (+) button.
+ * Features a clean rounded card with soft sky-blue background, golden sun, two green mountain peaks, and a centered (+) button.
  * Absolutely no text labels ("Remove texts and all in placeholder").
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 120px; height: 90px; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; border-radius: 12px; overflow: hidden; border: 2px dashed #93c5fd; background-color: #cbe7f7; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 120 90" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="90" fill="#cbe7f7"/><circle cx="34" cy="28" r="14" fill="#f5b041"/><path d="M 8 90 L 38 46 Q 42 40 46 46 L 76 90 Z" fill="#10b981"/><path d="M 38 90 L 74 32 Q 78 26 82 32 L 122 90 Z" fill="#059669"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 32px; height: 32px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; border-radius: 14px; overflow: hidden; background-color: #c2e6f5; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#c2e6f5"/><circle cx="32" cy="31" r="16" fill="#f5e698"/><path d="M -5 105 L 18 70 Q 22 64 26 70 L 52 105 Z" fill="#83c79c"/><path d="M 18 105 L 61 44 Q 66 38 71 44 L 110 95 L 110 105 Z" fill="#63bb88"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: bold; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -2636,6 +2637,33 @@ export function RichDocumentEditor({
     };
   }, [activeBlockEl, selectedImageEl, getRelativeRect]);
 
+  // Shrink block / column / row to fit exact content height and eliminate empty space
+  const handleFitContentHeight = () => {
+    const target = activeBlockEl;
+    if (!target) return;
+
+    target.style.height = 'auto';
+    target.style.minHeight = '';
+    target.style.alignSelf = 'flex-start';
+
+    const parentRow = getActiveRowContainer(target);
+    if (parentRow) {
+      parentRow.style.alignItems = 'flex-start';
+      parentRow.style.height = 'auto';
+      parentRow.style.minHeight = '';
+      Array.from(parentRow.children).forEach((child) => {
+        if (child instanceof HTMLElement) {
+          child.style.alignSelf = 'flex-start';
+          child.style.height = 'auto';
+          child.style.minHeight = '';
+        }
+      });
+    }
+
+    setBlockOverlayRect(getRelativeRect(target));
+    syncDomContent();
+  };
+
   const handleStartBlockResize = (
     e: React.PointerEvent,
     handle: 'e' | 'w' | 'se' | 'sw' | 's'
@@ -2658,6 +2686,7 @@ export function RichDocumentEditor({
     const startY = e.clientY;
     const startWidth = activeBlockEl.offsetWidth;
     const startHeight = activeBlockEl.offsetHeight;
+    let lastDeltaY = 0;
 
     const parentRow = getActiveRowContainer(activeBlockEl);
     const isColumn = parentRow && (activeBlockEl.parentElement === parentRow || activeBlockEl.hasAttribute('data-col'));
@@ -2668,6 +2697,7 @@ export function RichDocumentEditor({
     const onPointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
       const deltaY = moveEvt.clientY - startY;
+      lastDeltaY = deltaY;
       let newWidth = startWidth;
 
       if (handle === 'e' || handle === 'se') {
@@ -2709,8 +2739,23 @@ export function RichDocumentEditor({
       }
 
       if (handle === 's' || handle === 'se' || handle === 'sw') {
-        const newHeight = Math.max(30, startHeight + deltaY);
-        activeBlockEl.style.minHeight = `${newHeight}px`;
+        if (isColumn && parentRow) {
+          activeBlockEl.style.alignSelf = 'flex-start';
+          parentRow.style.alignItems = 'flex-start';
+        }
+        const newHeight = Math.max(20, startHeight + deltaY);
+        if (deltaY < 0) {
+          // Shrinking upwards to eliminate empty vertical space
+          activeBlockEl.style.minHeight = '0px';
+          activeBlockEl.style.height = `${newHeight}px`;
+          if (parentRow && !isColumn) {
+            parentRow.style.minHeight = '0px';
+            parentRow.style.height = `${newHeight}px`;
+          }
+        } else {
+          activeBlockEl.style.minHeight = `${newHeight}px`;
+          activeBlockEl.style.height = 'auto';
+        }
       }
 
       setBlockOverlayRect(getRelativeRect(activeBlockEl));
@@ -2724,6 +2769,15 @@ export function RichDocumentEditor({
       document.body.style.cursor = origCursor;
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+
+      // If user dragged up to shrink, cleanly collapse to content height
+      if ((handle === 's' || handle === 'se' || handle === 'sw') && lastDeltaY < 0) {
+        if (activeBlockEl.offsetHeight <= activeBlockEl.scrollHeight + 10) {
+          activeBlockEl.style.height = 'auto';
+          activeBlockEl.style.minHeight = '';
+        }
+      }
+
       syncDomContent();
     };
 
@@ -3858,11 +3912,11 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 auto; width: 120px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 120px; height: 90px; border-radius: 12px; overflow: hidden; border: 2px dashed #93c5fd; background-color: #cbe7f7; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 120 90" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="90" fill="#cbe7f7"/><circle cx="34" cy="28" r="14" fill="#f5b041"/><path d="M 8 90 L 38 46 Q 42 40 46 46 L 76 90 Z" fill="#10b981"/><path d="M 38 90 L 74 32 Q 78 26 82 32 L 122 90 Z" fill="#059669"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 32px; height: 32px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 180px; min-width: 160px; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; overflow-wrap: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; overflow-wrap: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 auto; width: 90px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 90px; height: 90px; border-radius: 14px; overflow: hidden; background-color: #c2e6f5; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#c2e6f5"/><circle cx="32" cy="31" r="16" fill="#f5e698"/><path d="M -5 105 L 18 70 Q 22 64 26 70 L 52 105 Z" fill="#83c79c"/><path d="M 18 105 L 61 44 Q 66 38 71 44 L 110 95 L 110 105 Z" fill="#63bb88"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: bold; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 180px; min-width: 160px; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; overflow-wrap: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; overflow-wrap: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
-        return '<div data-block="columns" style="display: flex; gap: 20px; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
+        return '<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
       case 'TABLE':
         return '<table data-block="table" style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">#</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">Item Description</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">HSN/SAC</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: right; font-weight: 600;">Qty</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: right; font-weight: 600;">Total (₹)</th></tr></thead><tbody><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">1</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">Organic Barnyard Millet Flakes</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">19041090</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">10</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">840.00</td></tr><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">2</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">Kodo Millet Crunch Mix</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">19041090</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">5</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">420.00</td></tr></tbody></table>';
       case 'PAGE_BREAK':
@@ -6770,6 +6824,17 @@ export function RichDocumentEditor({
                         <span>Top</span>
                       </button>
 
+                      {/* Direct "Fit" Button - Shrinks to eliminate empty vertical space */}
+                      <button
+                        type="button"
+                        title="Fit Height (Shrink and remove empty vertical space)"
+                        onClick={handleFitContentHeight}
+                        className="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium flex items-center gap-1 cursor-pointer bg-slate-800/80 text-amber-300 hover:text-amber-200"
+                      >
+                        <FoldVertical className="h-3 w-3" />
+                        <span>Fit</span>
+                      </button>
+
                       {/* Group 2: Alignment Dropdown (Horizontal & Vertical) */}
                       <div className="relative">
                         <button
@@ -6979,8 +7044,12 @@ export function RichDocumentEditor({
                     {/* Bottom Edge Resize Handle (South) */}
                     <div
                       onPointerDown={(e) => handleStartBlockResize(e, 's')}
-                      className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 w-9 h-4 bg-white dark:bg-slate-800 border-2 border-blue-600 rounded-md shadow-md cursor-ns-resize hover:scale-110 transition-transform pointer-events-auto flex items-center justify-center z-40"
-                      title="Drag to adjust minimum height"
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        handleFitContentHeight();
+                      }}
+                      className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 w-9 h-4 bg-white dark:bg-slate-800 border-2 border-blue-600 rounded-md shadow-md cursor-ns-resize hover:scale-110 transition-transform pointer-events-auto flex items-center justify-center z-40 group"
+                      title="Drag to resize height, or double-click to shrink to content"
                     >
                       <div className="h-0.5 w-3.5 bg-blue-600 rounded-full" />
                     </div>
