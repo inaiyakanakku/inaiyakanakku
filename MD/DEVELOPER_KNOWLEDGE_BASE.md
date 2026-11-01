@@ -528,5 +528,21 @@ In the visual WYSIWYG template designer (`RichDocumentEditor.tsx`), dropped comp
 
 ---
 
-*Document Version*: `1.2.0`  
+## 15. Image Component Click Target Discrimination: Select vs. Upload (RichDocumentEditor)
+
+### Overview
+In template editing workflows, users need to click image components both to select them (to resize, move, or customize styles via the toolbar) and to upload/swap images. Previously, clicking anywhere on the image placeholder card immediately triggered the file picker dialog, intercepting and blocking selection, alignment, and resizing actions.
+
+### Implementation Details
+1. **Target Discrimination in `handleCanvasClick`**:
+   - Inspects whether `target.closest('.uploader-plus-circle, [data-upload-trigger="plus"]')` was clicked.
+   - **Clicking the `+` Circle Button**: Triggers `placeholderFileInputRef.current?.click()`, cleanly opening the file selection dialog.
+   - **Clicking Anywhere Else on the Image Placeholder Card**: Selects the component (`targetPlaceholder`), activating the visual bounding box, resize handles, and floating formatting toolbar without opening the file dialog.
+2. **Template Snippets Updated**:
+   - Added `data-upload-trigger="plus"` and `title="Click to upload image"` to the `+` icon in `getImagePlaceholderSnippet()` and the `IMAGE+TEXT` component snippet.
+   - Updated placeholder helper text from generic "Click or drag image here" to `"Click + to upload or click box to select"`.
+
+---
+
+*Document Version*: `1.2.1`  
 *Maintained by*: KanakkuPro Core Engineering Team

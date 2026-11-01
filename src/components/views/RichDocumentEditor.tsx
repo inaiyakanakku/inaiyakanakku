@@ -698,7 +698,7 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
  * Clicking on the placeholder opens the file picker or upload dialog to insert an image.
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="margin: 18px 0; text-align: center; user-select: none; width: 100%; box-sizing: border-box;"><div data-image-uploader="true" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 100%; min-width: 0; min-height: 100px; border: 2px dashed #94a3b8; border-radius: 12px; background-color: #f8fafc; cursor: pointer; padding: 16px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 40px; height: 40px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; color: #2563eb; font-size: 24px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease; flex-shrink: 0;">+</div><div style="font-size: 13px; font-weight: 600; color: #1e293b; margin-bottom: 2px;">Upload Image</div><div style="font-size: 11px; color: #64748b;">Click or drag image here</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="margin: 18px 0; text-align: center; user-select: none; width: 100%; box-sizing: border-box;"><div data-image-uploader="true" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 100%; min-width: 0; min-height: 100px; border: 2px dashed #94a3b8; border-radius: 12px; background-color: #f8fafc; cursor: pointer; padding: 16px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click to upload image" style="width: 40px; height: 40px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; color: #2563eb; font-size: 24px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease; flex-shrink: 0; cursor: pointer;">+</div><div style="font-size: 13px; font-weight: 600; color: #1e293b; margin-bottom: 2px;">Upload Image</div><div style="font-size: 11px; color: #64748b;">Click + to upload or click box to select</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -3049,6 +3049,7 @@ export function RichDocumentEditor({
     }
 
     // 0. Check if clicked an image placeholder or upload trigger
+    const plusTrigger = target.closest('.uploader-plus-circle, [data-upload-trigger="plus"]') as HTMLElement | null;
     const placeholder = target.closest('[data-block="image-placeholder"]') as HTMLElement | null;
     const uploader = target.closest('[data-image-uploader="true"]') as HTMLElement | null;
     if ((placeholder || uploader) && editableRef.current?.contains(placeholder || uploader)) {
@@ -3062,8 +3063,10 @@ export function RichDocumentEditor({
       setSelectedImageEl(null);
       updateElementSelectionAttrs(null, null, targetPlaceholder);
 
-      // Trigger file picker
-      placeholderFileInputRef.current?.click();
+      // Trigger file picker ONLY when clicking the plus (+) button directly
+      if (plusTrigger) {
+        placeholderFileInputRef.current?.click();
+      }
       saveSelection();
       return;
     }
@@ -3321,7 +3324,7 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; gap: 20px; align-items: center; margin: 18px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: center;"><div data-image-uploader="true" contenteditable="false" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 100%; min-width: 0; min-height: 100px; border: 2px dashed #94a3b8; border-radius: 10px; background-color: #f8fafc; cursor: pointer; padding: 12px; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><div class="uploader-plus-circle" style="width: 34px; height: 34px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; transition: transform 0.2s ease; flex-shrink: 0;">+</div><div style="font-size: 11px; font-weight: 600; color: #1e293b;">Upload Image</div><div style="font-size: 10px; color: #64748b;">Click or drag</div></div></div><div style="flex: 2 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box;"><h3 style="margin: 0 0 6px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Feature Headline</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your welcome paragraph. Highlight your brand, promotional announcements, or customer terms here.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; gap: 20px; align-items: center; margin: 18px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: center;"><div data-image-uploader="true" contenteditable="false" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 100%; min-width: 0; min-height: 100px; border: 2px dashed #94a3b8; border-radius: 10px; background-color: #f8fafc; cursor: pointer; padding: 12px; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click to upload image" style="width: 34px; height: 34px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; transition: transform 0.2s ease; flex-shrink: 0; cursor: pointer;">+</div><div style="font-size: 11px; font-weight: 600; color: #1e293b;">Upload Image</div><div style="font-size: 10px; color: #64748b;">Click + to upload</div></div></div><div style="flex: 2 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box;"><h3 style="margin: 0 0 6px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Feature Headline</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your welcome paragraph. Highlight your brand, promotional announcements, or customer terms here.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
