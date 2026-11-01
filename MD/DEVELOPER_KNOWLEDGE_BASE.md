@@ -640,5 +640,26 @@ Addresses user feedback on visual document editing:
 
 ---
 
-*Document Version*: `1.5.0`  
+## 19. Direct Top Alignment & "Place Above Row" Quick Options (RichDocumentEditor)
+
+### Overview
+Addresses user workflow requirements for positioning logos and images flush with invoice header text or placing them directly above multi-column rows:
+1. **Vertical Alignment to Top**: Images or columns inside flex rows could sit lower than adjacent headings due to hardcoded margins (`margin: 18px 0`) or missing parent/child alignment propagation.
+2. **Prominent One-Click "Top" Option**: Exposed a direct, visible `⤒ Top` button directly on the floating toolbars (for both row/block selections and image selections).
+3. **"Place Above Row" Structural Extraction**: Allows users to extract an image or column out of a multi-column row and place it cleanly above the row container with 1 click.
+
+### Architectural Enhancements
+1. **Direct "Top" Quick-Action Button**:
+   - Added a direct `⤒ Top` button (`AlignStartVertical`) directly onto both the Block Toolbar (`blockOverlayRect`) and Image Toolbar (`imageOverlayRect`), eliminating the need to search through nested menus.
+2. **Deep Vertical Top Alignment (`handleSetVerticalAlign('top')`)**:
+   - When applied to a **Row**: sets `parentRow.style.alignItems = 'flex-start'`, sets `child.style.alignSelf = 'flex-start'` on all child columns, and clears `marginTop = '0'` and sets `verticalAlign: 'top'` on all nested `<img>`, `[data-block="image"]`, and `[data-block="image-placeholder"]` elements.
+   - When applied to a **Column** or **Image**: sets `alignSelf = 'flex-start'`, sets `parentRow.style.alignItems = 'flex-start'`, and clears `marginTop = '0'`.
+   - Updated image insertion handlers (`handlePlaceholderFileChange`, `handleCanvasDrop`, `handleInsertImage`) to set `margin: 0 auto` (or `margin: 8px 0` outside columns) rather than hardcoding `margin: 18px 0`, eliminating unintended gaps above logos.
+3. **"Place Above Row" Action (`handlePlaceBlockAboveRow`)**:
+   - Available in both `[ ◫ Layout ▾ ]` and `[ ⤹ Align ▾ ]` popovers whenever the active element is within a multi-column row.
+   - Clones and extracts the image/column into a standalone block (`div[data-block="image"]` or `div[data-block="text"]`), inserts it before `parentRow`, removes the source column from the row, and rebalances remaining columns.
+
+---
+
+*Document Version*: `1.5.1`  
 *Maintained by*: KanakkuPro Core Engineering Team

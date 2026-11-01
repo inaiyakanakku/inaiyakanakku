@@ -75,6 +75,7 @@ import {
   AlignStartVertical,
   AlignCenterVertical,
   AlignEndVertical,
+  ArrowUpToLine,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1685,14 +1686,52 @@ export function RichDocumentEditor({
     target.style.verticalAlign = align;
     target.style.alignSelf = flexVal;
 
+    if (align === 'top') {
+      target.style.marginTop = '0';
+    }
+
     const parentCol = target.parentElement;
     if (parentCol && parentCol !== editableRef.current) {
       parentCol.style.alignSelf = flexVal;
+      if (align === 'top') {
+        parentCol.style.marginTop = '0';
+      }
     }
 
     const parentRow = getActiveRowContainer(target);
     if (parentRow) {
       parentRow.style.alignItems = flexVal;
+      Array.from(parentRow.children).forEach((child) => {
+        if (child instanceof HTMLElement) {
+          if (target === parentRow) {
+            child.style.alignSelf = flexVal;
+          }
+          if (align === 'top') {
+            if (target === parentRow || child === target || child.contains(target)) {
+              child.style.marginTop = '0';
+              child.querySelectorAll('img, [data-block="image"], [data-block="image-placeholder"]').forEach((el) => {
+                if (el instanceof HTMLElement) {
+                  el.style.marginTop = '0';
+                  el.style.verticalAlign = 'top';
+                }
+              });
+            }
+          }
+        }
+      });
+    }
+
+    if (align === 'top') {
+      target.querySelectorAll('img, [data-block="image"], [data-block="image-placeholder"]').forEach((el) => {
+        if (el instanceof HTMLElement) {
+          el.style.marginTop = '0';
+          el.style.verticalAlign = 'top';
+        }
+      });
+      if (target.tagName.toLowerCase() === 'img') {
+        target.style.marginTop = '0';
+        target.style.verticalAlign = 'top';
+      }
     }
 
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
@@ -1907,6 +1946,73 @@ export function RichDocumentEditor({
     }
     row.remove();
     setActiveBlockEl(items[0] || null);
+    syncDomContent();
+  };
+
+  // Extract block/image from a multi-column row and place it above the row
+  const handlePlaceBlockAboveRow = () => {
+    const target = selectedImageEl || activeBlockEl;
+    if (!target) return;
+    const parentRow = getActiveRowContainer(target);
+    if (!parentRow || !parentRow.parentNode) return;
+
+    // Find the column to extract
+    let colToExtract: HTMLElement | null = null;
+    if (target === parentRow) {
+      // Row is selected: find image column or first column
+      const children = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+      const imgCol = children.find(
+        (c) => c.getAttribute('data-block') === 'image' || !!c.querySelector('img, [data-image-uploader="true"]')
+      );
+      colToExtract = imgCol || children[0] || null;
+    } else {
+      let curr: HTMLElement = target;
+      while (curr.parentElement && curr.parentElement !== parentRow && curr.parentElement !== editableRef.current) {
+        curr = curr.parentElement;
+      }
+      if (curr.parentElement === parentRow) {
+        colToExtract = curr;
+      }
+    }
+
+    if (!colToExtract) return;
+
+    const imgEl = colToExtract.querySelector('img');
+    const newBlock = document.createElement('div');
+    newBlock.style.margin = '8px 0';
+    newBlock.style.width = '100%';
+    newBlock.style.boxSizing = 'border-box';
+
+    if (imgEl && colToExtract.textContent?.trim().length === 0) {
+      newBlock.setAttribute('data-block', 'image');
+      newBlock.setAttribute('contenteditable', 'false');
+      newBlock.style.textAlign = 'left';
+      const clonedImg = imgEl.cloneNode(true) as HTMLImageElement;
+      clonedImg.style.marginTop = '0';
+      clonedImg.style.verticalAlign = 'top';
+      newBlock.appendChild(clonedImg);
+    } else {
+      newBlock.setAttribute('data-block', colToExtract.getAttribute('data-block') || 'text');
+      newBlock.innerHTML = colToExtract.innerHTML;
+    }
+
+    parentRow.parentNode.insertBefore(newBlock, parentRow);
+    colToExtract.remove();
+
+    const remainingCols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+    if (remainingCols.length === 1) {
+      remainingCols[0].style.flex = '1 1 100%';
+      remainingCols[0].style.width = '100%';
+    } else if (remainingCols.length === 0) {
+      parentRow.remove();
+    }
+
+    setActiveBlockEl(newBlock);
+    if (imgEl) {
+      const placedImg = newBlock.querySelector('img');
+      setSelectedImageEl((placedImg as HTMLImageElement) || null);
+    }
+    setBlockOverlayRect(getRelativeRect(newBlock));
     syncDomContent();
   };
 
@@ -2888,11 +2994,12 @@ export function RichDocumentEditor({
 
       const targetPlaceholder = activePlaceholderRef.current;
       if (targetPlaceholder && targetPlaceholder.parentNode) {
+        const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
         const imgBlock = document.createElement('div');
         imgBlock.setAttribute('data-block', 'image');
         imgBlock.setAttribute('contenteditable', 'false');
-        imgBlock.style.textAlign = 'center';
-        imgBlock.style.margin = '18px 0';
+        imgBlock.style.textAlign = isInCol ? 'left' : 'center';
+        imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
 
         const img = document.createElement('img');
         img.src = dataUrl;
@@ -2903,6 +3010,10 @@ export function RichDocumentEditor({
         img.style.borderRadius = '8px';
         img.style.display = 'inline-block';
         img.style.cursor = 'pointer';
+        if (isInCol) {
+          img.style.marginTop = '0';
+          img.style.verticalAlign = 'top';
+        }
 
         imgBlock.appendChild(img);
 
@@ -3896,11 +4007,12 @@ export function RichDocumentEditor({
             const dataUrl = event.target?.result as string;
             if (!dataUrl) return;
 
+            const isInCol = !!(placeholder && placeholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]'));
             const imgBlock = document.createElement('div');
             imgBlock.setAttribute('data-block', 'image');
             imgBlock.setAttribute('contenteditable', 'false');
-            imgBlock.style.textAlign = 'center';
-            imgBlock.style.margin = '18px 0';
+            imgBlock.style.textAlign = isInCol ? 'left' : 'center';
+            imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
 
             const img = document.createElement('img');
             img.src = dataUrl;
@@ -3911,6 +4023,10 @@ export function RichDocumentEditor({
             img.style.borderRadius = '8px';
             img.style.display = 'inline-block';
             img.style.cursor = 'pointer';
+            if (isInCol) {
+              img.style.marginTop = '0';
+              img.style.verticalAlign = 'top';
+            }
 
             imgBlock.appendChild(img);
 
@@ -4038,7 +4154,7 @@ export function RichDocumentEditor({
       const img = document.createElement('img');
       img.src = imageUrl.trim();
       img.alt = imageAlt || 'Table Cell Image';
-      img.style.cssText = `width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: block; margin: 4px auto; cursor: pointer;`;
+      img.style.cssText = `width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: block; margin: 0 auto; cursor: pointer;`;
       cell.appendChild(img);
       syncDomContent();
       setImageModalOpen(false);
@@ -4053,16 +4169,21 @@ export function RichDocumentEditor({
         ? targetPlaceholder
         : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder;
 
+      const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
       const imgBlock = document.createElement('div');
       imgBlock.setAttribute('data-block', 'image');
       imgBlock.setAttribute('contenteditable', 'false');
-      imgBlock.style.textAlign = imageAlignment || 'center';
-      imgBlock.style.margin = '18px 0';
+      imgBlock.style.textAlign = imageAlignment || (isInCol ? 'left' : 'center');
+      imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
 
       const img = document.createElement('img');
       img.src = imageUrl.trim();
       img.alt = imageAlt || 'Document Image';
       img.style.cssText = `width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: inline-block; vertical-align: middle; cursor: pointer;`;
+      if (isInCol) {
+        img.style.marginTop = '0';
+        img.style.verticalAlign = 'top';
+      }
 
       imgBlock.appendChild(img);
 
@@ -6153,6 +6274,17 @@ export function RichDocumentEditor({
                         )}
                       </div>
 
+                      {/* Direct Quick "Top" Button */}
+                      <button
+                        type="button"
+                        title="Align Image to Top"
+                        onClick={() => handleSetVerticalAlign('top')}
+                        className="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium flex items-center gap-1 cursor-pointer bg-slate-800/80 text-emerald-400 hover:text-emerald-300"
+                      >
+                        <AlignStartVertical className="h-3 w-3" />
+                        <span>Top</span>
+                      </button>
+
                       {/* Group 2: Alignment Dropdown (Horizontal & Vertical) */}
                       <div className="relative">
                         <button
@@ -6229,10 +6361,11 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('top');
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
-                                  title="Top"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  title="Align Top"
                                 >
-                                  <AlignStartVertical className="h-3.5 w-3.5" />
+                                  <AlignStartVertical className="h-3 w-3" />
+                                  <span>Top</span>
                                 </button>
                                 <button
                                   type="button"
@@ -6240,10 +6373,11 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('middle');
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
-                                  title="Middle"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  title="Align Middle"
                                 >
-                                  <AlignCenterVertical className="h-3.5 w-3.5" />
+                                  <AlignCenterVertical className="h-3 w-3" />
+                                  <span>Mid</span>
                                 </button>
                                 <button
                                   type="button"
@@ -6251,13 +6385,32 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('bottom');
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
-                                  title="Bottom"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  title="Align Bottom"
                                 >
-                                  <AlignEndVertical className="h-3.5 w-3.5" />
+                                  <AlignEndVertical className="h-3 w-3" />
+                                  <span>Bot</span>
                                 </button>
                               </div>
                             </div>
+
+                            {getActiveRowContainer(selectedImageEl) && (
+                              <div className="pt-1.5 border-t border-slate-700/80">
+                                <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Placement</div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handlePlaceBlockAboveRow();
+                                    setFloatingImageAlignOpen(false);
+                                  }}
+                                  className="w-full px-2 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-200"
+                                  title="Extract image from row and place above it"
+                                >
+                                  <ArrowUpToLine className="h-3 w-3 text-emerald-400" />
+                                  <span>Place Above Row</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -6280,7 +6433,21 @@ export function RichDocumentEditor({
                         </button>
 
                         {floatingImageLayoutOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-slate-900 border border-slate-700 text-white rounded-lg shadow-2xl p-1.5 z-50 text-xs w-36 animate-in fade-in-50 duration-100 flex flex-col gap-1">
+                          <div className="absolute top-full mt-1.5 left-0 bg-slate-900 border border-slate-700 text-white rounded-lg shadow-2xl p-1.5 z-50 text-xs w-40 animate-in fade-in-50 duration-100 flex flex-col gap-1">
+                            {getActiveRowContainer(selectedImageEl) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handlePlaceBlockAboveRow();
+                                  setFloatingImageLayoutOpen(false);
+                                }}
+                                className="px-2 py-1.5 rounded hover:bg-blue-600 text-slate-200 flex items-center gap-1.5 text-[11px] font-medium cursor-pointer text-left"
+                                title="Extract image from row and place above it"
+                              >
+                                <ArrowUpToLine className="h-3 w-3 text-emerald-400" />
+                                <span>Place Above Row</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -6518,6 +6685,17 @@ export function RichDocumentEditor({
                         )}
                       </div>
 
+                      {/* Direct Quick "Top" Button */}
+                      <button
+                        type="button"
+                        title="Align Image / Content to Top"
+                        onClick={() => handleSetVerticalAlign('top')}
+                        className="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium flex items-center gap-1 cursor-pointer bg-slate-800/80 text-emerald-400 hover:text-emerald-300"
+                      >
+                        <AlignStartVertical className="h-3 w-3" />
+                        <span>Top</span>
+                      </button>
+
                       {/* Group 2: Alignment Dropdown (Horizontal & Vertical) */}
                       <div className="relative">
                         <button
@@ -6580,39 +6758,60 @@ export function RichDocumentEditor({
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
-                                  title="Top"
+                                  title="Align Top"
                                   onClick={() => {
                                     handleSetVerticalAlign('top');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                 >
-                                  <AlignStartVertical className="h-3.5 w-3.5" />
+                                  <AlignStartVertical className="h-3 w-3" />
+                                  <span>Top</span>
                                 </button>
                                 <button
                                   type="button"
-                                  title="Middle"
+                                  title="Align Middle"
                                   onClick={() => {
                                     handleSetVerticalAlign('middle');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                 >
-                                  <AlignCenterVertical className="h-3.5 w-3.5" />
+                                  <AlignCenterVertical className="h-3 w-3" />
+                                  <span>Mid</span>
                                 </button>
                                 <button
                                   type="button"
-                                  title="Bottom"
+                                  title="Align Bottom"
                                   onClick={() => {
                                     handleSetVerticalAlign('bottom');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                 >
-                                  <AlignEndVertical className="h-3.5 w-3.5" />
+                                  <AlignEndVertical className="h-3 w-3" />
+                                  <span>Bot</span>
                                 </button>
                               </div>
                             </div>
+
+                            {getActiveRowContainer(activeBlockEl) && (
+                              <div className="pt-1.5 border-t border-slate-700/80">
+                                <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Placement</div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handlePlaceBlockAboveRow();
+                                    setFloatingAlignDropdownOpen(false);
+                                  }}
+                                  className="w-full px-2 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-200"
+                                  title="Place active column / image as a standalone block above this row"
+                                >
+                                  <ArrowUpToLine className="h-3 w-3 text-emerald-400" />
+                                  <span>Place Above Row</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
