@@ -20,6 +20,9 @@
 12. [Git Workflow & Remote Push Policy](#12-git-workflow--remote-push-policy)
 13. [Authorized Signatures Engine: Drawing Notepad & Image Uploader](#13-authorized-signatures-engine-drawing-notepad--image-uploader)
 14. [Component Block Resizer & Fluid Child Shrinking (RichDocumentEditor)](#14-component-block-resizer--fluid-child-shrinking-richdocumenteditor)
+15. [Image Component Click Target Discrimination: Select vs. Upload (RichDocumentEditor)](#15-image-component-click-target-discrimination-select-vs-upload-richdocumenteditor)
+16. [Granular Column Selection, Interactive Column Splitter Dragging & Fluid Multi-Column Layouts (RichDocumentEditor)](#16-granular-column-selection-interactive-column-splitter-dragging--fluid-multi-column-layouts-richdocumenteditor)
+17. [Unified Floating Toolbar, Compact Image Placeholders, Flex Container Column Selection & Vertical Alignment (RichDocumentEditor)](#17-unified-floating-toolbar-compact-image-placeholders-flex-container-column-selection--vertical-alignment-richdocumenteditor)
 
 ---
 
@@ -575,5 +578,36 @@ Addresses template layouts where users place an Image (e.g., brand logo) beside 
 
 ---
 
-*Document Version*: `1.3.0`  
+## 17. Unified Floating Toolbar, Compact Image Placeholders, Flex Container Column Selection & Vertical Alignment (RichDocumentEditor)
+
+### Overview
+Addresses user feedback on visual template editing:
+1. **Two Toolbars Collision**: A large sticky card toolbar (`data-block-toolbar="true"`) conflicted with and occluded the floating resize toolbar.
+2. **Oversized Image Placeholders**: Dropped or inserted image placeholders expanded to 100% full-width (`width: 100% !important`), causing page breaks and preventing neat placement next to headers.
+3. **Preset Template Monolithic Selection**: Preset templates utilizing raw inline styles (`style="display: flex; justify-content: space-between;"`) lacked `data-block="columns"` markers, causing the entire header row to be selected as a single block rather than allowing users to select the left side ("TAX INVOICE") or right side ("Organization Name") individually.
+4. **Missing Vertical Alignment**: Users were unable to vertically center or align images next to text or within header columns.
+
+### Architectural Enhancements
+1. **Unified Single Floating Toolbar**:
+   - Completely deleted the redundant 475-line sticky card toolbar (`data-block-toolbar="true"`).
+   - Unified all component actions into a sleek, dark glassmorphic floating pill toolbar anchored to the active element.
+   - **Smart Clamped Positioning**: If the active element is close to the top of the canvas (`rect.top < 45`), the toolbar renders below the element (`top: height + 8px`) rather than clipping off-screen (`-42px`).
+2. **Compact Inline Image Placeholders**:
+   - Updated `getImagePlaceholderSnippet()` and `IMAGE+TEXT` snippets to render a compact 130px × 95px container with `display: inline-block; vertical-align: middle;`.
+   - Removed aggressive `width: 100% !important;` from the canvas stylesheet for `[data-image-uploader="true"]`.
+   - Centered `+` circle button triggers image selection file picker directly, while clicking the surrounding card selects the component for movement, styling, or resizing.
+3. **Universal Flex Row & Column Detection (`isFlexElement`)**:
+   - `isFlexElement` detects any container with `data-block="columns"`, `data-block="image-text"`, `data-layout="row"`, or inline `display: flex`.
+   - In `handleCanvasClick`, clicking inside any flex column (e.g. TAX INVOICE vs Organization Name) selects only that column (`data-col="true"`).
+   - Breadcrumb navigation (`Row › Col 1 | Col 2`) in the floating toolbar allows instantaneous 1-click switching between the individual column and the parent row container.
+4. **Vertical Alignment Engine**:
+   - Implemented `handleSetVerticalAlign('top' | 'middle' | 'bottom')`.
+   - Sets `verticalAlign: top | middle | bottom` on inline/block elements, `alignSelf: flex-start | center | flex-end` on active columns, and `alignItems: flex-start | center | flex-end` on the parent flex container.
+   - Added dedicated one-click buttons (`AlignStartVertical`, `AlignCenterVertical`, `AlignEndVertical`) to both image and block floating toolbars.
+5. **Side-by-Side Flex Insertion (`insertSideBySide`)**:
+   - Intelligently detects whether target element is already part of an existing flex row (including preset template flex layouts) and appends a new column directly, avoiding nested or broken container wrappers.
+
+---
+
+*Document Version*: `1.4.0`  
 *Maintained by*: KanakkuPro Core Engineering Team

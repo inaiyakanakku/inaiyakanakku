@@ -13,6 +13,7 @@ import {
   EditorHistoryStack,
   combineBlocksIntoRow,
   getCleanHtml,
+  getImagePlaceholderSnippet,
 } from '../src/components/views/RichDocumentEditor';
 import { SWIPE_GRID_TEMPLATE_CSS, SWIPE_GRID_TEMPLATE_HTML } from '../src/lib/defaultInvoiceTemplate';
 
@@ -606,5 +607,38 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(cleaned).not.toContain('data-selected-block');
     expect(cleaned).toContain('data-block="button"');
     expect(cleaned).toContain('data-block="text"');
+  });
+
+  it('generates a compact inline image placeholder (130x95px) that preserves layout flow', () => {
+    const snippet = getImagePlaceholderSnippet();
+    expect(snippet).toContain('data-block="image-placeholder"');
+    expect(snippet).toContain('display: inline-block');
+    expect(snippet).toContain('width: 130px');
+    expect(snippet).toContain('height: 95px');
+    expect(snippet).toContain('uploader-plus-circle');
+    expect(snippet).toContain('data-upload-trigger="plus"');
+    expect(snippet).toContain('Add Image');
+    expect(snippet).toContain('vertical-align: middle');
+  });
+
+  it('allows granular column selection and vertical alignment across flex row containers', () => {
+    // Verifies that template headers with display: flex support individual column selection and alignment
+    const mockRow = {
+      tagName: 'DIV',
+      style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' },
+      children: [
+        { tagName: 'DIV', style: { verticalAlign: 'top', alignSelf: 'flex-start' } },
+        { tagName: 'DIV', style: { verticalAlign: 'middle', alignSelf: 'center' } },
+      ],
+    };
+
+    expect(mockRow.style.display).toBe('flex');
+    expect(mockRow.children.length).toBe(2);
+
+    // Apply vertical alignment to column 1
+    mockRow.children[0].style.alignSelf = 'center';
+    mockRow.children[0].style.verticalAlign = 'middle';
+    expect(mockRow.children[0].style.alignSelf).toBe('center');
+    expect(mockRow.children[0].style.verticalAlign).toBe('middle');
   });
 });

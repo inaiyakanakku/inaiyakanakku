@@ -72,6 +72,9 @@ import {
   GripVertical,
   ArrowLeft,
   Split,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -694,11 +697,11 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
 }
 
 /**
- * Generates an interactive image placeholder block with a centered plus (+) icon and upload prompt.
- * Clicking on the placeholder opens the file picker or upload dialog to insert an image.
+ * Generates an interactive, compact image placeholder block with a centered plus (+) icon.
+ * Fits seamlessly beside headers or text (130x95px) without breaking page layout.
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="margin: 18px 0; text-align: center; user-select: none; width: 100%; box-sizing: border-box;"><div data-image-uploader="true" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 100%; min-width: 0; min-height: 100px; border: 2px dashed #94a3b8; border-radius: 12px; background-color: #f8fafc; cursor: pointer; padding: 16px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click to upload image" style="width: 40px; height: 40px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; color: #2563eb; font-size: 24px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease; flex-shrink: 0; cursor: pointer;">+</div><div style="font-size: 13px; font-weight: 600; color: #1e293b; margin-bottom: 2px;">Upload Image</div><div style="font-size: 11px; color: #64748b;">Click + to upload or click box to select</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 130px; height: 95px; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; border: 2px dashed #94a3b8; border-radius: 8px; background-color: #f8fafc; cursor: pointer; padding: 6px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="width: 28px; height: 28px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 4px; color: #2563eb; font-size: 18px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease; flex-shrink: 0; cursor: pointer;">+</div><div style="font-size: 11px; font-weight: 600; color: #334155;">Add Image</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -1086,20 +1089,15 @@ export function RichDocumentEditor({
 }
 [data-canvas-paper] [data-block] [data-image-uploader="true"],
 [data-canvas-paper] [data-image-uploader="true"] {
-  width: 100% !important;
-  max-width: 100% !important;
-  min-width: 0 !important;
-  box-sizing: border-box !important;
-  height: auto !important;
-  min-height: 80px !important;
-  padding: clamp(8px, 2.5vw, 16px) !important;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 [data-canvas-paper] [data-image-uploader="true"] .uploader-plus-circle {
-  width: clamp(28px, 4vw, 40px) !important;
-  height: clamp(28px, 4vw, 40px) !important;
-  font-size: clamp(18px, 3vw, 24px) !important;
-  margin-bottom: 6px !important;
-  flex-shrink: 0 !important;
+  width: 28px;
+  height: 28px;
+  font-size: 18px;
+  margin-bottom: 4px;
+  flex-shrink: 0;
 }
 [data-canvas-paper] [data-block] img {
   max-width: 100% !important;
@@ -1641,14 +1639,31 @@ export function RichDocumentEditor({
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [viewMode, handleUndo, handleRedo]);
 
-  // Helper to find parent row container (columns or image-text or layout=row)
+  // Helper to determine if an element is a flex container (columns, image-text, layout=row, or display:flex)
+  const isFlexElement = (el: HTMLElement | null): boolean => {
+    if (!el || typeof el.getAttribute !== 'function') return false;
+    const blockType = el.getAttribute('data-block');
+    if (blockType === 'columns' || blockType === 'image-text' || el.getAttribute('data-layout') === 'row') {
+      return true;
+    }
+    const styleDisplay = el.style?.display || '';
+    if (styleDisplay === 'flex' || styleDisplay.includes('flex')) {
+      return true;
+    }
+    return false;
+  };
+
+  // Helper to find parent row container (columns, image-text, layout=row, or display:flex)
   const getActiveRowContainer = (el: HTMLElement | null): HTMLElement | null => {
     if (!el) return null;
-    const blockType = el.getAttribute?.('data-block');
-    if (blockType === 'columns' || blockType === 'image-text' || el.getAttribute?.('data-layout') === 'row') {
-      return el;
+    if (isFlexElement(el)) return el;
+
+    let curr: HTMLElement | null = el.parentElement;
+    while (curr && curr !== editableRef.current) {
+      if (isFlexElement(curr)) return curr;
+      curr = curr.parentElement;
     }
-    return el.closest('[data-block="columns"], [data-block="image-text"], [data-layout="row"]') as HTMLElement | null;
+    return null;
   };
 
   // Helper to check if an element is inside a columns row
@@ -1657,10 +1672,48 @@ export function RichDocumentEditor({
     return !!getActiveRowContainer(el);
   };
 
+  // Set vertical alignment (top, middle, bottom) on active element or active row
+  const handleSetVerticalAlign = (align: 'top' | 'middle' | 'bottom') => {
+    const target = selectedImageEl || activeBlockEl;
+    if (!target) return;
+    const flexVal = align === 'top' ? 'flex-start' : align === 'middle' ? 'center' : 'flex-end';
+    target.style.verticalAlign = align;
+    target.style.alignSelf = flexVal;
+
+    const parentCol = target.parentElement;
+    if (parentCol && parentCol !== editableRef.current) {
+      parentCol.style.alignSelf = flexVal;
+    }
+
+    const parentRow = getActiveRowContainer(target);
+    if (parentRow) {
+      parentRow.style.alignItems = flexVal;
+    }
+
+    if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
+    if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    syncDomContent();
+  };
+
   // Helper to insert an element side-by-side with target element in a flex row
   const insertSideBySide = (targetEl: HTMLElement, newEl: HTMLElement, side: 'left' | 'right') => {
-    const rowContainer = targetEl.closest('[data-block="columns"], [data-block="image-text"]') as HTMLElement | null;
-    const directCol = targetEl.parentElement;
+    let rowContainer = getActiveRowContainer(targetEl);
+    let directCol: HTMLElement | null = null;
+
+    if (rowContainer) {
+      if (rowContainer === targetEl) {
+        const children = (Array.from(rowContainer.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+        directCol = side === 'left' ? children[0] || null : children[children.length - 1] || null;
+      } else {
+        let curr: HTMLElement = targetEl;
+        while (curr.parentElement && curr.parentElement !== rowContainer && curr.parentElement !== editableRef.current) {
+          curr = curr.parentElement;
+        }
+        if (curr.parentElement === rowContainer) {
+          directCol = curr;
+        }
+      }
+    }
 
     if (rowContainer && directCol && directCol.parentElement === rowContainer) {
       // Already inside a row container -> add a new column to this row
@@ -1740,6 +1793,16 @@ export function RichDocumentEditor({
         row.appendChild(colNew);
       }
     }
+  };
+
+  // Delete active block or column
+  const handleDeleteActiveBlock = () => {
+    if (!activeBlockEl) return;
+    activeBlockEl.remove();
+    setActiveBlockEl(null);
+    setBlockOverlayRect(null);
+    updateElementSelectionAttrs(null, null, null);
+    syncDomContent();
   };
 
   // Combine active block with next or previous sibling into a same-row container
@@ -3420,17 +3483,27 @@ export function RichDocumentEditor({
       }
     }
 
-    // 5. Check if clicked inside a multi-column row (columns, image-text, or layout=row)
-    const parentRow = target.closest('[data-block="columns"], [data-block="image-text"], [data-layout="row"]') as HTMLElement | null;
-    const directCol = parentRow ? (target.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null) : null;
+    // 5. Check if clicked inside a flex container (columns, image-text, layout=row, or style display:flex)
+    let flexRow: HTMLElement | null = null;
+    let flexCol: HTMLElement | null = null;
 
-    if (parentRow && editableRef.current?.contains(parentRow)) {
-      if (directCol && directCol !== parentRow && parentRow.contains(directCol)) {
-        // Clicked inside an individual column: check if clicked an inner block component inside this column
+    let curr: HTMLElement | null = target;
+    while (curr && curr !== editableRef.current) {
+      if (isFlexElement(curr)) {
+        flexRow = curr;
+        break;
+      }
+      flexCol = curr;
+      curr = curr.parentElement;
+    }
+
+    if (flexRow && editableRef.current?.contains(flexRow)) {
+      if (flexCol && flexCol !== flexRow && flexRow.contains(flexCol)) {
+        // Clicked inside an individual column / component of the flex row!
         const innerBlock = target.closest('[data-block]:not([data-block="columns"]):not([data-block="image-text"])') as HTMLElement | null;
-        const targetBlock = (innerBlock && directCol.contains(innerBlock)) ? innerBlock : directCol;
+        const targetBlock = (innerBlock && flexCol.contains(innerBlock)) ? innerBlock : flexCol;
 
-        if (targetBlock === directCol && !targetBlock.hasAttribute('data-col')) {
+        if (targetBlock === flexCol && !targetBlock.hasAttribute('data-col')) {
           targetBlock.setAttribute('data-col', 'true');
         }
 
@@ -3445,13 +3518,13 @@ export function RichDocumentEditor({
         return;
       } else {
         // Clicked the outer row container margins or padding directly
-        setActiveBlockEl(parentRow);
-        setActiveBlockType('columns');
+        setActiveBlockEl(flexRow);
+        setActiveBlockType(flexRow.getAttribute('data-block') || 'columns');
         setActiveButtonEl(null);
         setActiveSpacerEl(null);
-        updateElementSelectionAttrs(null, null, parentRow);
-        syncBlockBorderState(parentRow);
-        syncBackgroundStateFromElement(parentRow);
+        updateElementSelectionAttrs(null, null, flexRow);
+        syncBlockBorderState(flexRow);
+        syncBackgroundStateFromElement(flexRow);
         saveSelection();
         return;
       }
@@ -3622,7 +3695,7 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; gap: 20px; align-items: center; margin: 18px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: center;"><div data-image-uploader="true" contenteditable="false" style="display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; max-width: 100%; min-width: 0; min-height: 100px; border: 2px dashed #94a3b8; border-radius: 10px; background-color: #f8fafc; cursor: pointer; padding: 12px; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click to upload image" style="width: 34px; height: 34px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; transition: transform 0.2s ease; flex-shrink: 0; cursor: pointer;">+</div><div style="font-size: 11px; font-weight: 600; color: #1e293b;">Upload Image</div><div style="font-size: 10px; color: #64748b;">Click + to upload</div></div></div><div style="flex: 2 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box;"><h3 style="margin: 0 0 6px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Feature Headline</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your welcome paragraph. Highlight your brand, promotional announcements, or customer terms here.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; gap: 16px; align-items: center; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 auto; width: 130px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 130px; height: 95px; border: 2px dashed #94a3b8; border-radius: 8px; background-color: #f8fafc; cursor: pointer; padding: 6px; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="width: 28px; height: 28px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 4px; color: #2563eb; font-size: 18px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease; flex-shrink: 0; cursor: pointer;">+</div><div style="font-size: 11px; font-weight: 600; color: #334155;">Upload Image</div><div style="font-size: 9px; color: #64748b;">Click + to upload</div></div></div><div style="flex: 1 1 0%; min-width: 0; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
@@ -5822,483 +5895,6 @@ export function RichDocumentEditor({
               </div>
             )}
 
-            {/* Sticky Dropped Block Customization Bar */}
-            {activeBlockEl && (
-              <div
-                data-block-toolbar="true"
-                className="sticky top-0 z-20 mb-3 bg-card border border-border/90 rounded-xl shadow-lg p-2.5 flex flex-wrap items-center gap-2.5 text-xs backdrop-blur-md animate-in slide-in-from-top-2 duration-150 max-w-4xl"
-              >
-                <div className="flex items-center gap-1.5 pr-2.5 border-r border-border font-semibold text-primary">
-                  <Layers className="h-4 w-4" />
-                  <span className="capitalize">{activeBlockType === 'image-placeholder' ? 'Image' : activeBlockType} Block</span>
-                </div>
-
-                {activeBlockType === 'image-placeholder' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        activePlaceholderRef.current = activeBlockEl;
-                        placeholderFileInputRef.current?.click();
-                      }}
-                      className="h-7 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
-                      title="Upload an image to replace this placeholder"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>Upload Image</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        activePlaceholderRef.current = activeBlockEl;
-                        setImageModalOpen(true);
-                      }}
-                      className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
-                      title="Insert from web URL or presets"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                      <span>URL</span>
-                    </button>
-                    <div className="h-4 w-px bg-border" />
-                  </>
-                )}
-
-                {/* Component Width & Resizing Controls */}
-                <div className="flex items-center gap-1.5 bg-muted/40 border border-border/80 rounded-lg p-1">
-                  <span className="text-[11px] font-semibold text-foreground flex items-center gap-1 px-1">
-                    <Maximize2 className="h-3 w-3 text-primary" />
-                    <span>Width:</span>
-                  </span>
-
-                  {/* Width Presets */}
-                  {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => handleSetBlockWidth(w)}
-                      className={`h-6 px-1.5 rounded text-[11px] font-semibold cursor-pointer transition-all ${
-                        activeBlockEl?.style.width === w || (w === '100%' && (!activeBlockEl?.style.width || activeBlockEl.style.width === '100%'))
-                          ? 'bg-primary text-primary-foreground shadow-2xs'
-                          : 'bg-card text-muted-foreground hover:text-foreground hover:bg-muted'
-                      }`}
-                      title={`Resize component width to ${w}`}
-                    >
-                      {w === '100%' ? 'Full' : w}
-                    </button>
-                  ))}
-
-                  {/* Alignment buttons when width < 100% */}
-                  {activeBlockEl?.style.width && activeBlockEl.style.width !== '100%' && (
-                    <div className="flex items-center gap-0.5 border-l border-border pl-1 ml-0.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSetBlockAlign('left')}
-                        className="h-6 px-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-                        title="Align Component Left"
-                      >
-                        <AlignLeft className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSetBlockAlign('center')}
-                        className="h-6 px-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-                        title="Align Component Center"
-                      >
-                        <AlignCenter className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSetBlockAlign('right')}
-                        className="h-6 px-1.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-                        title="Align Component Right"
-                      >
-                        <AlignRight className="h-3 w-3" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Padding Presets */}
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] text-muted-foreground font-medium">Padding:</span>
-                  {[
-                    { label: '0px', val: '0px' },
-                    { label: '8px', val: '8px' },
-                    { label: '16px', val: '16px' },
-                    { label: '24px', val: '24px' },
-                  ].map((p) => (
-                    <button
-                      key={p.val}
-                      type="button"
-                      onClick={() => {
-                        if (activeBlockEl) {
-                          activeBlockEl.style.padding = p.val;
-                          syncDomContent();
-                        }
-                      }}
-                      className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium cursor-pointer"
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Block Background & Clear Fill */}
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleSelectBgTargetScope('block');
-                      setBackgroundModalOpen(true);
-                    }}
-                    className="h-7 px-2.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                    title="Fill background color or pattern for this block"
-                  >
-                    <PaintBucket className="h-3.5 w-3.5 text-purple-600" />
-                    <span>Background</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeBlockEl) {
-                        activeBlockEl.style.backgroundColor = 'transparent';
-                        activeBlockEl.style.backgroundImage = 'none';
-                        syncDomContent();
-                      }
-                    }}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    title="Remove background fill from this block"
-                  >
-                    <Eraser className="h-3 w-3" />
-                    <span>Clear Fill</span>
-                  </button>
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Border Customization Controls */}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[11px] text-muted-foreground font-medium">Border:</span>
-                  
-                  {/* Style Pills */}
-                  <div className="flex items-center rounded-lg border border-border p-0.5 bg-background">
-                    {(['none', 'solid', 'dashed', 'dotted'] as const).map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => updateBlockBorder(st)}
-                        className={`h-6 px-2 rounded text-[11px] font-medium capitalize transition-all cursor-pointer ${
-                          blockBorderStyle === st
-                            ? 'bg-primary text-primary-foreground shadow-2xs font-semibold'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                        title={`Border style: ${st}`}
-                      >
-                        {st}
-                      </button>
-                    ))}
-                  </div>
-
-                  {blockBorderStyle !== 'none' && (
-                    <>
-                      {/* Border Width */}
-                      <div className="flex items-center gap-0.5 bg-background border border-border rounded-lg p-0.5">
-                        {[1, 2, 3, 4].map((w) => (
-                          <button
-                            key={w}
-                            type="button"
-                            onClick={() => updateBlockBorderWidth(w)}
-                            className={`h-6 px-1.5 rounded text-[11px] font-mono transition-all cursor-pointer ${
-                              blockBorderWidth === w
-                                ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
-                                : 'text-muted-foreground hover:text-foreground'
-                            }`}
-                            title={`Border width: ${w}px`}
-                          >
-                            {w}px
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Border Color */}
-                      <div className="flex items-center gap-1">
-                        {[
-                          { label: 'Slate', color: '#cbd5e1' },
-                          { label: 'Dark Slate', color: '#64748b' },
-                          { label: 'Navy', color: '#0f172a' },
-                          { label: 'Blue', color: '#2563eb' },
-                          { label: 'Green', color: '#10b981' },
-                          { label: 'Red', color: '#ef4444' },
-                          { label: 'Purple', color: '#8b5cf6' },
-                        ].map((c) => (
-                          <button
-                            key={c.color}
-                            type="button"
-                            onClick={() => updateBlockBorderColor(c.color)}
-                            className={`h-5 w-5 rounded-full border shadow-2xs transition-transform hover:scale-110 cursor-pointer ${
-                              blockBorderColor.toLowerCase() === c.color.toLowerCase()
-                                ? 'ring-2 ring-primary ring-offset-1'
-                                : 'border-border'
-                            }`}
-                            style={{ backgroundColor: c.color }}
-                            title={c.label}
-                          />
-                        ))}
-                        <input
-                          type="color"
-                          value={blockBorderColor.startsWith('#') ? blockBorderColor : '#cbd5e1'}
-                          onChange={(e) => updateBlockBorderColor(e.target.value)}
-                          className="h-6 w-6 rounded border border-border p-0 cursor-pointer bg-background"
-                          title="Custom border color"
-                        />
-                      </div>
-
-                      {/* Corner Radius */}
-                      <div className="flex items-center gap-1">
-                        <span className="text-[11px] text-muted-foreground font-medium">Radius:</span>
-                        {[
-                          { label: '0', val: '0px' },
-                          { label: '6px', val: '6px' },
-                          { label: '12px', val: '12px' },
-                          { label: '20px', val: '20px' },
-                        ].map((r) => (
-                          <button
-                            key={r.val}
-                            type="button"
-                            onClick={() => updateBlockBorderRadius(r.val)}
-                            className={`h-6 px-1.5 rounded-md border text-[10px] font-mono transition-all cursor-pointer ${
-                              blockBorderRadius === r.val
-                                ? 'border-primary bg-primary/10 text-primary font-bold'
-                                : 'border-border bg-background hover:bg-muted text-muted-foreground'
-                            }`}
-                            title={`Corner radius: ${r.val}`}
-                          >
-                            {r.label}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Drag Handle to Move or Place Next To */}
-                <div
-                  draggable={true}
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('text/plain', 'canvas-block');
-                    e.dataTransfer.effectAllowed = 'move';
-                    draggedCanvasBlockRef.current = activeBlockEl;
-                    setDraggedComponent('CANVAS_BLOCK');
-                  }}
-                  onDragEnd={() => {
-                    draggedCanvasBlockRef.current = null;
-                    setDraggedComponent(null);
-                    setDropTargetInfo(null);
-                  }}
-                  className="h-7 px-2 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1.5 cursor-grab active:cursor-grabbing select-none"
-                  title="Drag this handle to rearrange or place next to any element"
-                >
-                  <GripVertical className="h-3.5 w-3.5 text-primary" />
-                  <span>Drag to Move</span>
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Side-by-Side / Same Row Layout Controls */}
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleCombineWithSibling('next')}
-                    disabled={!activeBlockEl?.nextElementSibling}
-                    className={`h-7 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                      activeBlockEl?.nextElementSibling
-                        ? 'border-blue-500/50 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800 cursor-pointer shadow-xs'
-                        : 'border-border bg-muted/30 text-muted-foreground opacity-50 cursor-not-allowed'
-                    }`}
-                    title="Place this block and the next block side-by-side in the same row"
-                  >
-                    <Columns className="h-3.5 w-3.5" />
-                    <span>Same Row</span>
-                  </button>
-
-                  {/* Quick Add Beside in same row */}
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setRowAddDropdownOpen((prev) => !prev)}
-                      className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
-                      title="Add text, table, or image beside this element in the same row"
-                    >
-                      <Plus className="h-3.5 w-3.5 text-primary" />
-                      <span>Add Beside</span>
-                      <ChevronDown className="h-3 w-3 opacity-60" />
-                    </button>
-                    {rowAddDropdownOpen && (
-                      <div
-                        className="absolute top-8 left-0 z-50 w-44 bg-popover border border-border rounded-xl shadow-xl p-1.5 flex flex-col gap-1 text-xs select-none"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleAddBeside('TEXT');
-                            setRowAddDropdownOpen(false);
-                          }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted flex items-center gap-2 cursor-pointer"
-                        >
-                          <Type className="h-3.5 w-3.5 text-blue-600" />
-                          <span>+ Text Beside</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleAddBeside('IMAGE');
-                            setRowAddDropdownOpen(false);
-                          }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted flex items-center gap-2 cursor-pointer"
-                        >
-                          <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>+ Image Beside</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleAddBeside('TABLE');
-                            setRowAddDropdownOpen(false);
-                          }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-muted flex items-center gap-2 cursor-pointer"
-                        >
-                          <Table className="h-3.5 w-3.5 text-indigo-600" />
-                          <span>+ Table Beside</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* If already in a multi-column row: Move Left / Move Right / Stack */}
-                  {isInFlexRow(activeBlockEl) && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveColumn('left')}
-                        className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
-                        title="Move column to the left"
-                      >
-                        <ArrowLeft className="h-3.5 w-3.5" />
-                        <span>Move Left</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveColumn('right')}
-                        className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
-                        title="Move column to the right"
-                      >
-                        <ArrowRight className="h-3.5 w-3.5" />
-                        <span>Move Right</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleBreakRow()}
-                        className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-amber-600 text-xs font-medium flex items-center gap-1 cursor-pointer"
-                        title="Break row back into stacked vertical blocks"
-                      >
-                        <Split className="h-3.5 w-3.5" />
-                        <span>Stack</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Reorder: Move Up / Down */}
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeBlockEl && activeBlockEl.previousElementSibling) {
-                        activeBlockEl.previousElementSibling.before(activeBlockEl);
-                        syncDomContent();
-                      }
-                    }}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    title="Move block up"
-                  >
-                    <ArrowUp className="h-3.5 w-3.5" />
-                    <span>Up</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeBlockEl && activeBlockEl.nextElementSibling) {
-                        activeBlockEl.nextElementSibling.after(activeBlockEl);
-                        syncDomContent();
-                      }
-                    }}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    title="Move block down"
-                  >
-                    <ArrowDown className="h-3.5 w-3.5" />
-                    <span>Down</span>
-                  </button>
-                </div>
-
-                {/* Duplicate Block */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activeBlockEl) {
-                      const clone = activeBlockEl.cloneNode(true) as HTMLElement;
-                      clone.removeAttribute('data-selected-block');
-                      activeBlockEl.after(clone);
-                      syncDomContent();
-                    }
-                  }}
-                  className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1 cursor-pointer"
-                  title="Duplicate this block"
-                >
-                  <Copy className="h-3.5 w-3.5 text-blue-600" />
-                  <span>Duplicate</span>
-                </button>
-
-                <div className="ml-auto flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeBlockEl) {
-                        activeBlockEl.remove();
-                        setActiveBlockEl(null);
-                        updateElementSelectionAttrs(null, null, null);
-                        syncDomContent();
-                      }
-                    }}
-                    className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
-                    title="Delete Block"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveBlockEl(null);
-                      updateElementSelectionAttrs(null, null, null);
-                    }}
-                    className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
-                    title="Close Toolbar"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Hidden file input for image placeholder uploads */}
             <input
               ref={placeholderFileInputRef}
@@ -6408,7 +6004,10 @@ export function RichDocumentEditor({
                   >
                     {/* Floating Action Bar */}
                     <div
-                      className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2 py-1 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      className="absolute left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2 py-1 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      style={{
+                        top: imageOverlayRect.top < 45 ? `${imageOverlayRect.height + 8}px` : '-42px',
+                      }}
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
@@ -6449,6 +6048,32 @@ export function RichDocumentEditor({
                         className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
                       >
                         100%
+                      </button>
+                      <div className="h-3 w-px bg-slate-700" />
+                      {/* Vertical Alignment */}
+                      <button
+                        type="button"
+                        title="Align Image Top"
+                        onClick={() => handleSetVerticalAlign('top')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignStartVertical className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align Image Middle (Center)"
+                        onClick={() => handleSetVerticalAlign('middle')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignCenterVertical className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align Image Bottom"
+                        onClick={() => handleSetVerticalAlign('bottom')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignEndVertical className="h-3 w-3" />
                       </button>
                       <div className="h-3 w-px bg-slate-700" />
                       {/* If inside a column of a row: Quick column width and column selection shortcuts */}
@@ -6669,7 +6294,10 @@ export function RichDocumentEditor({
                   >
                     {/* Floating Component Sizing, Navigation & Alignment Bar */}
                     <div
-                      className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      className="absolute left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      style={{
+                        top: blockOverlayRect.top < 45 ? `${blockOverlayRect.height + 8}px` : '-42px',
+                      }}
                       onClick={(e) => e.stopPropagation()}
                     >
                       {/* Breadcrumb Navigation: Row vs Columns */}
@@ -6854,6 +6482,47 @@ export function RichDocumentEditor({
                         className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
                       >
                         <AlignRight className="h-3 w-3" />
+                      </button>
+
+                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
+
+                      {/* Vertical Alignment */}
+                      <button
+                        type="button"
+                        title="Align Top"
+                        onClick={() => handleSetVerticalAlign('top')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignStartVertical className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align Middle (Center)"
+                        onClick={() => handleSetVerticalAlign('middle')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignCenterVertical className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Align Bottom"
+                        onClick={() => handleSetVerticalAlign('bottom')}
+                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                      >
+                        <AlignEndVertical className="h-3 w-3" />
+                      </button>
+
+                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
+
+                      {/* Delete Component Button */}
+                      <button
+                        type="button"
+                        title="Delete component (or press Backspace)"
+                        onClick={handleDeleteActiveBlock}
+                        className="px-1.5 py-0.5 rounded bg-red-600/90 hover:bg-red-600 text-white flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Delete</span>
                       </button>
                     </div>
 
