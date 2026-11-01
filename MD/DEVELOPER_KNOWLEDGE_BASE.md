@@ -544,5 +544,36 @@ In template editing workflows, users need to click image components both to sele
 
 ---
 
-*Document Version*: `1.2.1`  
+## 16. Granular Column Selection, Interactive Column Splitter Dragging & Fluid Multi-Column Layouts (RichDocumentEditor)
+
+### Overview
+Addresses template layouts where users place an Image (e.g., brand logo) beside content (such as Tax Invoice headers, customer details, and invoice metadata). Previously, clicking inside a multi-column row selected the entire row as a single monolithic block, while global CSS forced `flex: 1 1 0% !important`, preventing users from resizing the image column smaller or expanding the content column wider.
+
+### Key Architectural Enhancements
+1. **Granular Column & Sub-Component Click Selection**:
+   - In `handleCanvasClick`:
+     - Intelligently detects whether the click landed inside an individual column (`[data-col="true"]` or `[data-block="columns"] > div`).
+     - If clicked inside a column, selects that specific column (or inner block) rather than the outer row.
+     - Breadcrumb navigation (`[ 📦 Row ] › [ 🖼️ Col 1 ] [ 📝 Col 2 ]`) allows seamless 1-click toggling between selecting the entire row container and selecting individual columns.
+2. **Interactive Column Splitter Drag Handle**:
+   - Renders a draggable vertical splitter handle (`↔`) in the seam between adjacent columns.
+   - Uses `setPointerCapture` and suppresses browser text selection (`userSelect = 'none'`) during drag.
+   - Smooth 60fps real-time redistribution of column widths with live tooltip indicator (e.g. `25% | 75%`).
+   - Saves final column layout directly to undo/redo history upon pointer release.
+3. **One-Click Proportional Ratio Presets**:
+   - Quick ratio buttons in the floating toolbar: `20/80` (Logo + Header), `25/75` (Logo + Content), `33/67` (1/3 + 2/3), `50/50` (Equal), `75/25` (Main + Aside).
+   - Intelligently sets `flex: 0 0 ${pct}%` and `maxWidth: ${pct}%` on adjacent columns without stylesheet conflicts.
+4. **Smooth Component Resizing & Flex Auto-Balancing**:
+   - `handleStartBlockResize` now detects if the active block is a column inside a flex row.
+   - Resizing a column adjusts its flex ratio relative to the row's total width and automatically balances the sibling column.
+   - Removed `!important` from canvas stylesheet column flex rules so inline column dimensions take full effect.
+5. **Instant Reordering & Layout Tools**:
+   - Added `▲ Move Up` and `▼ Move Down` buttons to immediately swap components vertically with zero drag hassle.
+   - Added `◀ Move Left` and `▶ Move Right` buttons to swap column positions horizontally.
+   - Added `Stack` (breaks multi-column row back into individual stacked blocks) and `Same Row` (merges adjacent blocks side-by-side with 25/75 smart defaults for image + text).
+   - Added column width shortcuts (`Col: 25%`, `Col: 33%`, `Select Column`) directly onto the Image Overlay when an image is inside a column.
+
+---
+
+*Document Version*: `1.3.0`  
 *Maintained by*: KanakkuPro Core Engineering Team

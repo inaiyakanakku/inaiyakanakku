@@ -780,8 +780,13 @@ export function getCleanHtml(el: HTMLElement): string {
 /**
  * Combines two blocks side-by-side into a single multi-column flex row container.
  * Supports keeping any combination of image, text, and table in the same row.
+ * Intelligently defaults to proportional ratio (25%/75% for logo/image + header/text).
  */
-export function combineBlocksIntoRow(blockA: HTMLElement, blockB: HTMLElement): HTMLElement {
+export function combineBlocksIntoRow(
+  blockA: HTMLElement,
+  blockB: HTMLElement,
+  ratio: '25-75' | '50-50' | '33-67' | 'auto' = 'auto'
+): HTMLElement {
   const row = document.createElement('div');
   row.setAttribute('data-block', 'columns');
   row.setAttribute('data-layout', 'row');
@@ -795,20 +800,48 @@ export function combineBlocksIntoRow(blockA: HTMLElement, blockB: HTMLElement): 
   row.style.cssText = 'display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;';
 
   const colA = document.createElement('div');
-  colA.style.flex = '1 1 0%';
-  colA.style.minWidth = '0';
-  colA.style.maxWidth = '100%';
-  colA.style.boxSizing = 'border-box';
-  colA.style.padding = '4px';
-  colA.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
+  colA.setAttribute('data-col', 'true');
 
   const colB = document.createElement('div');
-  colB.style.flex = '1 1 0%';
+  colB.setAttribute('data-col', 'true');
+
+  const isImgA = (typeof blockA.getAttribute === 'function' && (
+    blockA.getAttribute('data-block') === 'image' ||
+    blockA.getAttribute('data-block') === 'image-placeholder'
+  )) ||
+  blockA.tagName === 'IMG' ||
+  (typeof blockA.querySelector === 'function' && !!blockA.querySelector('img, [data-image-uploader="true"]'));
+
+  let flexA = '1 1 0%';
+  let maxW_A = '100%';
+  let flexB = '1 1 0%';
+  let maxW_B = '100%';
+
+  if (ratio === '25-75' || (ratio === 'auto' && isImgA)) {
+    flexA = '0 0 25%';
+    maxW_A = '25%';
+    flexB = '0 0 75%';
+    maxW_B = '75%';
+  } else if (ratio === '33-67') {
+    flexA = '0 0 33.33%';
+    maxW_A = '33.33%';
+    flexB = '0 0 66.67%';
+    maxW_B = '66.67%';
+  }
+
+  colA.style.flex = flexA;
+  colA.style.minWidth = '0';
+  colA.style.maxWidth = maxW_A;
+  colA.style.boxSizing = 'border-box';
+  colA.style.padding = '4px';
+  colA.style.cssText = `flex: ${flexA}; min-width: 0; max-width: ${maxW_A}; box-sizing: border-box; padding: 4px;`;
+
+  colB.style.flex = flexB;
   colB.style.minWidth = '0';
-  colB.style.maxWidth = '100%';
+  colB.style.maxWidth = maxW_B;
   colB.style.boxSizing = 'border-box';
   colB.style.padding = '4px';
-  colB.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
+  colB.style.cssText = `flex: ${flexB}; min-width: 0; max-width: ${maxW_B}; box-sizing: border-box; padding: 4px;`;
 
   // Ensure inside blocks shrink properly with column container
   blockA.style.width = '100%';
@@ -1041,9 +1074,15 @@ export function RichDocumentEditor({
 [data-canvas-paper] [data-block="columns"] > div,
 [data-canvas-paper] [data-block="image-text"] > div {
   min-width: 0 !important;
-  flex: 1 1 0% !important;
-  max-width: 100% !important;
   box-sizing: border-box !important;
+}
+[data-canvas-paper] [data-block="columns"] > div:not([style*="flex"]),
+[data-canvas-paper] [data-block="image-text"] > div:not([style*="flex"]) {
+  flex: 1 1 0%;
+}
+[data-canvas-paper] [data-block="columns"] > div:not([style*="max-width"]),
+[data-canvas-paper] [data-block="image-text"] > div:not([style*="max-width"]) {
+  max-width: 100%;
 }
 [data-canvas-paper] [data-block] [data-image-uploader="true"],
 [data-canvas-paper] [data-image-uploader="true"] {
@@ -1214,6 +1253,9 @@ export function RichDocumentEditor({
     yOffset: number;
     rect?: { top: number; left: number; width: number; height: number };
   } | null>(null);
+
+  // Column Splitter Dragging & Ratio State
+  const [splitterDragRatio, setSplitterDragRatio] = useState<{ left: number; right: number } | null>(null);
 
   // Undo & Redo History Management
   const historyStackRef = useRef<EditorHistoryStack>(
@@ -1599,21 +1641,31 @@ export function RichDocumentEditor({
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [viewMode, handleUndo, handleRedo]);
 
+  // Helper to find parent row container (columns or image-text or layout=row)
+  const getActiveRowContainer = (el: HTMLElement | null): HTMLElement | null => {
+    if (!el) return null;
+    const blockType = el.getAttribute?.('data-block');
+    if (blockType === 'columns' || blockType === 'image-text' || el.getAttribute?.('data-layout') === 'row') {
+      return el;
+    }
+    return el.closest('[data-block="columns"], [data-block="image-text"], [data-layout="row"]') as HTMLElement | null;
+  };
+
   // Helper to check if an element is inside a columns row
   const isInFlexRow = (el: HTMLElement | null): boolean => {
     if (!el) return false;
-    const row = el.closest('[data-block="columns"]');
-    return !!row;
+    return !!getActiveRowContainer(el);
   };
 
   // Helper to insert an element side-by-side with target element in a flex row
   const insertSideBySide = (targetEl: HTMLElement, newEl: HTMLElement, side: 'left' | 'right') => {
-    const rowContainer = targetEl.closest('[data-block="columns"]') as HTMLElement | null;
+    const rowContainer = targetEl.closest('[data-block="columns"], [data-block="image-text"]') as HTMLElement | null;
     const directCol = targetEl.parentElement;
 
     if (rowContainer && directCol && directCol.parentElement === rowContainer) {
       // Already inside a row container -> add a new column to this row
       const newCol = document.createElement('div');
+      newCol.setAttribute('data-col', 'true');
       newCol.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
       newEl.style.width = '100%';
       newEl.style.maxWidth = '100%';
@@ -1625,17 +1677,46 @@ export function RichDocumentEditor({
         directCol.after(newCol);
       }
     } else {
-      // Create a new 2-column flex row
+      // Create a new 2-column flex row with smart proportional defaults (25%/75% if image + text)
       const row = document.createElement('div');
       row.setAttribute('data-block', 'columns');
       row.setAttribute('data-layout', 'row');
       row.style.cssText = 'display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;';
 
       const colTarget = document.createElement('div');
-      colTarget.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
-
+      colTarget.setAttribute('data-col', 'true');
       const colNew = document.createElement('div');
-      colNew.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px;';
+      colNew.setAttribute('data-col', 'true');
+
+      const isTargetImg = targetEl.getAttribute?.('data-block') === 'image' ||
+        targetEl.getAttribute?.('data-block') === 'image-placeholder' ||
+        targetEl.tagName === 'IMG' ||
+        (typeof targetEl.querySelector === 'function' && !!targetEl.querySelector('img, [data-image-uploader="true"]'));
+
+      const isNewImg = newEl.getAttribute?.('data-block') === 'image' ||
+        newEl.getAttribute?.('data-block') === 'image-placeholder' ||
+        newEl.tagName === 'IMG' ||
+        (typeof newEl.querySelector === 'function' && !!newEl.querySelector('img, [data-image-uploader="true"]'));
+
+      let targetFlex = '1 1 0%';
+      let targetMaxW = '100%';
+      let newFlex = '1 1 0%';
+      let newMaxW = '100%';
+
+      if (isTargetImg && !isNewImg) {
+        targetFlex = '0 0 25%';
+        targetMaxW = '25%';
+        newFlex = '0 0 75%';
+        newMaxW = '75%';
+      } else if (!isTargetImg && isNewImg) {
+        targetFlex = '0 0 75%';
+        targetMaxW = '75%';
+        newFlex = '0 0 25%';
+        newMaxW = '25%';
+      }
+
+      colTarget.style.cssText = `flex: ${targetFlex}; min-width: 0; max-width: ${targetMaxW}; box-sizing: border-box; padding: 4px;`;
+      colNew.style.cssText = `flex: ${newFlex}; min-width: 0; max-width: ${newMaxW}; box-sizing: border-box; padding: 4px;`;
 
       targetEl.style.width = '100%';
       targetEl.style.maxWidth = '100%';
@@ -1670,9 +1751,9 @@ export function RichDocumentEditor({
     if (!sibling) return;
 
     if (direction === 'next') {
-      combineBlocksIntoRow(activeBlockEl, sibling);
+      combineBlocksIntoRow(activeBlockEl, sibling, 'auto');
     } else {
-      combineBlocksIntoRow(sibling, activeBlockEl);
+      combineBlocksIntoRow(sibling, activeBlockEl, 'auto');
     }
     syncDomContent();
   };
@@ -1689,16 +1770,42 @@ export function RichDocumentEditor({
     syncDomContent();
   };
 
+  // Move component up or down among vertical siblings
+  const handleMoveBlock = (direction: 'up' | 'down') => {
+    if (!activeBlockEl) return;
+    const target = activeBlockEl;
+    if (direction === 'up' && target.previousElementSibling) {
+      target.previousElementSibling.before(target);
+      setBlockOverlayRect(getRelativeRect(target));
+      syncDomContent();
+    } else if (direction === 'down' && target.nextElementSibling) {
+      target.nextElementSibling.after(target);
+      setBlockOverlayRect(getRelativeRect(target));
+      syncDomContent();
+    }
+  };
+
   // Move column left or right inside a flex row
   const handleMoveColumn = (direction: 'left' | 'right') => {
     if (!activeBlockEl) return;
-    const col = activeBlockEl.closest('[data-block="columns"] > div') as HTMLElement | null;
+    const parentRow = getActiveRowContainer(activeBlockEl);
+    if (!parentRow) return;
+
+    let col: HTMLElement | null = null;
+    if (activeBlockEl.parentElement === parentRow) {
+      col = activeBlockEl;
+    } else {
+      col = activeBlockEl.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null;
+    }
     if (!col) return;
+
     if (direction === 'left' && col.previousElementSibling) {
       col.previousElementSibling.before(col);
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
       syncDomContent();
     } else if (direction === 'right' && col.nextElementSibling) {
       col.nextElementSibling.after(col);
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
       syncDomContent();
     }
   };
@@ -1706,15 +1813,24 @@ export function RichDocumentEditor({
   // Break row back into vertical stacked blocks
   const handleBreakRow = () => {
     if (!activeBlockEl) return;
-    const row = activeBlockEl.closest('[data-block="columns"]') as HTMLElement | null;
+    const row = getActiveRowContainer(activeBlockEl);
     if (!row || !row.parentNode) return;
 
     const cols = Array.from(row.children) as HTMLElement[];
     const items: HTMLElement[] = [];
     for (const col of cols) {
       const children = Array.from(col.children) as HTMLElement[];
-      for (const child of children) {
-        items.push(child);
+      if (children.length > 0) {
+        for (const child of children) {
+          (child as HTMLElement).style.width = '100%';
+          (child as HTMLElement).style.maxWidth = '100%';
+          items.push(child as HTMLElement);
+        }
+      } else {
+        col.style.width = '100%';
+        col.style.maxWidth = '100%';
+        col.style.flex = 'none';
+        items.push(col);
       }
     }
 
@@ -1722,7 +1838,87 @@ export function RichDocumentEditor({
       row.parentNode.insertBefore(item, row);
     }
     row.remove();
-    setActiveBlockEl(null);
+    setActiveBlockEl(items[0] || null);
+    syncDomContent();
+  };
+
+  // Drag handle between adjacent columns to smoothly redistribute column widths
+  const handleStartColumnSplitter = (
+    e: React.PointerEvent,
+    row: HTMLElement,
+    col1: HTMLElement,
+    col2: HTMLElement
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const handleEl = e.currentTarget as HTMLElement;
+    try {
+      handleEl.setPointerCapture(e.pointerId);
+    } catch {}
+
+    const rowRect = row.getBoundingClientRect();
+    const rowWidth = rowRect.width;
+    const origUserSelect = document.body.style.userSelect;
+    const origCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+
+    const onPointerMove = (moveEvt: PointerEvent) => {
+      const mouseX = moveEvt.clientX - rowRect.left;
+      const ratio = Math.max(0.1, Math.min(0.9, mouseX / rowWidth));
+      const leftPct = Math.round(ratio * 100);
+      const rightPct = 100 - leftPct;
+
+      col1.style.flex = `0 0 ${leftPct}%`;
+      col1.style.maxWidth = `${leftPct}%`;
+      col1.style.width = `${leftPct}%`;
+      col1.style.boxSizing = 'border-box';
+
+      col2.style.flex = `0 0 ${rightPct}%`;
+      col2.style.maxWidth = `${rightPct}%`;
+      col2.style.width = `${rightPct}%`;
+      col2.style.boxSizing = 'border-box';
+
+      setSplitterDragRatio({ left: leftPct, right: rightPct });
+      if (activeBlockEl) {
+        setBlockOverlayRect(getRelativeRect(activeBlockEl));
+      }
+    };
+
+    const onPointerUp = (upEvt: PointerEvent) => {
+      try {
+        handleEl.releasePointerCapture(upEvt.pointerId);
+      } catch {}
+      document.body.style.userSelect = origUserSelect;
+      document.body.style.cursor = origCursor;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      setSplitterDragRatio(null);
+      if (activeBlockEl) {
+        setBlockOverlayRect(getRelativeRect(activeBlockEl));
+      }
+      syncDomContent();
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+  };
+
+  // 1-Click Column Ratio Presets (e.g. 20/80 Logo+Header, 25/75, 50/50)
+  const handleSetColumnRatio = (col1: HTMLElement, col2: HTMLElement, leftPct: number, rightPct: number) => {
+    col1.style.flex = `0 0 ${leftPct}%`;
+    col1.style.maxWidth = `${leftPct}%`;
+    col1.style.width = `${leftPct}%`;
+    col1.style.boxSizing = 'border-box';
+
+    col2.style.flex = `0 0 ${rightPct}%`;
+    col2.style.maxWidth = `${rightPct}%`;
+    col2.style.width = `${rightPct}%`;
+    col2.style.boxSizing = 'border-box';
+
+    if (activeBlockEl) {
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    }
     syncDomContent();
   };
 
@@ -2248,11 +2444,26 @@ export function RichDocumentEditor({
     e.stopPropagation();
     if (!activeBlockEl || !paperRef.current) return;
 
+    const handleEl = e.currentTarget as HTMLElement;
+    try {
+      handleEl.setPointerCapture(e.pointerId);
+    } catch {}
+
+    const origUserSelect = document.body.style.userSelect;
+    const origCursor = document.body.style.cursor;
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = handle === 'e' || handle === 'w' ? 'ew-resize' : handle === 's' ? 'ns-resize' : 'nwse-resize';
+
     const startX = e.clientX;
     const startY = e.clientY;
     const startWidth = activeBlockEl.offsetWidth;
     const startHeight = activeBlockEl.offsetHeight;
-    const paperWidth = paperRef.current.clientWidth - (isThermalRoll ? 32 : 96);
+
+    const parentRow = getActiveRowContainer(activeBlockEl);
+    const isColumn = parentRow && (activeBlockEl.parentElement === parentRow || activeBlockEl.hasAttribute('data-col'));
+    const containerWidth = parentRow && isColumn
+      ? parentRow.clientWidth
+      : (activeBlockEl.parentElement?.clientWidth || paperRef.current.clientWidth - (isThermalRoll ? 32 : 96));
 
     const onPointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
@@ -2266,12 +2477,35 @@ export function RichDocumentEditor({
       }
 
       if (handle !== 's') {
-        newWidth = Math.max(120, Math.min(paperWidth, Math.round(newWidth)));
-        const pct = Math.min(100, Math.max(15, Math.round((newWidth / paperWidth) * 100)));
-        activeBlockEl.style.width = `${pct}%`;
-        activeBlockEl.style.maxWidth = '100%';
-        activeBlockEl.style.boxSizing = 'border-box';
-        setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
+        if (isColumn && parentRow) {
+          const minColWidth = 50;
+          const maxColWidth = containerWidth - 50;
+          newWidth = Math.max(minColWidth, Math.min(maxColWidth, Math.round(newWidth)));
+          const pct = Math.min(88, Math.max(12, Math.round((newWidth / containerWidth) * 100)));
+          activeBlockEl.style.flex = `0 0 ${pct}%`;
+          activeBlockEl.style.maxWidth = `${pct}%`;
+          activeBlockEl.style.width = `${pct}%`;
+
+          // If 2 columns, smoothly balance sibling
+          const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+          if (siblings.length === 2) {
+            const otherCol = siblings.find((c) => c !== activeBlockEl);
+            if (otherCol) {
+              const otherPct = 100 - pct;
+              otherCol.style.flex = `0 0 ${otherPct}%`;
+              otherCol.style.maxWidth = `${otherPct}%`;
+              otherCol.style.width = `${otherPct}%`;
+            }
+          }
+          setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
+        } else {
+          newWidth = Math.max(100, Math.min(containerWidth, Math.round(newWidth)));
+          const pct = Math.min(100, Math.max(15, Math.round((newWidth / containerWidth) * 100)));
+          activeBlockEl.style.width = `${pct}%`;
+          activeBlockEl.style.maxWidth = '100%';
+          activeBlockEl.style.boxSizing = 'border-box';
+          setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
+        }
       }
 
       if (handle === 's' || handle === 'se' || handle === 'sw') {
@@ -2282,7 +2516,12 @@ export function RichDocumentEditor({
       setBlockOverlayRect(getRelativeRect(activeBlockEl));
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (upEvt: PointerEvent) => {
+      try {
+        handleEl.releasePointerCapture(upEvt.pointerId);
+      } catch {}
+      document.body.style.userSelect = origUserSelect;
+      document.body.style.cursor = origCursor;
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       syncDomContent();
@@ -2294,12 +2533,34 @@ export function RichDocumentEditor({
 
   const handleSetBlockWidth = (widthStr: string) => {
     if (!activeBlockEl) return;
-    activeBlockEl.style.width = widthStr;
-    activeBlockEl.style.maxWidth = '100%';
-    activeBlockEl.style.boxSizing = 'border-box';
-    if (widthStr === '100%') {
-      activeBlockEl.style.marginLeft = '0';
-      activeBlockEl.style.marginRight = '0';
+    const parentRow = getActiveRowContainer(activeBlockEl);
+    const isColumn = parentRow && (activeBlockEl.parentElement === parentRow || activeBlockEl.hasAttribute('data-col'));
+
+    if (isColumn && parentRow) {
+      activeBlockEl.style.flex = `0 0 ${widthStr}`;
+      activeBlockEl.style.maxWidth = widthStr;
+      activeBlockEl.style.width = widthStr;
+      const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+      if (siblings.length === 2) {
+        const otherCol = siblings.find((c) => c !== activeBlockEl);
+        if (otherCol) {
+          const num = parseInt(widthStr, 10);
+          if (!isNaN(num)) {
+            const otherPct = `${100 - num}%`;
+            otherCol.style.flex = `0 0 ${otherPct}`;
+            otherCol.style.maxWidth = otherPct;
+            otherCol.style.width = otherPct;
+          }
+        }
+      }
+    } else {
+      activeBlockEl.style.width = widthStr;
+      activeBlockEl.style.maxWidth = '100%';
+      activeBlockEl.style.boxSizing = 'border-box';
+      if (widthStr === '100%') {
+        activeBlockEl.style.marginLeft = '0';
+        activeBlockEl.style.marginRight = '0';
+      }
     }
     setBlockOverlayRect(getRelativeRect(activeBlockEl));
     const px = activeBlockEl.offsetWidth;
@@ -3159,7 +3420,44 @@ export function RichDocumentEditor({
       }
     }
 
-    // 5. Check if clicked a dropped component block (e.g. text, image-text, columns)
+    // 5. Check if clicked inside a multi-column row (columns, image-text, or layout=row)
+    const parentRow = target.closest('[data-block="columns"], [data-block="image-text"], [data-layout="row"]') as HTMLElement | null;
+    const directCol = parentRow ? (target.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null) : null;
+
+    if (parentRow && editableRef.current?.contains(parentRow)) {
+      if (directCol && directCol !== parentRow && parentRow.contains(directCol)) {
+        // Clicked inside an individual column: check if clicked an inner block component inside this column
+        const innerBlock = target.closest('[data-block]:not([data-block="columns"]):not([data-block="image-text"])') as HTMLElement | null;
+        const targetBlock = (innerBlock && directCol.contains(innerBlock)) ? innerBlock : directCol;
+
+        if (targetBlock === directCol && !targetBlock.hasAttribute('data-col')) {
+          targetBlock.setAttribute('data-col', 'true');
+        }
+
+        setActiveBlockEl(targetBlock);
+        setActiveBlockType(targetBlock.getAttribute('data-block') || 'column');
+        setActiveButtonEl(null);
+        setActiveSpacerEl(null);
+        updateElementSelectionAttrs(null, null, targetBlock);
+        syncBlockBorderState(targetBlock);
+        syncBackgroundStateFromElement(targetBlock);
+        saveSelection();
+        return;
+      } else {
+        // Clicked the outer row container margins or padding directly
+        setActiveBlockEl(parentRow);
+        setActiveBlockType('columns');
+        setActiveButtonEl(null);
+        setActiveSpacerEl(null);
+        updateElementSelectionAttrs(null, null, parentRow);
+        syncBlockBorderState(parentRow);
+        syncBackgroundStateFromElement(parentRow);
+        saveSelection();
+        return;
+      }
+    }
+
+    // 6. Check if clicked a regular standalone dropped component block (e.g. text, button, card)
     const block = target.closest('[data-block]') as HTMLElement | null;
     if (block && editableRef.current?.contains(block) && block.getAttribute('data-block') !== 'spacer' && block.getAttribute('data-block') !== 'button') {
       setActiveBlockEl(block);
@@ -6153,6 +6451,78 @@ export function RichDocumentEditor({
                         100%
                       </button>
                       <div className="h-3 w-px bg-slate-700" />
+                      {/* If inside a column of a row: Quick column width and column selection shortcuts */}
+                      {(() => {
+                        const parentCol = selectedImageEl.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null;
+                        const parentRow = parentCol ? getActiveRowContainer(parentCol) : null;
+                        if (!parentCol || !parentRow) return null;
+                        return (
+                          <>
+                            <span className="text-[10px] text-slate-400 font-semibold uppercase">Col:</span>
+                            <button
+                              type="button"
+                              title="Set image column to 25% width"
+                              onClick={() => {
+                                parentCol.style.flex = '0 0 25%';
+                                parentCol.style.maxWidth = '25%';
+                                parentCol.style.width = '25%';
+                                const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+                                if (siblings.length === 2) {
+                                  const other = siblings.find((c) => c !== parentCol);
+                                  if (other) {
+                                    other.style.flex = '0 0 75%';
+                                    other.style.maxWidth = '75%';
+                                    other.style.width = '75%';
+                                  }
+                                }
+                                setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                syncDomContent();
+                              }}
+                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                            >
+                              25%
+                            </button>
+                            <button
+                              type="button"
+                              title="Set image column to 33% width"
+                              onClick={() => {
+                                parentCol.style.flex = '0 0 33.33%';
+                                parentCol.style.maxWidth = '33.33%';
+                                parentCol.style.width = '33.33%';
+                                const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+                                if (siblings.length === 2) {
+                                  const other = siblings.find((c) => c !== parentCol);
+                                  if (other) {
+                                    other.style.flex = '0 0 66.67%';
+                                    other.style.maxWidth = '66.67%';
+                                    other.style.width = '66.67%';
+                                  }
+                                }
+                                setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                syncDomContent();
+                              }}
+                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                            >
+                              33%
+                            </button>
+                            <button
+                              type="button"
+                              title="Select Image Column"
+                              onClick={() => {
+                                setActiveBlockEl(parentCol);
+                                updateElementSelectionAttrs(null, null, parentCol);
+                                setSelectedImageEl(null);
+                                setImageOverlayRect(null);
+                              }}
+                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-medium cursor-pointer"
+                            >
+                              Select Column
+                            </button>
+                            <div className="h-3 w-px bg-slate-700" />
+                          </>
+                        );
+                      })()}
+
                       {/* Place in Same Row with next element */}
                       <button
                         type="button"
@@ -6161,7 +6531,7 @@ export function RichDocumentEditor({
                           const parentBlock = (selectedImageEl.closest('[data-block]') as HTMLElement) || selectedImageEl;
                           const nextBlock = parentBlock.nextElementSibling as HTMLElement | null;
                           if (nextBlock) {
-                            combineBlocksIntoRow(parentBlock, nextBlock);
+                            combineBlocksIntoRow(parentBlock, nextBlock, '25-75');
                             setImageOverlayRect(null);
                             syncDomContent();
                           }
@@ -6297,16 +6667,97 @@ export function RichDocumentEditor({
                       height: `${blockOverlayRect.height + 4}px`,
                     }}
                   >
-                    {/* Floating Component Sizing & Alignment Bar */}
+                    {/* Floating Component Sizing, Navigation & Alignment Bar */}
                     <div
-                      className="absolute -top-9 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2.5 py-1 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      className="absolute -top-10 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
                     >
+                      {/* Breadcrumb Navigation: Row vs Columns */}
+                      {(() => {
+                        const parentRow = getActiveRowContainer(activeBlockEl);
+                        if (!parentRow) return null;
+                        const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+                        if (cols.length === 0) return null;
+
+                        return (
+                          <div className="flex items-center gap-1 bg-slate-800 rounded px-1.5 py-0.5 text-[11px] mr-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveBlockEl(parentRow);
+                                updateElementSelectionAttrs(null, null, parentRow);
+                                setBlockOverlayRect(getRelativeRect(parentRow));
+                              }}
+                              className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                                activeBlockEl === parentRow ? 'bg-blue-600 text-white font-bold' : 'hover:bg-slate-700 text-slate-300'
+                              }`}
+                              title="Select Entire Row Container"
+                            >
+                              Row
+                            </button>
+                            <span className="text-slate-500">›</span>
+                            {cols.map((col, idx) => {
+                              const isColActive = activeBlockEl === col || col.contains(activeBlockEl);
+                              const isImg = col.getAttribute?.('data-block') === 'image' || !!col.querySelector?.('img, [data-image-uploader="true"]');
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveBlockEl(col);
+                                    updateElementSelectionAttrs(null, null, col);
+                                    setBlockOverlayRect(getRelativeRect(col));
+                                  }}
+                                  className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                                    isColActive ? 'bg-blue-600 text-white font-bold' : 'hover:bg-slate-700 text-slate-300'
+                                  }`}
+                                  title={`Select Column ${idx + 1}`}
+                                >
+                                  {isImg ? `🖼️ Col ${idx + 1}` : `📝 Col ${idx + 1}`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+
                       <span className="text-[11px] font-mono font-bold text-sky-300">
                         {blockWidthDisplay || `${Math.round(blockOverlayRect.width)}px`}
                       </span>
 
                       <div className="h-3 w-px bg-slate-700 mx-0.5" />
+
+                      {/* If in a 2-column row: Show column ratio presets */}
+                      {(() => {
+                        const parentRow = getActiveRowContainer(activeBlockEl);
+                        if (!parentRow) return null;
+                        const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+                        if (cols.length !== 2) return null;
+
+                        return (
+                          <>
+                            <span className="text-[10px] text-slate-400 font-semibold uppercase">Ratio:</span>
+                            {([
+                              { label: '20/80', left: 20, right: 80, tip: 'Logo + Header' },
+                              { label: '25/75', left: 25, right: 75, tip: 'Logo + Content' },
+                              { label: '33/67', left: 33, right: 67, tip: '1/3 + 2/3' },
+                              { label: '50/50', left: 50, right: 50, tip: 'Equal Halves' },
+                              { label: '75/25', left: 75, right: 25, tip: 'Main + Aside' },
+                            ] as const).map((r) => (
+                              <button
+                                key={r.label}
+                                type="button"
+                                onClick={() => handleSetColumnRatio(cols[0], cols[1], r.left, r.right)}
+                                className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                                title={`Set column ratio to ${r.label} (${r.tip})`}
+                              >
+                                {r.label}
+                              </button>
+                            ))}
+                            <div className="h-3 w-px bg-slate-700 mx-0.5" />
+                          </>
+                        );
+                      })()}
 
                       {/* Width Presets */}
                       {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
@@ -6319,6 +6770,63 @@ export function RichDocumentEditor({
                           {w}
                         </button>
                       ))}
+
+                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
+
+                      {/* Rearrange buttons: Move Up, Move Down */}
+                      <button
+                        type="button"
+                        title="Move Component Up"
+                        onClick={() => handleMoveBlock('up')}
+                        disabled={!activeBlockEl.previousElementSibling}
+                        className="p-1 rounded hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer"
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Move Component Down"
+                        onClick={() => handleMoveBlock('down')}
+                        disabled={!activeBlockEl.nextElementSibling}
+                        className="p-1 rounded hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer"
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </button>
+
+                      {/* If in columns: Move column left / right, or break into stack */}
+                      {(() => {
+                        const parentRow = getActiveRowContainer(activeBlockEl);
+                        if (!parentRow) return null;
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              title="Move Column Left"
+                              onClick={() => handleMoveColumn('left')}
+                              className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                            >
+                              <ArrowLeft className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Move Column Right"
+                              onClick={() => handleMoveColumn('right')}
+                              className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
+                            >
+                              <ArrowRight className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Break row back into vertical stacked blocks"
+                              onClick={() => handleBreakRow()}
+                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-amber-300 text-[11px] font-medium cursor-pointer flex items-center gap-1"
+                            >
+                              <Split className="h-3 w-3" />
+                              <span>Stack</span>
+                            </button>
+                          </>
+                        );
+                      })()}
 
                       <div className="h-3 w-px bg-slate-700 mx-0.5" />
 
@@ -6391,6 +6899,50 @@ export function RichDocumentEditor({
                     />
                   </div>
                 )}
+
+                {/* Interactive Draggable Column Splitter Handle between adjacent columns */}
+                {(() => {
+                  const parentRow = getActiveRowContainer(activeBlockEl);
+                  if (!parentRow || !paperRef.current) return null;
+                  const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+                  if (cols.length < 2) return null;
+
+                  const col0Rect = getRelativeRect(cols[0]);
+                  const col1Rect = getRelativeRect(cols[1]);
+                  const rowRect = getRelativeRect(parentRow);
+                  if (!col0Rect || !col1Rect || !rowRect) return null;
+
+                  const splitterX = (col0Rect.left + col0Rect.width + col1Rect.left) / 2;
+                  const splitterY = rowRect.top;
+                  const splitterH = rowRect.height;
+
+                  return (
+                    <div
+                      onPointerDown={(e) => handleStartColumnSplitter(e, parentRow, cols[0], cols[1])}
+                      className="absolute z-40 -translate-x-1/2 flex items-center justify-center cursor-col-resize group pointer-events-auto select-none"
+                      style={{
+                        top: `${splitterY}px`,
+                        left: `${splitterX}px`,
+                        width: '28px',
+                        height: `${splitterH}px`,
+                      }}
+                      title="Drag to adjust column widths smoothly"
+                    >
+                      {/* Subtle guide line */}
+                      <div className="w-0.5 h-full bg-blue-500/40 group-hover:bg-blue-600 transition-colors" />
+                      {/* Central drag pill */}
+                      <div className="absolute top-1/2 -translate-y-1/2 w-5 h-9 bg-white dark:bg-slate-800 border-2 border-blue-600 rounded-md shadow-md flex items-center justify-center group-hover:scale-110 transition-transform">
+                        <GripVertical className="h-3.5 w-3.5 text-blue-600" />
+                      </div>
+                      {/* Real-time percentage badge during drag */}
+                      {splitterDragRatio && (
+                        <div className="absolute -top-7 left-1/2 -translate-x-1/2 bg-blue-600 text-white font-mono font-bold text-[10px] px-2 py-0.5 rounded shadow-lg whitespace-nowrap">
+                          {splitterDragRatio.left}% | {splitterDragRatio.right}%
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Bottom tear indicator for thermal */}
                 {isThermalRoll && (
