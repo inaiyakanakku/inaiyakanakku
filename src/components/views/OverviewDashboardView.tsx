@@ -161,7 +161,7 @@ export function OverviewDashboardView({
           <Button
             size="sm"
             variant="outline"
-            onClick={onNewInvoice || (() => onNavigateTab('template-builder'))}
+            onClick={onNewInvoice || (() => onNavigateTab('invoices'))}
             className="h-8.5 gap-1.5 text-xs font-medium shadow-2xs"
           >
             <FileText className="h-3.5 w-3.5 text-primary" />
@@ -489,7 +489,7 @@ export function OverviewDashboardView({
               </p>
             </div>
             <button
-              onClick={() => onNavigateTab('template-builder')}
+              onClick={() => onNavigateTab('invoices')}
               className="text-xs text-primary hover:underline font-semibold flex items-center gap-1"
             >
               View all <ArrowRight className="h-3 w-3" />
@@ -560,7 +560,7 @@ export function OverviewDashboardView({
                   <tr
                     key={inv.num}
                     className="hover:bg-muted/40 transition-colors group cursor-pointer"
-                    onClick={() => onNavigateTab('template-builder')}
+                    onClick={() => onNavigateTab('invoices')}
                   >
                     <td className="py-3 px-3 font-semibold text-primary group-hover:underline">
                       {inv.num}
@@ -581,7 +581,7 @@ export function OverviewDashboardView({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onNavigateTab('template-builder');
+                          onNavigateTab('invoices');
                         }}
                         className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground"
                         title="Options"

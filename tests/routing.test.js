@@ -52,7 +52,7 @@ describe('Routing, Browser History & Permalinks', () => {
       expect(buildPermalink('orders')).toBe('#/orders');
       expect(buildPermalink('workflows')).toBe('#/workflows');
       expect(buildPermalink('communications')).toBe('#/communications');
-      expect(buildPermalink('template-builder')).toBe('#/templates');
+      expect(buildPermalink('template-builder')).toBe('#/settings/templates');
       expect(buildPermalink('module-builder')).toBe('#/custom-modules');
       expect(buildPermalink('custom-records')).toBe('#/custom-records');
       expect(buildPermalink('reports')).toBe('#/reports');
@@ -84,7 +84,7 @@ describe('Routing, Browser History & Permalinks', () => {
       expect(parseRouteFromLocation()).toEqual({ tab: 'communications', subTab: 'profile' });
 
       globalThis.window.location.hash = '#/templates';
-      expect(parseRouteFromLocation()).toEqual({ tab: 'template-builder', subTab: 'profile' });
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'templates' });
 
       globalThis.window.location.hash = '#/settings/appearance';
       expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'appearance' });
@@ -164,7 +164,7 @@ describe('Routing, Browser History & Permalinks', () => {
       expect(parseRouteFromLocation()).toEqual({ tab: 'module-builder', subTab: 'profile', detailId: 'invoices' });
 
       globalThis.window.location.hash = '#/template-builder/tmpl-1';
-      expect(parseRouteFromLocation()).toEqual({ tab: 'template-builder', subTab: 'profile', detailId: 'tmpl-1' });
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'templates', detailId: 'tmpl-1' });
 
       globalThis.window.location.hash = '#/customers/edit/cust-123';
       expect(parseRouteFromLocation()).toEqual({ tab: 'customers', subTab: 'profile', detailId: 'cust-123', isCreate: true });

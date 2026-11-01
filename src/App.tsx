@@ -319,8 +319,8 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'custom-modules': { tab: 'module-builder' },
   'module-builder': { tab: 'module-builder' },
   'custom-records': { tab: 'custom-records' },
-  'template-builder': { tab: 'template-builder' },
-  templates: { tab: 'template-builder' },
+  'template-builder': { tab: 'settings', subTab: 'templates' },
+  templates: { tab: 'settings', subTab: 'templates' },
   settings: { tab: 'settings', subTab: 'profile' },
   'settings/company-details': { tab: 'settings', subTab: 'company_details' },
   'settings/company_details': { tab: 'settings', subTab: 'company_details' },
@@ -349,7 +349,7 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'form-customization': { tab: 'settings', subTab: 'layouts' },
   'settings/modules': { tab: 'settings', subTab: 'modules' },
   'settings/module-builder': { tab: 'settings', subTab: 'module-builder' },
-  'settings/template-builder': { tab: 'settings', subTab: 'template-builder' },
+  'settings/template-builder': { tab: 'settings', subTab: 'templates' },
   'settings/templates': { tab: 'settings', subTab: 'templates' },
   'settings/users': { tab: 'settings', subTab: 'users' },
   'settings/all-users': { tab: 'settings', subTab: 'all_users' },
@@ -418,7 +418,7 @@ export const TAB_TO_ROUTE: Record<AppTab, string> = {
   communications: '#/communications',
   'module-builder': '#/custom-modules',
   'custom-records': '#/custom-records',
-  'template-builder': '#/templates',
+  'template-builder': '#/settings/templates',
   settings: '#/settings',
   users: '#/users',
   rbac: '#/rbac',
@@ -474,13 +474,13 @@ export function parseRouteFromLocation(): ParsedRoute {
   if (normalizedHash.endsWith('/new') || normalizedHash.endsWith('/create')) {
     const base = normalizedHash.split('/')[0];
     if (base === 'template-builder' || base === 'templates') {
-      return { tab: 'template-builder', subTab: 'profile', isCreate: true };
+      return { tab: 'settings', subTab: 'templates', isCreate: true };
     }
     if (base === 'module-builder' || base === 'custom-modules') {
       return { tab: 'module-builder', subTab: 'profile', isCreate: true };
     }
     if (ROUTE_TO_TAB[base]) {
-      return { tab: ROUTE_TO_TAB[base].tab, subTab: 'profile', isCreate: true };
+      return { tab: ROUTE_TO_TAB[base].tab, subTab: ROUTE_TO_TAB[base].subTab || 'profile', isCreate: true };
     }
   }
 
@@ -489,7 +489,7 @@ export function parseRouteFromLocation(): ParsedRoute {
     const base = normalizedHash.split('/edit/')[0];
     const editId = rawHash.split(/\/edit\//i)[1]?.split('?')[0]?.trim();
     if (base && ROUTE_TO_TAB[base] && editId) {
-      return { tab: ROUTE_TO_TAB[base].tab, subTab: 'profile', detailId: editId, isCreate: true };
+      return { tab: ROUTE_TO_TAB[base].tab, subTab: ROUTE_TO_TAB[base].subTab || 'profile', detailId: editId, isCreate: true };
     }
   }
 
@@ -500,7 +500,7 @@ export function parseRouteFromLocation(): ParsedRoute {
     const sub = normalizedHash.slice(slashIndex + 1);
     if (base === 'templates' || base === 'template-builder') {
       const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
-      return { tab: 'template-builder', subTab: 'profile', detailId: id };
+      return { tab: 'settings', subTab: 'templates', detailId: id };
     }
     if (base === 'custom-modules' || base === 'module-builder' || base === 'modules') {
       const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
@@ -508,7 +508,7 @@ export function parseRouteFromLocation(): ParsedRoute {
     }
     if (ROUTE_TO_TAB[base] && base !== 'settings' && sub !== 'new' && sub !== 'create') {
       const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
-      return { tab: ROUTE_TO_TAB[base].tab, subTab: 'profile', detailId: id };
+      return { tab: ROUTE_TO_TAB[base].tab, subTab: ROUTE_TO_TAB[base].subTab || 'profile', detailId: id };
     }
   }
 
@@ -910,24 +910,25 @@ export default function App() {
   // SPA Browser History & Navigation
   const navigateToTab = useCallback(
     (tab: AppTab, subTab?: SettingsSubTab, options?: { replace?: boolean }) => {
-      setCurrentTab(tab);
-      const targetSub = subTab || (tab === 'settings' ? settingsSubTab : 'profile');
-      if (subTab) {
-        setSettingsSubTab(subTab);
+      const effectiveTab = tab === 'template-builder' ? 'settings' : tab;
+      const effectiveSubTab = tab === 'template-builder' ? 'templates' : (subTab || (effectiveTab === 'settings' ? settingsSubTab : 'profile'));
+      setCurrentTab(effectiveTab);
+      if (effectiveSubTab) {
+        setSettingsSubTab(effectiveSubTab);
       }
       setInitialCreateTab(null);
-      const permalink = buildPermalink(tab, targetSub);
+      const permalink = buildPermalink(effectiveTab, effectiveSubTab);
       try {
-        localStorage.setItem('billing_active_tab', tab);
-        localStorage.setItem('billing_settings_subtab', targetSub);
+        localStorage.setItem('billing_active_tab', effectiveTab);
+        localStorage.setItem('billing_settings_subtab', effectiveSubTab);
       } catch {
         // ignore storage errors
       }
       if (typeof window !== 'undefined' && window.location.hash !== permalink) {
         if (options?.replace) {
-          window.history.replaceState({ tab, subTab: targetSub }, '', permalink);
+          window.history.replaceState({ tab: effectiveTab, subTab: effectiveSubTab }, '', permalink);
         } else {
-          window.history.pushState({ tab, subTab: targetSub }, '', permalink);
+          window.history.pushState({ tab: effectiveTab, subTab: effectiveSubTab }, '', permalink);
         }
       }
     },
@@ -1954,18 +1955,6 @@ export default function App() {
           </SidebarItem>
 
           <SidebarItem
-            icon={<FileText className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
-            active={currentTab === 'template-builder'}
-            href={buildPermalink('template-builder')}
-            onClick={(e?: React.MouseEvent) => {
-              e?.preventDefault();
-              navigateToTab('template-builder');
-            }}
-          >
-            Templates
-          </SidebarItem>
-
-          <SidebarItem
             icon={<CreditCard className="h-4 w-4 text-violet-600 dark:text-violet-400" />}
             active={currentTab === 'payments'}
             href={buildPermalink('payments')}
@@ -2125,7 +2114,7 @@ export default function App() {
                       { label: 'Payment Collections & Receipts', sub: 'Bank deposits and UPI settlements', tab: 'payments' },
                       { label: 'Sales Orders Queue', sub: 'Fulfillment & pending orders', tab: 'orders' },
                       { label: 'Chart of Accounts', sub: 'Financial balances and ledgers', tab: 'accounts' },
-                      { label: 'Template Builder & PDF Studio', sub: 'Document designer and templates', tab: 'template-builder' },
+                      { label: 'Template Builder & PDF Studio', sub: 'Document designer and templates in Settings', tab: 'settings', subTab: 'templates' as SettingsSubTab },
                       { label: 'Custom Module Builder', sub: 'Dynamic schema and custom fields', tab: 'module-builder' },
                       { label: 'Company Profile & GST Jurisdiction', sub: 'Business settings', tab: 'settings' },
                     ]
@@ -2139,7 +2128,7 @@ export default function App() {
                         <div
                           key={idx}
                           onClick={() => {
-                            navigateToTab(item.tab as any);
+                            navigateToTab(item.tab as any, (item as any).subTab);
                             setSearchOpen(false);
                             setSearchQuery('');
                           }}
@@ -2584,8 +2573,10 @@ export default function App() {
                   companyName={activeCompany?.displayName || 'Acme Technologies'}
                   currency={activeCompany?.baseCurrency === 'INR' ? '₹' : activeCompany?.baseCurrency || '₹'}
                   onNavigateTab={(tab, sub) => {
-                    if (tab === 'invoices' || tab === 'quotations') {
-                      navigateToTab('template-builder');
+                    if (tab === 'invoices') {
+                      navigateToTab('invoices');
+                    } else if (tab === 'quotations') {
+                      navigateToTab('quotations');
                     } else if (tab === 'payments' || tab === 'opportunities' || tab === 'leads') {
                       navigateToTab('custom-records');
                     } else if (tab === 'tasks') {
@@ -2602,7 +2593,7 @@ export default function App() {
                       navigateToTab(tab as any);
                     }
                   }}
-                  onNewInvoice={() => navigateToTab('template-builder')}
+                  onNewInvoice={() => navigateToTab('invoices')}
                   onAddCustomer={() => navigateToTab('customers')}
                   onCreateTask={() => navigateToTab('tasks')}
                   onRecordPayment={() => navigateToTab('custom-records')}
@@ -3131,7 +3122,7 @@ export default function App() {
                 initialCreate={initialCreateTab === 'invoices' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'invoices')}
                 initialInvoiceId={parseRouteFromLocation().tab === 'invoices' ? parseRouteFromLocation().detailId : undefined}
                 isGstRegistered={gstProfile?.registration_type !== 'UNREGISTERED'}
-                onOpenTemplateBuilder={() => navigateToTab('template-builder')}
+                onOpenTemplateBuilder={() => navigateToTab('settings', 'templates')}
               />
             )}
 

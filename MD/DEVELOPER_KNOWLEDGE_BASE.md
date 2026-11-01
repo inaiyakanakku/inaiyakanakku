@@ -167,10 +167,10 @@ Routing is powered by a hash-based permalink architecture in [`src/App.tsx`](fil
 #/payments/:paymentId                -> Payment Receipt & Allocation Detail
 #/expenses                           -> Expenses List
 #/expenses/:expenseId                -> Expense Detail Drawer
-#/settings/:subtab                   -> Specific Settings Section (e.g. #/settings/gst)
+#/settings/:subtab                   -> Specific Settings Section (e.g. #/settings/gst, #/settings/appearance)
 #/settings/modules                   -> Modules Studio Catalog Hub
 #/settings/modules/:moduleId         -> Visual Module Builder Studio for that module
-#/settings/templates                 -> Templates Studio Hub
+#/settings/templates                 -> Templates & PDF Studio (Centralized under Settings, not in System Modules list)
 #/settings/templates/:templateId     -> Templates Visual WYSIWYG Designer for that template
 ```
 
