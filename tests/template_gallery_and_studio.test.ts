@@ -646,30 +646,33 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(mockRow.children[0].style.verticalAlign).toBe('middle');
   });
 
-  it('renders uploaded image with the exact same width and height as the placeholder', () => {
-    // Simulates placeholder dimensions (e.g., 120px by 90px)
+  it('renders dropped or uploaded image as a square image matching placeholder or square size', () => {
+    // Simulates placeholder dimensions (e.g., 90px by 90px square)
     const mockPlaceholder = {
       tagName: 'DIV',
-      style: { width: '120px', height: '90px' },
+      style: { width: '90px', height: '90px' },
       hasAttribute: (attr: string) => attr === 'data-image-uploader',
-      offsetWidth: 120,
+      offsetWidth: 90,
       offsetHeight: 90,
     };
 
     const targetW = parseFloat(mockPlaceholder.style.width) || mockPlaceholder.offsetWidth;
     const targetH = parseFloat(mockPlaceholder.style.height) || mockPlaceholder.offsetHeight;
+    const squareSize = Math.min(targetW, targetH);
 
     const mockImg = {
       tagName: 'IMG',
       style: {
-        width: `${targetW}px`,
-        height: `${targetH}px`,
+        width: `${squareSize}px`,
+        height: `${squareSize}px`,
+        aspectRatio: '1 / 1',
         objectFit: 'contain',
       },
     };
 
-    expect(mockImg.style.width).toBe('120px');
+    expect(mockImg.style.width).toBe('90px');
     expect(mockImg.style.height).toBe('90px');
+    expect(mockImg.style.aspectRatio).toBe('1 / 1');
     expect(mockImg.style.objectFit).toBe('contain');
   });
 });

@@ -698,5 +698,19 @@ Addresses user feedback on visual placeholder appearance and height adjustment:
 
 ---
 
-*Document Version*: `1.5.3`  
+## 22. Guaranteed 1:1 Square Image Rendering on Drop & Upload (RichDocumentEditor)
+
+### Overview
+Ensures that images dropped onto the editor canvas or uploaded into placeholders automatically render with a clean 1:1 square aspect ratio, preventing distortion, rectangular stretching, or oversized banners.
+
+### Architectural Enhancements
+1. **Square Dimensions on Drop & File Upload**:
+   - In `handleCanvasDrop` and `handlePlaceholderFileChange`, dropped image files now calculate `squareSize = Math.min(w, h)` (defaulting to `100px × 100px` for canvas drops and `90px × 90px` for placeholders).
+   - Applied CSS: `width: ${squareSize}px; height: ${squareSize}px; aspect-ratio: 1 / 1; object-fit: contain; border-radius: 8px;`.
+2. **One-Click "1:1 Square" Preset**:
+   - Added a dedicated "1:1 Square" button inside the Image Toolbar's `[ Size ▾ ]` popover so existing images can be converted to an exact square format with a single click.
+
+---
+
+*Document Version*: `1.5.4`  
 *Maintained by*: KanakkuPro Core Engineering Team

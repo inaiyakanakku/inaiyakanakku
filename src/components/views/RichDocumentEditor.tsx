@@ -3058,20 +3058,20 @@ export function RichDocumentEditor({
           ? targetPlaceholder
           : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder) as HTMLElement;
 
-        // Measure placeholder dimensions accurately to render uploaded image with exact same width and height
-        let targetW = 120;
-        let targetH = 90;
+        // Square image: use exact square dimensions (e.g. 90x90 or min dimension of placeholder)
+        let squareSize = 90;
         if (uploader) {
           const w = parseFloat(uploader.style.width) || uploader.offsetWidth;
           const h = parseFloat(uploader.style.height) || uploader.offsetHeight;
-          if (w > 0) targetW = w;
-          if (h > 0) targetH = h;
-        }
-        if (targetW === 120 && targetPlaceholder) {
+          if (w > 0 && h > 0) squareSize = Math.min(w, h);
+          else if (w > 0) squareSize = w;
+          else if (h > 0) squareSize = h;
+        } else if (targetPlaceholder) {
           const w = parseFloat(targetPlaceholder.style.width) || targetPlaceholder.offsetWidth;
           const h = parseFloat(targetPlaceholder.style.height) || targetPlaceholder.offsetHeight;
-          if (w > 0) targetW = w;
-          if (h > 0) targetH = h;
+          if (w > 0 && h > 0) squareSize = Math.min(w, h);
+          else if (w > 0) squareSize = w;
+          else if (h > 0) squareSize = h;
         }
 
         const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
@@ -3081,15 +3081,16 @@ export function RichDocumentEditor({
         imgBlock.style.textAlign = isInCol ? 'left' : 'center';
         imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
         if (!isInCol) {
-          imgBlock.style.width = `${targetW}px`;
+          imgBlock.style.width = `${squareSize}px`;
           imgBlock.style.display = 'inline-block';
         }
 
         const img = document.createElement('img');
         img.src = dataUrl;
         img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
-        img.style.width = `${targetW}px`;
-        img.style.height = `${targetH}px`;
+        img.style.width = `${squareSize}px`;
+        img.style.height = `${squareSize}px`;
+        img.style.aspectRatio = '1 / 1';
         img.style.objectFit = 'contain';
         img.style.maxWidth = '100%';
         img.style.borderRadius = '8px';
@@ -4092,20 +4093,20 @@ export function RichDocumentEditor({
               ? ((placeholder.hasAttribute('data-image-uploader') ? placeholder : placeholder.querySelector('[data-image-uploader="true"]') || placeholder) as HTMLElement)
               : null;
 
-            // Measure placeholder dimensions accurately
-            let targetW = 120;
-            let targetH = 90;
+            // Square image: use exact square dimensions (e.g. 100px or placeholder dimensions)
+            let squareSize = 100;
             if (uploader) {
               const w = parseFloat(uploader.style.width) || uploader.offsetWidth;
               const h = parseFloat(uploader.style.height) || uploader.offsetHeight;
-              if (w > 0) targetW = w;
-              if (h > 0) targetH = h;
-            }
-            if (targetW === 120 && placeholder) {
+              if (w > 0 && h > 0) squareSize = Math.min(w, h);
+              else if (w > 0) squareSize = w;
+              else if (h > 0) squareSize = h;
+            } else if (placeholder) {
               const w = parseFloat(placeholder.style.width) || placeholder.offsetWidth;
               const h = parseFloat(placeholder.style.height) || placeholder.offsetHeight;
-              if (w > 0) targetW = w;
-              if (h > 0) targetH = h;
+              if (w > 0 && h > 0) squareSize = Math.min(w, h);
+              else if (w > 0) squareSize = w;
+              else if (h > 0) squareSize = h;
             }
 
             const isInCol = !!(placeholder && placeholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]'));
@@ -4115,18 +4116,17 @@ export function RichDocumentEditor({
             imgBlock.style.textAlign = isInCol ? 'left' : 'center';
             imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
             if (!isInCol && placeholder) {
-              imgBlock.style.width = `${targetW}px`;
+              imgBlock.style.width = `${squareSize}px`;
               imgBlock.style.display = 'inline-block';
             }
 
             const img = document.createElement('img');
             img.src = dataUrl;
             img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
-            img.style.width = placeholder ? `${targetW}px` : '200px';
-            img.style.height = placeholder ? `${targetH}px` : 'auto';
-            if (placeholder) {
-              img.style.objectFit = 'contain';
-            }
+            img.style.width = `${squareSize}px`;
+            img.style.height = `${squareSize}px`;
+            img.style.aspectRatio = '1 / 1';
+            img.style.objectFit = 'contain';
             img.style.maxWidth = '100%';
             img.style.borderRadius = '8px';
             img.style.display = 'inline-block';
@@ -6324,6 +6324,23 @@ export function RichDocumentEditor({
                                   </button>
                                 ))}
                               </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const w = selectedImageEl.offsetWidth || 100;
+                                  selectedImageEl.style.width = `${w}px`;
+                                  selectedImageEl.style.height = `${w}px`;
+                                  selectedImageEl.style.aspectRatio = '1 / 1';
+                                  selectedImageEl.style.objectFit = 'contain';
+                                  setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                  syncDomContent();
+                                  setFloatingImageSizeOpen(false);
+                                }}
+                                className="w-full mt-1.5 py-1 rounded bg-slate-800 hover:bg-blue-600 text-amber-300 text-[11px] font-medium text-center cursor-pointer"
+                                title="Force 1:1 square aspect ratio"
+                              >
+                                1:1 Square
+                              </button>
                             </div>
 
                             {/* Column Presets if inside a column */}
