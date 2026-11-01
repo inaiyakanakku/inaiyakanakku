@@ -23,6 +23,7 @@
 15. [Image Component Click Target Discrimination: Select vs. Upload (RichDocumentEditor)](#15-image-component-click-target-discrimination-select-vs-upload-richdocumenteditor)
 16. [Granular Column Selection, Interactive Column Splitter Dragging & Fluid Multi-Column Layouts (RichDocumentEditor)](#16-granular-column-selection-interactive-column-splitter-dragging--fluid-multi-column-layouts-richdocumenteditor)
 17. [Unified Floating Toolbar, Compact Image Placeholders, Flex Container Column Selection & Vertical Alignment (RichDocumentEditor)](#17-unified-floating-toolbar-compact-image-placeholders-flex-container-column-selection--vertical-alignment-richdocumenteditor)
+18. [Photo Artwork Image Placeholder (Zero Text), Wrap-Safe Image+Text & Clamped Grouped Toolbar (RichDocumentEditor)](#18-photo-artwork-image-placeholder-zero-text-wrap-safe-imagetext--clamped-grouped-toolbar-richdocumenteditor)
 
 ---
 
@@ -609,5 +610,35 @@ Addresses user feedback on visual template editing:
 
 ---
 
-*Document Version*: `1.4.0`  
+## 18. Photo Artwork Image Placeholder (Zero Text), Wrap-Safe Image+Text & Clamped Grouped Toolbar (RichDocumentEditor)
+
+### Overview
+Addresses user feedback on visual document editing:
+1. **Squished and Excessively Long Image+Text Components**: When inserted into constrained containers, text columns shrank to 40px, causing single-character wrapping and 800px tall vertical text towers.
+2. **Image Placeholder Design**: Replaced verbose text ("Upload Image", "Click + to upload") with a clean SVG photo artwork matching the user's reference illustration (sky blue card, golden sun, two green mountain peaks) with a centered `+` circle. Clicking `+` triggers file upload; clicking card selects the component.
+3. **Floating Toolbar Overflowing into Scroll Area**: Previously laid out over 25 buttons flat across 750px width, causing the toolbar to overflow off-screen or trigger horizontal scrollbars on narrow elements or edge positions.
+
+### Architectural Enhancements
+1. **Photo Artwork Image Placeholder (Zero Text)**:
+   - Updated `getImagePlaceholderSnippet()` to render a clean 120px × 90px card with an SVG illustration: sky blue background (`#cbe7f7`), golden sun (`#f5b041`), and dual green mountain peaks (`#10b981` & `#059669`).
+   - Centered circular `+` button with `data-upload-trigger="plus"` triggers file selection dialog immediately.
+   - Completely eliminated all text labels from inside the placeholder.
+2. **Wrap-Safe Image+Text Layout**:
+   - `IMAGE+TEXT` component now utilizes `display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start;`.
+   - Image column: `flex: 0 0 auto; width: 120px;`.
+   - Text column: `flex: 1 1 180px; min-width: 160px; overflow-wrap: break-word;`.
+   - In narrow containers (< 280px), the text wraps gracefully below the image instead of squishing into a vertical letter-by-letter column.
+3. **Viewport-Clamped & Grouped Floating Toolbars**:
+   - Implemented `getClampedToolbarLeft(overlayRect, approxWidth)` to clamp toolbar positions between `12px` and `canvasWidthPx - 12px`, guaranteeing the toolbar is always 100% within the visible canvas area without causing horizontal scrollbars.
+   - Grouped over 25 flat buttons into compact popover dropdowns:
+     - `[ 📏 Size ▾ ]`: Width presets (`25%`, `33%`, `50%`, `66%`, `75%`, `100%`) and 2-column ratios (`20/80`, `25/75`, `33/67`, `50/50`, `75/25`).
+     - `[ ⤹ Align ▾ ]`: Horizontal (Left, Center, Right) & Vertical (Top, Middle, Bottom).
+     - `[ ◫ Layout ▾ ]`: Same Row, Wrap Text, Block.
+     - `[ Reorder ]`: Move Up/Down, Move Left/Right, Stack.
+     - `[ 🗑️ Delete ]`: Delete active component.
+   - Reduced visible toolbar footprint from ~750px down to ~220–260px.
+
+---
+
+*Document Version*: `1.5.0`  
 *Maintained by*: KanakkuPro Core Engineering Team

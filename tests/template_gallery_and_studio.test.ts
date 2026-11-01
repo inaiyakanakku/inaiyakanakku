@@ -609,16 +609,20 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(cleaned).toContain('data-block="text"');
   });
 
-  it('generates a compact inline image placeholder (130x95px) that preserves layout flow', () => {
+  it('generates a compact photo artwork image placeholder matching Image 2 without text labels', () => {
     const snippet = getImagePlaceholderSnippet();
     expect(snippet).toContain('data-block="image-placeholder"');
     expect(snippet).toContain('display: inline-block');
-    expect(snippet).toContain('width: 130px');
-    expect(snippet).toContain('height: 95px');
+    expect(snippet).toContain('width: 120px');
+    expect(snippet).toContain('height: 90px');
     expect(snippet).toContain('uploader-plus-circle');
     expect(snippet).toContain('data-upload-trigger="plus"');
-    expect(snippet).toContain('Add Image');
     expect(snippet).toContain('vertical-align: middle');
+    expect(snippet).toContain('<svg');
+    // Crucial: No text labels ("Remove texts and all in placeholder")
+    expect(snippet).not.toContain('Upload Image');
+    expect(snippet).not.toContain('Add Image');
+    expect(snippet).not.toContain('Click or drag');
   });
 
   it('allows granular column selection and vertical alignment across flex row containers', () => {

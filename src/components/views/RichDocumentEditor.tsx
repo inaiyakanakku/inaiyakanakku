@@ -697,11 +697,12 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
 }
 
 /**
- * Generates an interactive, compact image placeholder block with a centered plus (+) icon.
- * Fits seamlessly beside headers or text (130x95px) without breaking page layout.
+ * Generates an interactive, compact image placeholder block matching user's photo artwork (Image 2).
+ * Features a sky-blue card with golden sun, two green mountain peaks, and a centered (+) button.
+ * Absolutely no text labels ("Remove texts and all in placeholder").
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 130px; height: 95px; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; border: 2px dashed #94a3b8; border-radius: 8px; background-color: #f8fafc; cursor: pointer; padding: 6px; box-sizing: border-box; transition: all 0.2s ease;"><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="width: 28px; height: 28px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 4px; color: #2563eb; font-size: 18px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease; flex-shrink: 0; cursor: pointer;">+</div><div style="font-size: 11px; font-weight: 600; color: #334155;">Add Image</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 120px; height: 90px; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; border-radius: 12px; overflow: hidden; border: 2px dashed #93c5fd; background-color: #cbe7f7; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 120 90" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="90" fill="#cbe7f7"/><circle cx="34" cy="28" r="14" fill="#f5b041"/><path d="M 8 90 L 38 46 Q 42 40 46 46 L 76 90 Z" fill="#10b981"/><path d="M 38 90 L 74 32 Q 78 26 82 32 L 122 90 Z" fill="#059669"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 32px; height: 32px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -1092,12 +1093,9 @@ export function RichDocumentEditor({
   max-width: 100%;
   box-sizing: border-box;
 }
-[data-canvas-paper] [data-image-uploader="true"] .uploader-plus-circle {
-  width: 28px;
-  height: 28px;
-  font-size: 18px;
-  margin-bottom: 4px;
-  flex-shrink: 0;
+[data-canvas-paper] [data-image-uploader="true"] .uploader-plus-circle:hover {
+  transform: translate(-50%, -50%) scale(1.15) !important;
+  background-color: #ffffff !important;
 }
 [data-canvas-paper] [data-block] img {
   max-width: 100% !important;
@@ -1254,6 +1252,13 @@ export function RichDocumentEditor({
 
   // Column Splitter Dragging & Ratio State
   const [splitterDragRatio, setSplitterDragRatio] = useState<{ left: number; right: number } | null>(null);
+
+  // Grouped Floating Action Bar Popover States
+  const [floatingWidthDropdownOpen, setFloatingWidthDropdownOpen] = useState(false);
+  const [floatingAlignDropdownOpen, setFloatingAlignDropdownOpen] = useState(false);
+  const [floatingImageSizeOpen, setFloatingImageSizeOpen] = useState(false);
+  const [floatingImageAlignOpen, setFloatingImageAlignOpen] = useState(false);
+  const [floatingImageLayoutOpen, setFloatingImageLayoutOpen] = useState(false);
 
   // Undo & Redo History Management
   const historyStackRef = useRef<EditorHistoryStack>(
@@ -1985,6 +1990,19 @@ export function RichDocumentEditor({
     syncDomContent();
   };
 
+  // Clamps floating toolbar left position so it stays strictly within the visible canvas width without causing scroll
+  const getClampedToolbarLeft = (
+    overlayRect: { left: number; width: number } | null,
+    approxWidth: number = 260
+  ): number => {
+    if (!overlayRect) return 0;
+    const paperWidth = canvasWidthPx || 800;
+    const halfBar = approxWidth / 2;
+    const elementCenter = overlayRect.left + overlayRect.width / 2;
+    const clampedCenter = Math.max(halfBar + 12, Math.min(paperWidth - halfBar - 12, elementCenter));
+    return clampedCenter - overlayRect.left;
+  };
+
   // Auto-close popovers on outside click
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -1997,6 +2015,13 @@ export function RichDocumentEditor({
         setBlockDropdownOpen(false);
         setAlignDropdownOpen(false);
         setRowAddDropdownOpen(false);
+      }
+      if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
+        setFloatingWidthDropdownOpen(false);
+        setFloatingAlignDropdownOpen(false);
+        setFloatingImageSizeOpen(false);
+        setFloatingImageAlignOpen(false);
+        setFloatingImageLayoutOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
@@ -3695,7 +3720,7 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; gap: 16px; align-items: center; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 auto; width: 130px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 130px; height: 95px; border: 2px dashed #94a3b8; border-radius: 8px; background-color: #f8fafc; cursor: pointer; padding: 6px; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="width: 28px; height: 28px; border-radius: 50%; background-color: #e2e8f0; display: flex; align-items: center; justify-content: center; margin-bottom: 4px; color: #2563eb; font-size: 18px; font-weight: bold; line-height: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.08); transition: transform 0.2s ease; flex-shrink: 0; cursor: pointer;">+</div><div style="font-size: 11px; font-weight: 600; color: #334155;">Upload Image</div><div style="font-size: 9px; color: #64748b;">Click + to upload</div></div></div><div style="flex: 1 1 0%; min-width: 0; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 auto; width: 120px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 120px; height: 90px; border-radius: 12px; overflow: hidden; border: 2px dashed #93c5fd; background-color: #cbe7f7; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 120 90" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="90" fill="#cbe7f7"/><circle cx="34" cy="28" r="14" fill="#f5b041"/><path d="M 8 90 L 38 46 Q 42 40 46 46 L 76 90 Z" fill="#10b981"/><path d="M 38 90 L 74 32 Q 78 26 82 32 L 122 90 Z" fill="#059669"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 32px; height: 32px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 22px; font-weight: bold; line-height: 1; box-shadow: 0 2px 8px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 180px; min-width: 160px; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; overflow-wrap: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; overflow-wrap: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
@@ -6004,242 +6029,310 @@ export function RichDocumentEditor({
                   >
                     {/* Floating Action Bar */}
                     <div
-                      className="absolute left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2 py-1 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      className="absolute bg-slate-900/95 text-white rounded-lg px-2 py-1 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
                       style={{
+                        left: `${getClampedToolbarLeft(imageOverlayRect, 220)}px`,
+                        transform: 'translateX(-50%)',
                         top: imageOverlayRect.top < 45 ? `${imageOverlayRect.height + 8}px` : '-42px',
                       }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <button
-                        type="button"
-                        title="25% Width"
-                        onClick={() => {
-                          selectedImageEl.style.width = '25%';
-                          selectedImageEl.style.height = 'auto';
-                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                          syncDomContent();
-                        }}
-                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
-                      >
-                        25%
-                      </button>
-                      <button
-                        type="button"
-                        title="50% Width"
-                        onClick={() => {
-                          selectedImageEl.style.width = '50%';
-                          selectedImageEl.style.height = 'auto';
-                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                          syncDomContent();
-                        }}
-                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
-                      >
-                        50%
-                      </button>
-                      <button
-                        type="button"
-                        title="100% Width"
-                        onClick={() => {
-                          selectedImageEl.style.width = '100%';
-                          selectedImageEl.style.height = 'auto';
-                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                          syncDomContent();
-                        }}
-                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
-                      >
-                        100%
-                      </button>
-                      <div className="h-3 w-px bg-slate-700" />
-                      {/* Vertical Alignment */}
-                      <button
-                        type="button"
-                        title="Align Image Top"
-                        onClick={() => handleSetVerticalAlign('top')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignStartVertical className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Align Image Middle (Center)"
-                        onClick={() => handleSetVerticalAlign('middle')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignCenterVertical className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Align Image Bottom"
-                        onClick={() => handleSetVerticalAlign('bottom')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignEndVertical className="h-3 w-3" />
-                      </button>
-                      <div className="h-3 w-px bg-slate-700" />
-                      {/* If inside a column of a row: Quick column width and column selection shortcuts */}
-                      {(() => {
-                        const parentCol = selectedImageEl.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null;
-                        const parentRow = parentCol ? getActiveRowContainer(parentCol) : null;
-                        if (!parentCol || !parentRow) return null;
-                        return (
-                          <>
-                            <span className="text-[10px] text-slate-400 font-semibold uppercase">Col:</span>
+                      {/* Group 1: Size Dropdown */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFloatingImageSizeOpen(!floatingImageSizeOpen);
+                            setFloatingImageAlignOpen(false);
+                            setFloatingImageLayoutOpen(false);
+                          }}
+                          className="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium flex items-center gap-1 cursor-pointer bg-slate-800/80 text-sky-300"
+                          title="Image Width & Column Presets"
+                        >
+                          <span>{selectedImageEl.style.width || 'Size'}</span>
+                          <ChevronDown className="h-3 w-3" />
+                        </button>
+
+                        {floatingImageSizeOpen && (
+                          <div className="absolute top-full mt-1.5 left-0 bg-slate-900 border border-slate-700 text-white rounded-lg shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
+                            <div>
+                              <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Image Size</div>
+                              <div className="grid grid-cols-3 gap-1">
+                                {(['25%', '50%', '100%'] as const).map((w) => (
+                                  <button
+                                    key={w}
+                                    type="button"
+                                    onClick={() => {
+                                      selectedImageEl.style.width = w;
+                                      selectedImageEl.style.height = 'auto';
+                                      setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                      syncDomContent();
+                                      setFloatingImageSizeOpen(false);
+                                    }}
+                                    className="px-1.5 py-1 rounded bg-slate-800 hover:bg-blue-600 text-slate-200 text-[11px] font-medium text-center cursor-pointer"
+                                  >
+                                    {w}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Column Presets if inside a column */}
+                            {(() => {
+                              const parentCol = selectedImageEl.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null;
+                              const parentRow = parentCol ? getActiveRowContainer(parentCol) : null;
+                              if (!parentCol || !parentRow) return null;
+                              return (
+                                <div>
+                                  <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Column Width</div>
+                                  <div className="grid grid-cols-2 gap-1 mb-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        parentCol.style.flex = '0 0 25%';
+                                        parentCol.style.maxWidth = '25%';
+                                        parentCol.style.width = '25%';
+                                        const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+                                        if (siblings.length === 2) {
+                                          const other = siblings.find((c) => c !== parentCol);
+                                          if (other) {
+                                            other.style.flex = '0 0 75%';
+                                            other.style.maxWidth = '75%';
+                                            other.style.width = '75%';
+                                          }
+                                        }
+                                        setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                        syncDomContent();
+                                        setFloatingImageSizeOpen(false);
+                                      }}
+                                      className="px-1.5 py-1 rounded bg-slate-800 hover:bg-blue-600 text-[11px] font-medium text-center cursor-pointer"
+                                    >
+                                      Col 25%
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        parentCol.style.flex = '0 0 33.33%';
+                                        parentCol.style.maxWidth = '33.33%';
+                                        parentCol.style.width = '33.33%';
+                                        const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+                                        if (siblings.length === 2) {
+                                          const other = siblings.find((c) => c !== parentCol);
+                                          if (other) {
+                                            other.style.flex = '0 0 66.67%';
+                                            other.style.maxWidth = '66.67%';
+                                            other.style.width = '66.67%';
+                                          }
+                                        }
+                                        setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                        syncDomContent();
+                                        setFloatingImageSizeOpen(false);
+                                      }}
+                                      className="px-1.5 py-1 rounded bg-slate-800 hover:bg-blue-600 text-[11px] font-medium text-center cursor-pointer"
+                                    >
+                                      Col 33%
+                                    </button>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveBlockEl(parentCol);
+                                      updateElementSelectionAttrs(null, null, parentCol);
+                                      setSelectedImageEl(null);
+                                      setImageOverlayRect(null);
+                                      setFloatingImageSizeOpen(false);
+                                    }}
+                                    className="w-full py-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-medium text-center cursor-pointer"
+                                  >
+                                    Select Column
+                                  </button>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Group 2: Alignment Dropdown (Horizontal & Vertical) */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFloatingImageAlignOpen(!floatingImageAlignOpen);
+                            setFloatingImageSizeOpen(false);
+                            setFloatingImageLayoutOpen(false);
+                          }}
+                          className="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium flex items-center gap-1 cursor-pointer bg-slate-800/80 text-slate-200"
+                          title="Image Alignment"
+                        >
+                          <AlignCenter className="h-3 w-3" />
+                          <span>Align</span>
+                          <ChevronDown className="h-3 w-3" />
+                        </button>
+
+                        {floatingImageAlignOpen && (
+                          <div className="absolute top-full mt-1.5 left-0 bg-slate-900 border border-slate-700 text-white rounded-lg shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
+                            <div>
+                              <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Horizontal</div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    selectedImageEl.style.display = 'block';
+                                    selectedImageEl.style.margin = '8px auto 8px 0';
+                                    setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                    syncDomContent();
+                                    setFloatingImageAlignOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  title="Left"
+                                >
+                                  <AlignLeft className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    selectedImageEl.style.display = 'block';
+                                    selectedImageEl.style.margin = '8px auto';
+                                    setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                    syncDomContent();
+                                    setFloatingImageAlignOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  title="Center"
+                                >
+                                  <AlignCenter className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    selectedImageEl.style.display = 'block';
+                                    selectedImageEl.style.margin = '8px 0 8px auto';
+                                    setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                    syncDomContent();
+                                    setFloatingImageAlignOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  title="Right"
+                                >
+                                  <AlignRight className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Vertical</div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleSetVerticalAlign('top');
+                                    setFloatingImageAlignOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  title="Top"
+                                >
+                                  <AlignStartVertical className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleSetVerticalAlign('middle');
+                                    setFloatingImageAlignOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  title="Middle"
+                                >
+                                  <AlignCenterVertical className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleSetVerticalAlign('bottom');
+                                    setFloatingImageAlignOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                  title="Bottom"
+                                >
+                                  <AlignEndVertical className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Group 3: Layout Dropdown */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFloatingImageLayoutOpen(!floatingImageLayoutOpen);
+                            setFloatingImageSizeOpen(false);
+                            setFloatingImageAlignOpen(false);
+                          }}
+                          className="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium flex items-center gap-1 cursor-pointer bg-slate-800/80 text-slate-200"
+                          title="Layout Mode"
+                        >
+                          <Columns className="h-3 w-3" />
+                          <span>Layout</span>
+                          <ChevronDown className="h-3 w-3" />
+                        </button>
+
+                        {floatingImageLayoutOpen && (
+                          <div className="absolute top-full mt-1.5 left-0 bg-slate-900 border border-slate-700 text-white rounded-lg shadow-2xl p-1.5 z-50 text-xs w-36 animate-in fade-in-50 duration-100 flex flex-col gap-1">
                             <button
                               type="button"
-                              title="Set image column to 25% width"
                               onClick={() => {
-                                parentCol.style.flex = '0 0 25%';
-                                parentCol.style.maxWidth = '25%';
-                                parentCol.style.width = '25%';
-                                const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
-                                if (siblings.length === 2) {
-                                  const other = siblings.find((c) => c !== parentCol);
-                                  if (other) {
-                                    other.style.flex = '0 0 75%';
-                                    other.style.maxWidth = '75%';
-                                    other.style.width = '75%';
-                                  }
+                                const parentBlock = (selectedImageEl.closest('[data-block]') as HTMLElement) || selectedImageEl;
+                                const nextBlock = parentBlock.nextElementSibling as HTMLElement | null;
+                                if (nextBlock) {
+                                  combineBlocksIntoRow(parentBlock, nextBlock, '25-75');
+                                  setImageOverlayRect(null);
+                                  syncDomContent();
                                 }
+                                setFloatingImageLayoutOpen(false);
+                              }}
+                              className="px-2 py-1.5 rounded hover:bg-blue-600 text-slate-200 flex items-center gap-1.5 text-[11px] font-medium cursor-pointer text-left"
+                            >
+                              <Columns className="h-3 w-3 text-sky-400" />
+                              <span>Same Row</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                selectedImageEl.style.float = 'left';
+                                selectedImageEl.style.display = 'inline-block';
+                                selectedImageEl.style.margin = '0 18px 12px 0';
                                 setImageOverlayRect(getRelativeRect(selectedImageEl));
                                 syncDomContent();
+                                setFloatingImageLayoutOpen(false);
                               }}
-                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                              className="px-2 py-1.5 rounded hover:bg-blue-600 text-slate-200 text-[11px] font-medium cursor-pointer text-left"
                             >
-                              25%
+                              Wrap Text
                             </button>
                             <button
                               type="button"
-                              title="Set image column to 33% width"
                               onClick={() => {
-                                parentCol.style.flex = '0 0 33.33%';
-                                parentCol.style.maxWidth = '33.33%';
-                                parentCol.style.width = '33.33%';
-                                const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
-                                if (siblings.length === 2) {
-                                  const other = siblings.find((c) => c !== parentCol);
-                                  if (other) {
-                                    other.style.flex = '0 0 66.67%';
-                                    other.style.maxWidth = '66.67%';
-                                    other.style.width = '66.67%';
-                                  }
-                                }
+                                selectedImageEl.style.float = 'none';
+                                selectedImageEl.style.display = 'block';
+                                selectedImageEl.style.margin = '8px 0';
                                 setImageOverlayRect(getRelativeRect(selectedImageEl));
                                 syncDomContent();
+                                setFloatingImageLayoutOpen(false);
                               }}
-                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                              className="px-2 py-1.5 rounded hover:bg-blue-600 text-slate-200 text-[11px] font-medium cursor-pointer text-left"
                             >
-                              33%
+                              Block (No wrap)
                             </button>
-                            <button
-                              type="button"
-                              title="Select Image Column"
-                              onClick={() => {
-                                setActiveBlockEl(parentCol);
-                                updateElementSelectionAttrs(null, null, parentCol);
-                                setSelectedImageEl(null);
-                                setImageOverlayRect(null);
-                              }}
-                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-medium cursor-pointer"
-                            >
-                              Select Column
-                            </button>
-                            <div className="h-3 w-px bg-slate-700" />
-                          </>
-                        );
-                      })()}
-
-                      {/* Place in Same Row with next element */}
-                      <button
-                        type="button"
-                        title="Place image and next element side-by-side in the same row"
-                        onClick={() => {
-                          const parentBlock = (selectedImageEl.closest('[data-block]') as HTMLElement) || selectedImageEl;
-                          const nextBlock = parentBlock.nextElementSibling as HTMLElement | null;
-                          if (nextBlock) {
-                            combineBlocksIntoRow(parentBlock, nextBlock, '25-75');
-                            setImageOverlayRect(null);
-                            syncDomContent();
-                          }
-                        }}
-                        className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1 text-[11px] font-semibold cursor-pointer shadow-xs"
-                      >
-                        <Columns className="h-3 w-3" />
-                        <span>Same Row</span>
-                      </button>
-
-                      {/* Wrap Text Left (Float Left) */}
-                      <button
-                        type="button"
-                        title="Wrap text around image (Float Left)"
-                        onClick={() => {
-                          selectedImageEl.style.float = 'left';
-                          selectedImageEl.style.display = 'inline-block';
-                          selectedImageEl.style.margin = '0 18px 12px 0';
-                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                          syncDomContent();
-                        }}
-                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
-                      >
-                        Wrap Text
-                      </button>
-
-                      {/* Block (No wrap) */}
-                      <button
-                        type="button"
-                        title="Block layout (no wrap)"
-                        onClick={() => {
-                          selectedImageEl.style.float = 'none';
-                          selectedImageEl.style.display = 'block';
-                          selectedImageEl.style.margin = '8px 0';
-                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                          syncDomContent();
-                        }}
-                        className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
-                      >
-                        Block
-                      </button>
+                          </div>
+                        )}
+                      </div>
 
                       <div className="h-3 w-px bg-slate-700" />
-                      <button
-                        type="button"
-                        title="Align Left"
-                        onClick={() => {
-                          selectedImageEl.style.display = 'block';
-                          selectedImageEl.style.margin = '8px auto 8px 0';
-                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                          syncDomContent();
-                        }}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignLeft className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Align Center"
-                        onClick={() => {
-                          selectedImageEl.style.display = 'block';
-                          selectedImageEl.style.margin = '8px auto';
-                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                          syncDomContent();
-                        }}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignCenter className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Align Right"
-                        onClick={() => {
-                          selectedImageEl.style.display = 'block';
-                          selectedImageEl.style.margin = '8px 0 8px auto';
-                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                          syncDomContent();
-                        }}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignRight className="h-3 w-3" />
-                      </button>
-                      <div className="h-3 w-px bg-slate-700" />
+
+                      {/* Group 4: Delete */}
                       <button
                         type="button"
                         title="Delete image (or press Backspace)"
@@ -6249,10 +6342,9 @@ export function RichDocumentEditor({
                           setImageOverlayRect(null);
                           syncDomContent();
                         }}
-                        className="px-1.5 py-0.5 rounded bg-red-600/90 hover:bg-red-600 text-white flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                        className="p-1 rounded bg-red-600/90 hover:bg-red-600 text-white cursor-pointer"
                       >
                         <Trash2 className="h-3 w-3" />
-                        <span>Delete</span>
                       </button>
                     </div>
 
@@ -6294,8 +6386,10 @@ export function RichDocumentEditor({
                   >
                     {/* Floating Component Sizing, Navigation & Alignment Bar */}
                     <div
-                      className="absolute left-1/2 -translate-x-1/2 bg-slate-900/95 text-white rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
+                      className="absolute bg-slate-900/95 text-white rounded-lg px-2 py-1 flex items-center gap-1.5 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-xs whitespace-nowrap"
                       style={{
+                        left: `${getClampedToolbarLeft(blockOverlayRect, 270)}px`,
+                        transform: 'translateX(-50%)',
                         top: blockOverlayRect.top < 45 ? `${blockOverlayRect.height + 8}px` : '-42px',
                       }}
                       onClick={(e) => e.stopPropagation()}
@@ -6308,7 +6402,7 @@ export function RichDocumentEditor({
                         if (cols.length === 0) return null;
 
                         return (
-                          <div className="flex items-center gap-1 bg-slate-800 rounded px-1.5 py-0.5 text-[11px] mr-1">
+                          <div className="flex items-center gap-1 bg-slate-800 rounded px-1.5 py-0.5 text-[11px]">
                             <button
                               type="button"
                               onClick={() => {
@@ -6316,10 +6410,10 @@ export function RichDocumentEditor({
                                 updateElementSelectionAttrs(null, null, parentRow);
                                 setBlockOverlayRect(getRelativeRect(parentRow));
                               }}
-                              className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                              className={`px-1 py-0.5 rounded cursor-pointer transition-colors ${
                                 activeBlockEl === parentRow ? 'bg-blue-600 text-white font-bold' : 'hover:bg-slate-700 text-slate-300'
                               }`}
-                              title="Select Entire Row Container"
+                              title="Select Entire Row"
                             >
                               Row
                             </button>
@@ -6336,7 +6430,7 @@ export function RichDocumentEditor({
                                     updateElementSelectionAttrs(null, null, col);
                                     setBlockOverlayRect(getRelativeRect(col));
                                   }}
-                                  className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+                                  className={`px-1 py-0.5 rounded cursor-pointer transition-colors ${
                                     isColActive ? 'bg-blue-600 text-white font-bold' : 'hover:bg-slate-700 text-slate-300'
                                   }`}
                                   title={`Select Column ${idx + 1}`}
@@ -6349,62 +6443,184 @@ export function RichDocumentEditor({
                         );
                       })()}
 
-                      <span className="text-[11px] font-mono font-bold text-sky-300">
-                        {blockWidthDisplay || `${Math.round(blockOverlayRect.width)}px`}
-                      </span>
-
-                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
-
-                      {/* If in a 2-column row: Show column ratio presets */}
-                      {(() => {
-                        const parentRow = getActiveRowContainer(activeBlockEl);
-                        if (!parentRow) return null;
-                        const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
-                        if (cols.length !== 2) return null;
-
-                        return (
-                          <>
-                            <span className="text-[10px] text-slate-400 font-semibold uppercase">Ratio:</span>
-                            {([
-                              { label: '20/80', left: 20, right: 80, tip: 'Logo + Header' },
-                              { label: '25/75', left: 25, right: 75, tip: 'Logo + Content' },
-                              { label: '33/67', left: 33, right: 67, tip: '1/3 + 2/3' },
-                              { label: '50/50', left: 50, right: 50, tip: 'Equal Halves' },
-                              { label: '75/25', left: 75, right: 25, tip: 'Main + Aside' },
-                            ] as const).map((r) => (
-                              <button
-                                key={r.label}
-                                type="button"
-                                onClick={() => handleSetColumnRatio(cols[0], cols[1], r.left, r.right)}
-                                className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
-                                title={`Set column ratio to ${r.label} (${r.tip})`}
-                              >
-                                {r.label}
-                              </button>
-                            ))}
-                            <div className="h-3 w-px bg-slate-700 mx-0.5" />
-                          </>
-                        );
-                      })()}
-
-                      {/* Width Presets */}
-                      {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
+                      {/* Group 1: Width & Ratio Presets Dropdown */}
+                      <div className="relative">
                         <button
-                          key={w}
                           type="button"
-                          onClick={() => handleSetBlockWidth(w)}
-                          className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] font-medium cursor-pointer"
+                          onClick={() => {
+                            setFloatingWidthDropdownOpen(!floatingWidthDropdownOpen);
+                            setFloatingAlignDropdownOpen(false);
+                          }}
+                          className="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium flex items-center gap-1 cursor-pointer bg-slate-800/80 text-sky-300"
+                          title="Component Width & Ratios"
                         >
-                          {w}
+                          <span>{blockWidthDisplay || `${Math.round(blockOverlayRect.width)}px`}</span>
+                          <ChevronDown className="h-3 w-3" />
                         </button>
-                      ))}
 
-                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
+                        {floatingWidthDropdownOpen && (
+                          <div className="absolute top-full mt-1.5 left-0 bg-slate-900 border border-slate-700 text-white rounded-lg shadow-2xl p-2 z-50 text-xs w-48 animate-in fade-in-50 duration-100 flex flex-col gap-2">
+                            {/* If in a 2-column row: Show column ratio presets */}
+                            {(() => {
+                              const parentRow = getActiveRowContainer(activeBlockEl);
+                              if (!parentRow) return null;
+                              const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+                              if (cols.length !== 2) return null;
 
-                      {/* Rearrange buttons: Move Up, Move Down */}
+                              return (
+                                <div>
+                                  <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Column Ratio</div>
+                                  <div className="grid grid-cols-3 gap-1">
+                                    {([
+                                      { label: '20/80', left: 20, right: 80 },
+                                      { label: '25/75', left: 25, right: 75 },
+                                      { label: '33/67', left: 33, right: 67 },
+                                      { label: '50/50', left: 50, right: 50 },
+                                      { label: '75/25', left: 75, right: 25 },
+                                    ] as const).map((r) => (
+                                      <button
+                                        key={r.label}
+                                        type="button"
+                                        onClick={() => {
+                                          handleSetColumnRatio(cols[0], cols[1], r.left, r.right);
+                                          setFloatingWidthDropdownOpen(false);
+                                        }}
+                                        className="px-1.5 py-1 rounded bg-slate-800 hover:bg-blue-600 text-slate-200 text-[11px] font-medium text-center cursor-pointer"
+                                      >
+                                        {r.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
+                            {/* Width Presets */}
+                            <div>
+                              <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Width</div>
+                              <div className="grid grid-cols-3 gap-1">
+                                {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
+                                  <button
+                                    key={w}
+                                    type="button"
+                                    onClick={() => {
+                                      handleSetBlockWidth(w);
+                                      setFloatingWidthDropdownOpen(false);
+                                    }}
+                                    className="px-1.5 py-1 rounded bg-slate-800 hover:bg-blue-600 text-slate-200 text-[11px] font-medium text-center cursor-pointer"
+                                  >
+                                    {w}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Group 2: Alignment Dropdown (Horizontal & Vertical) */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFloatingAlignDropdownOpen(!floatingAlignDropdownOpen);
+                            setFloatingWidthDropdownOpen(false);
+                          }}
+                          className="px-2 py-1 rounded hover:bg-slate-800 text-[11px] font-medium flex items-center gap-1 cursor-pointer bg-slate-800/80 text-slate-200"
+                          title="Component Alignment"
+                        >
+                          <AlignCenter className="h-3 w-3" />
+                          <span>Align</span>
+                          <ChevronDown className="h-3 w-3" />
+                        </button>
+
+                        {floatingAlignDropdownOpen && (
+                          <div className="absolute top-full mt-1.5 left-0 bg-slate-900 border border-slate-700 text-white rounded-lg shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
+                            <div>
+                              <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Horizontal</div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  title="Align Left"
+                                  onClick={() => {
+                                    handleSetBlockAlign('left');
+                                    setFloatingAlignDropdownOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <AlignLeft className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Center"
+                                  onClick={() => {
+                                    handleSetBlockAlign('center');
+                                    setFloatingAlignDropdownOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <AlignCenter className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Align Right"
+                                  onClick={() => {
+                                    handleSetBlockAlign('right');
+                                    setFloatingAlignDropdownOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <AlignRight className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="text-[10px] text-slate-400 font-semibold uppercase mb-1">Vertical</div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  title="Top"
+                                  onClick={() => {
+                                    handleSetVerticalAlign('top');
+                                    setFloatingAlignDropdownOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <AlignStartVertical className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Middle"
+                                  onClick={() => {
+                                    handleSetVerticalAlign('middle');
+                                    setFloatingAlignDropdownOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <AlignCenterVertical className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Bottom"
+                                  onClick={() => {
+                                    handleSetVerticalAlign('bottom');
+                                    setFloatingAlignDropdownOpen(false);
+                                  }}
+                                  className="flex-1 py-1 rounded bg-slate-800 hover:bg-blue-600 flex items-center justify-center cursor-pointer"
+                                >
+                                  <AlignEndVertical className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Group 3: Rearrange buttons (Up/Down) & Column Move */}
                       <button
                         type="button"
-                        title="Move Component Up"
+                        title="Move Up"
                         onClick={() => handleMoveBlock('up')}
                         disabled={!activeBlockEl.previousElementSibling}
                         className="p-1 rounded hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer"
@@ -6413,7 +6629,7 @@ export function RichDocumentEditor({
                       </button>
                       <button
                         type="button"
-                        title="Move Component Down"
+                        title="Move Down"
                         onClick={() => handleMoveBlock('down')}
                         disabled={!activeBlockEl.nextElementSibling}
                         className="p-1 rounded hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer"
@@ -6429,7 +6645,7 @@ export function RichDocumentEditor({
                           <>
                             <button
                               type="button"
-                              title="Move Column Left"
+                              title="Move Left"
                               onClick={() => handleMoveColumn('left')}
                               className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
                             >
@@ -6437,7 +6653,7 @@ export function RichDocumentEditor({
                             </button>
                             <button
                               type="button"
-                              title="Move Column Right"
+                              title="Move Right"
                               onClick={() => handleMoveColumn('right')}
                               className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
                             >
@@ -6445,7 +6661,7 @@ export function RichDocumentEditor({
                             </button>
                             <button
                               type="button"
-                              title="Break row back into vertical stacked blocks"
+                              title="Stack columns vertically"
                               onClick={() => handleBreakRow()}
                               className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-amber-300 text-[11px] font-medium cursor-pointer flex items-center gap-1"
                             >
@@ -6458,71 +6674,14 @@ export function RichDocumentEditor({
 
                       <div className="h-3 w-px bg-slate-700 mx-0.5" />
 
-                      {/* Align Left / Center / Right */}
-                      <button
-                        type="button"
-                        title="Align Component Left"
-                        onClick={() => handleSetBlockAlign('left')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignLeft className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Center Component"
-                        onClick={() => handleSetBlockAlign('center')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignCenter className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Align Component Right"
-                        onClick={() => handleSetBlockAlign('right')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignRight className="h-3 w-3" />
-                      </button>
-
-                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
-
-                      {/* Vertical Alignment */}
-                      <button
-                        type="button"
-                        title="Align Top"
-                        onClick={() => handleSetVerticalAlign('top')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignStartVertical className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Align Middle (Center)"
-                        onClick={() => handleSetVerticalAlign('middle')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignCenterVertical className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Align Bottom"
-                        onClick={() => handleSetVerticalAlign('bottom')}
-                        className="p-1 rounded hover:bg-slate-800 text-[11px] cursor-pointer"
-                      >
-                        <AlignEndVertical className="h-3 w-3" />
-                      </button>
-
-                      <div className="h-3 w-px bg-slate-700 mx-0.5" />
-
-                      {/* Delete Component Button */}
+                      {/* Group 4: Delete Component Button */}
                       <button
                         type="button"
                         title="Delete component (or press Backspace)"
                         onClick={handleDeleteActiveBlock}
-                        className="px-1.5 py-0.5 rounded bg-red-600/90 hover:bg-red-600 text-white flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                        className="p-1 rounded bg-red-600/90 hover:bg-red-600 text-white cursor-pointer"
                       >
                         <Trash2 className="h-3 w-3" />
-                        <span>Delete</span>
                       </button>
                     </div>
 
