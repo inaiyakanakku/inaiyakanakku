@@ -18,6 +18,7 @@
 10. [Testing, Build & Quality Assurance](#10-testing-build--quality-assurance)
 11. [Image Placeholder & Upload System (RichDocumentEditor)](#11-image-placeholder--upload-system-richdocumenteditor)
 12. [Git Workflow & Remote Push Policy](#12-git-workflow--remote-push-policy)
+13. [Authorized Signatures Engine: Drawing Notepad & Image Uploader](#13-authorized-signatures-engine-drawing-notepad--image-uploader)
 
 ---
 
@@ -475,5 +476,29 @@ Placeholders are hidden via `@media print` CSS so they don't appear in printed/e
 
 ---
 
-*Document Version*: `1.0.0`  
+## 13. Authorized Signatures Engine: Drawing Notepad & Image Uploader
+
+### Overview
+The Signatures system in Settings (`SettingsView.tsx`) allows organizations to register digital authorized signatory stamps used across commercial invoices, quotations, and receipts.
+
+### Key Architectural Enhancements
+1. **Header & Action Bar Consolidation**:
+   - Eliminated the redundant subheader card and duplicate "+ Add Signature Asset" button previously nested inside the content card.
+   - Pinned single, definitive action buttons in the top fixed header bar: `Draw Signature` and `Upload Signature`.
+   - Empty state presents clear dual action buttons (`Draw Signature` / `Upload Signature`) without visual clutter.
+2. **Digital Notepad Signature Pad (`src/components/common/SignatureModal.tsx`)**:
+   - Interactive HTML5 `<canvas>` notepad with touch-action isolation, supporting mice, trackpads, touch screens, and digital pens/styluses.
+   - Smooth Bézier/quadratic curve rendering with high-DPI retina display scaling (`window.devicePixelRatio`).
+   - Pen controls: 4 executive ink colors (Executive Navy `#1e3a8a`, Midnight Black `#0f172a`, Royal Blue `#2563eb`, Forest Green `#047857`), stroke thickness presets (Fine 1.5px, Medium 2.5px, Bold 4.0px), Undo stroke history, and Canvas Clear.
+   - Intelligent bounding box pixel auto-crop: eliminates blank margins around the drawn signature before encoding to PNG Data URL.
+3. **Signature Image Uploader**:
+   - Drag-and-drop dropzone or file browser supporting PNG, JPEG, WEBP, and SVG (up to 5MB).
+   - Live thumbnail preview and instant replacement.
+4. **Signatory Metadata & Default Toggle**:
+   - Signer full name, designation suggestions (Authorized Signatory, Managing Director, Proprietor, Partner, CEO, Finance Manager), title label, and default signature flag.
+   - Backend endpoint `PATCH /api/v1/signatures/:id/default` for one-click default signatory switching directly from the signatures list.
+
+---
+
+*Document Version*: `1.1.0`  
 *Maintained by*: KanakkuPro Core Engineering Team

@@ -110,5 +110,29 @@ export function createSignaturesRouter(db, authenticate) {
     }
   });
 
+  // 4. PATCH /api/v1/signatures/:id/default - Set signature as default
+  router.patch('/:id/default', requirePermission('documents:sign'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      await db.query(`UPDATE signature_assets SET is_default = false WHERE company_id = $1`, [companyId]);
+      const updateRes = await db.query(
+        `UPDATE signature_assets SET is_default = true WHERE id = $1 AND company_id = $2 RETURNING *`,
+        [id, companyId]
+      );
+
+      if (updateRes.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'NOT_FOUND', message: 'Signature asset not found.' },
+        });
+      }
+
+      return res.status(200).json({ data: updateRes.rows[0] });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return router;
 }

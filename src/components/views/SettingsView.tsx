@@ -43,6 +43,7 @@ import {
   Layers,
   Eye,
   Blend,
+  FileSignature,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -53,6 +54,7 @@ import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
+import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
 
 export interface SettingsViewProps {
@@ -344,14 +346,13 @@ export function SettingsView({
   // Signatures State & Actions
   const [signaturesList, setSignaturesList] = useState<any[]>([]);
   const [loadingSignatures, setLoadingSignatures] = useState(false);
-  const [showAddSigModal, setShowAddSigModal] = useState(false);
-  const [newSignatureData, setNewSignatureData] = useState({
-    title: '',
-    signerName: '',
-    signerDesignation: 'Authorized Representative',
-    imageData: '',
-    isDefault: false,
-  });
+  const [showSignatureModal, setShowSignatureModal] = useState(false);
+  const [signatureModalTab, setSignatureModalTab] = useState<'draw' | 'upload'>('draw');
+
+  const openSignatureModal = (tab: 'draw' | 'upload' = 'draw') => {
+    setSignatureModalTab(tab);
+    setShowSignatureModal(true);
+  };
 
   const loadSignatures = async () => {
     if (!token) return;
@@ -377,32 +378,40 @@ export function SettingsView({
     }
   }, [currentSection, token]);
 
-  const handleCreateSignatureAsset = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveSignatureAsset = async (payload: {
+    title: string;
+    signerName: string;
+    signerDesignation: string;
+    imageData: string;
+    isDefault: boolean;
+  }) => {
+    if (!token) return;
+    const res = await fetch('/api/v1/signatures', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || 'Failed to save signature');
+    showToast('Signature asset registered successfully!');
+    loadSignatures();
+  };
+
+  const handleSetDefaultSignature = async (id: string) => {
     if (!token) return;
     try {
-      const res = await fetch('/api/v1/signatures', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(newSignatureData),
+      const res = await fetch(`/api/v1/signatures/${id}/default`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to save signature');
-      showToast('Signature asset registered successfully!');
-      setShowAddSigModal(false);
-      setNewSignatureData({
-        title: '',
-        signerName: '',
-        signerDesignation: 'Authorized Representative',
-        imageData: '',
-        isDefault: false,
-      });
+      if (!res.ok) throw new Error('Failed to update default signature');
+      showToast('Default signature updated.');
       loadSignatures();
     } catch (err: any) {
-      showToast(err.message || 'Failed to save signature', true);
+      showToast(err.message, true);
     }
   };
 
@@ -1093,11 +1102,21 @@ export function SettingsView({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => setShowAddSigModal(true)}
+                  onClick={() => openSignatureModal('draw')}
                   className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
                 >
                   <PenTool className="h-3.5 w-3.5" />
-                  <span>+ Add Signature Asset</span>
+                  <span>Draw Signature</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openSignatureModal('upload')}
+                  className="h-8 text-xs font-semibold shadow-2xs gap-1.5 cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Upload Signature</span>
                 </Button>
               </div>
             </div>
@@ -2163,89 +2182,132 @@ export function SettingsView({
           {currentSection === 'signatures' && (
             <div className="space-y-6 animate-in fade-in duration-200">
               <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
-                  <div>
-                    <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-                      <PenTool className="h-4 w-4 text-primary" />
-                      Authorized Commercial Signatures ({signaturesList.length})
-                    </h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Registered digital signature assets embedded into invoices, receipts, and challans.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => setShowAddSigModal(true)}
-                    className="btn-save h-8 text-xs font-semibold shadow-2xs gap-1.5 cursor-pointer"
-                  >
-                    <PenTool className="h-3.5 w-3.5" />
-                    <span>+ Add Signature Asset</span>
-                  </Button>
-                </div>
-
                 {loadingSignatures ? (
-                  <div className="py-12 text-center text-xs text-muted-foreground">
-                    Loading signatures...
+                  <div className="py-12 text-center text-xs text-muted-foreground flex flex-col items-center justify-center gap-2">
+                    <RefreshCw className="h-5 w-5 animate-spin text-primary" />
+                    <span>Loading registered signature assets...</span>
                   </div>
                 ) : signaturesList.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-muted-foreground space-y-3">
-                    <p>No signature assets registered yet for this organization.</p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowAddSigModal(true)}
-                      className="h-8 text-xs cursor-pointer"
-                    >
-                      + Register Your First Signature
-                    </Button>
+                  <div className="py-12 text-center space-y-4 max-w-md mx-auto">
+                    <div className="h-12 w-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+                      <FileSignature className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <h4 className="font-bold text-sm text-foreground">No signature assets registered yet</h4>
+                      <p className="text-xs text-muted-foreground">
+                        Draw your signature directly on the digital notepad or upload a scanned image to stamp commercial invoices and receipts.
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-center gap-2.5 pt-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => openSignatureModal('draw')}
+                        className="btn-save h-8 text-xs font-semibold gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <PenTool className="h-3.5 w-3.5" />
+                        <span>Draw Signature</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openSignatureModal('upload')}
+                        className="h-8 text-xs font-semibold gap-1.5 cursor-pointer shadow-2xs"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Upload Signature</span>
+                      </Button>
+                    </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
-                    {signaturesList.map((sig) => (
-                      <div
-                        key={sig.id}
-                        className="bg-card border border-border rounded-xl p-4 space-y-3 shadow-2xs relative group hover:border-primary/50 transition-colors"
-                      >
-                        {sig.is_default && (
-                          <Badge className="absolute top-3 right-3 text-[10px] bg-primary/10 text-primary border-primary/20">
-                            Default Signatory
-                          </Badge>
-                        )}
-                        <div>
-                          <h4 className="font-bold text-xs text-foreground">{sig.title}</h4>
-                          <p className="text-[11px] text-muted-foreground">
-                            {sig.signer_name} • {sig.signer_designation}
-                          </p>
-                        </div>
-
-                        <div className="h-24 bg-muted/20 border border-border/60 rounded-lg flex items-center justify-center p-2">
-                          <img
-                            src={sig.image_data}
-                            alt="Signature stamp"
-                            className="max-h-20 max-w-full object-contain"
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/50">
-                          <span>
-                            {new Date(sig.created_at).toLocaleDateString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric',
-                            })}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSignatureAsset(sig.id)}
-                            className="text-destructive hover:underline p-1 text-xs cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                        </div>
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between pb-1 border-b border-border/60">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-foreground">Registered Commercial Signatures</span>
+                        <Badge tone="outline" className="text-[10px] px-2 py-0.5">
+                          {signaturesList.length} {signaturesList.length === 1 ? 'Asset' : 'Assets'}
+                        </Badge>
                       </div>
-                    ))}
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => openSignatureModal('draw')}
+                          className="btn-save h-7 text-xs font-semibold gap-1 cursor-pointer"
+                        >
+                          <PenTool className="h-3 w-3" />
+                          <span>Draw</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openSignatureModal('upload')}
+                          className="h-7 text-xs font-medium gap-1 cursor-pointer"
+                        >
+                          <Upload className="h-3 w-3" />
+                          <span>Upload</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {signaturesList.map((sig) => (
+                        <div
+                          key={sig.id}
+                          className="bg-card border border-border rounded-xl p-4 space-y-3 shadow-2xs relative group hover:border-primary/50 transition-colors"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h4 className="font-bold text-xs text-foreground">{sig.title}</h4>
+                              <p className="text-[11px] text-muted-foreground">
+                                {sig.signer_name} • {sig.signer_designation}
+                              </p>
+                            </div>
+                            {sig.is_default ? (
+                              <Badge className="text-[10px] bg-primary/10 text-primary border-primary/20 shrink-0">
+                                Default Signatory
+                              </Badge>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleSetDefaultSignature(sig.id)}
+                                className="text-[10px] text-muted-foreground hover:text-primary transition-colors cursor-pointer shrink-0 border border-border/80 px-2 py-0.5 rounded-full hover:border-primary/40"
+                              >
+                                Set as Default
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="h-28 bg-white dark:bg-card border border-border/60 rounded-lg flex items-center justify-center p-3 relative overflow-hidden">
+                            <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#94a3b8_1px,transparent_1px)] [background-size:12px_12px] pointer-events-none" />
+                            <img
+                              src={sig.image_data}
+                              alt="Signature stamp"
+                              className="max-h-24 max-w-full object-contain relative z-10"
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/50">
+                            <span>
+                              {new Date(sig.created_at).toLocaleDateString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric',
+                              })}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSignatureAsset(sig.id)}
+                              className="text-destructive hover:underline p-1 text-xs cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -3569,109 +3631,14 @@ export function SettingsView({
     </div>
   )}
 
-  {/* ADD SIGNATURE ASSET MODAL */}
-  {showAddSigModal && (
-    <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-      <form
-        onSubmit={handleCreateSignatureAsset}
-        className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
-      >
-        <div className="flex items-center justify-between border-b border-border pb-3">
-          <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-            <PenTool className="h-4 w-4 text-primary" />
-            Register Signature Asset
-          </h3>
-          <button
-            type="button"
-            onClick={() => setShowAddSigModal(false)}
-            className="text-muted-foreground hover:text-foreground cursor-pointer p-1"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-foreground">Signatory Title</label>
-            <Input
-              value={newSignatureData.title}
-              onChange={(e) => setNewSignatureData({ ...newSignatureData, title: e.target.value })}
-              placeholder="e.g. Managing Director Stamp"
-              required
-              className="text-xs"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-foreground">Signer Full Name</label>
-            <Input
-              value={newSignatureData.signerName}
-              onChange={(e) => setNewSignatureData({ ...newSignatureData, signerName: e.target.value })}
-              placeholder="e.g. Sundar Pichappa"
-              required
-              className="text-xs"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-foreground">Designation</label>
-            <Input
-              value={newSignatureData.signerDesignation}
-              onChange={(e) => setNewSignatureData({ ...newSignatureData, signerDesignation: e.target.value })}
-              placeholder="e.g. Managing Director"
-              required
-              className="text-xs"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-foreground">Image Data (SVG or Data URL)</label>
-            <textarea
-              value={newSignatureData.imageData}
-              onChange={(e) => setNewSignatureData({ ...newSignatureData, imageData: e.target.value })}
-              placeholder="data:image/svg+xml;utf8,<svg>...</svg>"
-              rows={4}
-              className="w-full text-xs font-mono p-2.5 border rounded-lg bg-background text-foreground focus:ring-1 focus:ring-primary outline-none"
-              required
-            />
-          </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              type="checkbox"
-              id="settingsDefaultSig"
-              checked={newSignatureData.isDefault}
-              onChange={(e) => setNewSignatureData({ ...newSignatureData, isDefault: e.target.checked })}
-              className="rounded text-primary cursor-pointer"
-            />
-            <label htmlFor="settingsDefaultSig" className="text-xs text-foreground cursor-pointer font-medium">
-              Set as default signature for documents
-            </label>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setShowAddSigModal(false)}
-            className="cursor-pointer"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            size="sm"
-            disabled={!newSignatureData.signerName.trim() || !newSignatureData.title.trim() || !newSignatureData.imageData.trim()}
-            className="btn-save font-semibold cursor-pointer"
-          >
-            Save Signature Asset
-          </Button>
-        </div>
-      </form>
-    </div>
-  )}
+  {/* ADD / DRAW / UPLOAD SIGNATURE ASSET MODAL */}
+  <SignatureModal
+    isOpen={showSignatureModal}
+    onClose={() => setShowSignatureModal(false)}
+    onSave={handleSaveSignatureAsset}
+    initialTab={signatureModalTab}
+    companyName={companyName}
+  />
 
   {/* MODAL: CUSTOMIZE SEARCH KEYWORDS & TAGS */}
   {showKeywordModal && (
