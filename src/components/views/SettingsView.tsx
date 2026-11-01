@@ -111,6 +111,8 @@ export interface SettingsViewProps {
   setSaveButtonCustom?: (hex: string) => void;
   cancelButtonTheme?: string;
   setCancelButtonTheme?: (theme: string) => void;
+  cancelButtonCustom?: string;
+  setCancelButtonCustom?: (hex: string) => void;
   freezeScreenPreset?: string;
   setFreezeScreenPreset?: (preset: string) => void;
   freezeScreenCustom?: string;
@@ -125,12 +127,16 @@ export interface SettingsViewProps {
   setSidebarActiveStyle?: (style: any) => void;
   sidebarHoverStyle?: any;
   setSidebarHoverStyle?: (style: any) => void;
+  sidebarHoverColor?: string;
+  setSidebarHoverColor?: (hex: string) => void;
   sidebarIconStyle?: any;
   setSidebarIconStyle?: (style: any) => void;
   sidebarWidthPreset?: any;
   setSidebarWidthPreset?: (width: any) => void;
   sidebarShowGroupLabels?: boolean;
   setSidebarShowGroupLabels?: (show: boolean) => void;
+  sidebarHeaderStyle?: any;
+  setSidebarHeaderStyle?: (style: any) => void;
   setShowSidebarCustomizer?: (show: boolean) => void;
   // Customer Default Preference
   defaultCustomerMode?: string;
@@ -196,6 +202,8 @@ export function SettingsView({
   setSaveButtonCustom,
   cancelButtonTheme = 'outline_neutral',
   setCancelButtonTheme,
+  cancelButtonCustom = '#e2e8f0',
+  setCancelButtonCustom,
   freezeScreenPreset = 'obsidian',
   setFreezeScreenPreset,
   freezeScreenCustom = '#000000',
@@ -210,12 +218,16 @@ export function SettingsView({
   setSidebarActiveStyle,
   sidebarHoverStyle = 'left-curve-gradient',
   setSidebarHoverStyle,
+  sidebarHoverColor = '#4f46e5',
+  setSidebarHoverColor,
   sidebarIconStyle = 'themed',
   setSidebarIconStyle,
   sidebarWidthPreset = 'balanced',
   setSidebarWidthPreset,
   sidebarShowGroupLabels = true,
   setSidebarShowGroupLabels,
+  sidebarHeaderStyle = 'line',
+  setSidebarHeaderStyle,
   setShowSidebarCustomizer,
   defaultCustomerMode = 'EMPTY',
   setDefaultCustomerMode,
@@ -617,6 +629,7 @@ export function SettingsView({
     saveButtonTheme,
     saveButtonCustom,
     cancelButtonTheme,
+    cancelButtonCustom,
     freezeScreenPreset,
     freezeScreenCustom,
     freezeScreenOpacity,
@@ -624,9 +637,11 @@ export function SettingsView({
     sidebarStyle,
     sidebarActiveStyle,
     sidebarHoverStyle,
+    sidebarHoverColor,
     sidebarIconStyle,
     sidebarWidthPreset,
     sidebarShowGroupLabels,
+    sidebarHeaderStyle,
   }), [
     theme,
     themePreset,
@@ -636,6 +651,7 @@ export function SettingsView({
     saveButtonTheme,
     saveButtonCustom,
     cancelButtonTheme,
+    cancelButtonCustom,
     freezeScreenPreset,
     freezeScreenCustom,
     freezeScreenOpacity,
@@ -643,18 +659,159 @@ export function SettingsView({
     sidebarStyle,
     sidebarActiveStyle,
     sidebarHoverStyle,
+    sidebarHoverColor,
     sidebarIconStyle,
     sidebarWidthPreset,
     sidebarShowGroupLabels,
+    sidebarHeaderStyle,
   ]);
 
   const [initialThemeSnapshot, setInitialThemeSnapshot] = useState(currentThemeSnapshot);
+  const [savingThemeSettings, setSavingThemeSettings] = useState(false);
   const isThemeDirty = currentThemeSnapshot !== initialThemeSnapshot;
 
-  const handleSaveThemeSettings = () => {
-    if (!isThemeDirty) return;
-    setInitialThemeSnapshot(currentThemeSnapshot);
-    showToast('Application appearance & theme customizations saved!');
+  // On mount/tenant load, fetch backend theme settings to ensure fresh state across browsers
+  useEffect(() => {
+    let cancelled = false;
+    async function fetchServerTheme() {
+      if (!token) return;
+      try {
+        const res = await fetch('/api/v1/layouts/theme', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok && !cancelled) {
+          const json = await res.json();
+          const d = json.data;
+          if (d) {
+            const nextMode = (d.displayMode || d.display_mode) === 'dark' ? 'dark' : 'light';
+            const nextPreset = d.themePreset || d.theme_preset || 'indigo';
+            const nextCustomPrimary = d.customPrimary || d.custom_primary || '#4f46e5';
+            const nextRadius = d.radiusPreset || d.radius_preset || 'lg';
+            const nextFont = d.fontPreset || d.font_preset || 'inter';
+            const nextSaveTheme = d.saveButtonTheme || d.save_button_theme || 'primary';
+            const nextSaveCustom = d.saveButtonCustomColor || d.save_button_custom_color || '#4f46e5';
+            const nextCancelTheme = d.cancelButtonTheme || d.cancel_button_theme || 'outline_neutral';
+            const nextCancelCustom = d.cancelButtonCustomColor || d.cancel_button_custom_color || '#e2e8f0';
+            const nextFreezePreset = d.freezeScreenPreset || 'obsidian';
+            const nextFreezeCustom = d.freezeScreenCustom || '#000000';
+            const nextFreezeOpacity = typeof d.freezeScreenOpacity === 'number' ? d.freezeScreenOpacity : 0.45;
+            const nextFreezeBlur = d.freezeScreenBlur || 'medium';
+            const nextSidebarStyle = d.sidebarStyle || 'lyte-canvas';
+            const nextSidebarActive = d.sidebarActiveStyle || 'left-curve-gradient';
+            const nextSidebarHover = d.sidebarHoverStyle || 'left-curve-gradient';
+            const nextSidebarHoverColor = d.sidebarHoverColor || '#4f46e5';
+            const nextSidebarIcon = d.sidebarIconStyle || 'themed';
+            const nextSidebarWidth = d.sidebarWidthPreset || 'balanced';
+            const nextSidebarLabels = d.sidebarShowGroupLabels !== false;
+            const nextSidebarHeader = d.sidebarHeaderStyle || 'line';
+
+            if (setTheme) setTheme(nextMode);
+            if (setThemePreset) setThemePreset(nextPreset);
+            if (setCustomPrimary) setCustomPrimary(nextCustomPrimary);
+            if (setRadiusPreset) setRadiusPreset(nextRadius);
+            if (setFontPreset) setFontPreset(nextFont);
+            if (setSaveButtonTheme) setSaveButtonTheme(nextSaveTheme);
+            if (setSaveButtonCustom) setSaveButtonCustom(nextSaveCustom);
+            if (setCancelButtonTheme) setCancelButtonTheme(nextCancelTheme);
+            if (setCancelButtonCustom) setCancelButtonCustom(nextCancelCustom);
+            if (setFreezeScreenPreset) setFreezeScreenPreset(nextFreezePreset);
+            if (setFreezeScreenCustom) setFreezeScreenCustom(nextFreezeCustom);
+            if (setFreezeScreenOpacity) setFreezeScreenOpacity(nextFreezeOpacity);
+            if (setFreezeScreenBlur) setFreezeScreenBlur(nextFreezeBlur);
+            if (setSidebarStyle) setSidebarStyle(nextSidebarStyle);
+            if (setSidebarActiveStyle) setSidebarActiveStyle(nextSidebarActive);
+            if (setSidebarHoverStyle) setSidebarHoverStyle(nextSidebarHover);
+            if (setSidebarHoverColor) setSidebarHoverColor(nextSidebarHoverColor);
+            if (setSidebarIconStyle) setSidebarIconStyle(nextSidebarIcon);
+            if (setSidebarWidthPreset) setSidebarWidthPreset(nextSidebarWidth);
+            if (setSidebarShowGroupLabels) setSidebarShowGroupLabels(nextSidebarLabels);
+            if (setSidebarHeaderStyle) setSidebarHeaderStyle(nextSidebarHeader);
+
+            const serverSnapshot = JSON.stringify({
+              theme: nextMode,
+              themePreset: nextPreset,
+              customPrimary: nextCustomPrimary,
+              radiusPreset: nextRadius,
+              fontPreset: nextFont,
+              saveButtonTheme: nextSaveTheme,
+              saveButtonCustom: nextSaveCustom,
+              cancelButtonTheme: nextCancelTheme,
+              cancelButtonCustom: nextCancelCustom,
+              freezeScreenPreset: nextFreezePreset,
+              freezeScreenCustom: nextFreezeCustom,
+              freezeScreenOpacity: nextFreezeOpacity,
+              freezeScreenBlur: nextFreezeBlur,
+              sidebarStyle: nextSidebarStyle,
+              sidebarActiveStyle: nextSidebarActive,
+              sidebarHoverStyle: nextSidebarHover,
+              sidebarHoverColor: nextSidebarHoverColor,
+              sidebarIconStyle: nextSidebarIcon,
+              sidebarWidthPreset: nextSidebarWidth,
+              sidebarShowGroupLabels: nextSidebarLabels,
+              sidebarHeaderStyle: nextSidebarHeader,
+            });
+            setInitialThemeSnapshot(serverSnapshot);
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load server theme in settings:', e);
+      }
+    }
+    fetchServerTheme();
+    return () => { cancelled = true; };
+  }, [token]);
+
+  const handleSaveThemeSettings = async () => {
+    if (!isThemeDirty || savingThemeSettings) return;
+    setSavingThemeSettings(true);
+    try {
+      if (token) {
+        const payload = {
+          themePreset,
+          displayMode: theme,
+          theme,
+          customPrimary,
+          radiusPreset,
+          fontPreset,
+          saveButtonTheme,
+          saveButtonCustom,
+          cancelButtonTheme,
+          cancelButtonCustom,
+          freezeScreenPreset,
+          freezeScreenCustom,
+          freezeScreenOpacity,
+          freezeScreenBlur,
+          sidebarStyle,
+          sidebarActiveStyle,
+          sidebarHoverStyle,
+          sidebarHoverColor,
+          sidebarIconStyle,
+          sidebarWidthPreset,
+          sidebarShowGroupLabels,
+          sidebarHeaderStyle,
+        };
+
+        const res = await fetch('/api/v1/layouts/theme', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error?.message || 'Failed to save appearance settings to cloud database.');
+        }
+      }
+      setInitialThemeSnapshot(currentThemeSnapshot);
+      showToast('Application appearance & theme customizations saved to your account!');
+    } catch (err: any) {
+      showToast(err.message || 'Error saving appearance settings', true);
+    } finally {
+      setSavingThemeSettings(false);
+    }
   };
 
   const submitInvite = async (e: React.FormEvent) => {
@@ -1082,6 +1239,12 @@ export function SettingsView({
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
+                {isThemeDirty && (
+                  <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                    Unsaved changes
+                  </span>
+                )}
+
                 <Button
                   variant="outline"
                   size="sm"
@@ -1108,11 +1271,12 @@ export function SettingsView({
                   type="button"
                   size="sm"
                   onClick={handleSaveThemeSettings}
-                  disabled={!isThemeDirty}
+                  loading={savingThemeSettings}
+                  disabled={savingThemeSettings || !isThemeDirty}
                   className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  <span>Save Theme Settings</span>
+                  <span>{savingThemeSettings ? 'Saving...' : 'Save Theme Settings'}</span>
                 </Button>
               </div>
             </div>
@@ -3282,6 +3446,36 @@ export function SettingsView({
                       Live preview updates instantly as you tweak color, opacity, and blur settings.
                     </p>
                   </div>
+                </div>
+              </div>
+
+              {/* Bottom Save Action Bar */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs">
+                  <Palette className="h-4 w-4 text-primary shrink-0" />
+                  <span className="text-muted-foreground">
+                    {isThemeDirty
+                      ? 'You have unsaved appearance modifications. Save to sync across all browsers and devices.'
+                      : 'All appearance & theme settings are synchronized with your account.'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                  {isThemeDirty && (
+                    <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                      Unsaved changes
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleSaveThemeSettings}
+                    loading={savingThemeSettings}
+                    disabled={savingThemeSettings || !isThemeDirty}
+                    className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{savingThemeSettings ? 'Saving...' : 'Save Theme Settings'}</span>
+                  </Button>
                 </div>
               </div>
             </div>

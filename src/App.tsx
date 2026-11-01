@@ -1183,6 +1183,8 @@ export default function App() {
       setPermissions(data.permissions || []);
       setRoles(data.roles || []);
       setIsOwner(data.isOwner || false);
+      loadThemeSettings(activeToken);
+      loadCompanyProfile(activeToken, data.activeCompany);
 
       const compRes = await fetch('/api/v1/me/companies', {
         headers: { Authorization: `Bearer ${activeToken}` },
@@ -1217,6 +1219,8 @@ export default function App() {
     setActiveCompany(json.data.activeCompany);
     setCompanies(json.data.companies || []);
     setInitializing(false);
+    loadThemeSettings(json.data.token);
+    loadCompanyProfile(json.data.token, json.data.activeCompany);
   };
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -1249,6 +1253,8 @@ export default function App() {
       setCompanies(json.data.companies || []);
       setAuthMode('login');
       setInitializing(false);
+      loadThemeSettings(json.data.token);
+      loadCompanyProfile(json.data.token, json.data.activeCompany);
     } catch (err: any) {
       setRegError(err.message || 'Registration error');
     } finally {
@@ -1291,6 +1297,8 @@ export default function App() {
         setPermissions(json.data.permissions || []);
         showToast(`Switched tenant context to ${json.data.activeCompany.displayName}`);
         loadProfile();
+        loadThemeSettings(token);
+        loadCompanyProfile(token, json.data.activeCompany);
       }
     } catch (err) {
       console.error('Failed to switch company:', err);
@@ -1328,10 +1336,11 @@ export default function App() {
     }
   };
 
-  const loadCompanyProfile = async (authToken = token) => {
-    if (!authToken || !activeCompany) return;
+  const loadCompanyProfile = async (authToken = token, targetCompany = activeCompany) => {
+    const comp = targetCompany || activeCompany;
+    if (!authToken || !comp) return;
     try {
-      const res = await fetch(`/api/v1/companies/${activeCompany.id}/profile`, {
+      const res = await fetch(`/api/v1/companies/${comp.id}/profile`, {
         headers: { Authorization: `Bearer ${authToken}` },
       });
       if (res.ok) {
@@ -1353,7 +1362,7 @@ export default function App() {
       }
 
       // Load company settings (e.g. default_customer_mode)
-      const settingsRes = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+      const settingsRes = await fetch(`/api/v1/companies/${comp.id}/settings`, {
         headers: { Authorization: `Bearer ${authToken}` },
       });
       if (settingsRes.ok) {
@@ -1365,6 +1374,45 @@ export default function App() {
       }
     } catch (e) {
       console.error('Failed to load company profile or settings:', e);
+    }
+  };
+
+  const loadThemeSettings = async (authToken = token) => {
+    const activeToken = authToken || token;
+    if (!activeToken) return;
+    try {
+      const res = await fetch('/api/v1/layouts/theme', {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const d = json.data;
+        if (d) {
+          if (d.displayMode || d.display_mode) setTheme((d.displayMode || d.display_mode) === 'dark' ? 'dark' : 'light');
+          if (d.themePreset || d.theme_preset) setThemePreset(d.themePreset || d.theme_preset);
+          if (d.customPrimary || d.custom_primary) setCustomPrimary(d.customPrimary || d.custom_primary);
+          if (d.radiusPreset || d.radius_preset) setRadiusPreset(d.radiusPreset || d.radius_preset);
+          if (d.fontPreset || d.font_preset) setFontPreset(d.fontPreset || d.font_preset);
+          if (d.saveButtonTheme || d.save_button_theme) setSaveButtonTheme(d.saveButtonTheme || d.save_button_theme);
+          if (d.saveButtonCustomColor || d.save_button_custom_color) setSaveButtonCustom(d.saveButtonCustomColor || d.save_button_custom_color);
+          if (d.cancelButtonTheme || d.cancel_button_theme) setCancelButtonTheme(d.cancelButtonTheme || d.cancel_button_theme);
+          if (d.cancelButtonCustomColor || d.cancel_button_custom_color) setCancelButtonCustom(d.cancelButtonCustomColor || d.cancel_button_custom_color);
+          if (d.freezeScreenPreset) setFreezeScreenPreset(d.freezeScreenPreset);
+          if (d.freezeScreenCustom) setFreezeScreenCustom(d.freezeScreenCustom);
+          if (typeof d.freezeScreenOpacity === 'number') setFreezeScreenOpacity(d.freezeScreenOpacity);
+          if (d.freezeScreenBlur) setFreezeScreenBlur(d.freezeScreenBlur);
+          if (d.sidebarStyle) setSidebarStyle(d.sidebarStyle);
+          if (d.sidebarActiveStyle) setSidebarActiveStyle(d.sidebarActiveStyle);
+          if (d.sidebarHoverStyle) setSidebarHoverStyle(d.sidebarHoverStyle);
+          if (d.sidebarHoverColor) setSidebarHoverColor(d.sidebarHoverColor);
+          if (d.sidebarIconStyle) setSidebarIconStyle(d.sidebarIconStyle);
+          if (d.sidebarWidthPreset) setSidebarWidthPreset(d.sidebarWidthPreset);
+          if (d.sidebarShowGroupLabels !== undefined) setSidebarShowGroupLabels(d.sidebarShowGroupLabels);
+          if (d.sidebarHeaderStyle) setSidebarHeaderStyle(d.sidebarHeaderStyle);
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load theme settings from backend:', e);
     }
   };
 
@@ -2653,6 +2701,8 @@ export default function App() {
                 setSaveButtonCustom={setSaveButtonCustom}
                 cancelButtonTheme={cancelButtonTheme}
                 setCancelButtonTheme={setCancelButtonTheme}
+                cancelButtonCustom={cancelButtonCustom}
+                setCancelButtonCustom={setCancelButtonCustom}
                 freezeScreenPreset={freezeScreenPreset}
                 setFreezeScreenPreset={setFreezeScreenPreset}
                 freezeScreenCustom={freezeScreenCustom}
@@ -2665,12 +2715,21 @@ export default function App() {
                 setSidebarStyle={setSidebarStyle}
                 sidebarActiveStyle={sidebarActiveStyle}
                 setSidebarActiveStyle={handleSidebarActiveStyleChange}
+                sidebarHoverStyle={sidebarHoverStyle}
+                setSidebarHoverStyle={setSidebarHoverStyle}
+                sidebarHoverColor={sidebarHoverColor}
+                setSidebarHoverColor={setSidebarHoverColor}
                 sidebarIconStyle={sidebarIconStyle}
                 setSidebarIconStyle={setSidebarIconStyle}
                 sidebarWidthPreset={sidebarWidthPreset}
                 setSidebarWidthPreset={setSidebarWidthPreset}
                 sidebarShowGroupLabels={sidebarShowGroupLabels}
                 setSidebarShowGroupLabels={setSidebarShowGroupLabels}
+                sidebarHeaderStyle={sidebarHeaderStyle}
+                setSidebarHeaderStyle={(style) => {
+                  setSidebarHeaderStyle(style);
+                  localStorage.setItem('app-sidebar-header-style', style);
+                }}
                 setShowSidebarCustomizer={setShowSidebarCustomizer}
                 defaultCustomerMode={defaultCustomerMode}
                 setDefaultCustomerMode={setDefaultCustomerMode}

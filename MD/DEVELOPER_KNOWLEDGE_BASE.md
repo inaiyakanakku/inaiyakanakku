@@ -12,11 +12,12 @@
 4. [Feature Catalog & Component Dependency Matrix](#4-feature-catalog--component-dependency-matrix)
 5. [URL Routing, Permalinks & Reload State Restoration](#5-url-routing-permalinks--reload-state-restoration)
 6. [Design System, Theme Engine & UI Patterns](#6-design-system-theme-engine--ui-patterns)
-7. [Database Schema & Migrations (V001–V031)](#7-database-schema--migrations-v001v031)
+7. [Database Schema & Migrations (V001–V032)](#7-database-schema--migrations-v001v032)
 8. [API Endpoints Reference](#8-api-endpoints-reference)
 9. [Developer Guide: How to Extend the Platform](#9-developer-guide-how-to-extend-the-platform)
 10. [Testing, Build & Quality Assurance](#10-testing-build--quality-assurance)
-11. [Git Workflow & Remote Push Policy](#11-git-workflow--remote-push-policy)
+11. [Image Placeholder & Upload System (RichDocumentEditor)](#11-image-placeholder--upload-system-richdocumenteditor)
+12. [Git Workflow & Remote Push Policy](#12-git-workflow--remote-push-policy)
 
 ---
 
@@ -198,6 +199,17 @@ Customizable screen backdrop controls accessible via `Settings -> Appearance`:
 - Custom background blur strength (`none`, `backdrop-blur-xs`, `backdrop-blur-sm`, `backdrop-blur-md`).
 - Applied across all modals, drawers, and overlay panels via the `.freeze-screen-backdrop` class.
 
+### Cross-Session & Multi-Browser Theme & Preference Synchronization
+Theme, appearance customizations, and tenant preferences are stored authoritatively in the cloud PostgreSQL database:
+- **Tenant Appearance Database Table**: `company_theme_settings` stores `theme_preset`, `display_mode` (`light` | `dark`), `custom_primary`, `radius_preset`, `font_preset`, `save_button_theme`, `save_button_custom_color`, `cancel_button_theme`, `cancel_button_custom_color`, and `extra_settings` (freeze screen colors/opacity/blur, navigation sidebar style/hover/active curves/widths/labels).
+- **Backend API Endpoints**:
+  - `GET /api/v1/layouts/theme` — Fetches active tenant theme configuration.
+  - `POST /api/v1/layouts/theme` — Upserts theme and appearance customizations to PostgreSQL.
+  - `GET /api/v1/companies/:id/settings` & `PUT /api/v1/companies/:id/settings` — Fetches/updates billing preferences such as `default_customer_mode`.
+- **Automatic Client Synchronization**:
+  - When a user logs in (`handleLogin`) or restores a session (`loadProfile`) on **any browser or device**, `loadThemeSettings()` and `loadCompanyProfile()` immediately fetch and apply all customized appearance and billing preferences, syncing both React state and browser `localStorage`.
+  - In `SettingsView`, the appearance section detects server changes, tracks `isThemeDirty`, and provides persistent saving via `handleSaveThemeSettings` with real-time feedback and state restoration.
+
 ### Single-Rule Bar Toolbar Design
 All rich editors and module builders avoid vertically stacked ribbons:
 - Formatting commands (`Bold`, `Italic`, `Underline`, `Strikethrough`), Fonts, Sizing, Colors, Alignments, Links, Images, Tables, and Pre-designed sections fit horizontally within a single cohesive rule bar.
@@ -205,7 +217,7 @@ All rich editors and module builders avoid vertically stacked ribbons:
 
 ---
 
-## 7. Database Schema & Migrations (V001–V031)
+## 7. Database Schema & Migrations (V001–V032)
 
 ### Dual-Mode Database Architecture (Remote Cloud & Local Fallback)
 [`server/db/connection.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/connection.js) features an intelligent dual-mode connection engine:
@@ -216,7 +228,7 @@ All rich editors and module builders avoid vertically stacked ribbons:
   - Dedicated client connections are automatically allocated for atomic multi-step migration DDL execution in [`server/db/migrate.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrate.js).
 - **Local Development & Automated Tests (PGlite WASM)**:
   - If no remote `DATABASE_URL` is configured, automatically initializes `@electric-sql/pglite` with persistent disk storage in `data/postgres` or ephemeral in-memory test instances.
-  - Ensures all 36 test suites pass offline with 0 external network dependencies.
+  - Ensures all 37 test suites pass offline with 0 external network dependencies.
 
 Database migrations reside in [`server/db/migrations/`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/) and run automatically at application boot via [`server/db/migrate.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrate.js).
 
@@ -253,6 +265,7 @@ Database migrations reside in [`server/db/migrations/`](file:///Users/sundarrace
 | `V029__swipe_clean_grid_template_and_api_content.sql` | Modern Swipe clean grid HTML/CSS engine and token dictionaries. |
 | `V030__clean_grid_tax_invoice_template.sql` | Standard Tax Invoice compliant with Rule 46 of CGST Rules, 2017. |
 | `V031__add_custom_modules_updated_by.sql` | Audit tracking: `updated_by` user foreign key for custom module schema edits. |
+| `V032__add_company_theme_extra_settings.sql` | Added `extra_settings` JSONB to `company_theme_settings` for full cross-browser appearance & sidebar synchronization. |
 
 ---
 
@@ -399,9 +412,9 @@ npm run dev
 ## 10. Testing, Build & Quality Assurance
 
 ### Running Tests
-All 36 test suites run with Vitest against an automated in-memory PGlite PostgreSQL instance with real SQL migrations:
+All 37 test suites run with Vitest against an automated in-memory PGlite PostgreSQL instance with real SQL migrations:
 ```bash
-# Run entire test suite (all 36 test files, 256+ tests)
+# Run entire test suite (all 37 test files, 274+ tests)
 npm test
 
 # Run a specific test suite

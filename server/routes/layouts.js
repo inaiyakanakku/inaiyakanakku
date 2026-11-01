@@ -135,18 +135,62 @@ export function createLayoutsRouter(db, authenticate) {
         [companyId]
       );
       if (result.rows.length > 0) {
-        return res.status(200).json({ success: true, data: result.rows[0] });
+        const row = result.rows[0];
+        const extra = typeof row.extra_settings === 'string'
+          ? JSON.parse(row.extra_settings)
+          : (row.extra_settings || {});
+        return res.status(200).json({
+          success: true,
+          data: {
+            ...row,
+            themePreset: row.theme_preset,
+            displayMode: row.display_mode,
+            customPrimary: row.custom_primary,
+            radiusPreset: row.radius_preset,
+            fontPreset: row.font_preset,
+            saveButtonTheme: row.save_button_theme,
+            saveButtonCustomColor: row.save_button_custom_color,
+            cancelButtonTheme: row.cancel_button_theme,
+            cancelButtonCustomColor: row.cancel_button_custom_color,
+            ...extra,
+            extra_settings: extra,
+          },
+        });
       }
       return res.status(200).json({
         success: true,
         data: {
           theme_preset: 'indigo',
+          themePreset: 'indigo',
           display_mode: 'light',
+          displayMode: 'light',
           custom_primary: '#4f46e5',
+          customPrimary: '#4f46e5',
           radius_preset: 'lg',
+          radiusPreset: 'lg',
           font_preset: 'inter',
+          fontPreset: 'inter',
           save_button_theme: 'primary',
+          saveButtonTheme: 'primary',
+          save_button_custom_color: '#4f46e5',
+          saveButtonCustomColor: '#4f46e5',
           cancel_button_theme: 'outline_neutral',
+          cancelButtonTheme: 'outline_neutral',
+          cancel_button_custom_color: '#e2e8f0',
+          cancelButtonCustomColor: '#e2e8f0',
+          freezeScreenPreset: 'obsidian',
+          freezeScreenCustom: '#000000',
+          freezeScreenOpacity: 0.45,
+          freezeScreenBlur: 'medium',
+          sidebarStyle: 'lyte-canvas',
+          sidebarActiveStyle: 'left-curve-gradient',
+          sidebarHoverStyle: 'left-curve-gradient',
+          sidebarHoverColor: '#4f46e5',
+          sidebarIconStyle: 'themed',
+          sidebarWidthPreset: 'balanced',
+          sidebarShowGroupLabels: true,
+          sidebarHeaderStyle: 'line',
+          extra_settings: {},
         },
       });
     } catch (err) {
@@ -161,21 +205,42 @@ export function createLayoutsRouter(db, authenticate) {
       const companyId = req.company.id;
       const {
         theme_preset = req.body.themePreset || 'indigo',
-        display_mode = req.body.displayMode || 'light',
+        display_mode = req.body.displayMode || req.body.theme || 'light',
         custom_primary = req.body.customPrimary || req.body.primaryColor || '#4f46e5',
         radius_preset = req.body.radiusPreset || req.body.radius || 'lg',
         font_preset = req.body.fontPreset || 'inter',
         save_button_theme = req.body.saveButtonTheme || 'primary',
-        save_button_custom_color = req.body.saveButtonCustomColor || req.body.saveButtonCustomBg || null,
+        save_button_custom_color = req.body.saveButtonCustomColor || req.body.saveButtonCustom || req.body.saveButtonCustomBg || null,
         cancel_button_theme = req.body.cancelButtonTheme || 'outline_neutral',
-        cancel_button_custom_color = req.body.cancelButtonCustomColor || req.body.cancelButtonCustomBorder || null,
+        cancel_button_custom_color = req.body.cancelButtonCustomColor || req.body.cancelButtonCustom || req.body.cancelButtonCustomBorder || null,
       } = req.body;
+
+      const extraSettings = {
+        freezeScreenPreset: req.body.freezeScreenPreset ?? req.body.extra_settings?.freezeScreenPreset ?? 'obsidian',
+        freezeScreenCustom: req.body.freezeScreenCustom ?? req.body.extra_settings?.freezeScreenCustom ?? '#000000',
+        freezeScreenOpacity: typeof req.body.freezeScreenOpacity === 'number'
+          ? req.body.freezeScreenOpacity
+          : (req.body.extra_settings?.freezeScreenOpacity ?? 0.45),
+        freezeScreenBlur: req.body.freezeScreenBlur ?? req.body.extra_settings?.freezeScreenBlur ?? 'medium',
+        sidebarStyle: req.body.sidebarStyle ?? req.body.extra_settings?.sidebarStyle ?? 'lyte-canvas',
+        sidebarActiveStyle: req.body.sidebarActiveStyle ?? req.body.extra_settings?.sidebarActiveStyle ?? 'left-curve-gradient',
+        sidebarHoverStyle: req.body.sidebarHoverStyle ?? req.body.extra_settings?.sidebarHoverStyle ?? 'left-curve-gradient',
+        sidebarHoverColor: req.body.sidebarHoverColor ?? req.body.extra_settings?.sidebarHoverColor ?? '#4f46e5',
+        sidebarIconStyle: req.body.sidebarIconStyle ?? req.body.extra_settings?.sidebarIconStyle ?? 'themed',
+        sidebarWidthPreset: req.body.sidebarWidthPreset ?? req.body.extra_settings?.sidebarWidthPreset ?? 'balanced',
+        sidebarShowGroupLabels: req.body.sidebarShowGroupLabels !== undefined
+          ? req.body.sidebarShowGroupLabels
+          : (req.body.extra_settings?.sidebarShowGroupLabels !== false),
+        sidebarHeaderStyle: req.body.sidebarHeaderStyle ?? req.body.extra_settings?.sidebarHeaderStyle ?? 'line',
+        ...(req.body.extra_settings || {}),
+      };
 
       const updateRes = await db.query(
         `INSERT INTO company_theme_settings (
           company_id, theme_preset, display_mode, custom_primary, radius_preset, font_preset,
-          save_button_theme, save_button_custom_color, cancel_button_theme, cancel_button_custom_color, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+          save_button_theme, save_button_custom_color, cancel_button_theme, cancel_button_custom_color,
+          extra_settings, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
         ON CONFLICT (company_id) DO UPDATE
         SET theme_preset = EXCLUDED.theme_preset,
             display_mode = EXCLUDED.display_mode,
@@ -186,6 +251,7 @@ export function createLayoutsRouter(db, authenticate) {
             save_button_custom_color = EXCLUDED.save_button_custom_color,
             cancel_button_theme = EXCLUDED.cancel_button_theme,
             cancel_button_custom_color = EXCLUDED.cancel_button_custom_color,
+            extra_settings = EXCLUDED.extra_settings,
             updated_at = now()
         RETURNING *;`,
         [
@@ -199,10 +265,31 @@ export function createLayoutsRouter(db, authenticate) {
           save_button_custom_color,
           cancel_button_theme,
           cancel_button_custom_color,
+          JSON.stringify(extraSettings),
         ]
       );
 
-      return res.status(200).json({ success: true, data: updateRes.rows[0], message: 'Theme settings updated.' });
+      const row = updateRes.rows[0];
+      const extra = typeof row.extra_settings === 'string'
+        ? JSON.parse(row.extra_settings)
+        : (row.extra_settings || {});
+
+      const formatted = {
+        ...row,
+        themePreset: row.theme_preset,
+        displayMode: row.display_mode,
+        customPrimary: row.custom_primary,
+        radiusPreset: row.radius_preset,
+        fontPreset: row.font_preset,
+        saveButtonTheme: row.save_button_theme,
+        saveButtonCustomColor: row.save_button_custom_color,
+        cancelButtonTheme: row.cancel_button_theme,
+        cancelButtonCustomColor: row.cancel_button_custom_color,
+        ...extra,
+        extra_settings: extra,
+      };
+
+      return res.status(200).json({ success: true, data: formatted, message: 'Theme settings updated.' });
     } catch (err) {
       console.error('[LayoutsRoute] Theme save error:', err);
       return res.status(500).json({ success: false, error: { code: 'THEME_SAVE_ERROR', message: err.message } });
