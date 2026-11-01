@@ -661,5 +661,21 @@ Addresses user workflow requirements for positioning logos and images flush with
 
 ---
 
-*Document Version*: `1.5.1`  
+## 20. Exact Image-to-Placeholder Dimension Matching (RichDocumentEditor)
+
+### Overview
+Addresses user feedback where uploading an image into an existing placeholder or component (e.g., `IMAGE+TEXT` or standalone photo card) caused the image to jump to an arbitrary 200px width and auto height instead of preserving the exact size and aspect ratio of the placeholder.
+
+### Architectural Enhancements
+1. **Dynamic Dimension Extraction**:
+   - In `handlePlaceholderFileChange`, `handleCanvasDrop`, and `handleInsertCustomImage`, dynamically measures `targetW` and `targetH` from the active placeholder and its `[data-image-uploader="true"]` element (falling back to `120px × 90px` if unstyled).
+2. **Identical Width & Height Assignment**:
+   - The newly generated `<img>` element is explicitly assigned `img.style.width = '${targetW}px'`, `img.style.height = '${targetH}px'`, and `img.style.objectFit = 'contain'`.
+   - Prevents the uploaded image from overflowing or pushing adjacent text components in `IMAGE+TEXT` or multi-column flex rows.
+3. **Proportional Corner Resizing**:
+   - In `handleStartResize`, calculates `aspectRatio = startHeight / startWidth` so dragging corner resize handles scales both width and height proportionally instead of resetting height to `auto`.
+
+---
+
+*Document Version*: `1.5.2`  
 *Maintained by*: KanakkuPro Core Engineering Team

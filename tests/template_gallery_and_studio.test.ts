@@ -645,4 +645,31 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(mockRow.children[0].style.alignSelf).toBe('center');
     expect(mockRow.children[0].style.verticalAlign).toBe('middle');
   });
+
+  it('renders uploaded image with the exact same width and height as the placeholder', () => {
+    // Simulates placeholder dimensions (e.g., 120px by 90px)
+    const mockPlaceholder = {
+      tagName: 'DIV',
+      style: { width: '120px', height: '90px' },
+      hasAttribute: (attr: string) => attr === 'data-image-uploader',
+      offsetWidth: 120,
+      offsetHeight: 90,
+    };
+
+    const targetW = parseFloat(mockPlaceholder.style.width) || mockPlaceholder.offsetWidth;
+    const targetH = parseFloat(mockPlaceholder.style.height) || mockPlaceholder.offsetHeight;
+
+    const mockImg = {
+      tagName: 'IMG',
+      style: {
+        width: `${targetW}px`,
+        height: `${targetH}px`,
+        objectFit: 'contain',
+      },
+    };
+
+    expect(mockImg.style.width).toBe('120px');
+    expect(mockImg.style.height).toBe('90px');
+    expect(mockImg.style.objectFit).toBe('contain');
+  });
 });

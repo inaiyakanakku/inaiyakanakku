@@ -2569,6 +2569,8 @@ export function RichDocumentEditor({
 
     const startX = e.clientX;
     const startWidth = selectedImageEl.offsetWidth;
+    const startHeight = selectedImageEl.offsetHeight;
+    const aspectRatio = startHeight > 0 && startWidth > 0 ? startHeight / startWidth : null;
     const paperWidth = paperRef.current.clientWidth - 96;
 
     const onPointerMove = (moveEvt: PointerEvent) => {
@@ -2582,7 +2584,11 @@ export function RichDocumentEditor({
 
       newWidth = Math.max(30, Math.min(paperWidth, Math.round(newWidth)));
       selectedImageEl.style.width = `${newWidth}px`;
-      selectedImageEl.style.height = 'auto';
+      if (aspectRatio) {
+        selectedImageEl.style.height = `${Math.round(newWidth * aspectRatio)}px`;
+      } else {
+        selectedImageEl.style.height = 'auto';
+      }
 
       setImageOverlayRect(getRelativeRect(selectedImageEl));
     };
@@ -2994,18 +3000,43 @@ export function RichDocumentEditor({
 
       const targetPlaceholder = activePlaceholderRef.current;
       if (targetPlaceholder && targetPlaceholder.parentNode) {
+        const uploader = (targetPlaceholder.hasAttribute('data-image-uploader')
+          ? targetPlaceholder
+          : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder) as HTMLElement;
+
+        // Measure placeholder dimensions accurately to render uploaded image with exact same width and height
+        let targetW = 120;
+        let targetH = 90;
+        if (uploader) {
+          const w = parseFloat(uploader.style.width) || uploader.offsetWidth;
+          const h = parseFloat(uploader.style.height) || uploader.offsetHeight;
+          if (w > 0) targetW = w;
+          if (h > 0) targetH = h;
+        }
+        if (targetW === 120 && targetPlaceholder) {
+          const w = parseFloat(targetPlaceholder.style.width) || targetPlaceholder.offsetWidth;
+          const h = parseFloat(targetPlaceholder.style.height) || targetPlaceholder.offsetHeight;
+          if (w > 0) targetW = w;
+          if (h > 0) targetH = h;
+        }
+
         const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
         const imgBlock = document.createElement('div');
         imgBlock.setAttribute('data-block', 'image');
         imgBlock.setAttribute('contenteditable', 'false');
         imgBlock.style.textAlign = isInCol ? 'left' : 'center';
         imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
+        if (!isInCol) {
+          imgBlock.style.width = `${targetW}px`;
+          imgBlock.style.display = 'inline-block';
+        }
 
         const img = document.createElement('img');
         img.src = dataUrl;
         img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
-        img.style.width = '200px';
-        img.style.height = 'auto';
+        img.style.width = `${targetW}px`;
+        img.style.height = `${targetH}px`;
+        img.style.objectFit = 'contain';
         img.style.maxWidth = '100%';
         img.style.borderRadius = '8px';
         img.style.display = 'inline-block';
@@ -3017,10 +3048,6 @@ export function RichDocumentEditor({
 
         imgBlock.appendChild(img);
 
-        const uploader = targetPlaceholder.hasAttribute('data-image-uploader')
-          ? targetPlaceholder
-          : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder;
-
         if (targetPlaceholder.getAttribute('data-block') === 'image-placeholder') {
           targetPlaceholder.parentNode?.replaceChild(imgBlock, targetPlaceholder);
         } else if (uploader.parentNode) {
@@ -3028,7 +3055,7 @@ export function RichDocumentEditor({
         }
 
         setSelectedImageEl(img);
-        setActiveBlockEl(imgBlock);
+        setActiveBlockEl(isInCol ? (targetPlaceholder.closest('[data-block]') as HTMLElement) || imgBlock : imgBlock);
         setActiveBlockType('image');
         activePlaceholderRef.current = null;
         syncDomContent();
@@ -4007,18 +4034,45 @@ export function RichDocumentEditor({
             const dataUrl = event.target?.result as string;
             if (!dataUrl) return;
 
+            const uploader = placeholder
+              ? ((placeholder.hasAttribute('data-image-uploader') ? placeholder : placeholder.querySelector('[data-image-uploader="true"]') || placeholder) as HTMLElement)
+              : null;
+
+            // Measure placeholder dimensions accurately
+            let targetW = 120;
+            let targetH = 90;
+            if (uploader) {
+              const w = parseFloat(uploader.style.width) || uploader.offsetWidth;
+              const h = parseFloat(uploader.style.height) || uploader.offsetHeight;
+              if (w > 0) targetW = w;
+              if (h > 0) targetH = h;
+            }
+            if (targetW === 120 && placeholder) {
+              const w = parseFloat(placeholder.style.width) || placeholder.offsetWidth;
+              const h = parseFloat(placeholder.style.height) || placeholder.offsetHeight;
+              if (w > 0) targetW = w;
+              if (h > 0) targetH = h;
+            }
+
             const isInCol = !!(placeholder && placeholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]'));
             const imgBlock = document.createElement('div');
             imgBlock.setAttribute('data-block', 'image');
             imgBlock.setAttribute('contenteditable', 'false');
             imgBlock.style.textAlign = isInCol ? 'left' : 'center';
             imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
+            if (!isInCol && placeholder) {
+              imgBlock.style.width = `${targetW}px`;
+              imgBlock.style.display = 'inline-block';
+            }
 
             const img = document.createElement('img');
             img.src = dataUrl;
             img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
-            img.style.width = '200px';
-            img.style.height = 'auto';
+            img.style.width = placeholder ? `${targetW}px` : '200px';
+            img.style.height = placeholder ? `${targetH}px` : 'auto';
+            if (placeholder) {
+              img.style.objectFit = 'contain';
+            }
             img.style.maxWidth = '100%';
             img.style.borderRadius = '8px';
             img.style.display = 'inline-block';
@@ -4031,12 +4085,9 @@ export function RichDocumentEditor({
             imgBlock.appendChild(img);
 
             if (placeholder && placeholder.parentNode) {
-              const uploader = placeholder.hasAttribute('data-image-uploader')
-                ? placeholder
-                : placeholder.querySelector('[data-image-uploader="true"]') || placeholder;
               if (placeholder.getAttribute('data-block') === 'image-placeholder') {
                 placeholder.parentNode.replaceChild(imgBlock, placeholder);
-              } else if (uploader.parentNode) {
+              } else if (uploader && uploader.parentNode) {
                 uploader.parentNode.replaceChild(img, uploader);
               }
             } else if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
@@ -4165,9 +4216,25 @@ export function RichDocumentEditor({
     // If an image placeholder was active, replace it directly
     if (activePlaceholderRef.current && activePlaceholderRef.current.parentNode) {
       const targetPlaceholder = activePlaceholderRef.current;
-      const uploader = targetPlaceholder.hasAttribute('data-image-uploader')
+      const uploader = (targetPlaceholder.hasAttribute('data-image-uploader')
         ? targetPlaceholder
-        : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder;
+        : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder) as HTMLElement;
+
+      // Measure placeholder dimensions accurately to render uploaded image with exact same width and height
+      let targetW = 120;
+      let targetH = 90;
+      if (uploader) {
+        const w = parseFloat(uploader.style.width) || uploader.offsetWidth;
+        const h = parseFloat(uploader.style.height) || uploader.offsetHeight;
+        if (w > 0) targetW = w;
+        if (h > 0) targetH = h;
+      }
+      if (targetW === 120 && targetPlaceholder) {
+        const w = parseFloat(targetPlaceholder.style.width) || targetPlaceholder.offsetWidth;
+        const h = parseFloat(targetPlaceholder.style.height) || targetPlaceholder.offsetHeight;
+        if (w > 0) targetW = w;
+        if (h > 0) targetH = h;
+      }
 
       const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
       const imgBlock = document.createElement('div');
@@ -4175,11 +4242,18 @@ export function RichDocumentEditor({
       imgBlock.setAttribute('contenteditable', 'false');
       imgBlock.style.textAlign = imageAlignment || (isInCol ? 'left' : 'center');
       imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
+      if (!isInCol) {
+        imgBlock.style.width = `${targetW}px`;
+        imgBlock.style.display = 'inline-block';
+      }
+
+      const finalWidth = imageWidth === 'custom' && imageCustomWidth ? imageCustomWidth : `${targetW}px`;
+      const finalHeight = imageHeight ? imageHeight : `${targetH}px`;
 
       const img = document.createElement('img');
       img.src = imageUrl.trim();
       img.alt = imageAlt || 'Document Image';
-      img.style.cssText = `width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: inline-block; vertical-align: middle; cursor: pointer;`;
+      img.style.cssText = `width: ${finalWidth}; height: ${finalHeight}; object-fit: contain; max-width: 100%; ${radiusCss} ${borderCss} display: inline-block; vertical-align: middle; cursor: pointer;`;
       if (isInCol) {
         img.style.marginTop = '0';
         img.style.verticalAlign = 'top';
