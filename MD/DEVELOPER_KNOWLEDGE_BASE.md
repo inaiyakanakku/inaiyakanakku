@@ -29,6 +29,7 @@
 21. [Borderless Square Artwork Placeholder & Empty Space Shrinking ("Fit Height")](#21-borderless-square-artwork-placeholder--empty-space-shrinking-fit-height)
 22. [Guaranteed 1:1 Square Image Rendering on Drop & Upload (RichDocumentEditor)](#22-guaranteed-11-square-image-rendering-on-drop--upload-richdocumenteditor)
 23. [Default 1:1 Square Image Placeholder in Side-by-Side & Multi-Column Layouts (RichDocumentEditor)](#23-default-11-square-image-placeholder-in-side-by-side--multi-column-layouts-richdocumenteditor)
+24. [Unified Light-Theme Porcelain Floating HUDs Across Document Studio (RichDocumentEditor)](#24-unified-light-theme-porcelain-floating-huds-across-document-studio-richdocumenteditor)
 
 ---
 
@@ -736,5 +737,17 @@ Eliminates horizontal distortion and rectangular stretching when image placehold
 
 ---
 
-*Document Version*: `1.5.5`  
+## 24. Unified Light-Theme Porcelain Floating HUDs Across Document Studio (RichDocumentEditor)
+
+### Overview
+Unifies the document studio's floating toolbars into a single cohesive **Light Porcelain Acrylic Glass HUD**, resolving the visual and structural dichotomy between the legacy white sticky cards and heavy dark slate capsules:
+1. **Design System Harmony**: Replaced dark slate capsules (`bg-slate-900`) with modern frosted porcelain glass (`bg-white/95 backdrop-blur-md border border-slate-200/90 text-slate-800 rounded-xl shadow-xl shadow-slate-900/10`), matching KanakkuPro's clean aesthetics.
+2. **Component Unification**: Applied identical porcelain floating HUD treatment across:
+   - **Multi-Column & Block Overlay Toolbar**: In-place breadcrumbs (`Row › Col 1 › Col 2`), Size preset pill, `Top` alignment, `Fit` content height, horizontal/vertical alignment popovers, reorder arrows, and `Stack` layout trigger.
+   - **Image Overlay Floating Toolbar**: Quick 1:1 square lock, size options, alignment, text-wrap modes, and extract/place-above-row action.
+   - **Button, Table & Spacer Toolbars**: Updated to matching `rounded-xl`, `border-slate-200/90`, and `shadow-slate-900/5` porcelain surfaces.
+
+---
+
+*Document Version*: `1.5.6`  
 *Maintained by*: KanakkuPro Core Engineering Team
