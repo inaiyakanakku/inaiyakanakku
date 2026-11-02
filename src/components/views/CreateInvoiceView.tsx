@@ -674,7 +674,8 @@ export function CreateInvoiceView({
     if (!newItemForm.name.trim()) {
       errs.name = 'Item name is required.';
     }
-    if (!newItemForm.sellingPrice || (parseFloat(newItemForm.sellingPrice) || 0) <= 0) {
+    const priceNum = parseFloat(newItemForm.sellingPrice) || 0;
+    if (!newItemForm.sellingPrice || priceNum <= 0) {
       errs.sellingPrice = 'Selling price is required and must be greater than 0.';
     }
     if (Object.keys(errs).length > 0) {
@@ -682,6 +683,11 @@ export function CreateInvoiceView({
       return;
     }
     try {
+      const taxNum = parseFloat(newItemForm.taxPercent) || 0;
+      const purchaseNum = parseFloat(newItemForm.purchasePrice) || 0;
+      const unitVal = newItemForm.unit || 'BOX';
+      const unitType = ['KG', 'G', 'GRAM'].includes(unitVal.toUpperCase()) ? 'WEIGHT' : ['L', 'ML'].includes(unitVal.toUpperCase()) ? 'VOLUME' : 'QUANTITY';
+
       const res = await fetch('/api/v1/products', {
         method: 'POST',
         headers: {
@@ -689,13 +695,21 @@ export function CreateInvoiceView({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          productName: newItemForm.name,
-          sellingPrice: parseFloat(newItemForm.sellingPrice) || 0,
-          taxRate: parseFloat(newItemForm.taxPercent) || 0,
-          unitOfMeasure: newItemForm.unit,
-          hsnCode: newItemForm.hsnSac,
-          purchasePrice: parseFloat(newItemForm.purchasePrice) || 0,
+          name: newItemForm.name.trim(),
+          productName: newItemForm.name.trim(),
+          sellingPrice: priceNum,
+          taxRate: taxNum,
+          unitOfMeasure: unitVal,
+          hsnSac: newItemForm.hsnSac.trim() || '1904',
+          hsnCode: newItemForm.hsnSac.trim() || '1904',
+          purchasePrice: purchaseNum,
           category: newItemForm.category,
+          measurementType: unitType,
+          pricingProfile: {
+            sellingMode: 'UNIT_RATE',
+            unitRate: priceNum,
+            unitLabel: unitVal,
+          },
         }),
       });
       const data = await res.json();
@@ -713,9 +727,17 @@ export function CreateInvoiceView({
           purchasePrice: '',
           category: 'Sweets & Snacks',
         });
+        notifySuccess(`Product "${newItemForm.name}" created and added to invoice.`);
+      } else {
+        const errorMsg = data.error?.message || 'Failed to create product. Please verify fields.';
+        setNewItemErrors({ form: errorMsg });
+        notifyError(errorMsg);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error creating product:', err);
+      const errorMsg = err.message || 'Error communicating with product server.';
+      setNewItemErrors({ form: errorMsg });
+      notifyError(errorMsg);
     }
   };
 
@@ -897,6 +919,7 @@ export function CreateInvoiceView({
     const newDesc = editProductForm.description || '';
 
     try {
+      let resolvedProdId = prodId;
       if (prodId && !prodId.startsWith('item-') && !prodId.startsWith('temp-')) {
         const res = await fetch(`/api/v1/products/${prodId}`, {
           method: 'PUT',
@@ -924,32 +947,71 @@ export function CreateInvoiceView({
         if (!res.ok) {
           console.warn('API product update failed, updating local state.');
         }
+      } else {
+        const res = await fetch('/api/v1/products', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            name: newName,
+            productName: newName,
+            sellingPrice: newPrice,
+            taxRate: newTax,
+            unitOfMeasure: newUnit,
+            hsnSac: newHsn,
+            sku: newSku || undefined,
+            category: newCategory,
+            description: newDesc,
+          }),
+        });
+        const createdData = await res.json();
+        if (res.ok && createdData.data) {
+          resolvedProdId = createdData.data.id;
+        }
       }
 
       // 1. Update master products list in state
-      setProducts((prev) =>
-        prev.map((p) => {
-          if (p.id === prodId || (p.product_name || p.name) === editProductForm.name) {
-            return {
-              ...p,
-              name: newName,
-              product_name: newName,
-              selling_price: newPrice,
-              unit_rate: newPrice,
-              per_kg_rate: newPrice,
-              tax_rate: newTax,
-              unit_of_measure: newUnit,
-              unit_label: newUnit,
-              hsn_sac: newHsn,
-              hsn_code: newHsn,
-              sku: newSku,
-              category_name: newCategory,
-              description: newDesc,
-            };
-          }
-          return p;
-        })
-      );
+      setProducts((prev) => {
+        const existing = prev.find((p) => p.id === resolvedProdId || (p.product_name || p.name) === editProductForm.name);
+        if (existing) {
+          return prev.map((p) => (p === existing ? {
+            ...p,
+            id: resolvedProdId,
+            name: newName,
+            product_name: newName,
+            selling_price: newPrice,
+            unit_rate: newPrice,
+            per_kg_rate: newPrice,
+            tax_rate: newTax,
+            unit_of_measure: newUnit,
+            unit_label: newUnit,
+            hsn_sac: newHsn,
+            hsn_code: newHsn,
+            sku: newSku,
+            category_name: newCategory,
+            description: newDesc,
+            image_url: editProductForm.imageUrl || p.image_url,
+          } : p));
+        }
+        return [{
+          id: resolvedProdId,
+          name: newName,
+          product_name: newName,
+          selling_price: newPrice,
+          unit_rate: newPrice,
+          tax_rate: newTax,
+          unit_of_measure: newUnit,
+          unit_label: newUnit,
+          hsn_sac: newHsn,
+          hsn_code: newHsn,
+          sku: newSku,
+          category_name: newCategory,
+          description: newDesc,
+          image_url: editProductForm.imageUrl || '',
+        } as any, ...prev];
+      });
 
       // 2. Update the target line item in the items table
       if (editingTargetItemIndex !== null && editingTargetItemIndex >= 0) {

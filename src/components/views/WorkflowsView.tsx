@@ -66,6 +66,7 @@ interface WorkflowsViewProps {
   token: string;
   companyId: string;
   initialCreate?: boolean;
+  createTrigger?: number;
 }
 
 const WORKFLOW_COLUMNS: ColumnDefinition[] = [
@@ -79,7 +80,7 @@ const WORKFLOW_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Controls', required: true, defaultVisible: true },
 ];
 
-export function WorkflowsView({ token, companyId, initialCreate = false }: WorkflowsViewProps) {
+export function WorkflowsView({ token, companyId, initialCreate = false, createTrigger }: WorkflowsViewProps) {
   const [workflows, setWorkflows] = useState<WorkflowItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -88,6 +89,14 @@ export function WorkflowsView({ token, companyId, initialCreate = false }: Workf
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
   const [selectedWorkflow, setSelectedWorkflow] = useState<WorkflowItem | null>(null);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setSelectedWorkflow(null);
+    }
+  }, [initialCreate, createTrigger]);
   const [executions, setExecutions] = useState<WorkflowExecution[]>([]);
   const [executionsLoading, setExecutionsLoading] = useState(false);
 

@@ -583,6 +583,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [createActionTrigger, setCreateActionTrigger] = useState(0);
   const [initialCreateTab, setInitialCreateTab] = useState<string | null>(() => {
     const route = parseRouteFromLocation();
     return route.isCreate ? route.tab : null;
@@ -939,14 +940,19 @@ export default function App() {
     (tab: AppTab) => {
       setCurrentTab(tab);
       setInitialCreateTab(tab);
+      setCreateActionTrigger(Date.now());
       const permalink = `#/${tab}/new`;
       try {
         localStorage.setItem('billing_active_tab', tab);
       } catch {
         // ignore
       }
-      if (typeof window !== 'undefined' && window.location.hash !== permalink) {
-        window.history.pushState({ tab, isCreate: true }, '', permalink);
+      if (typeof window !== 'undefined') {
+        if (window.location.hash !== permalink) {
+          window.location.hash = permalink;
+        }
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+        window.dispatchEvent(new PopStateEvent('popstate', { state: { tab, isCreate: true } }));
       }
     },
     []
@@ -3094,6 +3100,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'products' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'products')}
+                createTrigger={createActionTrigger}
                 initialProductId={parseRouteFromLocation().tab === 'products' ? parseRouteFromLocation().detailId : undefined}
                 isGstRegistered={gstProfile?.registration_type !== 'UNREGISTERED'}
               />
@@ -3106,6 +3113,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'customers' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'customers')}
+                createTrigger={createActionTrigger}
                 initialCustomerId={parseRouteFromLocation().tab === 'customers' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
@@ -3120,6 +3128,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'invoices' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'invoices')}
+                createTrigger={createActionTrigger}
                 initialInvoiceId={parseRouteFromLocation().tab === 'invoices' ? parseRouteFromLocation().detailId : undefined}
                 isGstRegistered={gstProfile?.registration_type !== 'UNREGISTERED'}
                 onOpenTemplateBuilder={() => navigateToTab('settings', 'templates')}
@@ -3136,6 +3145,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'quotations' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'quotations')}
+                createTrigger={createActionTrigger}
                 initialQuotationId={parseRouteFromLocation().tab === 'quotations' ? parseRouteFromLocation().detailId : undefined}
                 onNavigateToInvoice={() => navigateToTab('invoices')}
               />
@@ -3149,6 +3159,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'payments' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'payments')}
+                createTrigger={createActionTrigger}
                 initialPaymentId={parseRouteFromLocation().tab === 'payments' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
@@ -3161,6 +3172,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'expenses' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'expenses')}
+                createTrigger={createActionTrigger}
                 initialExpenseId={parseRouteFromLocation().tab === 'expenses' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
@@ -3171,6 +3183,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 initialCreate={initialCreateTab === 'inventory' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'inventory')}
+                createTrigger={createActionTrigger}
               />
             )}
 
@@ -3181,6 +3194,7 @@ export default function App() {
                 companyId={activeCompany.id}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'accounts' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'accounts')}
+                createTrigger={createActionTrigger}
               />
             )}
 
@@ -3192,6 +3206,7 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'orders' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'orders')}
+                createTrigger={createActionTrigger}
                 initialOrderId={parseRouteFromLocation().tab === 'orders' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
@@ -3248,6 +3263,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 initialCreate={initialCreateTab === 'workflows'}
+                createTrigger={createActionTrigger}
               />
             )}
 
@@ -3257,6 +3273,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 initialCreate={initialCreateTab === 'communications'}
+                createTrigger={createActionTrigger}
               />
             )}
           </ErrorBoundary>

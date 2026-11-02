@@ -58,6 +58,7 @@ interface OrdersViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  createTrigger?: number;
   initialOrderId?: string;
 }
 
@@ -73,7 +74,7 @@ const ORDER_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
-export function OrdersView({ token, companyId, roles = [], permissions = [], initialCreate = false, initialOrderId }: OrdersViewProps) {
+export function OrdersView({ token, companyId, roles = [], permissions = [], initialCreate = false, createTrigger, initialOrderId }: OrdersViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,6 +89,14 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setSelectedOrder(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   const openCreateOrder = () => {
     setIsCreating(true);

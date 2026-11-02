@@ -90,6 +90,7 @@ interface InvoicesViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  createTrigger?: number;
   initialInvoiceId?: string;
   isGstRegistered?: boolean;
   onOpenTemplateBuilder?: () => void;
@@ -135,6 +136,7 @@ export function InvoicesView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  createTrigger,
   initialInvoiceId,
   isGstRegistered,
   onOpenTemplateBuilder,
@@ -153,6 +155,14 @@ export function InvoicesView({
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setSelectedInvoice(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   const openCreateInvoice = () => {
     setIsCreating(true);

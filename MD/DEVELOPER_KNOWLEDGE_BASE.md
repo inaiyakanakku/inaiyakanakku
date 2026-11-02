@@ -771,5 +771,23 @@ Addresses user-requested layout optimizations, toolbar de-cluttering, and visual
 
 ---
 
-*Document Version*: `1.5.7`  
+## 26. Quick Create & Quick View Action Reliability (Invoices, Products & Master Views)
+
+### Overview
+Resolves issues where clicking **New invoice** or **Add product** in the header's **Quick Create** menu failed to open the creation screens, and ensures product creation from invoice line items and Quick View drawers persists seamlessly:
+1. **Quick Create Navigation Reactivity (`App.tsx`)**:
+   - **Root Cause**: `navigateToCreate` used `window.history.pushState` to transition to `#/${tab}/new`. Browsers do not emit `popstate` or `hashchange` on programmatic `pushState` calls. Furthermore, if the user was already on that tab (or reopened creation after canceling), React skipped state re-renders because `initialCreateTab` remained identical (`'invoices' === 'invoices'`).
+   - **Solution**:
+     - Introduced an incrementing `createActionTrigger` timestamp state in `App.tsx` that signals every click on "+ Create".
+     - Updated `navigateToCreate` to set `window.location.hash = permalink` and explicitly dispatch `PopStateEvent` and `HashChangeEvent`.
+     - Forwarded `createTrigger={createActionTrigger}` down to all functional views.
+2. **View-Level Lifecycle Synchronization**:
+   - Added reactive `useEffect` hooks to `InvoicesView`, `ProductsView`, `CustomersView`, `QuotationsView`, `OrdersView`, `PaymentsView`, `ExpensesView`, `InventoryView`, `AccountsView`, `WorkflowsView`, and `CommunicationsView` to immediately flip `isCreating = true` whenever `initialCreate` or `createTrigger` fires, even if the view is already mounted.
+3. **Product Creation in Line Items & Quick View Drawer (`CreateInvoiceView.tsx` & `server/routes/products.js`)**:
+   - Updated `server/routes/products.js` `POST /api/v1/products` to accept `productName` alongside `name`, auto-map units (`BOX`, `PCS`, `KG`, `L`) to valid `measurementType` (`WEIGHT`, `VOLUME`, `QUANTITY`), and generate default `pricingProfile` when `sellingPrice` is provided.
+   - Refactored `handleCreateProductSubmit` and `handleSaveProductMasterUpdate` in `CreateInvoiceView.tsx` to transmit fully compliant product payloads and properly link newly created master products to invoice line items.
+
+---
+
+*Document Version*: `1.5.8`  
 *Maintained by*: KanakkuPro Core Engineering Team

@@ -66,6 +66,7 @@ interface ExpensesViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  createTrigger?: number;
   initialExpenseId?: string;
 }
 
@@ -88,6 +89,7 @@ export function ExpensesView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  createTrigger,
   initialExpenseId,
 }: ExpensesViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
@@ -106,6 +108,14 @@ export function ExpensesView({
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setSelectedExpense(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   const openCreateExpense = () => {
     setIsCreating(true);

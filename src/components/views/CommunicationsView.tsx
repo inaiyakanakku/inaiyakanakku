@@ -68,6 +68,7 @@ interface CommunicationsViewProps {
   token: string;
   companyId: string;
   initialCreate?: boolean;
+  createTrigger?: number;
 }
 
 const DISPATCH_COLUMNS: ColumnDefinition[] = [
@@ -80,7 +81,7 @@ const DISPATCH_COLUMNS: ColumnDefinition[] = [
   { key: 'source_type', label: 'Source', defaultVisible: false },
 ];
 
-export function CommunicationsView({ token, companyId, initialCreate = false }: CommunicationsViewProps) {
+export function CommunicationsView({ token, companyId, initialCreate = false, createTrigger }: CommunicationsViewProps) {
   const [activeTab, setActiveTab] = useState<'dispatches' | 'templates'>('dispatches');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [visibleColumns, setVisibleColumns] = useState<string[]>([
@@ -104,6 +105,14 @@ export function CommunicationsView({ token, companyId, initialCreate = false }: 
   const [isComposing, setIsComposing] = useState<boolean>(initialCreate);
   const [isCreatingTemplate, setIsCreatingTemplate] = useState<boolean>(false);
   const [selectedDispatch, setSelectedDispatch] = useState<MessageDispatch | null>(null);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsComposing(true);
+      setSelectedDispatch(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   // Form states for composer
   const [composerChannel, setComposerChannel] = useState<'EMAIL' | 'WHATSAPP'>('EMAIL');

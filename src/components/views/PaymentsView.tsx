@@ -88,6 +88,7 @@ interface PaymentsViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  createTrigger?: number;
   initialPaymentId?: string;
 }
 
@@ -110,6 +111,7 @@ export function PaymentsView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  createTrigger,
   initialPaymentId,
 }: PaymentsViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
@@ -130,6 +132,14 @@ export function PaymentsView({
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setSelectedPayment(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   const fetchPaymentDetails = async (id: string) => {
     try {

@@ -92,6 +92,7 @@ interface ProductsViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  createTrigger?: number;
   initialProductId?: string;
   isGstRegistered?: boolean;
 }
@@ -116,6 +117,7 @@ export function ProductsView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  createTrigger,
   initialProductId,
   isGstRegistered,
 }: ProductsViewProps) {
@@ -182,6 +184,14 @@ export function ProductsView({
     : null;
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate || !!initialProductId);
   const [editingProductId, setEditingProductId] = useState<string | null>(initialProductId || hashEditId);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setEditingProductId(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   const openCreateProduct = (editId?: string) => {
     setIsCreating(true);

@@ -169,13 +169,11 @@ export function createProductsRouter(db, authenticate) {
 
   // 6. POST /api/v1/products (Create Product + Pricing Profile + Options)
   router.post('/', authenticate, requirePermission('products:manage'), async (req, res) => {
+    const rawBody = req.body || {};
     const {
-      name,
       description,
       categoryId,
       sku,
-      hsnSac,
-      measurementType,
       saleStatus = 'AVAILABLE',
       taxRate = 0.00,
       pricingProfile = {},
@@ -184,12 +182,21 @@ export function createProductsRouter(db, authenticate) {
       image_url,
       barcodeImageUrl,
       barcode_image_url,
-    } = req.body || {};
+    } = rawBody;
+
+    const name = (rawBody.name || rawBody.productName || '').trim();
+    const hsnSac = (rawBody.hsnSac || rawBody.hsnCode || rawBody.hsn_sac || '').trim() || null;
+    const unitRaw = String(rawBody.unitOfMeasure || rawBody.unit || '').toUpperCase();
+    const measurementType = rawBody.measurementType || (
+      ['KG', 'G', 'GRAM', 'KILOGRAM'].includes(unitRaw) ? 'WEIGHT' :
+      ['L', 'ML', 'LITRE', 'MILLILITRE'].includes(unitRaw) ? 'VOLUME' :
+      'QUANTITY'
+    );
 
     const targetImageUrl = imageUrl || image_url || null;
     const targetBarcodeImageUrl = barcodeImageUrl || barcode_image_url || null;
 
-    if (!name || name.trim().length < 2) {
+    if (!name || name.length < 2) {
       return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Product name must be at least 2 characters.' } });
     }
 
@@ -213,10 +220,10 @@ export function createProductsRouter(db, authenticate) {
         [
           companyId,
           categoryId || null,
-          name.trim(),
+          name,
           description || null,
           sku ? sku.trim() : null,
-          hsnSac ? hsnSac.trim() : null,
+          hsnSac,
           measurementType,
           saleStatus,
           taxRate,
@@ -225,6 +232,10 @@ export function createProductsRouter(db, authenticate) {
         ]
       );
       const product = prodResult.rows[0];
+
+      const effectiveUnitRate = pricingProfile.unitRate != null
+        ? pricingProfile.unitRate
+        : (parseFloat(rawBody.sellingPrice || rawBody.unitRate || rawBody.price) || null);
 
       // 2. Insert pricing profile
       await db.query(
@@ -238,8 +249,8 @@ export function createProductsRouter(db, authenticate) {
           measurementType,
           pricingProfile.sellingMode || (measurementType === 'WEIGHT' ? 'PACK_AND_WEIGHT' : measurementType === 'VOLUME' ? 'EXPLICIT_SIZES' : 'UNIT_RATE'),
           pricingProfile.perKgRate || null,
-          pricingProfile.unitRate || null,
-          pricingProfile.unitLabel || (measurementType === 'QUANTITY' ? 'Piece' : null),
+          effectiveUnitRate,
+          pricingProfile.unitLabel || rawBody.unitOfMeasure || rawBody.unit || (measurementType === 'QUANTITY' ? 'Piece' : null),
         ]
       );
 
@@ -277,6 +288,11 @@ export function createProductsRouter(db, authenticate) {
 
       const responseData = {
         ...product,
+        product_name: product.name,
+        selling_price: effectiveUnitRate,
+        unit_rate: effectiveUnitRate,
+        price: effectiveUnitRate,
+        unit_of_measure: rawBody.unitOfMeasure || rawBody.unit || product.measurement_type,
         imageUrl: product.image_url,
         barcodeImageUrl: product.barcode_image_url,
       };

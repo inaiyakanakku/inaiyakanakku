@@ -46,6 +46,7 @@ interface AccountsViewProps {
   companyId: string;
   permissions?: string[];
   initialCreate?: boolean;
+  createTrigger?: number;
 }
 
 const ACCOUNT_COLUMNS: ColumnDefinition[] = [
@@ -59,13 +60,20 @@ const ACCOUNT_COLUMNS: ColumnDefinition[] = [
   { key: 'status', label: 'Status', defaultVisible: true },
 ];
 
-export function AccountsView({ token, companyId, initialCreate = false }: AccountsViewProps) {
+export function AccountsView({ token, companyId, initialCreate = false, createTrigger }: AccountsViewProps) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+    }
+  }, [initialCreate, createTrigger]);
 
   // View Mode: table | kanban | icon
   const [viewMode, setViewMode] = useState<ViewMode>(() => {

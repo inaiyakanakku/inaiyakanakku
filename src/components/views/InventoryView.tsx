@@ -62,6 +62,7 @@ interface InventoryViewProps {
   token: string;
   companyId: string;
   initialCreate?: boolean;
+  createTrigger?: number;
 }
 
 const MOVEMENT_COLUMNS: ColumnDefinition[] = [
@@ -76,7 +77,7 @@ const MOVEMENT_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
-export function InventoryView({ token, companyId, initialCreate = false }: InventoryViewProps) {
+export function InventoryView({ token, companyId, initialCreate = false, createTrigger }: InventoryViewProps) {
   const [activeTab, setActiveTab] = useState<'movements' | 'summary'>('summary');
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [stockItems, setStockItems] = useState<ProductStockSummary[]>([]);
@@ -95,6 +96,14 @@ export function InventoryView({ token, companyId, initialCreate = false }: Inven
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
   const [selectedMovement, setSelectedMovement] = useState<StockMovement | null>(null);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setSelectedMovement(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   // Form State
   const [productId, setProductId] = useState('');

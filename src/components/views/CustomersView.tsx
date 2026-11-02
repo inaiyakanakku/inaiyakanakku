@@ -80,6 +80,7 @@ interface CustomersViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  createTrigger?: number;
   initialCustomerId?: string;
 }
 
@@ -102,6 +103,7 @@ export function CustomersView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  createTrigger,
   initialCustomerId,
 }: CustomersViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
@@ -124,6 +126,14 @@ export function CustomersView({
     : null;
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate || !!initialCustomerId);
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(initialCustomerId || hashEditId);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setEditingCustomerId(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   const openCreateCustomer = (editId?: string) => {
     setIsCreating(true);

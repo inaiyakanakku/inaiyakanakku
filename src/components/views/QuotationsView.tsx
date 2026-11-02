@@ -88,6 +88,7 @@ interface QuotationsViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  createTrigger?: number;
   initialQuotationId?: string;
   onNavigateToInvoice?: (invoiceId?: string) => void;
 }
@@ -127,6 +128,7 @@ export function QuotationsView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  createTrigger,
   initialQuotationId,
   onNavigateToInvoice,
 }: QuotationsViewProps) {
@@ -144,6 +146,14 @@ export function QuotationsView({
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [selectedQuotation, setSelectedQuotation] = useState<Quotation | null>(null);
+
+  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  useEffect(() => {
+    if (initialCreate || createTrigger) {
+      setIsCreating(true);
+      setSelectedQuotation(null);
+    }
+  }, [initialCreate, createTrigger]);
 
   const openCreateQuotation = () => {
     setIsCreating(true);
