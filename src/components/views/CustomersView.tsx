@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Users,
   Search,
@@ -223,6 +223,12 @@ export function CustomersView({
   });
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // Validation focus refs
+  const displayNameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const gstinRef = useRef<HTMLInputElement>(null);
 
   const clearFieldError = (fieldName: string) => {
     setFieldErrors((prev) => {
@@ -620,6 +626,23 @@ export function CustomersView({
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setErrorMessage(null);
+      const firstMsg = Object.values(errs)[0];
+      notifyError(firstMsg);
+      setTimeout(() => {
+        if (errs.displayName) {
+          displayNameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          displayNameRef.current?.focus();
+        } else if (errs.phone) {
+          phoneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          phoneRef.current?.focus();
+        } else if (errs.email) {
+          emailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          emailRef.current?.focus();
+        } else if (errs.gstin) {
+          gstinRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          gstinRef.current?.focus();
+        }
+      }, 50);
       return;
     }
 
@@ -810,6 +833,7 @@ export function CustomersView({
                     Customer Name <span className="text-rose-500">*</span>
                   </label>
                   <Input
+                    ref={displayNameRef}
                     required
                     placeholder="e.g. Ratan TATA or Sunrise Traders"
                     value={form.displayName}
@@ -843,6 +867,7 @@ export function CustomersView({
                       +91
                     </span>
                     <Input
+                      ref={phoneRef}
                       required
                       placeholder="9876543210"
                       value={form.phone}
@@ -859,6 +884,7 @@ export function CustomersView({
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-foreground">Email Address</label>
                   <Input
+                    ref={emailRef}
                     type="email"
                     placeholder="name@example.com"
                     value={form.email}
@@ -907,6 +933,7 @@ export function CustomersView({
                   <label className="text-xs font-semibold text-foreground">GSTIN</label>
                   <div className="flex gap-2">
                     <Input
+                      ref={gstinRef}
                       placeholder="29AABCT1332L000"
                       value={form.gstin}
                       onChange={(e) => {

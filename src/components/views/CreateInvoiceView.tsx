@@ -218,6 +218,24 @@ export function CreateInvoiceView({
   const [newItemErrors, setNewItemErrors] = useState<Record<string, string>>({});
   const [editProductErrors, setEditProductErrors] = useState<Record<string, string>>({});
 
+  // Focus & scroll refs for validation errors
+  const customerSearchInputRef = useRef<HTMLInputElement>(null);
+  const customerCardRef = useRef<HTMLDivElement>(null);
+  const invoiceDateContainerRef = useRef<HTMLDivElement>(null);
+  const dueDateContainerRef = useRef<HTMLDivElement>(null);
+  const productSearchInputRef = useRef<HTMLInputElement>(null);
+  const itemsSectionRef = useRef<HTMLDivElement>(null);
+
+  // Drawer validation refs
+  const newCustomerNameInputRef = useRef<HTMLInputElement>(null);
+  const newCustomerPhoneInputRef = useRef<HTMLInputElement>(null);
+  const newCustomerEmailInputRef = useRef<HTMLInputElement>(null);
+  const newCustomerGstinInputRef = useRef<HTMLInputElement>(null);
+  const newItemNameInputRef = useRef<HTMLInputElement>(null);
+  const newItemPriceInputRef = useRef<HTMLInputElement>(null);
+  const editProductNameInputRef = useRef<HTMLInputElement>(null);
+  const editProductPriceInputRef = useRef<HTMLInputElement>(null);
+
   const clearFieldError = (field: string) => {
     setFieldErrors((prev) => {
       if (!prev[field]) return prev;
@@ -549,6 +567,13 @@ export function CreateInvoiceView({
     }
     if (Object.keys(errs).length > 0) {
       setNewCustomerErrors(errs);
+      notifyError(Object.values(errs)[0]);
+      setTimeout(() => {
+        if (errs.name) newCustomerNameInputRef.current?.focus();
+        else if (errs.phone) newCustomerPhoneInputRef.current?.focus();
+        else if (errs.email) newCustomerEmailInputRef.current?.focus();
+        else if (errs.gstin) newCustomerGstinInputRef.current?.focus();
+      }, 50);
       return;
     }
     try {
@@ -627,6 +652,11 @@ export function CreateInvoiceView({
     }
     if (Object.keys(errs).length > 0) {
       setNewItemErrors(errs);
+      notifyError(Object.values(errs)[0]);
+      setTimeout(() => {
+        if (errs.name) newItemNameInputRef.current?.focus();
+        else if (errs.sellingPrice) newItemPriceInputRef.current?.focus();
+      }, 50);
       return;
     }
     try {
@@ -851,6 +881,11 @@ export function CreateInvoiceView({
     }
     if (Object.keys(errs).length > 0) {
       setEditProductErrors(errs);
+      notifyError(Object.values(errs)[0]);
+      setTimeout(() => {
+        if (errs.name) editProductNameInputRef.current?.focus();
+        else if (errs.sellingPrice) editProductPriceInputRef.current?.focus();
+      }, 50);
       return;
     }
 
@@ -1015,6 +1050,35 @@ export function CreateInvoiceView({
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setErrorMessage(null);
+
+      // Determine the first error in top-to-bottom document order
+      let targetEl: HTMLElement | null = null;
+      let firstMsg = '';
+
+      if (errs.customer) {
+        firstMsg = errs.customer;
+        targetEl = customerSearchInputRef.current || customerCardRef.current;
+        setCustomerDropdownOpen(true);
+      } else if (errs.invoiceDate) {
+        firstMsg = errs.invoiceDate;
+        targetEl = (invoiceDateContainerRef.current?.querySelector('button, input') as HTMLElement | null) || invoiceDateContainerRef.current;
+      } else if (errs.items) {
+        firstMsg = errs.items;
+        targetEl = productSearchInputRef.current || itemsSectionRef.current;
+        setProductDropdownOpen(true);
+      }
+
+      if (firstMsg) {
+        notifyError(firstMsg);
+      }
+
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => {
+          targetEl?.focus({ preventScroll: true });
+        }, 150);
+      }
+
       return;
     }
 
@@ -1210,7 +1274,7 @@ export function CreateInvoiceView({
         {/* Section 1: Customer Selection & Dates */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
           {/* Left: Customer Selection */}
-          <div className="lg:col-span-5 bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2">
+          <div ref={customerCardRef} className="lg:col-span-5 bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-foreground">Select Customer</span>
               <button
@@ -1263,6 +1327,7 @@ export function CreateInvoiceView({
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <input
+                  ref={customerSearchInputRef}
                   type="text"
                   placeholder="Search customers by name, company, GSTIN, phone..."
                   value={customerSearchQuery}
@@ -1365,7 +1430,7 @@ export function CreateInvoiceView({
           {/* Right: Dates & Sales Person */}
           <div className="lg:col-span-7 bg-card border border-border rounded-lg p-3 shadow-2xs">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
+              <div ref={invoiceDateContainerRef}>
                 <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
                   Invoice Date
                 </label>
@@ -1385,7 +1450,7 @@ export function CreateInvoiceView({
                 <InlineError message={fieldErrors.invoiceDate} />
               </div>
 
-              <div>
+              <div ref={dueDateContainerRef}>
                 <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
                   Due Date
                 </label>
@@ -1449,7 +1514,7 @@ export function CreateInvoiceView({
         </div>
 
         {/* Section 2: Products & Services Line Items Table */}
-        <div className="bg-card border border-border rounded-xl p-3.5 shadow-2xs space-y-3">
+        <div ref={itemsSectionRef} className="bg-card border border-border rounded-xl p-3.5 shadow-2xs space-y-3">
           {/* Header */}
           <div className="flex items-center gap-2 pb-2 border-b border-border/50">
             <ShoppingBag className="h-4 w-4 text-blue-600" />
@@ -1474,6 +1539,7 @@ export function CreateInvoiceView({
             <div className="relative w-64 sm:w-80">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <input
+                ref={productSearchInputRef}
                 type="text"
                 placeholder="Search or scan barcode..."
                 value={productSearchQuery}
@@ -2234,6 +2300,7 @@ export function CreateInvoiceView({
                   * Customer Name
                 </label>
                 <Input
+                  ref={newCustomerNameInputRef}
                   required
                   placeholder="e.g. Ratan TATA"
                   value={newCustomerForm.name}
@@ -2250,6 +2317,7 @@ export function CreateInvoiceView({
                 <div>
                   <label className="font-semibold text-foreground block mb-1">Phone</label>
                   <Input
+                    ref={newCustomerPhoneInputRef}
                     placeholder="+91 9876543210"
                     value={newCustomerForm.phone}
                     onChange={(e) => {
@@ -2263,6 +2331,7 @@ export function CreateInvoiceView({
                 <div>
                   <label className="font-semibold text-foreground block mb-1">Email</label>
                   <Input
+                    ref={newCustomerEmailInputRef}
                     type="email"
                     placeholder="name@example.com"
                     value={newCustomerForm.email}
@@ -2294,6 +2363,7 @@ export function CreateInvoiceView({
                 </label>
                 <div className="flex gap-2">
                   <Input
+                    ref={newCustomerGstinInputRef}
                     placeholder="29AABCT1332L000"
                     value={newCustomerForm.gstin}
                     onChange={(e) => {
@@ -2435,6 +2505,7 @@ export function CreateInvoiceView({
                   * Item Name
                 </label>
                 <Input
+                  ref={newItemNameInputRef}
                   required
                   placeholder="e.g. Samai Kai Murukku 150g"
                   value={newItemForm.name}
@@ -2451,6 +2522,7 @@ export function CreateInvoiceView({
                 <div>
                   <label className="font-semibold text-foreground block mb-1">Selling Price</label>
                   <Input
+                    ref={newItemPriceInputRef}
                     type="number"
                     min="0"
                     placeholder="105.00"
@@ -2584,6 +2656,7 @@ export function CreateInvoiceView({
                   Product Name *
                 </label>
                 <Input
+                  ref={editProductNameInputRef}
                   required
                   placeholder="e.g. Ragi Laddu"
                   value={editProductForm.name}
@@ -2602,6 +2675,7 @@ export function CreateInvoiceView({
                     Selling Price ({currencySymbol}) *
                   </label>
                   <Input
+                    ref={editProductPriceInputRef}
                     type="number"
                     min="0"
                     step="0.01"

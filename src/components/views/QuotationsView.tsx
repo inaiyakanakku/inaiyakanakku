@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   FileSpreadsheet,
   Plus,
@@ -290,6 +290,10 @@ export function QuotationsView({
   const [savingQuotation, setSavingQuotation] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Focus & scroll refs for validation errors
+  const customerSelectRef = useRef<HTMLSelectElement>(null);
+  const productSearchInputRef = useRef<HTMLInputElement>(null);
 
   const fetchQuotations = async () => {
     setLoading(true);
@@ -609,12 +613,20 @@ export function QuotationsView({
       const msg = 'Please select a customer for this quotation.';
       setErrorMessage(msg);
       notifyError(msg);
+      customerSelectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => {
+        customerSelectRef.current?.focus();
+      }, 150);
       return;
     }
     if (items.length === 0) {
       const msg = 'Please add at least one line item to the quotation.';
       setErrorMessage(msg);
       notifyError(msg);
+      productSearchInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => {
+        productSearchInputRef.current?.focus();
+      }, 150);
       return;
     }
 
@@ -820,6 +832,7 @@ export function QuotationsView({
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-foreground">Customer / Organization *</label>
               <select
+                ref={customerSelectRef}
                 className="w-full text-xs h-9 rounded-md border border-input bg-background px-3 py-1 font-medium focus:outline-hidden focus:ring-1 focus:ring-ring"
                 value={selectedCustomer?.id || ''}
                 onChange={(e) => {
@@ -885,6 +898,7 @@ export function QuotationsView({
               <div className="relative w-full sm:w-64">
                 <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                 <Input
+                  ref={productSearchInputRef}
                   placeholder="Quick add product..."
                   className="pl-8 text-xs h-8"
                   value={productSearch}

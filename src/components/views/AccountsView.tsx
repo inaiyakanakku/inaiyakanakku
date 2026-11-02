@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Building2,
   Plus,
@@ -103,6 +103,10 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // Validation focus refs
+  const newCodeRef = useRef<HTMLInputElement>(null);
+  const newNameRef = useRef<HTMLInputElement>(null);
 
   const clearFieldError = (fieldName: string) => {
     setFieldErrors((prev) => {
@@ -214,6 +218,17 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setErrorMessage(null);
+      const firstMsg = Object.values(errs)[0];
+      notifyError(firstMsg);
+      setTimeout(() => {
+        if (errs.newCode) {
+          newCodeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          newCodeRef.current?.focus();
+        } else if (errs.newName) {
+          newNameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          newNameRef.current?.focus();
+        }
+      }, 50);
       return;
     }
 
@@ -353,6 +368,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                     Account Code <span className="text-rose-500">*</span>
                   </label>
                   <Input
+                    ref={newCodeRef}
                     required
                     placeholder="e.g. 1010, 2020, 4010"
                     value={newCode}
@@ -370,6 +386,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                     Account Name <span className="text-rose-500">*</span>
                   </label>
                   <Input
+                    ref={newNameRef}
                     required
                     placeholder="e.g. Indian Bank (Current A/C), Sales Revenue"
                     value={newName}

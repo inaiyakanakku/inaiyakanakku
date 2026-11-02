@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Package,
   Search,
@@ -161,6 +161,10 @@ export function ProductsView({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // Validation focus refs
+  const itemNameRef = useRef<HTMLInputElement>(null);
+  const itemPriceRef = useRef<HTMLInputElement>(null);
 
   const clearFieldError = (fieldName: string) => {
     setFieldErrors((prev) => {
@@ -420,6 +424,17 @@ export function ProductsView({
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);
       setErrorMessage(null);
+      const firstMsg = Object.values(errs)[0];
+      notifyError(firstMsg);
+      setTimeout(() => {
+        if (errs.itemName) {
+          itemNameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          itemNameRef.current?.focus();
+        } else if (errs.itemSellingPrice) {
+          itemPriceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          itemPriceRef.current?.focus();
+        }
+      }, 50);
       return;
     }
 
@@ -976,6 +991,7 @@ export function ProductsView({
                     Product Name <span className="text-rose-500">*</span>
                   </label>
                   <Input
+                    ref={itemNameRef}
                     required
                     placeholder="Enter Item Name (e.g. Thinai Adhirasam 250g)"
                     value={itemName}
@@ -1005,6 +1021,7 @@ export function ProductsView({
                     <div className="relative">
                       <span className="absolute left-3 top-2.5 text-xs font-mono text-muted-foreground">₹</span>
                       <Input
+                        ref={itemPriceRef}
                         type="number"
                         step="0.01"
                         min="0"

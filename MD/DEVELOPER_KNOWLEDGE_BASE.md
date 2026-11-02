@@ -939,5 +939,22 @@ Enhances the editing experience and usability of numeric inputs (Quantity, Unit 
 
 ---
 
-*Document Version*: `1.6.5`  
+## 34. Validation Error Focus & Smooth Auto-Scroll
+
+### Overview
+Ensures that when validation fails upon submitting a form (such as saving an invoice, quotation, product, customer, or account), the viewport automatically smooth-scrolls to center on the first invalid field and sets keyboard focus to that element:
+1. **Root Cause**:
+   - In long scrollable forms (e.g. [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx)), the user frequently scrolls down to the bottom to configure line discounts, notes, bank accounts, or payments before clicking "Save Invoice".
+   - When required fields at the top (such as Customer, Invoice Date, or Line Items) were missing, validation set `fieldErrors`, but because the errors were out of view above the fold, no visual feedback reached the user at the bottom.
+2. **Resolution**:
+   - Integrated `scrollIntoView({ behavior: 'smooth', block: 'center' })` and `focus({ preventScroll: true })` on the first invalid form control in document order:
+     - **Customer**: Smoothly scrolls to the Customer selection card, sets focus on the customer search input, and opens the autocomplete dropdown.
+     - **Invoice Date**: Smoothly scrolls to the Invoice Date picker container and focuses the date trigger button.
+     - **Items**: Smoothly scrolls to the Products & Services bar, sets focus on the product search input, and triggers the fast-add dropdown.
+   - Surface an immediate toast notification (`notifyError`) with the exact validation message so the user receives instant status feedback while the page scrolls into position.
+   - Propagated identical focus and scroll patterns across [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx), [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx), and [`AccountsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/AccountsView.tsx).
+
+---
+
+*Document Version*: `1.6.6`  
 *Maintained by*: KanakkuPro Core Engineering Team
