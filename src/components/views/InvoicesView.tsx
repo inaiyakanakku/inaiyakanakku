@@ -2152,14 +2152,15 @@ export function InvoicesView({
                   return (
                     <tr
                       key={inv.id}
-                      className={`transition-colors group ${
+                      onClick={() => openInvoiceDetail(inv)}
+                      className={`transition-colors group cursor-pointer ${
                         isSelected
                           ? 'bg-blue-50/60 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/30'
                           : 'hover:bg-muted/30'
                       }`}
                     >
                       {/* Row Checkbox */}
-                      <td className="py-3 px-3 text-center w-10">
+                      <td className="py-3 px-3 text-center w-10" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center">
                           <Checkbox
                             checked={isSelected}
@@ -2173,14 +2174,14 @@ export function InvoicesView({
                       {orderedVisibleColumns.map((col) => renderTableCell(inv, col.key))}
 
                       {/* Row Actions */}
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* View Button -> Opens Invoice Preview Modal */}
+                          {/* View Button -> Opens Full Page Invoice Detail */}
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => handleOpenPreview(inv)}
+                            onClick={() => openInvoiceDetail(inv)}
                             className="h-7 px-2.5 text-[11px] font-semibold gap-1 text-foreground cursor-pointer"
                           >
                             <Eye className="h-3 w-3 text-muted-foreground" />

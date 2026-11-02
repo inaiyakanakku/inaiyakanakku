@@ -168,6 +168,24 @@ export function CustomersView({
     }
   };
 
+  const openCustomerDetail = (cust: Customer) => {
+    setDrawerCustomer(cust);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/customers/${cust.id}`) {
+      window.history.pushState({ tab: 'customers', customerId: cust.id }, '', `#/customers/${cust.id}`);
+    }
+  };
+
+  const closeCustomerDetail = () => {
+    setDrawerCustomer(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/customers/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'customers' }, '', '#/customers');
+      }
+    }
+  };
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
@@ -180,10 +198,27 @@ export function CustomersView({
         if (id) {
           setIsCreating(true);
           setEditingCustomerId(id);
+          setDrawerCustomer(null);
+        }
+      } else if (hash.startsWith('#/customers/') && !hash.includes('/new') && !hash.includes('/create')) {
+        const id = hash.replace(/^#\/customers\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          setEditingCustomerId(null);
+          const found = customers.find((c) => c.id === id);
+          if (found) {
+            setDrawerCustomer(found);
+          } else {
+            fetch(`/api/v1/customers/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+              .then((r) => r.json())
+              .then((d) => { if (d.data) setDrawerCustomer(d.data); })
+              .catch(() => {});
+          }
         }
       } else if (hash === '#/customers' || hash === '#/customer') {
         setIsCreating(false);
         setEditingCustomerId(null);
+        setDrawerCustomer(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
