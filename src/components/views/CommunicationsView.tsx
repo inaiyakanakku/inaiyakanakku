@@ -21,7 +21,9 @@ import {
   ChevronRight,
   Filter,
   Download,
+  Trash2,
 } from 'lucide-react';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -162,6 +164,24 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
       console.error('Failed to fetch dispatches:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDeleteDispatch = async (dispatchId: string) => {
+    try {
+      const res = await fetch(`/api/v1/communications/dispatches/${dispatchId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete dispatch log');
+      notifySuccess('Dispatch log deleted successfully.');
+      if (selectedDispatch?.id === dispatchId) {
+        setSelectedDispatch(null);
+      }
+      fetchDispatches();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete dispatch log');
     }
   };
 
@@ -1297,18 +1317,16 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                               })}
                             </td>
                           )}
-                          <td className="py-3 px-4 text-right">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedDispatch(d);
-                              }}
-                              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </Button>
+                          <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-end">
+                              <RowActionMenu
+                                onView={() => setSelectedDispatch(d)}
+                                viewLabel="View Dispatch Log"
+                                onDelete={() => handleDeleteDispatch(d.id)}
+                                deleteLabel="Delete Dispatch Log"
+                                deleteConfirmMessage={`Are you sure you want to delete dispatch log #${d.dispatch_number}?`}
+                              />
+                            </div>
                           </td>
                         </tr>
                         );
@@ -1599,12 +1617,24 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
               </div>
             </div>
 
-            <div className="flex justify-end pt-2">
+            <div className="flex items-center justify-between pt-2 border-t border-border/50">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete dispatch log #${selectedDispatch.dispatch_number}?`)) {
+                    handleDeleteDispatch(selectedDispatch.id);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete Log
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setSelectedDispatch(null)}
-                className="border-border text-foreground"
+                className="h-8 text-xs border-border text-foreground cursor-pointer"
               >
                 Close
               </Button>

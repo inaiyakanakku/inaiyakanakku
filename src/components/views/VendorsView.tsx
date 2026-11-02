@@ -15,6 +15,8 @@ import {
   Download,
   CheckCircle,
   Ban,
+  Edit,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,6 +25,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
 import { exportToCSV, cn } from '@/lib/utils';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 export interface Vendor {
   id: string;
@@ -57,6 +61,10 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
   // Multi-select & Bulk operations
   const [selectedVendorIds, setSelectedVendorIds] = useState<Set<string>>(new Set());
   const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  // Detail View and Edit States
+  const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
+  const [editingVendor, setEditingVendor] = useState<Vendor | null>(null);
 
   useEffect(() => {
     setSelectedVendorIds(new Set());
@@ -179,6 +187,42 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
     loadVendors();
   };
 
+  const handleEditVendor = (vendor: Vendor) => {
+    setEditingVendor(vendor);
+    setForm({
+      vendorCode: vendor.vendor_code || '',
+      displayName: vendor.display_name || '',
+      contactPerson: vendor.contact_person || '',
+      phone: vendor.phone || '',
+      email: vendor.email || '',
+      gstin: vendor.gstin || '',
+      pan: vendor.pan || '',
+      paymentTerms: vendor.payment_terms || 'Net 15',
+      address: vendor.address || '',
+      notes: '',
+    });
+    setSelectedVendor(null);
+    setShowModal(true);
+  };
+
+  const handleDeleteVendor = async (vendor: Vendor) => {
+    try {
+      const res = await fetch(`/api/v1/vendors/${vendor.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete vendor');
+      notifySuccess(`Vendor '${vendor.display_name}' deleted successfully.`);
+      if (selectedVendor?.id === vendor.id) {
+        setSelectedVendor(null);
+      }
+      loadVendors();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete vendor');
+    }
+  };
+
   const handleCreateVendor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.displayName.trim()) {
@@ -190,8 +234,12 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
     setSaving(true);
     setErrorMessage(null);
     try {
-      const res = await fetch('/api/v1/vendors', {
-        method: 'POST',
+      const isUpdating = !!editingVendor;
+      const endpoint = isUpdating ? `/api/v1/vendors/${editingVendor.id}` : '/api/v1/vendors';
+      const method = isUpdating ? 'PATCH' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -199,9 +247,10 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
         body: JSON.stringify(form),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to create vendor');
+      if (!res.ok) throw new Error(data.error?.message || (isUpdating ? 'Failed to update vendor' : 'Failed to create vendor'));
 
       setShowModal(false);
+      setEditingVendor(null);
       setForm({
         vendorCode: '',
         displayName: '',
@@ -214,7 +263,9 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
         address: '',
         notes: '',
       });
-      const msg = `Vendor '${data.data.display_name}' created successfully.`;
+      const msg = isUpdating
+        ? `Vendor '${form.displayName}' updated successfully.`
+        : `Vendor '${data.data.display_name}' created successfully.`;
       setSuccessMessage(msg);
       notifySuccess(msg);
       setTimeout(() => setSuccessMessage(null), 3000);
@@ -368,19 +419,22 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
             return (
             <div
               key={vendor.id}
+              onClick={() => setSelectedVendor(vendor)}
               className={cn(
-                "flex flex-col justify-between p-5 rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all duration-200",
+                "flex flex-col justify-between p-5 rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all duration-200 cursor-pointer",
                 isSelected && "border-primary ring-1 ring-primary/40 bg-primary/5 dark:bg-primary/10"
               )}
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3">
-                    <Checkbox
-                      checked={isSelected}
-                      onCheckedChange={() => toggleSelectVendor(vendor.id)}
-                      aria-label={`Select ${vendor.display_name}`}
-                    />
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        checked={isSelected}
+                        onCheckedChange={() => toggleSelectVendor(vendor.id)}
+                        aria-label={`Select ${vendor.display_name}`}
+                      />
+                    </div>
                     <div className="h-9 w-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-bold text-sm shrink-0">
                       <Building2 className="h-4 w-4" />
                     </div>
@@ -390,9 +444,20 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
                     </div>
                   </div>
 
-                  <Badge tone={vendor.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
-                    {vendor.status}
-                  </Badge>
+                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    <Badge tone={vendor.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                      {vendor.status}
+                    </Badge>
+                    <RowActionMenu
+                      onView={() => setSelectedVendor(vendor)}
+                      viewLabel="View Vendor"
+                      onEdit={() => handleEditVendor(vendor)}
+                      editLabel="Edit Vendor"
+                      onDelete={() => handleDeleteVendor(vendor)}
+                      deleteLabel="Delete Vendor"
+                      deleteConfirmMessage={`Are you sure you want to delete vendor '${vendor.display_name}'?`}
+                    />
+                  </div>
                 </div>
 
                 {vendor.contact_person && (
@@ -449,6 +514,115 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
         </div>
       )}
 
+      {/* Layro Pro Vendor Detail Drawer */}
+      <Drawer open={!!selectedVendor} onOpenChange={(open) => !open && setSelectedVendor(null)}>
+        {selectedVendor && (
+          <DrawerContent
+            side="right"
+            title={selectedVendor.display_name}
+            description={`Vendor Code #${selectedVendor.vendor_code}`}
+            className="w-full sm:max-w-md"
+          >
+            <div className="space-y-6 p-4">
+              <div className="flex items-center gap-3">
+                <div className="h-14 w-14 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold text-lg shrink-0">
+                  <Building2 className="h-7 w-7" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-foreground">{selectedVendor.display_name}</h3>
+                  <p className="font-mono text-xs font-semibold text-primary">{selectedVendor.vendor_code}</p>
+                  <div className="flex items-center gap-2 mt-1">
+                    <Badge tone={selectedVendor.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                      {selectedVendor.status}
+                    </Badge>
+                    {selectedVendor.payment_terms && (
+                      <Badge tone="outline" className="text-[10px] font-mono">
+                        {selectedVendor.payment_terms}
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-muted/40 rounded-xl space-y-3 text-xs">
+                {selectedVendor.contact_person && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Contact Person:</span>
+                    <span className="font-semibold text-foreground">{selectedVendor.contact_person}</span>
+                  </div>
+                )}
+                {selectedVendor.phone && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Phone:</span>
+                    <span className="font-medium text-foreground">{selectedVendor.phone}</span>
+                  </div>
+                )}
+                {selectedVendor.email && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Email:</span>
+                    <span className="text-foreground">{selectedVendor.email}</span>
+                  </div>
+                )}
+                {selectedVendor.gstin && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">GSTIN:</span>
+                    <span className="font-mono font-semibold text-foreground">{selectedVendor.gstin}</span>
+                  </div>
+                )}
+                {selectedVendor.pan && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">PAN:</span>
+                    <span className="font-mono text-foreground">{selectedVendor.pan}</span>
+                  </div>
+                )}
+                {selectedVendor.address && (
+                  <div className="border-t border-border/60 pt-2">
+                    <span className="text-muted-foreground block mb-1">Registered Address:</span>
+                    <span className="text-foreground leading-relaxed">{selectedVendor.address}</span>
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-border/60 pt-2 text-[11px]">
+                  <span className="text-muted-foreground">Onboarded:</span>
+                  <span className="text-foreground">{new Date(selectedVendor.created_at).toLocaleDateString('en-IN')}</span>
+                </div>
+              </div>
+            </div>
+
+            <DrawerFooter className="flex items-center justify-between gap-2 border-t border-border pt-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete vendor '${selectedVendor.display_name}'?`)) {
+                    handleDeleteVendor(selectedVendor);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => handleEditVendor(selectedVendor)}
+                  className="btn-save h-8 text-xs font-semibold cursor-pointer"
+                >
+                  <Edit className="h-3.5 w-3.5 mr-1" /> Edit Vendor
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSelectedVendor(null)}
+                  className="h-8 text-xs cursor-pointer"
+                >
+                  Close
+                </Button>
+              </div>
+            </DrawerFooter>
+          </DrawerContent>
+        )}
+      </Drawer>
+
       {/* New Vendor Modal */}
       {showModal && (
         <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
@@ -456,16 +630,23 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2">
                 <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                  <Plus className="h-4 w-4" />
+                  {editingVendor ? <Edit className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-foreground">Add New Vendor</h3>
-                  <p className="text-xs text-muted-foreground">Register raw material or packaging supplier profile.</p>
+                  <h3 className="text-lg font-bold text-foreground">
+                    {editingVendor ? 'Edit Vendor Profile' : 'Add New Vendor'}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {editingVendor ? 'Update supplier contact details and tax credentials.' : 'Register raw material or packaging supplier profile.'}
+                  </p>
                 </div>
               </div>
               <button
-                onClick={() => setShowModal(false)}
-                className="text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setShowModal(false);
+                  setEditingVendor(null);
+                }}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -572,15 +753,19 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
                 <Button
                   type="submit"
                   disabled={saving || !isFormDirty || !form.displayName.trim()}
-                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
                 >
-                  {saving ? 'Creating...' : 'Create Vendor'}
+                  {saving ? (editingVendor ? 'Saving...' : 'Creating...') : (editingVendor ? 'Save Changes' : 'Create Vendor')}
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setShowModal(false)}
+                  onClick={() => {
+                    setShowModal(false);
+                    setEditingVendor(null);
+                  }}
                   disabled={saving}
+                  className="cursor-pointer"
                 >
                   Cancel
                 </Button>

@@ -19,14 +19,19 @@ import {
   ChevronRight,
   AlertCircle,
   Camera,
+  Edit,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { InlineError } from '@/components/ui/inline-error';
 import { PhotoUpload } from '@/components/ui/ProductImageUpload';
+import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 
 interface Account {
   id: string;
@@ -58,6 +63,7 @@ const ACCOUNT_COLUMNS: ColumnDefinition[] = [
   { key: 'balance', label: 'Balance (₹)', required: true, defaultVisible: true },
   { key: 'currency', label: 'Currency', defaultVisible: false },
   { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
 export function AccountsView({ token, companyId, initialCreate = false, createTrigger }: AccountsViewProps) {
@@ -65,6 +71,10 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   
+  // Detail and Edit States
+  const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
+  const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
 
@@ -72,6 +82,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   useEffect(() => {
     if (initialCreate || createTrigger) {
       setIsCreating(true);
+      setEditingAccount(null);
     }
   }, [initialCreate, createTrigger]);
 
@@ -205,6 +216,36 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     loadAccounts();
   }, [typeFilter, companyId]);
 
+  const handleEditAccount = (acc: Account) => {
+    setEditingAccount(acc);
+    setNewCode(acc.account_code);
+    setNewName(acc.account_name);
+    setNewType(acc.account_type);
+    setNewClassification(acc.classification);
+    setNewBalance(String(acc.balance || '0.00'));
+    setNewImageUrl(acc.image_url || '');
+    setSelectedAccount(null);
+    setIsCreating(true);
+  };
+
+  const handleDeleteAccount = async (acc: Account) => {
+    try {
+      const res = await fetch(`/api/v1/accounts/${acc.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete account');
+      notifySuccess(`Account ${acc.account_name} (${acc.account_code}) deleted successfully.`);
+      if (selectedAccount?.id === acc.id) {
+        setSelectedAccount(null);
+      }
+      loadAccounts();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete account');
+    }
+  };
+
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
@@ -236,39 +277,56 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     setErrorMessage(null);
     setFieldErrors({});
     try {
-      const res = await fetch('/api/v1/accounts', {
-        method: 'POST',
+      const isUpdating = !!editingAccount;
+      const endpoint = isUpdating ? `/api/v1/accounts/${editingAccount.id}` : '/api/v1/accounts';
+      const method = isUpdating ? 'PATCH' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          accountCode: newCode.trim(),
-          accountName: newName.trim(),
-          accountType: newType,
-          classification: newClassification,
-          initialBalance: parseFloat(newBalance) || 0,
-          imageUrl: newImageUrl.trim() || null,
-        }),
+        body: JSON.stringify(
+          isUpdating
+            ? {
+                accountName: newName.trim(),
+                accountType: newType,
+                classification: newClassification,
+                balance: parseFloat(newBalance) || 0,
+                imageUrl: newImageUrl.trim() || null,
+              }
+            : {
+                accountCode: newCode.trim(),
+                accountName: newName.trim(),
+                accountType: newType,
+                classification: newClassification,
+                initialBalance: parseFloat(newBalance) || 0,
+                imageUrl: newImageUrl.trim() || null,
+              }
+        ),
       });
 
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error?.message || 'Failed to create general ledger account');
+        throw new Error(json.error?.message || (isUpdating ? 'Failed to update general ledger account' : 'Failed to create general ledger account'));
       }
 
       setIsCreating(false);
+      setEditingAccount(null);
       setNewCode('');
       setNewName('');
       setNewBalance('0.00');
       setNewImageUrl('');
-      const msg = `General Ledger account '${newName}' (${newCode}) created successfully!`;
+      const msg = isUpdating
+        ? `Account '${newName}' updated successfully!`
+        : `General Ledger account '${newName}' (${newCode}) created successfully!`;
       setSuccessMessage(msg);
       notifySuccess(msg);
       setTimeout(() => setSuccessMessage(null), 3500);
       loadAccounts();
     } catch (err: any) {
-      const msg = err.message || 'Failed to create general ledger account.';
+      const msg = err.message || 'Failed to save general ledger account.';
       setErrorMessage(msg);
       notifyError(msg);
     } finally {
@@ -673,11 +731,16 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                   {visibleColumns.includes('balance') && <th className="py-3 px-4 text-right">Balance (₹)</th>}
                   {visibleColumns.includes('currency') && <th className="py-3 px-4">Currency</th>}
                   {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
+                  {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
                 {accounts.map((acc) => (
-                  <tr key={acc.id} className="hover:bg-muted/20 transition-colors">
+                  <tr
+                    key={acc.id}
+                    onClick={() => setSelectedAccount(acc)}
+                    className="hover:bg-muted/20 transition-colors cursor-pointer"
+                  >
                     {visibleColumns.includes('image') && (
                       <td className="py-2.5 px-3 w-12 text-center">
                         {acc.image_url ? (
@@ -757,6 +820,21 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                         </span>
                       </td>
                     )}
+                    {visibleColumns.includes('actions') && (
+                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end">
+                          <RowActionMenu
+                            onView={() => setSelectedAccount(acc)}
+                            viewLabel="View Account"
+                            onEdit={() => handleEditAccount(acc)}
+                            editLabel="Edit Account"
+                            onDelete={() => handleDeleteAccount(acc)}
+                            deleteLabel="Delete Account"
+                            deleteConfirmMessage={`Are you sure you want to delete account ${acc.account_name} (${acc.account_code})?`}
+                          />
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
                 {accounts.length === 0 && !loading && (
@@ -770,8 +848,11 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                         </p>
                         <Button
                           size="sm"
-                          onClick={() => setIsCreating(true)}
-                          className="btn-save h-7 text-xs mt-2"
+                          onClick={() => {
+                            setEditingAccount(null);
+                            setIsCreating(true);
+                          }}
+                          className="btn-save h-7 text-xs mt-2 cursor-pointer"
                         >
                           <Plus className="h-3.5 w-3.5 mr-1" /> Add Account
                         </Button>
@@ -798,7 +879,14 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
             columns={accountsKanbanColumns}
             addTaskLabel="New GL Account"
             label="General Ledger"
-            onAddTask={() => setIsCreating(true)}
+            onAddTask={() => {
+              setEditingAccount(null);
+              setIsCreating(true);
+            }}
+            onTaskClick={(task) => {
+              const acc = accounts.find((a) => a.id === task.id);
+              if (acc) setSelectedAccount(acc);
+            }}
           />
         </div>
       )}
@@ -809,7 +897,8 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
           {accounts.map((acc) => (
             <div
               key={acc.id}
-              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+              onClick={() => setSelectedAccount(acc)}
+              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3 cursor-pointer"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -829,9 +918,22 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                     <h4 className="font-bold text-sm text-foreground truncate max-w-[170px]">{acc.account_name}</h4>
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-foreground">
-                  {acc.account_type}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-muted text-foreground">
+                    {acc.account_type}
+                  </span>
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <RowActionMenu
+                      onView={() => setSelectedAccount(acc)}
+                      viewLabel="View Account"
+                      onEdit={() => handleEditAccount(acc)}
+                      editLabel="Edit Account"
+                      onDelete={() => handleDeleteAccount(acc)}
+                      deleteLabel="Delete Account"
+                      deleteConfirmMessage={`Are you sure you want to delete account ${acc.account_name} (${acc.account_code})?`}
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="bg-muted/40 p-2.5 rounded-lg flex items-center justify-between text-xs font-mono">
@@ -853,6 +955,97 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
           )}
         </div>
       )}
+
+      {/* Layro Pro Account Detail Drawer */}
+      <Drawer open={!!selectedAccount} onOpenChange={(open) => !open && setSelectedAccount(null)}>
+        {selectedAccount && (
+          <DrawerContent
+            side="right"
+            title={selectedAccount.account_name}
+            description={`GL Account #${selectedAccount.account_code}`}
+            className="w-full sm:max-w-md"
+          >
+            <div className="space-y-6 p-4">
+              <div className="flex items-center gap-3">
+                {selectedAccount.image_url ? (
+                  <img
+                    src={selectedAccount.image_url}
+                    alt={selectedAccount.account_name}
+                    className="h-14 w-14 rounded-xl object-contain border border-border p-1 bg-card shadow-2xs"
+                  />
+                ) : (
+                  <div className="h-14 w-14 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold text-lg">
+                    <Building2 className="h-7 w-7" />
+                  </div>
+                )}
+                <div>
+                  <h3 className="font-bold text-base text-foreground">{selectedAccount.account_name}</h3>
+                  <p className="font-mono text-xs font-semibold text-indigo-600">{selectedAccount.account_code}</p>
+                  <div className="flex items-center gap-2 mt-1">
+                    <Badge tone="neutral" className="text-[10px]">{selectedAccount.account_type}</Badge>
+                    <Badge tone="outline" className="text-[10px]">{selectedAccount.classification}</Badge>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-muted/40 rounded-xl space-y-3 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground">Current Balance:</span>
+                  <span className="font-mono font-bold text-base text-foreground">
+                    ₹{Number(selectedAccount.balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Currency:</span>
+                  <span className="font-medium text-foreground">{selectedAccount.currency || 'INR'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Status:</span>
+                  <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600">
+                    {selectedAccount.status}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Created:</span>
+                  <span className="text-foreground">{new Date(selectedAccount.created_at).toLocaleDateString('en-IN')}</span>
+                </div>
+              </div>
+            </div>
+
+            <DrawerFooter className="flex items-center justify-between gap-2 border-t border-border pt-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete account ${selectedAccount.account_name} (${selectedAccount.account_code})?`)) {
+                    handleDeleteAccount(selectedAccount);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => handleEditAccount(selectedAccount)}
+                  className="btn-save h-8 text-xs font-semibold cursor-pointer"
+                >
+                  <Edit className="h-3.5 w-3.5 mr-1" /> Edit Account
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSelectedAccount(null)}
+                  className="h-8 text-xs cursor-pointer"
+                >
+                  Close
+                </Button>
+              </div>
+            </DrawerFooter>
+          </DrawerContent>
+        )}
+      </Drawer>
     </div>
   );
 }

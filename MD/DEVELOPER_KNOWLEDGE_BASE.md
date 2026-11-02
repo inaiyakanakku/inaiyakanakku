@@ -43,6 +43,7 @@
 35. [Unified Signature Header Actions & Removal of Duplicate Card Subheader Buttons](#35-unified-signature-header-actions--removal-of-duplicate-card-subheader-buttons)
 36. [Authentication Resilience & Proxy Gateway Error Handling](#36-authentication-resilience--proxy-gateway-error-handling)
 37. [Home Page Scroll & App Shell Viewport Decoupling](#37-home-page-scroll--app-shell-viewport-decoupling)
+38. [Universal Detail Views, Row Click Navigation, Edit & Delete Across All Modules](#38-universal-detail-views-row-click-navigation-edit--delete-across-all-modules)
 
 ---
 
@@ -1031,5 +1032,32 @@ Resolves issues where the Home / Landing page (`LandingAndAuthView.tsx`) was fro
 
 ---
 
-*Document Version*: `1.6.9`  
+## 38. Universal Detail Views, Row Click Navigation, Edit & Delete Across All Modules
+
+### Overview
+Standardizes record interaction ergonomics across all core business modules:
+1. **Interactive Record Row & Card Navigation**:
+   - Clicking any record row (`<tr>`) in table views or card in kanban/grid views instantly opens that record's dedicated Detail View (Layro Pro `Drawer` slide-over or detail modal).
+   - All rows feature visual `cursor-pointer` cues with smooth hover transition styling.
+   - Child interactive elements—such as checkboxes, action buttons, toggle switches, and row menus—strictly stop event propagation (`e.stopPropagation()`) to prevent accidental drawer opens when performing selection or quick actions.
+2. **Universal Edit & Delete Operations**:
+   - Every module supports both **Edit** and **Delete** actions both from the list/table view (`RowActionMenu`) and directly from within the detail drawer / modal footer.
+   - Deletions prompt for confirmation and cleanly reset the active detail viewer state before reloading the live dataset.
+3. **Module Implementations**:
+   - **Customers** ([`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx)): Layro Pro `Drawer` detail view displaying avatar, contact numbers, email, addresses, GSTIN/PAN, place of supply, and Edit/Delete buttons.
+   - **Quotations** ([`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx)): Clickable rows opening quotation viewer with line item breakdown, Convert to Invoice, Edit Quotation (populates creator form), and Delete Quotation.
+   - **Orders** ([`OrdersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/OrdersView.tsx)): Clickable rows opening order modal with inline status management (`PENDING`, `CONFIRMED`, `SHIPPED`, `DELIVERED`, `CANCELLED`), Delete Order, and Convert to Invoice.
+   - **Payments** ([`PaymentsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/PaymentsView.tsx)): Clickable rows opening receipt drawer with allocations, refund events, Print Receipt, and Delete / Void Payment (backed by `DELETE /api/v1/payments/:id` with automatic invoice balance restitution).
+   - **Expenses** ([`ExpensesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ExpensesView.tsx)): Clickable rows opening expense detail modal with category, tax, vendor, UTR reference, Edit Expense (`PATCH /api/v1/expenses/:id`), and Delete Expense (`DELETE /api/v1/expenses/:id`).
+   - **Inventory** ([`InventoryView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InventoryView.tsx)): Clickable rows in stock summary and movements ledger opening movement modal with unit cost, auditor remarks, and Delete / Void Movement (`DELETE /api/v1/inventory/movements/:id`).
+   - **Accounts (General Ledger)** ([`AccountsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/AccountsView.tsx)): Layro Pro `Drawer` displaying account code, classification, balance, currency, status, photo, Edit Account (`PATCH /api/v1/accounts/:id`), and Delete Account (`DELETE /api/v1/accounts/:id`).
+   - **Vendors** ([`VendorsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/VendorsView.tsx)): Clickable cards opening Layro Pro `Drawer` displaying contact person, phone, email, registered address, GSTIN, PAN, payment terms, Edit Vendor, and Delete Vendor (`DELETE /api/v1/vendors/:id`).
+   - **Tasks** ([`TasksView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TasksView.tsx)): Clickable cards opening Task Detail Drawer displaying priority, due date, assignee, description, comments thread, Mark Complete, and Delete Task (`DELETE /api/v1/tasks/:id`).
+   - **Workflows** ([`WorkflowsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/WorkflowsView.tsx)): Clickable rows opening execution history drawer with trigger audit logs, Trigger Test Run, and Delete Workflow (`DELETE /api/v1/workflows/:id`).
+   - **Communications** ([`CommunicationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CommunicationsView.tsx)): Clickable dispatch logs opening rendered message body, recipient metadata, and Delete Dispatch Log (`DELETE /api/v1/communications/dispatches/:id`).
+   - **Custom Records** ([`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx)): Clickable rows opening timeline & notes drawer, Edit Record modal, and Archive / Delete Record.
+
+---
+
+*Document Version*: `1.7.0`  
 *Maintained by*: KanakkuPro Core Engineering Team

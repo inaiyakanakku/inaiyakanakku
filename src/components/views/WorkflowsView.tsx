@@ -23,7 +23,9 @@ import {
   Download,
   CheckCircle,
   Ban,
+  Trash2,
 } from 'lucide-react';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -362,6 +364,24 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
     } catch (err) {
       console.error('Failed to execute workflow:', err);
       notifyError('Failed to execute workflow.');
+    }
+  };
+
+  const handleDeleteWorkflow = async (wf: WorkflowItem) => {
+    try {
+      const res = await fetch(`/api/v1/workflows/${wf.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete workflow');
+      notifySuccess(`Workflow '${wf.name}' deleted successfully.`);
+      if (selectedWorkflow?.id === wf.id) {
+        setSelectedWorkflow(null);
+      }
+      loadWorkflows();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete workflow');
     }
   };
 
@@ -894,12 +914,16 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                     return (
                     <tr
                       key={wf.id}
+                      onClick={() => {
+                        setSelectedWorkflow(wf);
+                        fetchExecutions(wf.id);
+                      }}
                       className={cn(
-                        "hover:bg-muted/30 transition-colors",
+                        "hover:bg-muted/30 transition-colors cursor-pointer",
                         isSelected && "bg-primary/5 dark:bg-primary/10"
                       )}
                     >
-                      <td className="p-3 w-10">
+                      <td className="p-3 w-10" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={isSelected}
                           onCheckedChange={() => toggleSelectWorkflow(wf.id)}
@@ -931,11 +955,11 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                         </td>
                       )}
                       {visibleColumns.includes('is_active') && (
-                        <td className="p-3">
+                        <td className="p-3" onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
                             onClick={() => toggleWorkflowStatus(wf)}
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono transition-colors ${
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono transition-colors cursor-pointer ${
                               wf.is_active
                                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400'
                                 : 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground'
@@ -951,26 +975,26 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                         </td>
                       )}
                       {visibleColumns.includes('actions') && (
-                        <td className="p-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
+                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end">
+                            <RowActionMenu
+                              onView={() => {
                                 setSelectedWorkflow(wf);
                                 fetchExecutions(wf.id);
                               }}
-                              className="h-7 px-2 text-[11px] gap-1"
-                            >
-                              <Eye className="h-3 w-3" /> History
-                            </Button>
-                            <Button
-                              size="sm"
-                              onClick={() => handleManualRun(wf)}
-                              className="h-7 px-2 text-[11px] bg-indigo-600 hover:bg-indigo-700 text-white gap-1"
-                            >
-                              <Play className="h-3 w-3" /> Test Run
-                            </Button>
+                              viewLabel="View History & Audit"
+                              onDelete={() => handleDeleteWorkflow(wf)}
+                              deleteLabel="Delete Workflow"
+                              deleteConfirmMessage={`Are you sure you want to delete workflow '${wf.name}'?`}
+                              extraItems={[
+                                {
+                                  id: 'run',
+                                  label: 'Trigger Test Run',
+                                  icon: <Play className="h-3.5 w-3.5 text-indigo-600" />,
+                                  onClick: () => handleManualRun(wf),
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       )}
@@ -1109,11 +1133,23 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
               )}
             </div>
 
-            <div className="pt-4 border-t border-border">
+            <div className="pt-4 border-t border-border flex items-center justify-between gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete workflow '${selectedWorkflow.name}'?`)) {
+                    handleDeleteWorkflow(selectedWorkflow);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete Workflow
+              </Button>
               <Button
                 size="sm"
                 onClick={() => setSelectedWorkflow(null)}
-                className="w-full text-xs"
+                className="h-8 text-xs cursor-pointer"
               >
                 Close
               </Button>

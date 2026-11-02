@@ -18,7 +18,9 @@ import {
   History,
   Archive,
   Download,
+  Trash2,
 } from 'lucide-react';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -267,6 +269,24 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
       console.error('Failed to load inventory data:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDeleteMovement = async (movementId: string) => {
+    try {
+      const res = await fetch(`/api/v1/inventory/movements/${movementId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete movement');
+      notifySuccess('Stock movement record deleted successfully.');
+      if (selectedMovement?.id === movementId) {
+        setSelectedMovement(null);
+      }
+      loadInventoryData();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete movement');
     }
   };
 
@@ -783,12 +803,16 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                     return (
                     <tr
                       key={item.product_id}
+                      onClick={() => {
+                        setSearch(item.product_name);
+                        setActiveTab('movements');
+                      }}
                       className={cn(
-                        "hover:bg-muted/30 transition-colors",
+                        "hover:bg-muted/30 transition-colors cursor-pointer",
                         isSelected && "bg-primary/5 dark:bg-primary/10"
                       )}
                     >
-                      <td className="p-3 w-10">
+                      <td className="p-3 w-10" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={isSelected}
                           onCheckedChange={() => toggleSelectStock(item.product_id)}
@@ -918,12 +942,13 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                         return (
                         <tr
                           key={m.id}
+                          onClick={() => setSelectedMovement(m)}
                           className={cn(
-                            "hover:bg-muted/30 transition-colors",
+                            "hover:bg-muted/30 transition-colors cursor-pointer",
                             isSelected && "bg-primary/5 dark:bg-primary/10"
                           )}
                         >
-                          <td className="p-3 w-10">
+                          <td className="p-3 w-10" onClick={(e) => e.stopPropagation()}>
                             <Checkbox
                               checked={isSelected}
                               onCheckedChange={() => toggleSelectMovement(m.id)}
@@ -961,15 +986,16 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                             <td className="p-3 text-muted-foreground">{new Date(m.created_at).toLocaleDateString()}</td>
                           )}
                           {visibleColumns.includes('actions') && (
-                            <td className="p-3 text-right">
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setSelectedMovement(m)}
-                                className="h-7 px-2 text-[11px] gap-1"
-                              >
-                                <Eye className="h-3 w-3" /> View
-                              </Button>
+                            <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-end">
+                                <RowActionMenu
+                                  onView={() => setSelectedMovement(m)}
+                                  viewLabel="View Movement Details"
+                                  onDelete={() => handleDeleteMovement(m.id)}
+                                  deleteLabel="Delete / Void Movement"
+                                  deleteConfirmMessage={`Are you sure you want to delete movement #${m.movement_number}?`}
+                                />
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -1088,11 +1114,23 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
               )}
             </div>
 
-            <div className="pt-6 border-t border-border mt-auto">
+            <div className="pt-4 border-t border-border mt-auto flex items-center justify-between gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete movement #${selectedMovement.movement_number}?`)) {
+                    handleDeleteMovement(selectedMovement.id);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete Movement
+              </Button>
               <Button
                 size="sm"
                 onClick={() => setSelectedMovement(null)}
-                className="w-full text-xs"
+                className="h-8 text-xs cursor-pointer"
               >
                 Close
               </Button>

@@ -17,7 +17,9 @@ import {
   CheckCircle,
   Download,
   Play,
+  Trash2,
 } from 'lucide-react';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
@@ -122,10 +124,33 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
       if (!res.ok) throw new Error(data.error?.message || 'Failed to complete task');
 
       setSuccessMessage(`Task '${title}' marked as completed.`);
+      notifySuccess(`Task '${title}' marked as completed.`);
+      if (selectedTaskForComments?.id === taskId) {
+        setSelectedTaskForComments({ ...selectedTaskForComments, status: 'COMPLETED' });
+      }
       setTimeout(() => setSuccessMessage(null), 3000);
       loadTasks();
     } catch (err: any) {
       setErrorMessage(err.message);
+      notifyError(err.message);
+    }
+  };
+
+  const handleDeleteTask = async (task: TaskItem) => {
+    try {
+      const res = await fetch(`/api/v1/tasks/${task.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete task');
+      notifySuccess(`Task '${task.title}' deleted successfully.`);
+      if (selectedTaskForComments?.id === task.id) {
+        setSelectedTaskForComments(null);
+      }
+      loadTasks();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete task');
     }
   };
 
@@ -487,8 +512,9 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
             return (
             <div
               key={task.id}
+              onClick={() => openComments(task)}
               className={cn(
-                "p-5 rounded-2xl border transition-all duration-200 bg-card hover:shadow-sm",
+                "p-5 rounded-2xl border transition-all duration-200 bg-card hover:shadow-sm cursor-pointer",
                 task.status === 'COMPLETED'
                   ? 'border-border/60 bg-muted/20 opacity-75'
                   : 'border-border hover:border-primary/40',
@@ -497,7 +523,7 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
             >
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="flex items-start gap-3 flex-1">
-                  <div className="pt-0.5">
+                  <div className="pt-0.5" onClick={(e) => e.stopPropagation()}>
                     <Checkbox
                       checked={isSelected}
                       onCheckedChange={() => toggleSelectTask(task.id)}
@@ -541,7 +567,10 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
                     )}
 
                     <button
-                      onClick={() => openComments(task)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openComments(task);
+                      }}
                       className="flex items-center gap-1 text-primary hover:underline font-medium"
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
@@ -551,12 +580,12 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
                 </div>
               </div>
 
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center" onClick={(e) => e.stopPropagation()}>
                   {task.status !== 'COMPLETED' ? (
                     <Button
                       size="sm"
                       onClick={() => handleCompleteTask(task.id, task.title)}
-                      className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
+                      className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium cursor-pointer"
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       Complete
@@ -566,6 +595,25 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
                       Completed
                     </Badge>
                   )}
+                  <RowActionMenu
+                    onView={() => openComments(task)}
+                    viewLabel="View Task Details"
+                    onDelete={() => handleDeleteTask(task)}
+                    deleteLabel="Delete Task"
+                    deleteConfirmMessage={`Are you sure you want to delete task '${task.title}'?`}
+                    extraItems={
+                      task.status !== 'COMPLETED'
+                        ? [
+                            {
+                              id: 'complete',
+                              label: 'Mark as Completed',
+                              icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />,
+                              onClick: () => handleCompleteTask(task.id, task.title),
+                            },
+                          ]
+                        : []
+                    }
+                  />
                 </div>
               </div>
             </div>
@@ -697,17 +745,32 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
                 </button>
               </div>
 
-              <div className="py-3 border-b border-border/50">
+              <div className="py-3 border-b border-border/50 space-y-2">
                 <h4 className="font-semibold text-sm text-foreground">{selectedTaskForComments.title}</h4>
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex items-center gap-2 flex-wrap">
                   <Badge tone={getPriorityTone(selectedTaskForComments.priority)} size="sm">
                     {selectedTaskForComments.priority}
                   </Badge>
                   <span className="text-[11px] text-muted-foreground">Status: {selectedTaskForComments.status}</span>
+                  {selectedTaskForComments.due_date && (
+                    <span className="text-[11px] text-muted-foreground">
+                      Due: {new Date(selectedTaskForComments.due_date).toLocaleDateString()}
+                    </span>
+                  )}
+                  {selectedTaskForComments.assignee_name && (
+                    <span className="text-[11px] text-muted-foreground">
+                      Assigned: {selectedTaskForComments.assignee_name}
+                    </span>
+                  )}
                 </div>
+                {selectedTaskForComments.description && (
+                  <p className="text-xs text-muted-foreground bg-muted/30 p-2.5 rounded-lg leading-relaxed">
+                    {selectedTaskForComments.description}
+                  </p>
+                )}
               </div>
 
-              <div className="py-4 space-y-3 max-h-[60vh] overflow-y-auto">
+              <div className="py-4 space-y-3 max-h-[48vh] overflow-y-auto">
                 {commentsLoading ? (
                   <p className="text-xs text-muted-foreground">Loading comments...</p>
                 ) : comments.length === 0 ? (
@@ -730,18 +793,55 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
               </div>
             </div>
 
-            <form onSubmit={handleSendComment} className="pt-3 border-t border-border flex gap-2">
-              <Input
-                placeholder="Write a comment..."
-                value={newComment}
-                onChange={(e) => setNewComment(e.target.value)}
-                className="text-xs"
-              />
-              <Button type="submit" size="sm" className="gap-1 shrink-0">
-                <Send className="h-3.5 w-3.5" />
-                Post
-              </Button>
-            </form>
+            <div className="space-y-3 pt-3 border-t border-border">
+              <form onSubmit={handleSendComment} className="flex gap-2">
+                <Input
+                  placeholder="Write a comment..."
+                  value={newComment}
+                  onChange={(e) => setNewComment(e.target.value)}
+                  className="text-xs"
+                />
+                <Button type="submit" size="sm" className="gap-1 shrink-0">
+                  <Send className="h-3.5 w-3.5" />
+                  Post
+                </Button>
+              </form>
+
+              <div className="flex items-center justify-between pt-2 border-t border-border/50">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (confirm(`Are you sure you want to delete task '${selectedTaskForComments.title}'?`)) {
+                      handleDeleteTask(selectedTaskForComments);
+                    }
+                  }}
+                  className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete Task
+                </Button>
+
+                <div className="flex items-center gap-2">
+                  {selectedTaskForComments.status !== 'COMPLETED' && (
+                    <Button
+                      size="sm"
+                      onClick={() => handleCompleteTask(selectedTaskForComments.id, selectedTaskForComments.title)}
+                      className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Complete
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelectedTaskForComments(null)}
+                    className="h-8 text-xs cursor-pointer"
+                  >
+                    Close
+                  </Button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

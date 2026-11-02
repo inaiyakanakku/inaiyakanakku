@@ -131,5 +131,31 @@ export function createAccountsRouter(db, authenticate) {
     }
   });
 
+  // 4. DELETE /api/v1/accounts/:id - Delete ledger account
+  router.delete('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const accountId = req.params.id;
+
+      const result = await db.query(
+        `DELETE FROM accounts
+         WHERE id = $1 AND company_id = $2
+         RETURNING id, account_name;`,
+        [accountId, companyId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Account not found.' } });
+      }
+
+      return res.status(200).json({
+        data: { message: `Account '${result.rows[0].account_name}' deleted successfully.` }
+      });
+    } catch (err) {
+      console.error('[AccountsRoute] Error deleting account:', err);
+      return res.status(500).json({ error: { code: 'ACCOUNT_DELETE_ERROR', message: 'Failed to delete account.' } });
+    }
+  });
+
   return router;
 }

@@ -241,5 +241,30 @@ export function createTasksRouter(db, authenticate) {
     }
   });
 
+  // DELETE /api/v1/tasks/:id
+  router.delete('/:id', authenticate, requirePermission('tasks:manage'), async (req, res) => {
+    try {
+      // First delete any comments associated with the task
+      await db.query(`DELETE FROM task_comments WHERE task_id = $1 AND company_id = $2;`, [req.params.id, req.company.id]);
+
+      const result = await db.query(
+        `DELETE FROM tasks
+         WHERE id = $1 AND company_id = $2
+         RETURNING id, title;`,
+        [req.params.id, req.company.id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Task not found.' } });
+      }
+
+      return res.status(200).json({
+        data: { message: `Task '${result.rows[0].title}' deleted successfully.` }
+      });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'TASK_DELETE_ERROR', message: err.message || 'Failed to delete task.' } });
+    }
+  });
+
   return router;
 }

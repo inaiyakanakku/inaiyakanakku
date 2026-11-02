@@ -684,5 +684,86 @@ export function createPaymentsRouter(db, authenticate) {
     }
   });
 
+  // PATCH /api/v1/payments/:id - Update payment details
+  router.patch('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const { paymentMethod, referenceNumber, notes, paymentDate } = req.body;
+
+      const updRes = await db.query(
+        `UPDATE payments
+         SET payment_method = COALESCE($1, payment_method),
+             reference_number = COALESCE($2, reference_number),
+             notes = COALESCE($3, notes),
+             payment_date = COALESCE($4, payment_date),
+             updated_at = now()
+         WHERE company_id = $5 AND id = $6
+         RETURNING *;`,
+        [paymentMethod || null, referenceNumber || null, notes || null, paymentDate || null, companyId, id]
+      );
+
+      if (updRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Payment not found.' } });
+      }
+
+      return res.status(200).json({ data: updRes.rows[0] });
+    } catch (err) {
+      console.error('[PaymentsRoute] Error updating payment:', err);
+      return res.status(500).json({ error: { code: 'PAYMENT_UPDATE_ERROR', message: 'Failed to update payment.' } });
+    }
+  });
+
+  // DELETE /api/v1/payments/:id - Delete / Void payment
+  router.delete('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      // Check payment and associated invoice
+      const payRes = await db.query(
+        `SELECT * FROM payments WHERE company_id = $1 AND id = $2;`,
+        [companyId, id]
+      );
+
+      if (payRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Payment not found.' } });
+      }
+
+      const payment = payRes.rows[0];
+
+      // If linked to an invoice and completed, revert invoice paid amount
+      if (payment.invoice_id && payment.status === 'COMPLETED') {
+        const invRes = await db.query(
+          `SELECT * FROM invoices WHERE id = $1 AND company_id = $2;`,
+          [payment.invoice_id, companyId]
+        );
+        if (invRes.rows.length > 0) {
+          const inv = invRes.rows[0];
+          const newPaid = Math.max(0, parseFloat(inv.amount_paid || 0) - parseFloat(payment.amount));
+          const newBalance = parseFloat(inv.grand_total) - newPaid;
+          const newStatus = newPaid <= 0 ? 'SENT' : (newBalance > 0 ? 'PARTIAL' : 'PAID');
+          await db.query(
+            `UPDATE invoices SET amount_paid = $1, balance_due = $2, status = $3, updated_at = now() WHERE id = $4;`,
+            [newPaid, Math.max(0, newBalance), newStatus, inv.id]
+          );
+        }
+      }
+
+      // Delete allocations and refunds
+      await db.query(`DELETE FROM payment_allocations WHERE payment_id = $1;`, [id]);
+      await db.query(`DELETE FROM payment_refunds WHERE payment_id = $1;`, [id]);
+
+      await db.query(`DELETE FROM payments WHERE company_id = $1 AND id = $2;`, [companyId, id]);
+
+      return res.status(200).json({
+        data: { message: `Payment #${payment.payment_number} deleted successfully.` }
+      });
+    } catch (err) {
+      console.error('[PaymentsRoute] Error deleting payment:', err);
+      return res.status(500).json({ error: { code: 'PAYMENT_DELETE_ERROR', message: 'Failed to delete payment.' } });
+    }
+  });
+
   return router;
 }

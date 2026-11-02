@@ -400,5 +400,34 @@ export function createWorkflowsRouter(db, authenticate) {
     }
   });
 
+  // 7. DELETE /api/v1/workflows/:id - Delete workflow
+  router.delete('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      // Delete executions first
+      await db.query(`DELETE FROM workflow_executions WHERE workflow_id = $1 AND company_id = $2;`, [id, companyId]);
+
+      const result = await db.query(
+        `DELETE FROM workflows
+         WHERE id = $1 AND company_id = $2
+         RETURNING id, name;`,
+        [id, companyId]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Workflow not found.' } });
+      }
+
+      return res.status(200).json({
+        data: { message: `Workflow '${result.rows[0].name}' deleted successfully.` }
+      });
+    } catch (err) {
+      console.error('[WorkflowsRoute] Delete error:', err);
+      return res.status(500).json({ error: { code: 'WORKFLOW_DELETE_ERROR', message: 'Failed to delete workflow.' } });
+    }
+  });
+
   return router;
 }

@@ -182,5 +182,31 @@ export function createVendorsRouter(db, authenticate) {
     }
   });
 
+  // DELETE /api/v1/vendors/:id
+  router.delete('/:id', authenticate, requirePermission('vendors:manage'), async (req, res) => {
+    try {
+      const result = await db.query(
+        `DELETE FROM vendors
+         WHERE id = $1 AND company_id = $2
+         RETURNING id, display_name;`,
+        [req.params.id, req.company.id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'NOT_FOUND', message: 'Vendor not found.' }
+        });
+      }
+
+      return res.status(200).json({
+        data: { message: `Vendor '${result.rows[0].display_name}' deleted successfully.` }
+      });
+    } catch (err) {
+      return res.status(500).json({
+        error: { code: 'DELETE_ERROR', message: err.message || 'Failed to delete vendor.' }
+      });
+    }
+  });
+
   return router;
 }

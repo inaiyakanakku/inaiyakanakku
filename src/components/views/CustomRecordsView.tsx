@@ -23,6 +23,8 @@ import {
   ArrowLeft,
   Check,
   Settings,
+  Edit,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -869,12 +871,13 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                   return (
                     <tr
                       key={rec.id}
+                      onClick={() => openDrawer(rec)}
                       className={cn(
-                        'hover:bg-muted/20 transition-colors',
+                        'hover:bg-muted/20 transition-colors cursor-pointer',
                         isSelected && 'bg-primary/5 dark:bg-primary/10'
                       )}
                     >
-                      <td className="py-3 px-4 w-10">
+                      <td className="py-3 px-4 w-10" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={isSelected}
                           onCheckedChange={() => toggleSelectRecord(rec.id)}
@@ -916,7 +919,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                       );
                     })}
 
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => openDrawer(rec)}
                         className="flex items-center gap-1.5 text-xs text-primary font-medium hover:underline"
@@ -932,7 +935,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                       </Badge>
                     </td>
 
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end">
                         <RowActionMenu
                           onEdit={() => handleOpenEditModal(rec)}
@@ -1019,18 +1022,58 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
               </div>
             </div>
 
-            <form onSubmit={handlePostComment} className="pt-3 border-t border-border flex gap-2">
-              <Input
-                placeholder="Post comment or operational note..."
-                value={newComment}
-                onChange={(e) => setNewComment(e.target.value)}
-                className="text-xs"
-              />
-              <Button type="submit" size="sm" className="gap-1 shrink-0">
-                <Send className="h-3.5 w-3.5" />
-                Post
-              </Button>
-            </form>
+            <div className="space-y-3 pt-3 border-t border-border">
+              <form onSubmit={handlePostComment} className="flex gap-2">
+                <Input
+                  placeholder="Post comment or operational note..."
+                  value={newComment}
+                  onChange={(e) => setNewComment(e.target.value)}
+                  className="text-xs"
+                />
+                <Button type="submit" size="sm" className="gap-1 shrink-0">
+                  <Send className="h-3.5 w-3.5" />
+                  Post
+                </Button>
+              </form>
+
+              <div className="flex items-center justify-between pt-2 border-t border-border/50">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (confirm(`Are you sure you want to archive record #${drawerRecord.record_number || drawerRecord.id.slice(0, 8)}?`)) {
+                      handleArchive(drawerRecord.id, drawerRecord.record_number);
+                      setDrawerRecord(null);
+                    }
+                  }}
+                  className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> {drawerRecord.status === 'ACTIVE' ? 'Archive' : 'Delete'}
+                </Button>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const rec = drawerRecord;
+                      setDrawerRecord(null);
+                      handleOpenEditModal(rec);
+                    }}
+                    className="btn-save h-8 text-xs font-semibold cursor-pointer"
+                  >
+                    <Edit className="h-3.5 w-3.5 mr-1" /> Edit Record
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDrawerRecord(null)}
+                    className="h-8 text-xs cursor-pointer"
+                  >
+                    Close
+                  </Button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

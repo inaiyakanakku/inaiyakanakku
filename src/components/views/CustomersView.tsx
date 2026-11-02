@@ -23,6 +23,9 @@ import {
   Tag,
   Download,
   Camera,
+  Edit,
+  Trash2,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,6 +42,7 @@ import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { InlineError } from '@/components/ui/inline-error';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 
 export interface Customer {
   id: string;
@@ -68,6 +72,8 @@ export interface Customer {
   shipping_state?: string;
   customer_type: 'RETAIL' | 'WHOLESALE';
   gstin?: string;
+  pan?: string;
+  place_of_supply?: string;
   gst_registration_status?: string;
   status: 'ACTIVE' | 'ARCHIVED';
   notes?: string;
@@ -524,6 +530,7 @@ export function CustomersView({
   }, [editingCustomerId, customers, token]);
 
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
+  const [drawerCustomer, setDrawerCustomer] = useState<Customer | null>(null);
   const [bulkProcessing, setBulkProcessing] = useState(false);
 
   const toggleSelectCustomer = (id: string) => {
@@ -1260,12 +1267,13 @@ export function CustomersView({
                   return (
                   <tr
                     key={cust.id}
+                    onClick={() => setDrawerCustomer(cust)}
                     className={cn(
-                      'hover:bg-muted/20 transition-colors',
+                      'hover:bg-muted/30 transition-colors cursor-pointer group',
                       isSelected && 'bg-primary/5 dark:bg-primary/10'
                     )}
                   >
-                    <td className="py-3 px-4 w-10">
+                    <td className="py-3 px-4 w-10" onClick={(e) => e.stopPropagation()}>
                       <Checkbox
                         checked={isSelected}
                         onCheckedChange={() => toggleSelectCustomer(cust.id)}
@@ -1364,8 +1372,10 @@ export function CustomersView({
                       </td>
                     )}
                     {visibleColumns.includes('actions') && (
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <RowActionMenu
+                          onView={() => setDrawerCustomer(cust)}
+                          viewLabel="View Customer Details"
                           onEdit={() => handleEditCustomer(cust)}
                           editLabel="Edit Customer"
                           onDelete={() => handleArchive(cust.id, cust.display_name)}
@@ -1433,7 +1443,7 @@ export function CustomersView({
             onTaskClick={(task) => {
               const cust = customers.find((c) => c.id === task.id);
               if (cust) {
-                notifySuccess(`Customer: ${cust.display_name} • Phone: ${cust.phone}`);
+                setDrawerCustomer(cust);
               }
             }}
           />
@@ -1446,7 +1456,8 @@ export function CustomersView({
           {displayedCustomers.map((cust) => (
             <div
               key={cust.id}
-              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+              onClick={() => setDrawerCustomer(cust)}
+              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3 cursor-pointer hover:border-primary/40 group"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -1504,7 +1515,7 @@ export function CustomersView({
                 {cust.status === 'ACTIVE' ? (
                   <button
                     type="button"
-                    onClick={() => handleArchive(cust.id, cust.display_name)}
+                    onClick={(e) => { e.stopPropagation(); handleArchive(cust.id, cust.display_name); }}
                     className="text-rose-600 hover:underline cursor-pointer"
                   >
                     Archive
@@ -1512,7 +1523,7 @@ export function CustomersView({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => handleRestore(cust.id, cust.display_name)}
+                    onClick={(e) => { e.stopPropagation(); handleRestore(cust.id, cust.display_name); }}
                     className="text-blue-600 hover:underline cursor-pointer"
                   >
                     Restore
@@ -1528,6 +1539,157 @@ export function CustomersView({
           )}
         </div>
       )}
+
+      {/* Layro Pro Customer Detail Drawer */}
+      <Drawer open={!!drawerCustomer} onOpenChange={(open) => !open && setDrawerCustomer(null)}>
+        {drawerCustomer && (
+          <DrawerContent
+            title={drawerCustomer.display_name}
+            description={`Customer Code: ${drawerCustomer.customer_code || '—'} • ${drawerCustomer.customer_type}`}
+            className="w-full sm:max-w-md"
+          >
+            <div className="space-y-5 px-5 py-4 overflow-y-auto max-h-[calc(100vh-160px)]">
+              {/* Profile Card */}
+              <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/30 border border-border">
+                {drawerCustomer.image_url ? (
+                  <img
+                    src={drawerCustomer.image_url}
+                    alt={drawerCustomer.display_name}
+                    className="w-16 h-16 rounded-xl object-cover border border-border shadow-xs shrink-0 bg-card"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-2xl flex items-center justify-center shrink-0 border border-border/60">
+                    {drawerCustomer.display_name.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-bold text-base text-foreground truncate">{drawerCustomer.display_name}</h3>
+                  {drawerCustomer.legal_name && (
+                    <p className="text-xs text-muted-foreground truncate">{drawerCustomer.legal_name}</p>
+                  )}
+                  <div className="flex items-center gap-2 mt-2">
+                    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                      drawerCustomer.customer_type === 'WHOLESALE'
+                        ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                        : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                    }`}>
+                      {drawerCustomer.customer_type}
+                    </span>
+                    <Badge tone={drawerCustomer.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                      {drawerCustomer.status}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+
+              {/* Contact Information */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Contact Details</h4>
+                <div className="grid grid-cols-1 gap-2.5 text-xs">
+                  <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
+                    <span className="text-muted-foreground flex items-center gap-2">
+                      <Phone className="h-3.5 w-3.5 text-primary" /> Phone
+                    </span>
+                    <span className="font-mono font-medium text-foreground">{drawerCustomer.phone}</span>
+                  </div>
+
+                  {drawerCustomer.email && (
+                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
+                      <span className="text-muted-foreground flex items-center gap-2">
+                        <Mail className="h-3.5 w-3.5 text-primary" /> Email
+                      </span>
+                      <span className="font-medium text-foreground truncate max-w-[200px]">{drawerCustomer.email}</span>
+                    </div>
+                  )}
+
+                  {drawerCustomer.gstin && (
+                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
+                      <span className="text-muted-foreground flex items-center gap-2">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> GSTIN
+                      </span>
+                      <span className="font-mono font-bold text-foreground">{drawerCustomer.gstin}</span>
+                    </div>
+                  )}
+
+                  {drawerCustomer.pan && (
+                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
+                      <span className="text-muted-foreground flex items-center gap-2">
+                        <CreditCard className="h-3.5 w-3.5 text-indigo-600" /> PAN
+                      </span>
+                      <span className="font-mono font-semibold text-foreground">{drawerCustomer.pan}</span>
+                    </div>
+                  )}
+
+                  {drawerCustomer.place_of_supply && (
+                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
+                      <span className="text-muted-foreground flex items-center gap-2">
+                        <MapPin className="h-3.5 w-3.5 text-amber-600" /> Place of Supply
+                      </span>
+                      <span className="font-medium text-foreground">{drawerCustomer.place_of_supply}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Addresses */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Addresses</h4>
+                <div className="space-y-2 text-xs">
+                  <div className="p-3 rounded-lg border border-border bg-card space-y-1">
+                    <span className="font-semibold text-foreground block">Billing Address</span>
+                    <p className="text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                      {drawerCustomer.billing_address || '—'}
+                    </p>
+                  </div>
+
+                  {drawerCustomer.shipping_address && (
+                    <div className="p-3 rounded-lg border border-border bg-card space-y-1">
+                      <span className="font-semibold text-foreground block">Shipping Address</span>
+                      <p className="text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                        {drawerCustomer.shipping_address}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <DrawerFooter className="flex items-center justify-between gap-2 border-t border-border pt-3">
+              <div className="flex items-center gap-2">
+                <Button
+                  onClick={() => {
+                    handleEditCustomer(drawerCustomer);
+                    setDrawerCustomer(null);
+                  }}
+                  className="btn-save h-8.5 text-xs font-semibold gap-1.5 cursor-pointer"
+                >
+                  <Edit className="h-3.5 w-3.5" />
+                  <span>Edit Customer</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const toDelete = drawerCustomer;
+                    setDrawerCustomer(null);
+                    handleArchive(toDelete.id, toDelete.display_name);
+                  }}
+                  className="h-8.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{drawerCustomer.status === 'ACTIVE' ? 'Archive' : 'Delete'}</span>
+                </Button>
+              </div>
+              <Button
+                variant="outline"
+                onClick={() => setDrawerCustomer(null)}
+                className="h-8.5 text-xs cursor-pointer"
+              >
+                Close
+              </Button>
+            </DrawerFooter>
+          </DrawerContent>
+        )}
+      </Drawer>
 
       {/* Floating Bulk Action Bar */}
       <BulkActionBar

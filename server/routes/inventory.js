@@ -202,5 +202,29 @@ export function createInventoryRouter(db, authenticate) {
     }
   });
 
+  // 4. DELETE /api/v1/inventory/movements/:id - Delete / Void stock movement
+  router.delete('/movements/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const delRes = await db.query(
+        `DELETE FROM stock_movements WHERE company_id = $1 AND id = $2 RETURNING id, movement_number;`,
+        [companyId, id]
+      );
+
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Stock movement not found.' } });
+      }
+
+      return res.status(200).json({
+        data: { message: `Stock movement '${delRes.rows[0].movement_number}' deleted successfully.` }
+      });
+    } catch (err) {
+      console.error('[InventoryRoute] Error deleting movement:', err);
+      return res.status(500).json({ error: { code: 'STOCK_DELETE_ERROR', message: err.message || 'Failed to delete movement.' } });
+    }
+  });
+
   return router;
 }

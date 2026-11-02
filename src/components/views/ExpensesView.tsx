@@ -18,6 +18,8 @@ import {
   FileSpreadsheet,
   Settings,
   Download,
+  Edit,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -108,18 +110,21 @@ export function ExpensesView({
     window.location.hash.startsWith('#/expenses/new?')
   );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
 
   // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
   useEffect(() => {
     if (initialCreate || createTrigger) {
       setIsCreating(true);
+      setEditingExpenseId(null);
       setSelectedExpense(null);
     }
   }, [initialCreate, createTrigger]);
 
   const openCreateExpense = () => {
     setIsCreating(true);
+    setEditingExpenseId(null);
     setSelectedExpense(null);
     if (typeof window !== 'undefined' && window.location.hash !== '#/expenses/new') {
       window.history.pushState({ tab: 'expenses', isCreate: true }, '', '#/expenses/new');
@@ -128,6 +133,7 @@ export function ExpensesView({
 
   const closeCreateExpense = () => {
     setIsCreating(false);
+    setEditingExpenseId(null);
     if (typeof window !== 'undefined' && window.location.hash.includes('/expenses/new')) {
       if (window.history.length > 1) {
         window.history.back();
@@ -135,6 +141,20 @@ export function ExpensesView({
         window.history.replaceState({ tab: 'expenses' }, '', '#/expenses');
       }
     }
+  };
+
+  const handleEditExpense = (exp: Expense) => {
+    setEditingExpenseId(exp.id);
+    setVendorName(exp.vendor_name || '');
+    setAmount(String(exp.amount || ''));
+    setTaxAmount(String(exp.tax_amount || '0.00'));
+    setPaymentMethod(exp.payment_method || 'CASH');
+    setReferenceNumber(exp.reference_number || '');
+    if (exp.expense_date) setExpenseDate(exp.expense_date);
+    setNotes(exp.notes || '');
+    if (exp.category_id) setCatId(exp.category_id);
+    setSelectedExpense(null);
+    setIsCreating(true);
   };
 
   const openExpenseDetail = (exp: Expense) => {
@@ -446,8 +466,12 @@ export function ExpensesView({
 
     try {
       const matchedCat = categories.find((c) => c.id === catId);
-      const res = await fetch('/api/v1/expenses', {
-        method: 'POST',
+      const isUpdating = !!editingExpenseId;
+      const endpoint = isUpdating ? `/api/v1/expenses/${editingExpenseId}` : '/api/v1/expenses';
+      const method = isUpdating ? 'PATCH' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -474,20 +498,23 @@ export function ExpensesView({
         setVendorName('');
         setReferenceNumber('');
         setNotes('');
+        setEditingExpenseId(null);
         const expNum = json.data?.expense_number || '';
-        const msg = expNum ? `Expense ${expNum} recorded successfully!` : 'Expense recorded successfully!';
+        const msg = isUpdating
+          ? (expNum ? `Expense ${expNum} updated successfully!` : 'Expense updated successfully!')
+          : (expNum ? `Expense ${expNum} recorded successfully!` : 'Expense recorded successfully!');
         setSuccessMessage(msg);
         notifySuccess(msg);
         setTimeout(() => setSuccessMessage(null), 3500);
         loadExpenses();
       } else {
         const errJson = await res.json();
-        const msg = errJson.error?.message || 'Failed to record expense.';
+        const msg = errJson.error?.message || (isUpdating ? 'Failed to update expense.' : 'Failed to record expense.');
         setCreateError(msg);
         notifyError(msg);
       }
     } catch (err: any) {
-      const msg = err.message || 'Network error recording expense.';
+      const msg = err.message || 'Network error saving expense.';
       setCreateError(msg);
       notifyError(msg);
     } finally {
@@ -504,6 +531,9 @@ export function ExpensesView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to delete expense');
       notifySuccess(`Expense ${exp.expense_number} deleted successfully.`);
+      if (selectedExpense?.id === exp.id) {
+        setSelectedExpense(null);
+      }
       loadExpenses();
     } catch (err: any) {
       notifyError(err.message || 'Failed to delete expense');
@@ -964,12 +994,13 @@ export function ExpensesView({
                     return (
                     <tr
                       key={e.id}
+                      onClick={() => openExpenseDetail(e)}
                       className={cn(
-                        "hover:bg-muted/30 transition-colors",
+                        "hover:bg-muted/30 transition-colors cursor-pointer",
                         isSelected && "bg-primary/5 dark:bg-primary/10"
                       )}
                     >
-                      <td className="p-3 w-10">
+                      <td className="p-3 w-10" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={isSelected}
                           onCheckedChange={() => toggleSelectExpense(e.id)}
@@ -1010,12 +1041,12 @@ export function ExpensesView({
                         </td>
                       )}
                       {visibleColumns.includes('actions') && (
-                        <td className="p-3 text-right">
+                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end">
                             <RowActionMenu
                               onView={() => openExpenseDetail(e)}
                               viewLabel="View Expense"
-                              onEdit={() => openExpenseDetail(e)}
+                              onEdit={() => handleEditExpense(e)}
                               editLabel="Edit Expense"
                               onDelete={() => handleDeleteExpense(e)}
                               deleteLabel="Delete Expense"
@@ -1153,14 +1184,37 @@ export function ExpensesView({
               )}
             </div>
 
-            <div className="pt-6 border-t border-border mt-auto">
+            <div className="pt-4 border-t border-border mt-auto flex items-center justify-between gap-2">
               <Button
                 size="sm"
-                onClick={closeExpenseDetail}
-                className="w-full text-xs cursor-pointer"
+                variant="outline"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete expense #${selectedExpense.expense_number}?`)) {
+                    handleDeleteExpense(selectedExpense);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
               >
-                Close
+                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete
               </Button>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => handleEditExpense(selectedExpense)}
+                  className="btn-save h-8 text-xs font-semibold cursor-pointer"
+                >
+                  <Edit className="h-3.5 w-3.5 mr-1" /> Edit Expense
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={closeExpenseDetail}
+                  className="h-8 text-xs cursor-pointer"
+                >
+                  Close
+                </Button>
+              </div>
             </div>
           </div>
         </div>

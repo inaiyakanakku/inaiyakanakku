@@ -29,6 +29,7 @@ import {
   Settings,
   Download,
   CheckCircle,
+  Edit,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -730,9 +731,77 @@ export function QuotationsView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to delete quotation');
       notifySuccess(`Quotation #${quo.quotation_number} deleted successfully.`);
+      if (selectedQuotation?.id === quo.id) {
+        setSelectedQuotation(null);
+      }
       fetchQuotations();
     } catch (err: any) {
       notifyError(err.message || 'Failed to delete quotation');
+    }
+  };
+
+  const handleUpdateQuotationStatus = async (quoId: string, newStatus: string) => {
+    try {
+      const res = await fetch(`/api/v1/quotations/${quoId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to update status');
+      notifySuccess(`Quotation status updated to ${newStatus}`);
+      if (selectedQuotation && selectedQuotation.id === quoId) {
+        setSelectedQuotation({ ...selectedQuotation, status: newStatus as any });
+      }
+      fetchQuotations();
+    } catch (err: any) {
+      notifyError(err.message);
+    }
+  };
+
+  const handleEditQuotation = async (quo: Quotation) => {
+    try {
+      // Fetch full quotation details including items
+      const res = await fetch(`/api/v1/quotations/${quo.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const d = await res.json();
+      const fullQuo = d.data || quo;
+
+      if (fullQuo.customer_id) {
+        setSelectedCustomer({
+          id: fullQuo.customer_id,
+          display_name: fullQuo.customer_name || 'Customer',
+          phone: fullQuo.customer_phone || '',
+          email: fullQuo.customer_email || '',
+          billing_address: fullQuo.billing_address || '',
+          shipping_address: fullQuo.shipping_address || '',
+          customer_type: 'RETAIL',
+        } as any);
+      }
+      if (Array.isArray(fullQuo.items) && fullQuo.items.length > 0) {
+        setItems(fullQuo.items.map((it: any) => ({
+          productId: it.product_id,
+          productName: it.product_name || it.item_name,
+          quantity: Number(it.quantity) || 1,
+          unitPrice: Number(it.unit_price) || 0,
+          discountPercent: Number(it.discount_percent) || 0,
+          taxRate: Number(it.tax_rate) || 0,
+          total: Number(it.total) || 0,
+          hsnSac: it.hsn_sac || '',
+          unitLabel: it.unit_label || 'PCS',
+        })));
+      }
+      if (fullQuo.expiry_days) setExpiryDays(Number(fullQuo.expiry_days) || 15);
+      if (fullQuo.place_of_supply) setPlaceOfSupply(fullQuo.place_of_supply);
+      if (fullQuo.notes) setNotes(fullQuo.notes);
+      if (fullQuo.terms) setTerms(fullQuo.terms);
+
+      setSelectedQuotation(null);
+      setIsCreating(true);
+    } catch {
+      setSelectedQuotation(null);
+      setIsCreating(true);
     }
   };
 
@@ -1406,12 +1475,13 @@ export function QuotationsView({
                   return (
                   <tr
                     key={quo.id}
+                    onClick={() => openQuotationDetail(quo)}
                     className={cn(
-                      'hover:bg-muted/30 transition-colors',
+                      'hover:bg-muted/30 transition-colors cursor-pointer',
                       isSelected && 'bg-primary/5 dark:bg-primary/10'
                     )}
                   >
-                    <td className="py-3 px-4 w-10">
+                    <td className="py-3 px-4 w-10" onClick={(e) => e.stopPropagation()}>
                       <Checkbox
                         checked={isSelected}
                         onCheckedChange={() => toggleSelectQuotation(quo.id)}
@@ -1464,12 +1534,12 @@ export function QuotationsView({
                       </td>
                     )}
                     {visibleColumns.includes('actions') && (
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end">
                           <RowActionMenu
                             onView={() => openQuotationDetail(quo)}
                             viewLabel="View Quotation"
-                            onEdit={() => openQuotationDetail(quo)}
+                            onEdit={() => handleEditQuotation(quo)}
                             editLabel="Edit Quotation"
                             onDelete={() => handleDeleteQuotation(quo)}
                             deleteLabel="Delete Quotation"
@@ -1652,27 +1722,49 @@ export function QuotationsView({
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t">
-              {selectedQuotation.status !== 'CONVERTED' && (
-                <Button
-                  size="sm"
-                  onClick={(e) => {
-                    handleConvertToInvoice(selectedQuotation.id, e);
-                    closeQuotationDetail();
-                  }}
-                  className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold"
-                >
-                  <Receipt className="h-3.5 w-3.5 mr-1" /> Convert to Invoice
-                </Button>
-              )}
+            <div className="flex items-center justify-between gap-2 pt-2 border-t">
               <Button
                 size="sm"
                 variant="outline"
-                onClick={closeQuotationDetail}
-                className="h-8 text-xs font-semibold"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete quotation #${selectedQuotation.quotation_number}?`)) {
+                    handleDeleteQuotation(selectedQuotation);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
               >
-                Close
+                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete
               </Button>
+
+              <div className="flex items-center gap-2">
+                {selectedQuotation.status !== 'CONVERTED' && (
+                  <Button
+                    size="sm"
+                    onClick={(e) => {
+                      handleConvertToInvoice(selectedQuotation.id, e);
+                      closeQuotationDetail();
+                    }}
+                    className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold cursor-pointer"
+                  >
+                    <Receipt className="h-3.5 w-3.5 mr-1" /> Convert to Invoice
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => handleEditQuotation(selectedQuotation)}
+                  className="btn-save h-8 text-xs font-semibold cursor-pointer"
+                >
+                  <Edit className="h-3.5 w-3.5 mr-1" /> Edit Quotation
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={closeQuotationDetail}
+                  className="h-8 text-xs font-semibold cursor-pointer"
+                >
+                  Close
+                </Button>
+              </div>
             </div>
           </div>
         </div>

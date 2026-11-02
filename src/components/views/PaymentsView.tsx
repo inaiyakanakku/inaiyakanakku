@@ -19,6 +19,7 @@ import {
   Sparkles,
   Settings,
   Download,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -601,6 +602,24 @@ export function PaymentsView({
     }
   };
 
+  const handleDeletePayment = async (paymentId: string) => {
+    try {
+      const res = await fetch(`/api/v1/payments/${paymentId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete payment');
+      notifySuccess('Payment deleted / voided successfully.');
+      if (selectedPayment?.id === paymentId) {
+        setSelectedPayment(null);
+      }
+      loadPayments();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to delete payment');
+    }
+  };
+
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'COMPLETED':
@@ -1110,12 +1129,13 @@ export function PaymentsView({
                     return (
                     <tr
                       key={p.id}
+                      onClick={() => openPaymentDetail(p.id)}
                       className={cn(
-                        "hover:bg-muted/30 transition-colors",
+                        "hover:bg-muted/30 transition-colors cursor-pointer",
                         isSelected && "bg-primary/5 dark:bg-primary/10"
                       )}
                     >
-                      <td className="p-3 w-10">
+                      <td className="p-3 w-10" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={isSelected}
                           onCheckedChange={() => toggleSelectPayment(p.id)}
@@ -1162,11 +1182,14 @@ export function PaymentsView({
                         <td className="p-3">{getStatusBadge(p.status)}</td>
                       )}
                       {visibleColumns.includes('actions') && (
-                        <td className="p-3 text-right">
+                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end">
                             <RowActionMenu
                               onView={() => openPaymentDetail(p.id)}
                               viewLabel="View Payment Details"
+                              onDelete={() => handleDeletePayment(p.id)}
+                              deleteLabel="Delete / Void Payment"
+                              deleteConfirmMessage={`Are you sure you want to void payment #${p.payment_number}? This will restore invoice balances.`}
                               extraItems={
                                 p.status === 'COMPLETED'
                                   ? [
@@ -1361,14 +1384,28 @@ export function PaymentsView({
             </div>
 
             <div className="p-4 border-t border-border flex items-center justify-between">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => window.print()}
-                className="text-xs gap-1.5"
-              >
-                <Printer className="h-3.5 w-3.5" /> Print Receipt
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => window.print()}
+                  className="text-xs gap-1.5 cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5" /> Print Receipt
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (confirm(`Are you sure you want to void payment #${selectedPayment.payment_number}? This will restore invoice balances.`)) {
+                      handleDeletePayment(selectedPayment.id);
+                    }
+                  }}
+                  className="text-xs gap-1.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5 text-rose-500" /> Void Payment
+                </Button>
+              </div>
               <Button
                 size="sm"
                 onClick={closePaymentDetail}

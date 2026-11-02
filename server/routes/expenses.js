@@ -196,6 +196,67 @@ export function createExpensesRouter(db, authenticate) {
     }
   });
 
+  // 4b. PATCH /api/v1/expenses/:id - Update expense
+  router.patch('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const {
+        categoryId,
+        vendorName,
+        amount,
+        taxAmount,
+        totalAmount,
+        paymentMethod,
+        expenseDate,
+        referenceNumber,
+        notes,
+      } = req.body;
+
+      const calcTotal = totalAmount !== undefined
+        ? parseFloat(totalAmount)
+        : (amount !== undefined ? (parseFloat(amount) + (parseFloat(taxAmount) || 0)) : null);
+
+      const updRes = await db.query(
+        `UPDATE expenses
+         SET category_id = COALESCE($1, category_id),
+             vendor_name = COALESCE($2, vendor_name),
+             amount = CASE WHEN $3::text IS NOT NULL THEN $3::numeric ELSE amount END,
+             tax_amount = CASE WHEN $4::text IS NOT NULL THEN $4::numeric ELSE tax_amount END,
+             total_amount = CASE WHEN $5::text IS NOT NULL THEN $5::numeric ELSE total_amount END,
+             payment_method = COALESCE($6, payment_method),
+             expense_date = COALESCE($7, expense_date),
+             reference_number = COALESCE($8, reference_number),
+             notes = COALESCE($9, notes),
+             updated_at = now()
+         WHERE company_id = $10 AND id = $11
+         RETURNING *;`,
+        [
+          categoryId || null,
+          vendorName || null,
+          amount !== undefined ? parseFloat(amount) : null,
+          taxAmount !== undefined ? parseFloat(taxAmount) : null,
+          calcTotal,
+          paymentMethod || null,
+          expenseDate || null,
+          referenceNumber || null,
+          notes || null,
+          companyId,
+          id,
+        ]
+      );
+
+      if (updRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Expense not found.' } });
+      }
+
+      return res.status(200).json({ data: updRes.rows[0] });
+    } catch (err) {
+      console.error('[ExpensesRoute] Error updating expense:', err);
+      return res.status(500).json({ error: { code: 'EXPENSE_UPDATE_ERROR', message: err.message || 'Failed to update expense.' } });
+    }
+  });
+
   // 5. DELETE /api/v1/expenses/:id - Delete expense
   router.delete('/:id', async (req, res) => {
     try {

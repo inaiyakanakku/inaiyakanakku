@@ -21,6 +21,7 @@ import {
   Settings,
   Download,
   CheckCircle,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -470,6 +471,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to delete order');
       notifySuccess(`Order #${ord.order_number} deleted successfully.`);
+      if (selectedOrder?.id === ord.id) {
+        setSelectedOrder(null);
+      }
       loadOrders();
     } catch (err: any) {
       notifyError(err.message || 'Failed to delete order');
@@ -907,12 +911,13 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                   return (
                   <tr
                     key={ord.id}
+                    onClick={() => openOrderDetail(ord)}
                     className={cn(
-                      'hover:bg-muted/20 transition-colors',
+                      'hover:bg-muted/20 transition-colors cursor-pointer',
                       isSelected && 'bg-primary/5 dark:bg-primary/10'
                     )}
                   >
-                    <td className="py-3 px-4 w-10">
+                    <td className="py-3 px-4 w-10" onClick={(e) => e.stopPropagation()}>
                       <Checkbox
                         checked={isSelected}
                         onCheckedChange={() => toggleSelectOrder(ord.id)}
@@ -984,7 +989,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                       </td>
                     )}
                     {visibleColumns.includes('actions') && (
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end">
                           <RowActionMenu
                             onView={() => openOrderDetail(ord)}
@@ -1112,9 +1117,22 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             </div>
 
             <div className="bg-muted/30 p-4 rounded-lg space-y-2 text-xs">
-              <div className="flex justify-between">
+              <div className="flex justify-between items-center">
                 <span className="text-muted-foreground">Status:</span>
-                <span className="font-bold text-blue-600">{selectedOrder.status}</span>
+                <select
+                  value={selectedOrder.status}
+                  onChange={(e) => {
+                    handleUpdateStatus(selectedOrder.id, e.target.value);
+                    setSelectedOrder({ ...selectedOrder, status: e.target.value as any });
+                  }}
+                  className="text-xs font-bold rounded border border-border bg-background px-2 py-1 text-foreground cursor-pointer"
+                >
+                  <option value="PENDING">PENDING</option>
+                  <option value="CONFIRMED">CONFIRMED</option>
+                  <option value="SHIPPED">SHIPPED</option>
+                  <option value="DELIVERED">DELIVERED</option>
+                  <option value="CANCELLED">CANCELLED</option>
+                </select>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Order Date:</span>
@@ -1126,8 +1144,21 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t">
-              <Button size="sm" onClick={closeOrderDetail} className="h-8 text-xs bg-primary text-primary-foreground font-semibold">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete order #${selectedOrder.order_number}?`)) {
+                    handleDeleteOrder(selectedOrder);
+                    closeOrderDetail();
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete Order
+              </Button>
+              <Button size="sm" onClick={closeOrderDetail} className="h-8 text-xs bg-primary text-primary-foreground font-semibold cursor-pointer">
                 Close
               </Button>
             </div>

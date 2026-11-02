@@ -231,6 +231,54 @@ export function createCommunicationsRouter(db, authenticate) {
     }
   });
 
+  // DELETE /api/v1/communications/dispatches/:id - Delete dispatch log
+  router.delete('/dispatches/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const delRes = await db.query(
+        `DELETE FROM communication_dispatches WHERE company_id = $1 AND id = $2 RETURNING id;`,
+        [companyId, id]
+      );
+
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Message dispatch not found.' } });
+      }
+
+      return res.status(200).json({
+        data: { message: 'Message log deleted successfully.' }
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Delete error:', err);
+      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: 'Failed to delete message dispatch.' } });
+    }
+  });
+
+  // DELETE /api/v1/communications/templates/:id - Delete message template
+  router.delete('/templates/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const delRes = await db.query(
+        `DELETE FROM communication_templates WHERE company_id = $1 AND id = $2 RETURNING id, template_name;`,
+        [companyId, id]
+      );
+
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Template not found.' } });
+      }
+
+      return res.status(200).json({
+        data: { message: `Template '${delRes.rows[0].template_name}' deleted successfully.` }
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Template delete error:', err);
+      return res.status(500).json({ error: { code: 'TEMPLATE_DELETE_ERROR', message: 'Failed to delete template.' } });
+    }
+  });
+
   return router;
 }
 
