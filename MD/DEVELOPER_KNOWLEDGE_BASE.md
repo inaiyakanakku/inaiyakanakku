@@ -815,5 +815,26 @@ Addresses user feedback on document margins not adjusting template content, imag
 
 ---
 
-*Document Version*: `1.5.9`  
+## 28. Theme Color, Typography Fallback & Sparkline Chart Resilience
+
+### Overview
+Diagnoses and resolves issues where the application UI displayed unexpected cyan/teal coloring, typography felt uneven/un-smooth, and sparkline trend graphs in the KPI strip appeared blank:
+
+1. **Company Theme Settings & Palette Persistence**:
+   - **Root Cause**: The company's theme preference in `company_theme_settings` had been saved as `theme_preset: "cyan"` and `font_preset: "plus-jakarta"`. When loaded on application initialization, `document.documentElement.setAttribute('data-theme', 'cyan')` mapped `--primary` across the entire app to cyan/teal (`#0891b2`), transforming buttons, active tab pills, badges, and focus rings to teal.
+   - **Resolution**:
+     - Reset `company_theme_settings` in PostgreSQL back to standard `theme_preset = 'indigo'`, `font_preset = 'inter'`, restoring the default brand indigo (`#4f46e5`) colorway.
+     - Hardened typography tokens in `src/styles/layro.css` to protect monospace elements (`code`, `kbd`, `pre`, `.font-mono`, `[data-mono]`) and icon libraries (`.lucide`) from forced universal overrides.
+     - Provided comprehensive sans-serif system fallbacks (`-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`) to eliminate any potential font degradation to default serif during offline or slow-network font loading.
+
+2. **Native Bulletproof SVG Sparkline Rendering (`chart.tsx`)**:
+   - **Root Cause**: Recharts `<ResponsiveContainer>` in `<Sparkline>` evaluated container dimensions inside flex layouts before layout computation finished, calculating a width of 0 and causing the mini trendlines in the Reports and Dashboard KPI cards to disappear.
+   - **Resolution**: Replaced `<ResponsiveContainer>` and `<LineChart>` inside `<Sparkline>` with a zero-dependency, ultra-fast native `<svg>` path renderer with area gradient and smooth stroke lines. This guarantees 100% reliable rendering with zero layout shift, zero measurement race conditions, and complete color resilience across all themes.
+
+3. **Invoice Header Title Refinement (`CreateInvoiceView.tsx`)**:
+   - Cleaned up the invoice number badge layout in `CreateInvoiceView` by wrapping the `Invoice-` prefix and editable sequence input in a unified badge with consistent border, background, and alignment.
+
+---
+
+*Document Version*: `1.6.0`  
 *Maintained by*: KanakkuPro Core Engineering Team

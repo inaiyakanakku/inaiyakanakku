@@ -1164,13 +1164,13 @@ export function CreateInvoiceView({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-base font-bold text-foreground">Create Invoice</h1>
-              <div className="hidden sm:flex items-center gap-1 bg-muted px-2 py-0.5 rounded text-xs font-mono font-semibold text-foreground">
+              <div className="hidden sm:flex items-center bg-muted/80 border border-border/60 px-2 py-0.5 rounded-md text-xs font-mono font-semibold text-foreground">
                 <span>Invoice-</span>
                 <input
                   type="text"
                   value={invoiceNumberSequence}
                   onChange={(e) => setInvoiceNumberSequence(e.target.value)}
-                  className="w-8 bg-transparent text-center focus:outline-none focus:ring-1 focus:ring-blue-500 rounded"
+                  className="w-10 bg-transparent text-left focus:outline-none focus:ring-1 focus:ring-primary rounded px-0.5"
                 />
               </div>
             </div>

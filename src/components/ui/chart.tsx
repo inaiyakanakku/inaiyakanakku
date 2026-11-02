@@ -426,22 +426,56 @@ export function Sparkline({
   height?: number;
   className?: string;
 }) {
-  const rows = data.map((v, i) => ({ i, v }));
+  if (!data || data.length === 0) return null;
+
+  const min = Math.min(...data);
+  const max = Math.max(...data);
+  const range = max - min || 1;
+  const width = 80;
+  const paddingY = 4;
+  const usableHeight = height - paddingY * 2;
+
+  const points = data.map((v, i) => {
+    const x = Number(((i / Math.max(1, data.length - 1)) * (width - 8) + 4).toFixed(1));
+    const y = Number((height - paddingY - ((v - min) / range) * usableHeight).toFixed(1));
+    return `${x},${y}`;
+  });
+
+  const pathData = points.length > 0 ? `M ${points.join(' L ')}` : '';
+  const areaData = points.length > 0
+    ? `M ${points[0].split(',')[0]},${height} L ${points.join(' L ')} L ${points[points.length - 1].split(',')[0]},${height} Z`
+    : '';
+
+  const strokeColor = slot === 1 ? 'var(--primary, #4f46e5)' : `var(--chart-${slot}, #3b82f6)`;
+  const gradId = `spark-grad-${slot}`;
+
   return (
-    <div aria-hidden className={className} style={{ height }}>
-      <div aria-hidden className="h-full w-full"><ResponsiveContainer width="100%" height="100%">
-        <LineChart data={rows} margin={{ top: 4, right: 4, bottom: 4, left: 4 }}>
-          <Line
-            type="monotone"
-            dataKey="v"
-            stroke={`var(--chart-${slot})`}
+    <div aria-hidden className={cn("inline-flex items-center justify-end overflow-hidden flex-shrink-0", className)} style={{ height, width }}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        width="100%"
+        height="100%"
+        preserveAspectRatio="none"
+        className="overflow-visible"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={strokeColor} stopOpacity={0.22} />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity={0.0} />
+          </linearGradient>
+        </defs>
+        {areaData && <path d={areaData} fill={`url(#${gradId})`} />}
+        {pathData && (
+          <path
+            d={pathData}
+            fill="none"
+            stroke={strokeColor}
             strokeWidth={2}
-            dot={false}
-            isAnimationActive={false}
             strokeLinecap="round"
+            strokeLinejoin="round"
           />
-        </LineChart>
-      </ResponsiveContainer></div>
+        )}
+      </svg>
     </div>
   );
 }
