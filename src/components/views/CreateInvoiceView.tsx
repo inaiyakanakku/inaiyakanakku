@@ -48,11 +48,11 @@ export interface InvoiceItem {
   productName: string;
   description?: string;
   hsnSac?: string;
-  quantity: number;
+  quantity: number | '';
   unit: string;
-  unitPrice: number;
+  unitPrice: number | '';
   taxPercent: number;
-  discountPercent: number;
+  discountPercent: number | '';
   stock?: number;
   total: number;
 }
@@ -142,7 +142,7 @@ export function CreateInvoiceView({
   const [items, setItems] = useState<InvoiceItem[]>([]);
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
-  const [quickQty, setQuickQty] = useState(1);
+  const [quickQty, setQuickQty] = useState<number | ''>(1);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [bulkDiscount, setBulkDiscount] = useState<number | ''>('');
 
@@ -155,7 +155,7 @@ export function CreateInvoiceView({
   const [einvoice, setEinvoice] = useState(false);
 
   // Summary, taxes, charges
-  const [extraDiscount, setExtraDiscount] = useState<number>(0);
+  const [extraDiscount, setExtraDiscount] = useState<number | ''>(0);
   const [roundOff, setRoundOff] = useState(true);
   const [tdsApplicable, setTdsApplicable] = useState(false);
   const [tcsApplicable, setTcsApplicable] = useState(false);
@@ -163,7 +163,7 @@ export function CreateInvoiceView({
   // Banking & Settlement
   const [selectedBankId, setSelectedBankId] = useState<string>('');
   const [markFullyPaid, setMarkFullyPaid] = useState(false);
-  const [paymentAmount, setPaymentAmount] = useState<number>(0);
+  const [paymentAmount, setPaymentAmount] = useState<number | ''>(0);
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [paymentMode, setPaymentMode] = useState('UPI');
   const [paymentNotes, setPaymentNotes] = useState('');
@@ -426,8 +426,11 @@ export function CreateInvoiceView({
     setItems((prev) => {
       const copy = [...prev];
       const item = { ...copy[index], ...updates };
-      const sub = item.quantity * item.unitPrice;
-      const discount = sub * (item.discountPercent / 100);
+      const q = item.quantity === '' || isNaN(Number(item.quantity)) ? 0 : Number(item.quantity);
+      const p = item.unitPrice === '' || isNaN(Number(item.unitPrice)) ? 0 : Number(item.unitPrice);
+      const d = item.discountPercent === '' || isNaN(Number(item.discountPercent)) ? 0 : Number(item.discountPercent);
+      const sub = q * p;
+      const discount = sub * (d / 100);
       item.total = Math.max(0, sub - discount);
       copy[index] = item;
       return copy;
@@ -443,7 +446,9 @@ export function CreateInvoiceView({
     setBulkDiscount(val);
     setItems((prev) =>
       prev.map((it) => {
-        const sub = it.quantity * it.unitPrice;
+        const q = it.quantity === '' || isNaN(Number(it.quantity)) ? 0 : Number(it.quantity);
+        const p = it.unitPrice === '' || isNaN(Number(it.unitPrice)) ? 0 : Number(it.unitPrice);
+        const sub = q * p;
         const discount = sub * (val / 100);
         return {
           ...it,
@@ -458,7 +463,9 @@ export function CreateInvoiceView({
     const val = valToApply === '' ? 0 : Math.min(100, Math.max(0, Number(valToApply) || 0));
     setItems((prev) =>
       prev.map((it) => {
-        const sub = it.quantity * it.unitPrice;
+        const q = it.quantity === '' || isNaN(Number(it.quantity)) ? 0 : Number(it.quantity);
+        const p = it.unitPrice === '' || isNaN(Number(it.unitPrice)) ? 0 : Number(it.unitPrice);
+        const sub = q * p;
         const discount = sub * (val / 100);
         return {
           ...it,
@@ -476,7 +483,7 @@ export function CreateInvoiceView({
   const addItemFromProduct = (prod: any) => {
     const productName = prod.product_name || prod.name || 'Product Item';
     const unitPrice = Number(prod.selling_price || prod.unit_rate || prod.per_kg_rate || 0);
-    const qty = quickQty > 0 ? quickQty : 1;
+    const qty = quickQty !== '' && Number(quickQty) > 0 ? Number(quickQty) : 1;
     const initialDiscount = bulkDiscount !== '' && Number(bulkDiscount) > 0 ? Number(bulkDiscount) : 0;
     const sub = qty * unitPrice;
     const discount = sub * (initialDiscount / 100);
@@ -958,9 +965,9 @@ export function CreateInvoiceView({
         setItems((prev) =>
           prev.map((item, idx) => {
             if (idx !== editingTargetItemIndex) return item;
-            const qty = item.quantity || 1;
+            const qty = item.quantity === '' || isNaN(Number(item.quantity)) ? 1 : Number(item.quantity);
             const sub = qty * newPrice;
-            const disc = sub * ((item.discountPercent || 0) / 100);
+            const disc = sub * ((Number(item.discountPercent) || 0) / 100);
             return {
               ...item,
               productId: prodId || item.productId,
@@ -1027,9 +1034,14 @@ export function CreateInvoiceView({
       subtotal: taxableAmount,
       taxTotal,
       grandTotal: roundedTotal,
-      amountPaid: markFullyPaid ? roundedTotal : paymentAmount,
+      amountPaid: markFullyPaid ? roundedTotal : Number(paymentAmount || 0),
       notes,
-      items,
+      items: items.map((it) => ({
+        ...it,
+        quantity: Math.max(1, Number(it.quantity) || 1),
+        unitPrice: Math.max(0, Number(it.unitPrice) || 0),
+        discountPercent: Math.min(100, Math.max(0, Number(it.discountPercent) || 0)),
+      })),
       customHeaders: { ...customHeaders, ...(salesPerson ? { 'Sales Person': salesPerson } : {}) },
       bankAccountId: selectedBankId || null,
       bankName: activeBank ? activeBank.account_name : '',
@@ -1547,10 +1559,23 @@ export function CreateInvoiceView({
 
             <input
               type="number"
-              min="1"
+              min="0.01"
+              step="any"
               value={quickQty}
-              onChange={(e) => setQuickQty(Math.max(1, parseInt(e.target.value) || 1))}
-              className="w-14 h-8 px-1.5 text-center rounded-md border border-border bg-muted/50 text-xs font-semibold"
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === '') {
+                  setQuickQty('');
+                } else {
+                  const num = parseFloat(val);
+                  setQuickQty(isNaN(num) ? '' : num);
+                }
+              }}
+              onBlur={() => {
+                if (quickQty === '' || Number(quickQty) < 1) setQuickQty(1);
+              }}
+              onFocus={(e) => e.target.select()}
+              className="w-14 h-8 px-1.5 text-center rounded-md border border-border bg-muted/50 text-xs font-semibold focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
               title="Default Quantity"
             />
 
@@ -1651,10 +1676,25 @@ export function CreateInvoiceView({
                       <div className="flex items-center gap-1">
                         <input
                           type="number"
-                          min="1"
+                          min="0.01"
+                          step="any"
                           value={item.quantity}
-                          onChange={(e) => updateItem(idx, { quantity: Math.max(1, parseFloat(e.target.value) || 1) })}
-                          className="w-14 h-7 px-1.5 text-center rounded border border-border bg-white dark:bg-muted font-semibold text-xs"
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '') {
+                              updateItem(idx, { quantity: '' });
+                            } else {
+                              const parsed = parseFloat(val);
+                              updateItem(idx, { quantity: isNaN(parsed) ? '' : parsed });
+                            }
+                          }}
+                          onBlur={() => {
+                            if (item.quantity === '' || Number(item.quantity) <= 0) {
+                              updateItem(idx, { quantity: 1 });
+                            }
+                          }}
+                          onFocus={(e) => e.target.select()}
+                          className="w-14 h-7 px-1.5 text-center rounded border border-border bg-white dark:bg-muted font-semibold text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                         />
                         <span className="text-[11px] text-muted-foreground">{item.unit}</span>
                       </div>
@@ -1663,10 +1703,24 @@ export function CreateInvoiceView({
                       <input
                         type="number"
                         min="0"
-                        step="0.01"
+                        step="any"
                         value={item.unitPrice}
-                        onChange={(e) => updateItem(idx, { unitPrice: Math.max(0, parseFloat(e.target.value) || 0) })}
-                        className="w-20 h-7 px-1.5 text-right rounded border border-border bg-white dark:bg-muted font-mono text-xs"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            updateItem(idx, { unitPrice: '' });
+                          } else {
+                            const parsed = parseFloat(val);
+                            updateItem(idx, { unitPrice: isNaN(parsed) ? '' : parsed });
+                          }
+                        }}
+                        onBlur={() => {
+                          if (item.unitPrice === '' || Number(item.unitPrice) < 0) {
+                            updateItem(idx, { unitPrice: 0 });
+                          }
+                        }}
+                        onFocus={(e) => e.target.select()}
+                        className="w-20 h-7 px-1.5 text-right rounded border border-border bg-white dark:bg-muted font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                       />
                     </td>
                     <td className="py-2 px-2.5">
@@ -1674,11 +1728,26 @@ export function CreateInvoiceView({
                         type="number"
                         min="0"
                         max="100"
+                        step="any"
                         value={item.discountPercent}
-                        onChange={(e) =>
-                          updateItem(idx, { discountPercent: Math.min(100, Math.max(0, parseFloat(e.target.value) || 0)) })
-                        }
-                        className="w-14 h-7 px-1.5 text-center rounded border border-border bg-white dark:bg-muted text-xs"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            updateItem(idx, { discountPercent: '' });
+                          } else {
+                            const parsed = parseFloat(val);
+                            updateItem(idx, {
+                              discountPercent: isNaN(parsed) ? '' : Math.min(100, Math.max(0, parsed)),
+                            });
+                          }
+                        }}
+                        onBlur={() => {
+                          if (item.discountPercent === '' || Number(item.discountPercent) < 0) {
+                            updateItem(idx, { discountPercent: 0 });
+                          }
+                        }}
+                        onFocus={(e) => e.target.select()}
+                        className="w-14 h-7 px-1.5 text-right rounded border border-border bg-white dark:bg-muted font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                       />
                     </td>
                     <td className="py-2 px-2.5 text-right font-mono font-bold text-foreground">
@@ -1837,9 +1906,24 @@ export function CreateInvoiceView({
                   <input
                     type="number"
                     min="0"
+                    step="any"
                     value={extraDiscount}
-                    onChange={(e) => setExtraDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '') {
+                        setExtraDiscount('');
+                      } else {
+                        const parsed = parseFloat(val);
+                        setExtraDiscount(isNaN(parsed) ? '' : Math.max(0, parsed));
+                      }
+                    }}
+                    onBlur={() => {
+                      if (extraDiscount === '' || Number(extraDiscount) < 0) {
+                        setExtraDiscount(0);
+                      }
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                   />
                 </div>
               </div>
@@ -1932,9 +2016,24 @@ export function CreateInvoiceView({
                   <input
                     type="number"
                     min="0"
+                    step="any"
                     value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(Math.max(0, parseFloat(e.target.value) || 0))}
-                    className="w-full h-7 px-2 text-right rounded border border-border bg-muted/40 font-mono text-xs"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '') {
+                        setPaymentAmount('');
+                      } else {
+                        const parsed = parseFloat(val);
+                        setPaymentAmount(isNaN(parsed) ? '' : Math.max(0, parsed));
+                      }
+                    }}
+                    onBlur={() => {
+                      if (paymentAmount === '' || Number(paymentAmount) < 0) {
+                        setPaymentAmount(0);
+                      }
+                    }}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full h-7 px-2 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                   />
                 </div>
 

@@ -50,11 +50,11 @@ export interface QuotationItem {
   productName: string;
   description?: string;
   hsnSac?: string;
-  quantity: number;
+  quantity: number | '';
   unit: string;
-  unitPrice: number;
+  unitPrice: number | '';
   taxPercent: number;
-  discountPercent: number;
+  discountPercent: number | '';
   total: number;
 }
 
@@ -519,8 +519,11 @@ export function QuotationsView({
     setItems((prev) => {
       const copy = [...prev];
       const item = { ...copy[index], ...updates };
-      const sub = item.quantity * item.unitPrice;
-      const disc = sub * (item.discountPercent / 100);
+      const q = item.quantity === '' || isNaN(Number(item.quantity)) ? 0 : Number(item.quantity);
+      const p = item.unitPrice === '' || isNaN(Number(item.unitPrice)) ? 0 : Number(item.unitPrice);
+      const d = item.discountPercent === '' || isNaN(Number(item.discountPercent)) ? 0 : Number(item.discountPercent);
+      const sub = q * p;
+      const disc = sub * (d / 100);
       item.total = Math.max(0, sub - disc);
       copy[index] = item;
       return copy;
@@ -536,7 +539,9 @@ export function QuotationsView({
     setBulkDiscount(val);
     setItems((prev) =>
       prev.map((it) => {
-        const sub = it.quantity * it.unitPrice;
+        const q = it.quantity === '' || isNaN(Number(it.quantity)) ? 0 : Number(it.quantity);
+        const p = it.unitPrice === '' || isNaN(Number(it.unitPrice)) ? 0 : Number(it.unitPrice);
+        const sub = q * p;
         const disc = sub * (val / 100);
         return {
           ...it,
@@ -551,7 +556,9 @@ export function QuotationsView({
     const val = valToApply === '' ? 0 : Math.min(100, Math.max(0, Number(valToApply) || 0));
     setItems((prev) =>
       prev.map((it) => {
-        const sub = it.quantity * it.unitPrice;
+        const q = it.quantity === '' || isNaN(Number(it.quantity)) ? 0 : Number(it.quantity);
+        const p = it.unitPrice === '' || isNaN(Number(it.unitPrice)) ? 0 : Number(it.unitPrice);
+        const sub = q * p;
         const disc = sub * (val / 100);
         return {
           ...it,
@@ -620,7 +627,12 @@ export function QuotationsView({
       placeOfSupply,
       expiryDays,
       status,
-      items,
+      items: items.map((it) => ({
+        ...it,
+        quantity: Math.max(1, Number(it.quantity) || 1),
+        unitPrice: Math.max(0, Number(it.unitPrice) || 0),
+        discountPercent: Math.min(100, Math.max(0, Number(it.discountPercent) || 0)),
+      })),
       notes,
       termsConditions: terms,
       extraDiscount: Number(extraDiscount || 0),
@@ -949,18 +961,48 @@ export function QuotationsView({
                     <td className="py-2 px-3">
                       <Input
                         type="number"
-                        min="1"
+                        min="0.01"
+                        step="any"
                         value={item.quantity}
-                        onChange={(e) => updateItem(idx, { quantity: parseFloat(e.target.value) || 1 })}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            updateItem(idx, { quantity: '' });
+                          } else {
+                            const parsed = parseFloat(val);
+                            updateItem(idx, { quantity: isNaN(parsed) ? '' : parsed });
+                          }
+                        }}
+                        onBlur={() => {
+                          if (item.quantity === '' || Number(item.quantity) <= 0) {
+                            updateItem(idx, { quantity: 1 });
+                          }
+                        }}
+                        onFocus={(e) => e.target.select()}
                         className="h-7 text-xs text-right font-mono"
                       />
                     </td>
                     <td className="py-2 px-3">
                       <Input
                         type="number"
-                        step="0.5"
+                        min="0"
+                        step="any"
                         value={item.unitPrice}
-                        onChange={(e) => updateItem(idx, { unitPrice: parseFloat(e.target.value) || 0 })}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            updateItem(idx, { unitPrice: '' });
+                          } else {
+                            const parsed = parseFloat(val);
+                            updateItem(idx, { unitPrice: isNaN(parsed) ? '' : parsed });
+                          }
+                        }}
+                        onBlur={() => {
+                          if (item.unitPrice === '' || Number(item.unitPrice) < 0) {
+                            updateItem(idx, { unitPrice: 0 });
+                          }
+                        }}
+                        onFocus={(e) => e.target.select()}
                         className="h-7 text-xs text-right font-mono"
                       />
                     </td>
@@ -969,8 +1011,25 @@ export function QuotationsView({
                         type="number"
                         min="0"
                         max="100"
+                        step="any"
                         value={item.discountPercent}
-                        onChange={(e) => updateItem(idx, { discountPercent: parseFloat(e.target.value) || 0 })}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            updateItem(idx, { discountPercent: '' });
+                          } else {
+                            const parsed = parseFloat(val);
+                            updateItem(idx, {
+                              discountPercent: isNaN(parsed) ? '' : Math.min(100, Math.max(0, parsed)),
+                            });
+                          }
+                        }}
+                        onBlur={() => {
+                          if (item.discountPercent === '' || Number(item.discountPercent) < 0) {
+                            updateItem(idx, { discountPercent: 0 });
+                          }
+                        }}
+                        onFocus={(e) => e.target.select()}
                         className="h-7 text-xs text-right font-mono"
                       />
                     </td>

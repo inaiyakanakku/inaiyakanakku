@@ -909,5 +909,35 @@ Fixes the display of user roles and names in the "Sales Person (User)" dropdown 
 
 ---
 
-*Document Version*: `1.6.4`  
+## 33. Line Item Numeric Field Usability & Empty Value Editing
+
+### Overview
+Enhances the editing experience and usability of numeric inputs (Quantity, Unit Price, Discount %, Extra Discount, and Payment Amount) in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) and [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx):
+1. **Root Cause**:
+   - `onChange` handlers previously clamped backspaced/empty values immediately:
+     ```tsx
+     onChange={(e) => updateItem(idx, { quantity: Math.max(1, parseFloat(e.target.value) || 1) })}
+     ```
+   - When users pressed Backspace to clear the field and type a new quantity, `e.target.value` became `""`. `parseFloat("")` resulted in `NaN`, which fell back to `1` on every keystroke. This made it impossible to empty the box and forced users to fight against an auto-resetting `1`.
+2. **Resolution**:
+   - Updated `InvoiceItem` and `QuotationItem` interfaces to allow empty string intermediate states (`quantity: number | ''`, `unitPrice: number | ''`, `discountPercent: number | ''`).
+   - Allowed typing an empty string `""` so the box can be freely backspaced:
+     ```tsx
+     onChange={(e) => {
+       const val = e.target.value;
+       if (val === '') {
+         updateItem(idx, { quantity: '' });
+       } else {
+         const parsed = parseFloat(val);
+         updateItem(idx, { quantity: isNaN(parsed) ? '' : parsed });
+       }
+     }}
+     ```
+   - Added `onFocus={(e) => e.target.select()}`: Clicking or tabbing into any numeric box automatically selects all text, allowing immediate one-keystroke value replacement.
+   - Added `onBlur` sanitization: Automatically resets empty or non-positive values to safe defaults (`1` for quantity, `0` for price/discount) only when the user finishes editing.
+   - Updated invoice and quotation creation payloads to cleanly sanitize any open strings to valid numeric types before sending to the backend.
+
+---
+
+*Document Version*: `1.6.5`  
 *Maintained by*: KanakkuPro Core Engineering Team
