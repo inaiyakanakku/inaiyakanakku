@@ -42,6 +42,7 @@
 34. [Validation Error Focus & Smooth Auto-Scroll](#34-validation-error-focus--smooth-auto-scroll)
 35. [Unified Signature Header Actions & Removal of Duplicate Card Subheader Buttons](#35-unified-signature-header-actions--removal-of-duplicate-card-subheader-buttons)
 36. [Authentication Resilience & Proxy Gateway Error Handling](#36-authentication-resilience--proxy-gateway-error-handling)
+37. [Home Page Scroll & App Shell Viewport Decoupling](#37-home-page-scroll--app-shell-viewport-decoupling)
 
 ---
 
@@ -1009,5 +1010,26 @@ Diagnoses and resolves the authentication error `"Failed to execute 'json' on 'R
 
 ---
 
-*Document Version*: `1.6.8`  
+## 37. Home Page Scroll & App Shell Viewport Decoupling
+
+### Overview
+Resolves issues where the Home / Landing page (`LandingAndAuthView.tsx`) was frozen and unable to scroll:
+1. **Root Cause**:
+   - In [`src/index.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css), `html, body` had unconditional `max-height: 100vh; overflow: hidden !important;`.
+   - While intended to prevent double window scrollbars in the authenticated ERP workspace, this globally locked the viewport across the entire application.
+   - Consequently, when unauthenticated users or visitors visited the Home landing page, the browser was forbidden from scrolling the window, completely trapping users above the fold and hiding features, pricing, testimonials, and contact sections.
+   - Furthermore, in the authenticated shell, the inner `<main>` flex item lacked `min-h-0 min-w-0`, which in certain browser engines can cause flex items to expand to content height rather than scrolling with `overflow-y-auto`.
+2. **Resolution**:
+   - **Context-Aware Viewport Lockdown**:
+     - Updated [`src/index.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css) to apply `overflow: hidden; max-height: 100vh;` conditionally via `:has([data-app-shell])`.
+     - Attached `data-app-shell="true"` strictly to the authenticated ERP workspace container in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx).
+     - Released unauthenticated / public pages (including the Home Landing view) to standard, fluid `min-height: 100%` scrolling with smooth section anchoring.
+   - **Self-Contained Scroll Container**:
+     - Configured [`LandingAndAuthView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/LandingAndAuthView.tsx) with `overflow-y-auto overflow-x-hidden` and attached `containerRef` to ensure smooth programmatic top-scrolling and section navigation.
+   - **Flexbox Min-Dimension Reset**:
+     - Added `min-h-0 min-w-0` to the main workspace column and `<main>` in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) ensuring the overview dashboard and module views reliably scroll inside their dedicated containers.
+
+---
+
+*Document Version*: `1.6.9`  
 *Maintained by*: KanakkuPro Core Engineering Team

@@ -111,6 +111,8 @@ export function LandingAndAuthView({
     });
   };
 
+  const containerRef = React.useRef<HTMLDivElement>(null);
+
   const scrollToSection = (e: React.MouseEvent, id: string) => {
     e.preventDefault();
     const el = document.getElementById(id);
@@ -134,7 +136,10 @@ export function LandingAndAuthView({
   }, []);
 
   return (
-    <div className="min-h-screen w-full bg-muted/40 dark:bg-background text-foreground flex flex-col justify-between selection:bg-primary/20 selection:text-primary scroll-smooth">
+    <div
+      ref={containerRef}
+      className="min-h-screen w-full overflow-y-auto overflow-x-hidden bg-muted/40 dark:bg-background text-foreground flex flex-col justify-between selection:bg-primary/20 selection:text-primary scroll-smooth"
+    >
       {/* Top Navbar Header */}
       <header className="sticky top-0 z-40 w-full border-b border-border bg-white/95 dark:bg-card/90 backdrop-blur-md px-4 sm:px-6 lg:px-10 py-3 transition-colors">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
@@ -145,7 +150,11 @@ export function LandingAndAuthView({
               alt="Kanakku Pro — Smart Billing & GST Invoicing"
               className="h-10 sm:h-11 w-auto object-contain select-none cursor-pointer"
               draggable={false}
-              onClick={() => { setAuthMode('login'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              onClick={() => {
+                setAuthMode('login');
+                containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
             <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-muted dark:bg-muted text-foreground border border-border">
               <span className="text-sm leading-none">🇮🇳</span>

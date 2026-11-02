@@ -6,9 +6,14 @@
     border-color: var(--border);
   }
   html, body {
-    margin: 0 !important;
-    padding: 0 !important;
+    margin: 0;
+    padding: 0;
     width: 100%;
+    min-height: 100%;
+  }
+  /* Lock viewport overflow strictly when the authenticated ERP desktop shell is mounted */
+  html:has([data-app-shell]),
+  body:has([data-app-shell]) {
     height: 100%;
     max-height: 100vh;
     overflow: hidden !important;

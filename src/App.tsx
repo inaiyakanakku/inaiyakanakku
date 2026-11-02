@@ -1865,7 +1865,7 @@ export default function App() {
 
   // Render Authenticated Shell
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+    <div data-app-shell="true" className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
       {/* Persistent Left Navigation Panel (Billing + CRM) */}
       <Sidebar
         width={sidebarWidthPreset === 'compact' ? 220 : sidebarWidthPreset === 'spacious' ? 280 : 250}
@@ -2088,7 +2088,7 @@ export default function App() {
       </Sidebar>
 
       {/* Main Workspace Area */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex flex-1 flex-col min-h-0 min-w-0 overflow-hidden">
         {/* Top Navigation & Global Action Bar */}
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-4 md:px-6 z-20">
           {/* Left: Global Search Input with Popover Dropdown (no freeze layer) */}
@@ -2515,9 +2515,9 @@ export default function App() {
         {/* Workspace Body */}
         <main
           className={cn(
-            "flex-1 bg-background text-foreground",
+            "flex-1 bg-background text-foreground min-h-0 min-w-0",
             currentTab === 'settings' || currentTab === 'template-builder' || currentTab === 'module-builder'
-              ? "overflow-hidden p-0 flex flex-col min-h-0 min-w-0 [scrollbar-gutter:auto]"
+              ? "overflow-hidden p-0 flex flex-col [scrollbar-gutter:auto]"
               : "overflow-y-auto p-4 md:p-6 [scrollbar-gutter:stable]"
           )}
         >
