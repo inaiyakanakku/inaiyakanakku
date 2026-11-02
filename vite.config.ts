@@ -3,6 +3,27 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
+const apiProxy = {
+  target: 'http://localhost:3000',
+  changeOrigin: true,
+  configure: (proxy: any) => {
+    proxy.on('error', (err: any, _req: any, res: any) => {
+      console.warn('[vite proxy] Backend API offline or unreachable:', err?.message || err);
+      if (res && !res.headersSent && typeof res.writeHead === 'function') {
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: {
+              code: 'BACKEND_SERVICE_UNAVAILABLE',
+              message: 'The backend API service is offline or unreachable. Please verify server is running on port 3000.',
+            },
+          })
+        );
+      }
+    });
+  },
+};
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -20,10 +41,7 @@ export default defineConfig({
       ignored: ['**/data/**', '**/server/**', '**/.git/**'],
     },
     proxy: {
-      '/api': {
-        target: 'http://localhost:3000',
-        changeOrigin: true,
-      },
+      '/api': apiProxy,
     },
   },
   build: {
@@ -63,10 +81,7 @@ export default defineConfig({
     port: 5174,
     strictPort: true,
     proxy: {
-      '/api': {
-        target: 'http://localhost:3000',
-        changeOrigin: true,
-      },
+      '/api': apiProxy,
     },
   },
 });

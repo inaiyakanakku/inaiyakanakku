@@ -31,6 +31,14 @@ async function bootstrap() {
 
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+
+  process.on('unhandledRejection', (reason, promise) => {
+    console.error('[Server] Unhandled Promise Rejection:', reason);
+  });
+
+  process.on('uncaughtException', (err) => {
+    console.error('[Server] Uncaught Exception:', err);
+  });
 }
 
 bootstrap().catch((err) => {

@@ -41,6 +41,7 @@
 33. [Line Item Numeric Field Usability & Empty Value Editing](#33-line-item-numeric-field-usability--empty-value-editing)
 34. [Validation Error Focus & Smooth Auto-Scroll](#34-validation-error-focus--smooth-auto-scroll)
 35. [Unified Signature Header Actions & Removal of Duplicate Card Subheader Buttons](#35-unified-signature-header-actions--removal-of-duplicate-card-subheader-buttons)
+36. [Authentication Resilience & Proxy Gateway Error Handling](#36-authentication-resilience--proxy-gateway-error-handling)
 
 ---
 
@@ -984,5 +985,29 @@ Streamlines the Authorized Signatures configuration interface inside [`SettingsV
 
 ---
 
-*Document Version*: `1.6.7`  
+## 36. Authentication Resilience & Proxy Gateway Error Handling
+
+### Overview
+Diagnoses and resolves the authentication error `"Failed to execute 'json' on 'Response': Unexpected end of JSON input"` during sign-in or registration:
+1. **Root Cause**:
+   - In [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), `handleLogin` and `handleRegister` called `const json = await res.json()` directly before checking `if (!res.ok)`.
+   - When the backend Node API server on port 3000 was offline, rebooting, or if `node --watch` lost its child process, the Vite dev/preview reverse proxy on port 5174 received `ECONNREFUSED` from the target.
+   - Vite proxy emitted an error and returned a `504 Gateway Timeout` or `500 Internal Server Error` with an empty response body (`Content-Length: 0`).
+   - Calling `res.json()` on an empty HTTP response triggered a fatal browser parser crash: `SyntaxError: Unexpected end of JSON input`.
+   - In addition, the background development watcher in `package.json` ran `node --watch server/index.js` without `--watch-path=server`, causing any build or test run across the workspace to trigger rapid watcher restarts that could terminate the API child process.
+2. **Resolution**:
+   - **Defensive API Response Client (`safeFetchJson`)**:
+     - Introduced `safeFetchJson` in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) which retrieves `res.text()` first before attempting to parse JSON.
+     - Gracefully catches network disconnection and surfaces human-readable error messages (`"Unable to connect to the backend server. Please ensure the API server (port 3000) is running"`).
+     - Accurately translates 502/503/504 gateway errors and 401 credential mismatches without crashing the JSON parser.
+   - **Vite Proxy Error Handler (`vite.config.ts`)**:
+     - Configured custom proxy error listener in [`vite.config.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/vite.config.ts) for both development and preview servers.
+     - When `ECONNREFUSED` occurs, the proxy returns a structured HTTP 503 JSON payload (`{ "error": { "code": "BACKEND_SERVICE_UNAVAILABLE", "message": "..." } }`) instead of an empty or broken response.
+   - **Targeted Server Watcher & Process Resilience**:
+     - Updated `package.json` scripts (`server:dev` and `preview`) to use `node --watch-path=server server/index.js` to prevent unrelated workspace file changes from restarting the backend.
+     - Added global `unhandledRejection` and `uncaughtException` listeners in [`server/index.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/index.js) to protect the server process from unexpected teardowns.
+
+---
+
+*Document Version*: `1.6.8`  
 *Maintained by*: KanakkuPro Core Engineering Team

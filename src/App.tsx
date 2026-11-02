@@ -1208,26 +1208,64 @@ export default function App() {
     }
   };
 
+  const safeFetchJson = async (input: RequestInfo | URL, init?: RequestInit): Promise<{ ok: boolean; status: number; data: any; error?: string }> => {
+    let res: Response;
+    try {
+      res = await fetch(input, init);
+    } catch {
+      return {
+        ok: false,
+        status: 0,
+        data: null,
+        error: 'Unable to connect to the backend server. Please verify your connection or ensure the API server (port 3000) is running.',
+      };
+    }
+
+    let parsed: any = null;
+    const text = await res.text();
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!res.ok) {
+      const errorMsg =
+        parsed?.error?.message ||
+        parsed?.message ||
+        (res.status === 502 || res.status === 503 || res.status === 504
+          ? 'The backend server is temporarily unavailable (port 3000). Please ensure the API server is active.'
+          : res.status === 401
+          ? 'Invalid email or password.'
+          : `Request failed (HTTP ${res.status}).`);
+      return { ok: false, status: res.status, data: parsed, error: errorMsg };
+    }
+
+    return { ok: true, status: res.status, data: parsed };
+  };
+
   const handleLogin = async ({ email, password }: { email: string; password: string }) => {
-    const res = await fetch('/api/v1/auth/login', {
+    const result = await safeFetchJson('/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
 
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(json.error?.message || 'Login failed');
+    if (!result.ok || !result.data?.data?.token) {
+      throw new Error(result.error || 'Login failed: Invalid server response.');
     }
 
-    localStorage.setItem('auth_token', json.data.token);
-    setToken(json.data.token);
-    setUser(json.data.user);
-    setActiveCompany(json.data.activeCompany);
-    setCompanies(json.data.companies || []);
+    const payload = result.data.data;
+    localStorage.setItem('auth_token', payload.token);
+    setToken(payload.token);
+    setUser(payload.user);
+    setActiveCompany(payload.activeCompany);
+    setCompanies(payload.companies || []);
     setInitializing(false);
-    loadThemeSettings(json.data.token);
-    loadCompanyProfile(json.data.token, json.data.activeCompany);
+    loadThemeSettings(payload.token);
+    loadCompanyProfile(payload.token, payload.activeCompany);
   };
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -1236,7 +1274,7 @@ export default function App() {
     setRegBusy(true);
 
     try {
-      const res = await fetch('/api/v1/auth/register', {
+      const result = await safeFetchJson('/api/v1/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1248,20 +1286,20 @@ export default function App() {
         }),
       });
 
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error?.message || 'Registration failed');
+      if (!result.ok || !result.data?.data?.token) {
+        throw new Error(result.error || 'Registration failed: Invalid server response.');
       }
 
-      localStorage.setItem('auth_token', json.data.token);
-      setToken(json.data.token);
-      setUser(json.data.user);
-      setActiveCompany(json.data.activeCompany);
-      setCompanies(json.data.companies || []);
+      const payload = result.data.data;
+      localStorage.setItem('auth_token', payload.token);
+      setToken(payload.token);
+      setUser(payload.user);
+      setActiveCompany(payload.activeCompany);
+      setCompanies(payload.companies || []);
       setAuthMode('login');
       setInitializing(false);
-      loadThemeSettings(json.data.token);
-      loadCompanyProfile(json.data.token, json.data.activeCompany);
+      loadThemeSettings(payload.token);
+      loadCompanyProfile(payload.token, payload.activeCompany);
     } catch (err: any) {
       setRegError(err.message || 'Registration error');
     } finally {
