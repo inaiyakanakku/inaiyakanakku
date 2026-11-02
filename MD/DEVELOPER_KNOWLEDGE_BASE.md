@@ -882,5 +882,32 @@ Replaces raw HTML `<input type="date">` browser pickers with the official, cohes
 
 ---
 
-*Document Version*: `1.6.3`  
+## 32. Sales Person (User) Dropdown Role Serialization & Name Display
+
+### Overview
+Fixes the display of user roles and names in the "Sales Person (User)" dropdown inside [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx):
+1. **Root Cause**:
+   - `/api/v1/companies/:companyId/users` returns an array of member records where `role` is an object: `{ id: string, name: string, isSystem: boolean }`, while user display names are stored under `displayName` (or `display_name`).
+   - `CreateInvoiceView.tsx` previously extracted `role_name: u.role_name || u.role || 'Member'`. Since `u.role_name` was undefined on the payload, it assigned `u.role` (an object).
+   - In the JSX `<option>` template: `{sp.name} {sp.role_name ? `(${sp.role_name})` : ''}`, the object was coerced into the string `([object Object])`.
+   - Additionally, `name` was extracted as `u.full_name || u.email`. Since `full_name` was undefined, it defaulted to raw email addresses (e.g., `admin@akmillets.com`), ignoring the user's configured `displayName` (e.g., `Sundar (Owner)`).
+2. **Resolution**:
+   - Safely unwrapped the role name:
+     ```tsx
+     const roleName = typeof u.role === 'object' && u.role !== null
+       ? (u.role.name || '')
+       : (typeof u.role === 'string' ? u.role : (typeof u.role_name === 'string' ? u.role_name : ''));
+     ```
+   - Prioritized user display names:
+     ```tsx
+     const displayName = (u.displayName || u.display_name || u.full_name || u.name || '').trim();
+     const email = (u.email || u.email_normalized || '').trim();
+     const resolvedName = displayName || email || 'User';
+     ```
+   - Formatted dropdown option labels intelligently to avoid redundant role nesting (e.g. preventing `Sundar (Owner) (Owner)` when the display name already contains the role name), and strictly prevented non-string role interpolation.
+   - Removed the obsolete demo default `'Anand Kumar'` state initialization in favor of dynamic resolution from loaded company members.
+
+---
+
+*Document Version*: `1.6.4`  
 *Maintained by*: KanakkuPro Core Engineering Team

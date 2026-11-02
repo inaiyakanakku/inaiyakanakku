@@ -116,7 +116,7 @@ export function CreateInvoiceView({
     d.setDate(d.getDate() + 15);
     return d.toISOString().split('T')[0];
   });
-  const [salesPerson, setSalesPerson] = useState('Anand Kumar');
+  const [salesPerson, setSalesPerson] = useState('');
   const [salesPersonsList, setSalesPersonsList] = useState<any[]>([]);
   const [reference, setReference] = useState('');
   const [placeOfSupply, setPlaceOfSupply] = useState('33-Tamil Nadu');
@@ -384,19 +384,29 @@ export function CreateInvoiceView({
           const usersRes = await fetch(`/api/v1/companies/${companyId}/users`, { headers });
           if (usersRes.ok) {
             const uData = await usersRes.json();
-            const members = (uData.data || []).map((u: any) => ({
-              id: u.id,
-              name: u.full_name || u.email,
-              role_name: u.role_name || u.role || 'Member',
-            }));
+            const members = (uData.data || []).map((u: any) => {
+              const roleName = typeof u.role === 'object' && u.role !== null
+                ? (u.role.name || '')
+                : (typeof u.role === 'string' ? u.role : (typeof u.role_name === 'string' ? u.role_name : ''));
+              const displayName = (u.displayName || u.display_name || u.full_name || u.name || '').trim();
+              const email = (u.email || u.email_normalized || '').trim();
+              const resolvedName = displayName || email || 'User';
+
+              return {
+                id: u.id,
+                name: resolvedName,
+                email,
+                displayName,
+                role_name: roleName || 'Member',
+              };
+            });
             if (members.length > 0) {
               setSalesPersonsList(members);
-              const salesUser = members.find((m: any) => String(m.role_name).toLowerCase().includes('sales'));
-              if (salesUser) {
-                setSalesPerson(salesUser.name);
-              } else {
-                setSalesPerson(members[0].name);
-              }
+              setSalesPerson((prev) => {
+                if (prev && members.some((m: any) => m.name === prev)) return prev;
+                const salesUser = members.find((m: any) => String(m.role_name).toLowerCase().includes('sales'));
+                return salesUser ? salesUser.name : members[0].name;
+              });
             }
           }
         } catch (uErr) {
@@ -1395,11 +1405,28 @@ export function CreateInvoiceView({
                   className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs focus:bg-white focus:outline-none cursor-pointer"
                 >
                   <option value="">Select Sales Person (User)...</option>
-                  {salesPersonsList.map((sp) => (
-                    <option key={sp.id || sp.name} value={sp.name}>
-                      {sp.name} {sp.role_name ? `(${sp.role_name})` : ''}
-                    </option>
-                  ))}
+                  {salesPersonsList.map((sp) => {
+                    const name = (sp.displayName || sp.name || sp.email || '').trim();
+                    const email = (sp.email || '').trim();
+                    const role = typeof sp.role_name === 'string'
+                      ? sp.role_name.trim()
+                      : (typeof sp.role?.name === 'string' ? sp.role.name.trim() : '');
+
+                    let label = name || email || 'User';
+                    if (role) {
+                      const nameLower = label.toLowerCase();
+                      const roleLower = role.toLowerCase();
+                      if (!nameLower.includes(roleLower)) {
+                        label = `${label} (${role})`;
+                      }
+                    }
+
+                    return (
+                      <option key={sp.id || sp.email || sp.name} value={sp.name}>
+                        {label}
+                      </option>
+                    );
+                  })}
                   {salesPerson && !salesPersonsList.some((s) => s.name === salesPerson) && (
                     <option value={salesPerson}>{salesPerson}</option>
                   )}
