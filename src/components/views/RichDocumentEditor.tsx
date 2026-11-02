@@ -77,6 +77,7 @@ import {
   AlignEndVertical,
   ArrowUpToLine,
   FoldVertical,
+  SquareDashed,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -704,7 +705,7 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
  * Absolutely no text labels ("Remove texts and all in placeholder").
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; aspect-ratio: 1 / 1; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #c2e6f5; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#c2e6f5"/><circle cx="32" cy="31" r="16" fill="#f5e698"/><path d="M -5 105 L 18 70 Q 22 64 26 70 L 52 105 Z" fill="#83c79c"/><path d="M 18 105 L 61 44 Q 66 38 71 44 L 110 95 L 110 105 Z" fill="#63bb88"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: bold; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; aspect-ratio: 1 / 1; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -1205,6 +1206,10 @@ export function RichDocumentEditor({
   const [highlightPickerOpen, setHighlightPickerOpen] = useState(false);
   const [blockDropdownOpen, setBlockDropdownOpen] = useState(false);
   const [alignDropdownOpen, setAlignDropdownOpen] = useState(false);
+  const [marginDropdownOpen, setMarginDropdownOpen] = useState(false);
+  const [documentPaddingPx, setDocumentPaddingPx] = useState<number>(() => {
+    return (pageSize === 'THERMAL_80MM' || pageSize === 'THERMAL_58MM') ? 12 : 24;
+  });
   const [blockModalOpen, setBlockModalOpen] = useState(false);
 
   // Property Modals
@@ -2192,6 +2197,7 @@ export function RichDocumentEditor({
         setHighlightPickerOpen(false);
         setBlockDropdownOpen(false);
         setAlignDropdownOpen(false);
+        setMarginDropdownOpen(false);
         setRowAddDropdownOpen(false);
       }
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
@@ -2643,7 +2649,7 @@ export function RichDocumentEditor({
     const startWidth = selectedImageEl.offsetWidth;
     const startHeight = selectedImageEl.offsetHeight;
     const aspectRatio = startHeight > 0 && startWidth > 0 ? startHeight / startWidth : null;
-    const paperWidth = paperRef.current.clientWidth - 96;
+    const paperWidth = paperRef.current.clientWidth - (documentPaddingPx * 2);
 
     const onPointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
@@ -2763,7 +2769,7 @@ export function RichDocumentEditor({
     const isColumn = parentRow && (activeBlockEl.parentElement === parentRow || activeBlockEl.hasAttribute('data-col'));
     const containerWidth = parentRow && isColumn
       ? parentRow.clientWidth
-      : (activeBlockEl.parentElement?.clientWidth || paperRef.current.clientWidth - (isThermalRoll ? 32 : 96));
+      : (activeBlockEl.parentElement?.clientWidth || paperRef.current.clientWidth - (documentPaddingPx * 2));
 
     const onPointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
@@ -3984,7 +3990,7 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 auto; width: 90px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 90px; height: 90px; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #c2e6f5; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#c2e6f5"/><circle cx="32" cy="31" r="16" fill="#f5e698"/><path d="M -5 105 L 18 70 Q 22 64 26 70 L 52 105 Z" fill="#83c79c"/><path d="M 18 105 L 61 44 Q 66 38 71 44 L 110 95 L 110 105 Z" fill="#63bb88"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; border-radius: 50%; background-color: rgba(255, 255, 255, 0.95); border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: bold; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.15); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 180px; min-width: 160px; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; overflow-wrap: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; overflow-wrap: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 90px; width: 90px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 90px; height: 90px; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 0%; min-width: 0; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
@@ -5154,6 +5160,95 @@ export function RichDocumentEditor({
             <PaintBucket className="h-3.5 w-3.5 text-purple-600" />
           </button>
 
+          {/* Document Margin Customization */}
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                saveSelection();
+                setMarginDropdownOpen(!marginDropdownOpen);
+                setAlignDropdownOpen(false);
+                setBlockDropdownOpen(false);
+                setFontDropdownOpen(false);
+                setSizeDropdownOpen(false);
+                setColorPickerOpen(false);
+                setHighlightPickerOpen(false);
+              }}
+              className={`h-7.5 px-2 rounded border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                marginDropdownOpen
+                  ? 'bg-slate-700 text-white border-slate-700 shadow-sm dark:bg-slate-700 dark:text-white'
+                  : 'border-border/60 bg-background hover:bg-muted/50 text-foreground'
+              }`}
+              title={`Document Margin: ${documentPaddingPx}px (Click to customize page padding)`}
+            >
+              <SquareDashed className="h-3.5 w-3.5 text-blue-600" />
+              <span>{documentPaddingPx}px</span>
+              <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
+            </button>
+
+            {marginDropdownOpen && (
+              <div className="absolute top-full right-0 mt-1 w-52 bg-popover border border-border rounded-xl shadow-xl z-50 p-2.5 text-xs animate-in fade-in-50 duration-100 flex flex-col gap-2">
+                <div>
+                  <div className="text-[10px] text-muted-foreground font-semibold uppercase mb-1.5">Document Margins</div>
+                  <div className="flex flex-col gap-1">
+                    {[
+                      { label: 'Compact', px: 16, desc: '16px — Dense receipts & invoices' },
+                      { label: 'Normal (Default)', px: 24, desc: '24px — Balanced modern spacing' },
+                      { label: 'Spacious', px: 40, desc: '40px — Formal letter / presentation' },
+                      { label: 'Zero', px: 0, desc: '0px — Edge-to-edge / Full bleed' },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setDocumentPaddingPx(preset.px);
+                          setMarginDropdownOpen(false);
+                          syncDomContent();
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between cursor-pointer transition-colors ${
+                          documentPaddingPx === preset.px
+                            ? 'bg-blue-600 text-white font-semibold'
+                            : 'hover:bg-muted text-foreground'
+                        }`}
+                      >
+                        <div className="flex flex-col">
+                          <span className="font-medium text-xs">{preset.label}</span>
+                          <span className={`text-[10px] ${documentPaddingPx === preset.px ? 'text-blue-100' : 'text-muted-foreground'}`}>
+                            {preset.desc}
+                          </span>
+                        </div>
+                        {documentPaddingPx === preset.px && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Custom Margin Slider / Value */}
+                <div className="pt-2 border-t border-border">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10px] text-muted-foreground font-semibold uppercase">Custom Margin</span>
+                    <span className="text-[11px] font-mono font-medium text-foreground">{documentPaddingPx}px</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={0}
+                      max={80}
+                      step={4}
+                      value={documentPaddingPx}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setDocumentPaddingPx(val);
+                        syncDomContent();
+                      }}
+                      className="w-full accent-blue-600 cursor-pointer h-1.5 bg-muted rounded-lg"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={handleClearFormat}
@@ -6269,7 +6364,7 @@ export function RichDocumentEditor({
                   width: `${canvasWidthPx}px`,
                   minHeight: `${canvasMinHeightPx}px`,
                   transformOrigin: 'top center',
-                  padding: isThermalRoll ? '16px' : '48px',
+                  padding: `${documentPaddingPx}px`,
                   fontFamily: currentFont,
                   lineHeight: 1.5,
                 }}
@@ -6495,17 +6590,6 @@ export function RichDocumentEditor({
                           </div>
                         )}
                       </div>
-
-                      {/* Direct Quick "Top" Button */}
-                      <button
-                        type="button"
-                        title="Align Image to Top"
-                        onClick={() => handleSetVerticalAlign('top')}
-                        className="px-2 py-1 rounded-lg hover:bg-emerald-50 text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1 cursor-pointer dark:hover:bg-slate-800 text-[11px]"
-                      >
-                        <AlignStartVertical className="h-3 w-3" />
-                        <span>Top</span>
-                      </button>
 
                       {/* Group 2: Alignment Dropdown (Horizontal & Vertical) */}
                       <div className="relative">
@@ -6907,16 +6991,6 @@ export function RichDocumentEditor({
                         )}
                       </div>
 
-                      {/* Direct Quick "Top" Button */}
-                      <button
-                        type="button"
-                        title="Align Image / Content to Top"
-                        onClick={() => handleSetVerticalAlign('top')}
-                        className="px-2 py-1 rounded-lg hover:bg-emerald-50 text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1 cursor-pointer dark:hover:bg-slate-800 text-[11px]"
-                      >
-                        <AlignStartVertical className="h-3 w-3" />
-                        <span>Top</span>
-                      </button>
 
                       {/* Direct "Fit" Button - Shrinks to eliminate empty vertical space */}
                       <button

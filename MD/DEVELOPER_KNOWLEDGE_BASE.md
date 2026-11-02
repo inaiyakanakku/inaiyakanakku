@@ -749,5 +749,27 @@ Unifies the document studio's floating toolbars into a single cohesive **Light P
 
 ---
 
-*Document Version*: `1.5.6`  
+## 25. Document Margin Customization, Floating HUD Streamlining & High-Fidelity Artwork Placeholders (RichDocumentEditor)
+
+### Overview
+Addresses user-requested layout optimizations, toolbar de-cluttering, and visual placeholder fidelity:
+1. **Document Margin Customization**:
+   - Previously, canvas paper had hardcoded padding of `48px` on each side (reducing available width by `96px`).
+   - Reduced the default document margin to a balanced `24px` (`12px` for thermal rolls), instantly reclaiming `48px` of usable design space.
+   - Added an interactive **Document Margins** dropdown in the Top Formatting Toolbar featuring one-click presets:
+     - `Compact`: 16px (Dense receipts & modern invoices)
+     - `Normal (Default)`: 24px (Balanced spacing)
+     - `Spacious`: 40px (Formal letters & executive proposals)
+     - `Zero`: 0px (Full-bleed / edge-to-edge layouts)
+     - Interactive custom slider (`0px` to `80px`) with real-time DOM synchronization.
+2. **Floating HUD Streamlining (Outer "Top" Removal)**:
+   - Removed the redundant outer `Top` quick button from both the Image Floating Action Bar and the Block / Row Floating Action Bar.
+   - All vertical alignment options (`Top`, `Center / Mid`, `Bottom`) are cleanly housed within the consolidated `Align ▾` popover menu.
+3. **High-Fidelity Square Artwork Placeholder & Fluid Media Snippets**:
+   - Refined the SVG vector artwork in `getImagePlaceholderSnippet()` to match exact user specifications: rounded sky blue card (`#cbe4f6`), warm amber sun (`#f6ba43`), dual rounded emerald & sage mountain peaks (`#1ba365`, `#61ba84`), and a crisp centered white badge with `#2563eb` plus icon.
+   - Optimized `IMAGE+TEXT` component snippets to prevent column squishing by utilizing non-wrapping flex layout with fluid zero-min-width text containers (`flex: 1 1 0%; min-width: 0;`).
+
+---
+
+*Document Version*: `1.5.7`  
 *Maintained by*: KanakkuPro Core Engineering Team
