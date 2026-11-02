@@ -789,5 +789,31 @@ Resolves issues where clicking **New invoice** or **Add product** in the header'
 
 ---
 
-*Document Version*: `1.5.8`  
+## 27. Document Margins Architecture, Square Image Placeholders & Unified Light-Theme HUD
+
+### Overview
+Addresses user feedback on document margins not adjusting template content, image placeholders stretching into rectangular banners upon insertion/drop, and floating action bar theme inconsistency:
+1. **Document Margins Real-Time Synchronization & Redundancy Normalization (`RichDocumentEditor.tsx`)**:
+   - **Root Cause**:
+     - The top formatting toolbar container had `overflow-x-auto`, which forced `overflow-y: auto` and clipped vertical dropdown popovers.
+     - Legacy presets had hardcoded `padding: 24px` directly on their inner root `<div>`, causing double padding (48px default) that ignored the outer canvas paper margins.
+     - `documentPaddingPx` was only stored in ephemeral React state without writing to the document CSS.
+   - **Solution**:
+     - Switched the toolbar container to `overflow-visible relative z-30` so popovers (`z-50`) smoothly overlay the canvas.
+     - Implemented `handleApplyDocumentPadding(val: number)`:
+       - Sets `paperRef.current.style.padding = ${val}px`.
+       - Scans `editableRef.current.firstElementChild` and zeroes out redundant inner wrapper padding (`style.padding = '0px'`), ensuring the canvas margins are the single source of truth.
+       - Injects/updates `--document-margin: ${val}px` and `@page { margin: ${val}px }` into `cssContent`, persisting user margin choices on save, reload, and print.
+       - Updated `TemplateBuilderView.tsx` PDF preview modal to dynamically read `--document-margin` instead of forcing hardcoded `p-8`.
+2. **Strict Square Image Placeholders & Fluid Aspect Ratio (`RichDocumentEditor.tsx`)**:
+   - Updated `getImagePlaceholderSnippet()` and `IMAGE+TEXT` snippets to enforce strict square constraints: `width: 90px; height: 90px; min-width: 90px; min-height: 90px; max-width: 90px; max-height: 90px; aspect-ratio: 1 / 1;`.
+   - Updated the SVG placeholder artwork to use `preserveAspectRatio="xMidYMid meet"`, preventing the mountain peaks and sun from distorting into oblong banners when columns expand.
+   - In `handlePlaceholderFileChange` and `handleCanvasDrop`, uploaded/dropped images are rendered inside a matching square container (`width: 90px; height: 90px; aspect-ratio: 1 / 1; object-fit: contain;`) so images preserve the exact width, height, and square geometry of the placeholder.
+3. **Unified Light-Theme Floating Toolbars (`RichDocumentEditor.tsx`)**:
+   - Aligned the Row/Column Floating Action Bar and Image Floating Action Bar with the clean, light-themed HUD design approved in `light-theme-toolbar-preview.html` and matching the Button Settings toolbar.
+   - Removed harsh dark-mode overrides (`dark:bg-slate-900`) from the floating bars that sit directly atop the white document canvas paper, providing a crisp, high-contrast, modern UI.
+
+---
+
+*Document Version*: `1.5.9`  
 *Maintained by*: KanakkuPro Core Engineering Team

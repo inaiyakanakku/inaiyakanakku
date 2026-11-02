@@ -1526,12 +1526,19 @@ export function TemplateBuilderView({
               </div>
             </div>
             <div className="flex-1 overflow-auto p-4 flex justify-center bg-muted/20">
-              <div
-                className="bg-white text-slate-900 shadow-xl border border-slate-200 rounded-sm p-8 max-w-[800px] w-full min-h-[900px]"
-                dangerouslySetInnerHTML={{
-                  __html: previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>',
-                }}
-              />
+              {(() => {
+                const marginMatch = (editorData.content_css || selectedTemplate?.content_css || '').match(/--document-margin:\s*(\d+)px/);
+                const paddingStyle = marginMatch ? `${marginMatch[1]}px` : undefined;
+                return (
+                  <div
+                    className={`bg-white text-slate-900 shadow-xl border border-slate-200 rounded-sm max-w-[800px] w-full min-h-[900px] ${paddingStyle ? '' : 'p-6'}`}
+                    style={paddingStyle ? { padding: paddingStyle } : undefined}
+                    dangerouslySetInnerHTML={{
+                      __html: previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>',
+                    }}
+                  />
+                );
+              })()}
             </div>
           </div>
         </div>

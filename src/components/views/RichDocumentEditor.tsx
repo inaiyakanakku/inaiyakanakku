@@ -705,7 +705,7 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
  * Absolutely no text labels ("Remove texts and all in placeholder").
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; aspect-ratio: 1 / 1; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; min-width: 90px; min-height: 90px; max-width: 90px; max-height: 90px; aspect-ratio: 1 / 1; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -1129,11 +1129,20 @@ export function RichDocumentEditor({
 }
 [data-canvas-paper] [data-block="image-placeholder"] {
   display: inline-block;
+  width: 90px;
+  height: 90px;
+  min-width: 90px;
+  min-height: 90px;
+  max-width: 90px;
+  max-height: 90px;
   aspect-ratio: 1 / 1;
   box-sizing: border-box;
 }
 [data-canvas-paper] [data-block] [data-image-uploader="true"],
 [data-canvas-paper] [data-image-uploader="true"] {
+  position: relative;
+  width: 100%;
+  height: 100%;
   aspect-ratio: 1 / 1;
   max-width: 100%;
   box-sizing: border-box;
@@ -1519,6 +1528,25 @@ export function RichDocumentEditor({
       lastLoadedHtmlRef.current = initialHtml || '';
       lastEmittedHtmlRef.current = initialHtml || '';
       setHtmlContent(initialHtml || '');
+
+      const rootChild = editableRef.current.firstElementChild as HTMLElement | null;
+      if (rootChild && rootChild.style.padding) {
+        const match = rootChild.style.padding.match(/(\d+)px/);
+        if (match) {
+          const val = parseInt(match[1], 10);
+          if (!isNaN(val)) {
+            setDocumentPaddingPx(val);
+            rootChild.style.padding = '0px';
+          }
+        }
+      }
+      if (initialCss) {
+        const marginMatch = initialCss.match(/--document-margin:\s*(\d+)px/);
+        if (marginMatch) {
+          const val = parseInt(marginMatch[1], 10);
+          if (!isNaN(val)) setDocumentPaddingPx(val);
+        }
+      }
     }
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
@@ -1542,6 +1570,24 @@ export function RichDocumentEditor({
     setCssContent(initialCss || '');
     if (editableRef.current) {
       editableRef.current.innerHTML = initialHtml || '';
+      const rootChild = editableRef.current.firstElementChild as HTMLElement | null;
+      if (rootChild && rootChild.style.padding) {
+        const match = rootChild.style.padding.match(/(\d+)px/);
+        if (match) {
+          const val = parseInt(match[1], 10);
+          if (!isNaN(val)) {
+            setDocumentPaddingPx(val);
+            rootChild.style.padding = '0px';
+          }
+        }
+      }
+      if (initialCss) {
+        const marginMatch = initialCss.match(/--document-margin:\s*(\d+)px/);
+        if (marginMatch) {
+          const val = parseInt(marginMatch[1], 10);
+          if (!isNaN(val)) setDocumentPaddingPx(val);
+        }
+      }
     }
 
     if (historyStackRef.current.getCurrent()?.html === '' && !historyStackRef.current.canUndo()) {
@@ -1832,6 +1878,10 @@ export function RichDocumentEditor({
         if (isNewPlaceholder) {
           newEl.style.width = '90px';
           newEl.style.height = '90px';
+          newEl.style.minWidth = '90px';
+          newEl.style.minHeight = '90px';
+          newEl.style.maxWidth = '90px';
+          newEl.style.maxHeight = '90px';
           newEl.style.aspectRatio = '1 / 1';
         }
       } else {
@@ -1871,6 +1921,10 @@ export function RichDocumentEditor({
         if (isTargetPlaceholder) {
           targetEl.style.width = '90px';
           targetEl.style.height = '90px';
+          targetEl.style.minWidth = '90px';
+          targetEl.style.minHeight = '90px';
+          targetEl.style.maxWidth = '90px';
+          targetEl.style.maxHeight = '90px';
           targetEl.style.aspectRatio = '1 / 1';
         }
         newEl.style.width = '100%';
@@ -1883,6 +1937,10 @@ export function RichDocumentEditor({
         if (isNewPlaceholder) {
           newEl.style.width = '90px';
           newEl.style.height = '90px';
+          newEl.style.minWidth = '90px';
+          newEl.style.minHeight = '90px';
+          newEl.style.maxWidth = '90px';
+          newEl.style.maxHeight = '90px';
           newEl.style.aspectRatio = '1 / 1';
         }
         targetEl.style.width = '100%';
@@ -2261,6 +2319,38 @@ export function RichDocumentEditor({
       if (!skipHistory) {
         pushHistory(updated, cssContent);
       }
+    }
+  };
+
+  // Apply document canvas margins, strip duplicate inner wrapper padding, and persist to CSS
+  const handleApplyDocumentPadding = (val: number) => {
+    setDocumentPaddingPx(val);
+    if (paperRef.current) {
+      paperRef.current.style.padding = `${val}px`;
+    }
+    // Remove redundant inner padding from the template's root wrapper
+    if (editableRef.current) {
+      const rootChild = editableRef.current.firstElementChild as HTMLElement | null;
+      if (rootChild && rootChild.style.padding && rootChild.style.padding !== '0px') {
+        rootChild.style.padding = '0px';
+      }
+    }
+    // Persist margin to CSS rule
+    let updatedCss = cssContent;
+    if (/(--document-margin:\s*)\d+px/.test(updatedCss)) {
+      updatedCss = updatedCss.replace(/(--document-margin:\s*)\d+px/, `$1${val}px`);
+    } else if (/@page\s*\{[^}]*margin:\s*\d+px[^}]*\}/.test(updatedCss)) {
+      updatedCss = updatedCss.replace(/(@page\s*\{[^}]*margin:\s*)\d+px([^}]*\})/, `$1${val}px$2`);
+    } else {
+      updatedCss = `${updatedCss.trim()}\n/* Document Margins */\n:root { --document-margin: ${val}px; }\n@page { margin: ${val}px; }\n`;
+    }
+    setCssContent(updatedCss);
+    if (editableRef.current) {
+      const clean = getCleanHtml(editableRef.current);
+      lastLoadedHtmlRef.current = clean;
+      setHtmlContent(clean);
+      emitChange(clean, updatedCss);
+      pushHistory(clean, updatedCss);
     }
   };
 
@@ -3156,22 +3246,27 @@ export function RichDocumentEditor({
         imgBlock.setAttribute('data-block', 'image');
         imgBlock.setAttribute('contenteditable', 'false');
         imgBlock.style.textAlign = isInCol ? 'left' : 'center';
-        imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
-        if (!isInCol) {
-          imgBlock.style.width = `${squareSize}px`;
-          imgBlock.style.display = 'inline-block';
-        }
+        imgBlock.style.margin = isInCol ? '0' : '8px 0';
+        imgBlock.style.width = `${squareSize}px`;
+        imgBlock.style.height = `${squareSize}px`;
+        imgBlock.style.minWidth = `${squareSize}px`;
+        imgBlock.style.minHeight = `${squareSize}px`;
+        imgBlock.style.maxWidth = `${squareSize}px`;
+        imgBlock.style.maxHeight = `${squareSize}px`;
+        imgBlock.style.aspectRatio = '1 / 1';
+        imgBlock.style.display = 'inline-block';
+        imgBlock.style.boxSizing = 'border-box';
 
         const img = document.createElement('img');
         img.src = dataUrl;
         img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
-        img.style.width = `${squareSize}px`;
-        img.style.height = `${squareSize}px`;
+        img.style.width = '100%';
+        img.style.height = '100%';
         img.style.aspectRatio = '1 / 1';
         img.style.objectFit = 'contain';
         img.style.maxWidth = '100%';
-        img.style.borderRadius = '8px';
-        img.style.display = 'inline-block';
+        img.style.borderRadius = '10px';
+        img.style.display = 'block';
         img.style.cursor = 'pointer';
         if (isInCol) {
           img.style.marginTop = '0';
@@ -3183,7 +3278,7 @@ export function RichDocumentEditor({
         if (targetPlaceholder.getAttribute('data-block') === 'image-placeholder') {
           targetPlaceholder.parentNode?.replaceChild(imgBlock, targetPlaceholder);
         } else if (uploader.parentNode) {
-          uploader.parentNode.replaceChild(img, uploader);
+          uploader.parentNode.replaceChild(imgBlock, uploader);
         }
 
         setSelectedImageEl(img);
@@ -3990,7 +4085,7 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 90px; width: 90px; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 90px; height: 90px; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="none" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 0%; min-width: 0; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 90px; width: 90px; height: 90px; min-width: 90px; min-height: 90px; max-width: 90px; max-height: 90px; aspect-ratio: 1 / 1; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 0%; min-width: 0; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
@@ -4191,22 +4286,27 @@ export function RichDocumentEditor({
             imgBlock.setAttribute('data-block', 'image');
             imgBlock.setAttribute('contenteditable', 'false');
             imgBlock.style.textAlign = isInCol ? 'left' : 'center';
-            imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
-            if (!isInCol && placeholder) {
-              imgBlock.style.width = `${squareSize}px`;
-              imgBlock.style.display = 'inline-block';
-            }
+            imgBlock.style.margin = isInCol ? '0' : '8px 0';
+            imgBlock.style.width = `${squareSize}px`;
+            imgBlock.style.height = `${squareSize}px`;
+            imgBlock.style.minWidth = `${squareSize}px`;
+            imgBlock.style.minHeight = `${squareSize}px`;
+            imgBlock.style.maxWidth = `${squareSize}px`;
+            imgBlock.style.maxHeight = `${squareSize}px`;
+            imgBlock.style.aspectRatio = '1 / 1';
+            imgBlock.style.display = 'inline-block';
+            imgBlock.style.boxSizing = 'border-box';
 
             const img = document.createElement('img');
             img.src = dataUrl;
             img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
-            img.style.width = `${squareSize}px`;
-            img.style.height = `${squareSize}px`;
+            img.style.width = '100%';
+            img.style.height = '100%';
             img.style.aspectRatio = '1 / 1';
             img.style.objectFit = 'contain';
             img.style.maxWidth = '100%';
-            img.style.borderRadius = '8px';
-            img.style.display = 'inline-block';
+            img.style.borderRadius = '10px';
+            img.style.display = 'block';
             img.style.cursor = 'pointer';
             if (isInCol) {
               img.style.marginTop = '0';
@@ -4219,7 +4319,7 @@ export function RichDocumentEditor({
               if (placeholder.getAttribute('data-block') === 'image-placeholder') {
                 placeholder.parentNode.replaceChild(imgBlock, placeholder);
               } else if (uploader && uploader.parentNode) {
-                uploader.parentNode.replaceChild(img, uploader);
+                uploader.parentNode.replaceChild(imgBlock, uploader);
               }
             } else if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
               const targetEl = dropTargetInfo.targetEl;
@@ -4272,6 +4372,10 @@ export function RichDocumentEditor({
     if (compType === 'IMAGE') {
       newElement.style.width = '90px';
       newElement.style.height = '90px';
+      newElement.style.minWidth = '90px';
+      newElement.style.minHeight = '90px';
+      newElement.style.maxWidth = '90px';
+      newElement.style.maxHeight = '90px';
       newElement.style.aspectRatio = '1 / 1';
     }
 
@@ -4646,7 +4750,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           UNIFIED SINGLE TOOLBAR: Complete Rich Document Controls in One Rule Bar
       ========================================================================= */}
-      <div className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex items-center gap-1 select-none text-foreground overflow-x-auto [scrollbar-width:none]">
+      <div className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex items-center gap-1 select-none text-foreground overflow-visible relative z-30">
         {/* History: Undo, Redo */}
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
@@ -5201,9 +5305,8 @@ export function RichDocumentEditor({
                         key={preset.label}
                         type="button"
                         onClick={() => {
-                          setDocumentPaddingPx(preset.px);
+                          handleApplyDocumentPadding(preset.px);
                           setMarginDropdownOpen(false);
-                          syncDomContent();
                         }}
                         className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between cursor-pointer transition-colors ${
                           documentPaddingPx === preset.px
@@ -5238,8 +5341,7 @@ export function RichDocumentEditor({
                       value={documentPaddingPx}
                       onChange={(e) => {
                         const val = Number(e.target.value);
-                        setDocumentPaddingPx(val);
-                        syncDomContent();
+                        handleApplyDocumentPadding(val);
                       }}
                       className="w-full accent-blue-600 cursor-pointer h-1.5 bg-muted rounded-lg"
                     />
@@ -6450,7 +6552,7 @@ export function RichDocumentEditor({
                   >
                     {/* Floating Action Bar */}
                     <div
-                      className="absolute bg-white/95 text-slate-800 border border-slate-200/90 rounded-xl px-2 py-1.5 flex items-center gap-1.5 shadow-xl shadow-slate-900/10 text-xs z-40 pointer-events-auto backdrop-blur-md whitespace-nowrap dark:bg-slate-900/95 dark:text-white dark:border-slate-800"
+                      className="absolute bg-white/95 text-slate-800 border border-slate-200/90 rounded-xl px-2 py-1.5 flex items-center gap-1.5 shadow-xl shadow-slate-900/10 text-xs z-40 pointer-events-auto backdrop-blur-md whitespace-nowrap"
                       style={{
                         left: `${getClampedToolbarLeft(imageOverlayRect, 220)}px`,
                         transform: 'translateX(-50%)',
@@ -6467,7 +6569,7 @@ export function RichDocumentEditor({
                             setFloatingImageAlignOpen(false);
                             setFloatingImageLayoutOpen(false);
                           }}
-                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-1 cursor-pointer shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700 text-[11px]"
+                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-1 cursor-pointer shadow-2xs text-[11px]"
                           title="Image Width & Column Presets"
                         >
                           <span>{selectedImageEl.style.width || 'Size'}</span>
@@ -6475,9 +6577,9 @@ export function RichDocumentEditor({
                         </button>
 
                         {floatingImageSizeOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2 dark:bg-slate-900 dark:border-slate-700 dark:text-white">
+                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
                             <div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Image Size</div>
+                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Image Size</div>
                               <div className="grid grid-cols-3 gap-1">
                                 {(['25%', '50%', '100%'] as const).map((w) => (
                                   <button
@@ -6490,7 +6592,7 @@ export function RichDocumentEditor({
                                       syncDomContent();
                                       setFloatingImageSizeOpen(false);
                                     }}
-                                    className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer dark:bg-slate-800 dark:text-slate-200"
+                                    className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer"
                                   >
                                     {w}
                                   </button>
@@ -6508,7 +6610,7 @@ export function RichDocumentEditor({
                                   syncDomContent();
                                   setFloatingImageSizeOpen(false);
                                 }}
-                                className="w-full mt-1.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/60 font-medium text-center cursor-pointer text-[11px] dark:bg-slate-800 dark:text-amber-300 dark:border-transparent"
+                                className="w-full mt-1.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/60 font-medium text-center cursor-pointer text-[11px]"
                                 title="Force 1:1 square aspect ratio"
                               >
                                 1:1 Square
@@ -6522,7 +6624,7 @@ export function RichDocumentEditor({
                               if (!parentCol || !parentRow) return null;
                               return (
                                 <div>
-                                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Column Width</div>
+                                  <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Column Width</div>
                                   <div className="grid grid-cols-2 gap-1 mb-1">
                                     <button
                                       type="button"
@@ -6543,7 +6645,7 @@ export function RichDocumentEditor({
                                         syncDomContent();
                                         setFloatingImageSizeOpen(false);
                                       }}
-                                      className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-[11px] font-medium text-center cursor-pointer text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                      className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-[11px] font-medium text-center cursor-pointer text-slate-700"
                                     >
                                       Col 25%
                                     </button>
@@ -6566,7 +6668,7 @@ export function RichDocumentEditor({
                                         syncDomContent();
                                         setFloatingImageSizeOpen(false);
                                       }}
-                                      className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-[11px] font-medium text-center cursor-pointer text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                                      className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-[11px] font-medium text-center cursor-pointer text-slate-700"
                                     >
                                       Col 33%
                                     </button>
@@ -6580,7 +6682,7 @@ export function RichDocumentEditor({
                                       setImageOverlayRect(null);
                                       setFloatingImageSizeOpen(false);
                                     }}
-                                    className="w-full py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium text-center cursor-pointer dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-sky-300"
+                                    className="w-full py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium text-center cursor-pointer"
                                   >
                                     Select Column
                                   </button>
@@ -6600,7 +6702,7 @@ export function RichDocumentEditor({
                             setFloatingImageSizeOpen(false);
                             setFloatingImageLayoutOpen(false);
                           }}
-                          className="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-700 dark:text-slate-200 font-medium flex items-center gap-1 cursor-pointer dark:hover:bg-slate-800 text-[11px]"
+                          className="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-medium flex items-center gap-1 cursor-pointer text-[11px]"
                           title="Image Alignment"
                         >
                           <AlignCenter className="h-3 w-3" />
@@ -6609,9 +6711,9 @@ export function RichDocumentEditor({
                         </button>
 
                         {floatingImageAlignOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2 dark:bg-slate-900 dark:border-slate-700 dark:text-white">
+                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
                             <div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Horizontal</div>
+                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Horizontal</div>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
@@ -6622,7 +6724,7 @@ export function RichDocumentEditor({
                                     syncDomContent();
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
                                   title="Left"
                                 >
                                   <AlignLeft className="h-3.5 w-3.5" />
@@ -6636,7 +6738,7 @@ export function RichDocumentEditor({
                                     syncDomContent();
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
                                   title="Center"
                                 >
                                   <AlignCenter className="h-3.5 w-3.5" />
@@ -6650,7 +6752,7 @@ export function RichDocumentEditor({
                                     syncDomContent();
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
                                   title="Right"
                                 >
                                   <AlignRight className="h-3.5 w-3.5" />
@@ -6659,7 +6761,7 @@ export function RichDocumentEditor({
                             </div>
 
                             <div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Vertical</div>
+                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Vertical</div>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
@@ -6667,7 +6769,7 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('top');
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                   title="Align Top"
                                 >
                                   <AlignStartVertical className="h-3 w-3" />
@@ -6679,7 +6781,7 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('middle');
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                   title="Align Middle"
                                 >
                                   <AlignCenterVertical className="h-3 w-3" />
@@ -6691,7 +6793,7 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('bottom');
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                   title="Align Bottom"
                                 >
                                   <AlignEndVertical className="h-3 w-3" />
@@ -6701,18 +6803,18 @@ export function RichDocumentEditor({
                             </div>
 
                             {getActiveRowContainer(selectedImageEl) && (
-                              <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/80">
-                                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Placement</div>
+                              <div className="pt-1.5 border-t border-slate-200">
+                                <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Placement</div>
                                 <button
                                   type="button"
                                   onClick={() => {
                                     handlePlaceBlockAboveRow();
                                     setFloatingImageAlignOpen(false);
                                   }}
-                                  className="w-full px-2 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-blue-600"
+                                  className="w-full px-2 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-700"
                                   title="Extract image from row and place above it"
                                 >
-                                  <ArrowUpToLine className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                  <ArrowUpToLine className="h-3 w-3 text-emerald-600" />
                                   <span>Place Above Row</span>
                                 </button>
                               </div>
@@ -6730,7 +6832,7 @@ export function RichDocumentEditor({
                             setFloatingImageSizeOpen(false);
                             setFloatingImageAlignOpen(false);
                           }}
-                          className="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-700 dark:text-slate-200 font-medium flex items-center gap-1 cursor-pointer dark:hover:bg-slate-800 text-[11px]"
+                          className="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-medium flex items-center gap-1 cursor-pointer text-[11px]"
                           title="Layout Mode"
                         >
                           <Columns className="h-3 w-3" />
@@ -6739,7 +6841,7 @@ export function RichDocumentEditor({
                         </button>
 
                         {floatingImageLayoutOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs w-40 animate-in fade-in-50 duration-100 flex flex-col gap-1 dark:bg-slate-900 dark:border-slate-700 dark:text-white">
+                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs w-40 animate-in fade-in-50 duration-100 flex flex-col gap-1">
                             {getActiveRowContainer(selectedImageEl) && (
                               <button
                                 type="button"
@@ -6747,10 +6849,10 @@ export function RichDocumentEditor({
                                   handlePlaceBlockAboveRow();
                                   setFloatingImageLayoutOpen(false);
                                 }}
-                                className="px-2 py-1.5 rounded hover:bg-blue-600 hover:text-white text-slate-700 flex items-center gap-1.5 text-[11px] font-medium cursor-pointer text-left dark:text-slate-200"
+                                className="px-2 py-1.5 rounded hover:bg-blue-600 hover:text-white text-slate-700 flex items-center gap-1.5 text-[11px] font-medium cursor-pointer text-left"
                                 title="Extract image from row and place above it"
                               >
-                                <ArrowUpToLine className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                <ArrowUpToLine className="h-3 w-3 text-emerald-600" />
                                 <span>Place Above Row</span>
                               </button>
                             )}
@@ -6766,9 +6868,9 @@ export function RichDocumentEditor({
                                 }
                                 setFloatingImageLayoutOpen(false);
                               }}
-                              className="px-2 py-1.5 rounded hover:bg-blue-600 hover:text-white text-slate-700 flex items-center gap-1.5 text-[11px] font-medium cursor-pointer text-left dark:text-slate-200"
+                              className="px-2 py-1.5 rounded hover:bg-blue-600 hover:text-white text-slate-700 flex items-center gap-1.5 text-[11px] font-medium cursor-pointer text-left"
                             >
-                              <Columns className="h-3 w-3 text-blue-600 dark:text-sky-400" />
+                              <Columns className="h-3 w-3 text-blue-600" />
                               <span>Same Row</span>
                             </button>
                             <button
@@ -6781,7 +6883,7 @@ export function RichDocumentEditor({
                                 syncDomContent();
                                 setFloatingImageLayoutOpen(false);
                               }}
-                              className="px-2 py-1.5 rounded hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium cursor-pointer text-left dark:text-slate-200"
+                              className="px-2 py-1.5 rounded hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium cursor-pointer text-left"
                             >
                               Wrap Text
                             </button>
@@ -6795,7 +6897,7 @@ export function RichDocumentEditor({
                                 syncDomContent();
                                 setFloatingImageLayoutOpen(false);
                               }}
-                              className="px-2 py-1.5 rounded hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium cursor-pointer text-left dark:text-slate-200"
+                              className="px-2 py-1.5 rounded hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium cursor-pointer text-left"
                             >
                               Block (No wrap)
                             </button>
@@ -6803,7 +6905,7 @@ export function RichDocumentEditor({
                         )}
                       </div>
 
-                      <div className="h-3.5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
+                      <div className="h-3.5 w-px bg-slate-200 mx-0.5" />
 
                       {/* Group 4: Delete */}
                       <button
@@ -6815,7 +6917,7 @@ export function RichDocumentEditor({
                           setImageOverlayRect(null);
                           syncDomContent();
                         }}
-                        className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200/60 cursor-pointer dark:bg-red-600/90 dark:hover:bg-red-600 dark:text-white dark:border-transparent"
+                        className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200/60 cursor-pointer"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -6859,7 +6961,7 @@ export function RichDocumentEditor({
                   >
                     {/* Floating Component Sizing, Navigation & Alignment Bar */}
                     <div
-                      className="absolute bg-white/95 text-slate-800 border border-slate-200/90 rounded-xl px-2 py-1.5 flex items-center gap-1.5 shadow-xl shadow-slate-900/10 text-xs z-40 pointer-events-auto backdrop-blur-md whitespace-nowrap dark:bg-slate-900/95 dark:text-white dark:border-slate-800"
+                      className="absolute bg-white/95 text-slate-800 border border-slate-200/90 rounded-xl px-2 py-1.5 flex items-center gap-1.5 shadow-xl shadow-slate-900/10 text-xs z-40 pointer-events-auto backdrop-blur-md whitespace-nowrap"
                       style={{
                         left: `${getClampedToolbarLeft(blockOverlayRect, 270)}px`,
                         transform: 'translateX(-50%)',
@@ -6875,7 +6977,7 @@ export function RichDocumentEditor({
                         if (cols.length === 0) return null;
 
                         return (
-                          <div className="flex items-center gap-1 bg-slate-100 rounded-lg px-1.5 py-0.5 text-[11px] border border-slate-200/60 dark:bg-slate-800 dark:border-slate-700">
+                          <div className="flex items-center gap-1 bg-slate-100 rounded-lg px-1.5 py-0.5 text-[11px] border border-slate-200/60">
                             <button
                               type="button"
                               onClick={() => {
@@ -6884,13 +6986,13 @@ export function RichDocumentEditor({
                                 setBlockOverlayRect(getRelativeRect(parentRow));
                               }}
                               className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
-                                activeBlockEl === parentRow ? 'bg-blue-600 text-white font-bold shadow-xs' : 'hover:bg-slate-200 text-slate-600 dark:hover:bg-slate-700 dark:text-slate-300'
+                                activeBlockEl === parentRow ? 'bg-blue-600 text-white font-bold shadow-xs' : 'hover:bg-slate-200 text-slate-600'
                               }`}
                               title="Select Entire Row"
                             >
                               Row
                             </button>
-                            <span className="text-slate-300 dark:text-slate-500">›</span>
+                            <span className="text-slate-300">›</span>
                             {cols.map((col, idx) => {
                               const isColActive = activeBlockEl === col || col.contains(activeBlockEl);
                               const isImg = col.getAttribute?.('data-block') === 'image' || !!col.querySelector?.('img, [data-image-uploader="true"]');
@@ -6904,7 +7006,7 @@ export function RichDocumentEditor({
                                     setBlockOverlayRect(getRelativeRect(col));
                                   }}
                                   className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
-                                    isColActive ? 'bg-blue-600 text-white font-bold shadow-xs' : 'hover:bg-slate-200 text-slate-600 dark:hover:bg-slate-700 dark:text-slate-300'
+                                    isColActive ? 'bg-blue-600 text-white font-bold shadow-xs' : 'hover:bg-slate-200 text-slate-600'
                                   }`}
                                   title={`Select Column ${idx + 1}`}
                                 >
@@ -6924,7 +7026,7 @@ export function RichDocumentEditor({
                             setFloatingWidthDropdownOpen(!floatingWidthDropdownOpen);
                             setFloatingAlignDropdownOpen(false);
                           }}
-                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-1 cursor-pointer shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700 text-[11px]"
+                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-1 cursor-pointer shadow-2xs text-[11px]"
                           title="Component Width & Ratios"
                         >
                           <span>{blockWidthDisplay || `${Math.round(blockOverlayRect.width)}px`}</span>
@@ -6932,7 +7034,7 @@ export function RichDocumentEditor({
                         </button>
 
                         {floatingWidthDropdownOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-48 animate-in fade-in-50 duration-100 flex flex-col gap-2 dark:bg-slate-900 dark:border-slate-700 dark:text-white">
+                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-48 animate-in fade-in-50 duration-100 flex flex-col gap-2">
                             {/* If in a 2-column row: Show column ratio presets */}
                             {(() => {
                               const parentRow = getActiveRowContainer(activeBlockEl);
@@ -6942,7 +7044,7 @@ export function RichDocumentEditor({
 
                               return (
                                 <div>
-                                  <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Column Ratio</div>
+                                  <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Column Ratio</div>
                                   <div className="grid grid-cols-3 gap-1">
                                     {([
                                       { label: '20/80', left: 20, right: 80 },
@@ -6958,7 +7060,7 @@ export function RichDocumentEditor({
                                           handleSetColumnRatio(cols[0], cols[1], r.left, r.right);
                                           setFloatingWidthDropdownOpen(false);
                                         }}
-                                        className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer dark:bg-slate-800 dark:text-slate-200"
+                                        className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer"
                                       >
                                         {r.label}
                                       </button>
@@ -6970,7 +7072,7 @@ export function RichDocumentEditor({
 
                             {/* Width Presets */}
                             <div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Width</div>
+                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Width</div>
                               <div className="grid grid-cols-3 gap-1">
                                 {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
                                   <button
@@ -6980,7 +7082,7 @@ export function RichDocumentEditor({
                                       handleSetBlockWidth(w);
                                       setFloatingWidthDropdownOpen(false);
                                     }}
-                                    className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer dark:bg-slate-800 dark:text-slate-200"
+                                    className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer"
                                   >
                                     {w}
                                   </button>
@@ -6997,7 +7099,7 @@ export function RichDocumentEditor({
                         type="button"
                         title="Fit Height (Shrink and remove empty vertical space)"
                         onClick={handleFitContentHeight}
-                        className="px-2 py-1 rounded-lg hover:bg-amber-50 text-amber-700 dark:text-amber-300 font-medium flex items-center gap-1 cursor-pointer dark:hover:bg-slate-800 text-[11px]"
+                        className="px-2 py-1 rounded-lg hover:bg-amber-50 text-amber-700 font-medium flex items-center gap-1 cursor-pointer text-[11px]"
                       >
                         <FoldVertical className="h-3 w-3" />
                         <span>Fit</span>
@@ -7011,7 +7113,7 @@ export function RichDocumentEditor({
                             setFloatingAlignDropdownOpen(!floatingAlignDropdownOpen);
                             setFloatingWidthDropdownOpen(false);
                           }}
-                          className="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-700 dark:text-slate-200 font-medium flex items-center gap-1 cursor-pointer dark:hover:bg-slate-800 text-[11px]"
+                          className="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-medium flex items-center gap-1 cursor-pointer text-[11px]"
                           title="Component Alignment"
                         >
                           <AlignCenter className="h-3 w-3" />
@@ -7020,9 +7122,9 @@ export function RichDocumentEditor({
                         </button>
 
                         {floatingAlignDropdownOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2 dark:bg-slate-900 dark:border-slate-700 dark:text-white">
+                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
                             <div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Horizontal</div>
+                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Horizontal</div>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
@@ -7031,7 +7133,7 @@ export function RichDocumentEditor({
                                     handleSetBlockAlign('left');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
                                 >
                                   <AlignLeft className="h-3.5 w-3.5" />
                                 </button>
@@ -7042,7 +7144,7 @@ export function RichDocumentEditor({
                                     handleSetBlockAlign('center');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
                                 >
                                   <AlignCenter className="h-3.5 w-3.5" />
                                 </button>
@@ -7053,7 +7155,7 @@ export function RichDocumentEditor({
                                     handleSetBlockAlign('right');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center cursor-pointer"
+                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
                                 >
                                   <AlignRight className="h-3.5 w-3.5" />
                                 </button>
@@ -7061,7 +7163,7 @@ export function RichDocumentEditor({
                             </div>
 
                             <div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Vertical</div>
+                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Vertical</div>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
@@ -7070,7 +7172,7 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('top');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                 >
                                   <AlignStartVertical className="h-3 w-3" />
                                   <span>Top</span>
@@ -7082,7 +7184,7 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('middle');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                 >
                                   <AlignCenterVertical className="h-3 w-3" />
                                   <span>Mid</span>
@@ -7094,7 +7196,7 @@ export function RichDocumentEditor({
                                     handleSetVerticalAlign('bottom');
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 dark:bg-slate-800 dark:hover:bg-blue-600 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
                                 >
                                   <AlignEndVertical className="h-3 w-3" />
                                   <span>Bot</span>
@@ -7103,18 +7205,18 @@ export function RichDocumentEditor({
                             </div>
 
                             {getActiveRowContainer(activeBlockEl) && (
-                              <div className="pt-1.5 border-t border-slate-200 dark:border-slate-700/80">
-                                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1">Placement</div>
+                              <div className="pt-1.5 border-t border-slate-200">
+                                <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Placement</div>
                                 <button
                                   type="button"
                                   onClick={() => {
                                     handlePlaceBlockAboveRow();
                                     setFloatingAlignDropdownOpen(false);
                                   }}
-                                  className="w-full px-2 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-blue-600"
+                                  className="w-full px-2 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-700"
                                   title="Place active column / image as a standalone block above this row"
                                 >
-                                  <ArrowUpToLine className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                  <ArrowUpToLine className="h-3 w-3 text-emerald-600" />
                                   <span>Place Above Row</span>
                                 </button>
                               </div>
@@ -7129,7 +7231,7 @@ export function RichDocumentEditor({
                         title="Move Up"
                         onClick={() => handleMoveBlock('up')}
                         disabled={!activeBlockEl.previousElementSibling}
-                        className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-white"
+                        className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer"
                       >
                         <ArrowUp className="h-3 w-3" />
                       </button>
@@ -7138,7 +7240,7 @@ export function RichDocumentEditor({
                         title="Move Down"
                         onClick={() => handleMoveBlock('down')}
                         disabled={!activeBlockEl.nextElementSibling}
-                        className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-white"
+                        className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer"
                       >
                         <ArrowDown className="h-3 w-3" />
                       </button>
@@ -7153,7 +7255,7 @@ export function RichDocumentEditor({
                               type="button"
                               title="Move Left"
                               onClick={() => handleMoveColumn('left')}
-                              className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-[11px] cursor-pointer dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-white"
+                              className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-[11px] cursor-pointer"
                             >
                               <ArrowLeft className="h-3 w-3" />
                             </button>
@@ -7161,7 +7263,7 @@ export function RichDocumentEditor({
                               type="button"
                               title="Move Right"
                               onClick={() => handleMoveColumn('right')}
-                              className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-[11px] cursor-pointer dark:hover:bg-slate-800 dark:text-slate-400 dark:hover:text-white"
+                              className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-[11px] cursor-pointer"
                             >
                               <ArrowRight className="h-3 w-3" />
                             </button>
@@ -7169,7 +7271,7 @@ export function RichDocumentEditor({
                               type="button"
                               title="Stack columns vertically"
                               onClick={() => handleBreakRow()}
-                              className="px-2 py-1 rounded-lg hover:bg-amber-50 text-amber-600 dark:text-amber-300 font-medium cursor-pointer flex items-center gap-1 dark:hover:bg-slate-800 text-[11px]"
+                              className="px-2 py-1 rounded-lg hover:bg-amber-50 text-amber-600 font-medium cursor-pointer flex items-center gap-1 text-[11px]"
                             >
                               <Split className="h-3 w-3" />
                               <span>Stack</span>
@@ -7178,14 +7280,14 @@ export function RichDocumentEditor({
                         );
                       })()}
 
-                      <div className="h-3.5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
+                      <div className="h-3.5 w-px bg-slate-200 mx-0.5" />
 
                       {/* Group 4: Delete Component Button */}
                       <button
                         type="button"
                         title="Delete component (or press Backspace)"
                         onClick={handleDeleteActiveBlock}
-                        className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200/60 cursor-pointer dark:bg-red-600/90 dark:hover:bg-red-600 dark:text-white dark:border-transparent"
+                        className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200/60 cursor-pointer"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
