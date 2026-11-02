@@ -836,5 +836,19 @@ Diagnoses and resolves issues where the application UI displayed unexpected cyan
 
 ---
 
-*Document Version*: `1.6.0`  
+## 29. Enforcement of Strictly Empty Customer on Invoice Creation
+
+### Overview
+Guarantees that the Customer selection field is strictly unassigned (`null`) when opening Create Invoice:
+1. **Root Cause**:
+   - When switching or creating companies (such as company `82aa7c25-e382-46e1-b6ac-7d748520923a`), `company_settings` had `default_customer_mode` set to `COUNTER_LOGIN`.
+   - On invoice initialization, `CreateInvoiceView` fetched `/api/v1/me` and auto-populated the customer with the logged-in user profile (`Sundar (Owner) (Counter)`).
+2. **Resolution**:
+   - In [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), removed auto-selection logic on initialization so that `selectedCustomer` is strictly initialized and held at `null` (empty).
+   - Removed obsolete `handleSetCounterLoginCustomer` function.
+   - Updated PostgreSQL `company_settings` table to set `default_customer_mode = 'EMPTY'` across all companies.
+
+---
+
+*Document Version*: `1.6.1`  
 *Maintained by*: KanakkuPro Core Engineering Team

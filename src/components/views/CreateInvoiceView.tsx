@@ -293,56 +293,15 @@ export function CreateInvoiceView({
       try {
         const headers = { Authorization: `Bearer ${token}` };
 
-        // 1. Fetch company settings for default customer mode (EMPTY vs COUNTER_LOGIN)
-        let defaultCustMode = 'EMPTY';
-        try {
-          const settingsRes = await fetch(`/api/v1/companies/${companyId}/settings`, { headers });
-          if (settingsRes.ok) {
-            const settingsData = await settingsRes.json();
-            defaultCustMode = settingsData.data?.default_customer_mode || 'EMPTY';
-          }
-        } catch (sErr) {
-          console.warn('Failed to fetch company settings, defaulting to EMPTY:', sErr);
-        }
-
-        // 2. Fetch customers
+        // 1. Fetch customers
         const custRes = await fetch('/api/v1/customers', { headers });
         if (custRes.ok) {
           const custData = await custRes.json();
           const customerList = custData.data || [];
           setCustomers(customerList);
 
-          if (defaultCustMode === 'COUNTER_LOGIN') {
-            try {
-              const meRes = await fetch('/api/v1/me', { headers });
-              if (meRes.ok) {
-                const meData = await meRes.json();
-                const userName = meData.data?.user?.full_name || meData.data?.user?.email || 'Counter Cashier';
-                const userEmail = meData.data?.user?.email || '';
-                let match = customerList.find(
-                  (c: any) =>
-                    c.display_name?.toLowerCase() === userName.toLowerCase() ||
-                    (userEmail && c.email?.toLowerCase() === userEmail.toLowerCase())
-                );
-                if (!match) {
-                  match = {
-                    id: `counter-${meData.data?.user?.id || Date.now()}`,
-                    display_name: `${userName} (Counter)`,
-                    customer_type: 'RETAIL',
-                    phone: '',
-                    email: userEmail,
-                    billing_address: 'In-Store Counter Billing',
-                  };
-                }
-                setSelectedCustomer(match);
-              }
-            } catch (_) {
-              setSelectedCustomer(null);
-            }
-          } else {
-            // Default customer is strictly EMPTY
-            setSelectedCustomer(null);
-          }
+          // Customer selection is strictly EMPTY by default when creating an invoice
+          setSelectedCustomer(null);
         }
 
         // 3. Fetch products ordered by frequent billing
@@ -552,38 +511,6 @@ export function CreateInvoiceView({
       setCustomHeaders(copy);
     } else {
       setActiveHeaderKeys([...activeHeaderKeys, key]);
-    }
-  };
-
-  // Set current counter login person as customer
-  const handleSetCounterLoginCustomer = async () => {
-    try {
-      const meRes = await fetch('/api/v1/me', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (meRes.ok) {
-        const meData = await meRes.json();
-        const userName = meData.data?.user?.full_name || meData.data?.user?.email || 'Counter Cashier';
-        const userEmail = meData.data?.user?.email || '';
-        let match = customers.find(
-          (c: any) =>
-            c.display_name?.toLowerCase() === userName.toLowerCase() ||
-            (userEmail && c.email?.toLowerCase() === userEmail.toLowerCase())
-        );
-        if (!match) {
-          match = {
-            id: `counter-${meData.data?.user?.id || Date.now()}`,
-            display_name: `${userName} (Counter)`,
-            customer_type: 'RETAIL',
-            phone: '',
-            email: userEmail,
-            billing_address: 'In-Store Counter Billing',
-          };
-        }
-        setSelectedCustomer(match);
-      }
-    } catch (err) {
-      console.warn('Failed to set counter login customer:', err);
     }
   };
 
