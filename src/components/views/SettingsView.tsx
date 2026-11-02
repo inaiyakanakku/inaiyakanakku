@@ -2229,27 +2229,6 @@ export function SettingsView({
                           {signaturesList.length} {signaturesList.length === 1 ? 'Asset' : 'Assets'}
                         </Badge>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => openSignatureModal('draw')}
-                          className="btn-save h-7 text-xs font-semibold gap-1 cursor-pointer"
-                        >
-                          <PenTool className="h-3 w-3" />
-                          <span>Draw</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => openSignatureModal('upload')}
-                          className="h-7 text-xs font-medium gap-1 cursor-pointer"
-                        >
-                          <Upload className="h-3 w-3" />
-                          <span>Upload</span>
-                        </Button>
-                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -30,6 +30,17 @@
 22. [Guaranteed 1:1 Square Image Rendering on Drop & Upload (RichDocumentEditor)](#22-guaranteed-11-square-image-rendering-on-drop--upload-richdocumenteditor)
 23. [Default 1:1 Square Image Placeholder in Side-by-Side & Multi-Column Layouts (RichDocumentEditor)](#23-default-11-square-image-placeholder-in-side-by-side--multi-column-layouts-richdocumenteditor)
 24. [Unified Light-Theme Porcelain Floating HUDs Across Document Studio (RichDocumentEditor)](#24-unified-light-theme-porcelain-floating-huds-across-document-studio-richdocumenteditor)
+25. [Document Margin Customization, Floating HUD Streamlining & High-Fidelity Artwork Placeholders (RichDocumentEditor)](#25-document-margin-customization-floating-hud-streamlining--high-fidelity-artwork-placeholders-richdocumenteditor)
+26. [Quick Create & Quick View Action Reliability (Invoices, Products & Master Views)](#26-quick-create--quick-view-action-reliability-invoices-products--master-views)
+27. [Document Margins Architecture, Square Image Placeholders & Unified Light-Theme HUD](#27-document-margins-architecture-square-image-placeholders--unified-light-theme-hud)
+28. [Theme Color, Typography Fallback & Sparkline Chart Resilience](#28-theme-color-typography-fallback--sparkline-chart-resilience)
+29. [Enforcement of Strictly Empty Customer on Invoice Creation](#29-enforcement-of-strictly-empty-customer-on-invoice-creation)
+30. [Universal Currency Symbol Formatting (`₹` Instead of `INR`)](#30-universal-currency-symbol-formatting--instead-of-inr)
+31. [Layro Pro DatePicker Component Adoption](#31-layro-pro-datepicker-component-adoption)
+32. [Sales Person (User) Dropdown Role Serialization & Name Display](#32-sales-person-user-dropdown-role-serialization--name-display)
+33. [Line Item Numeric Field Usability & Empty Value Editing](#33-line-item-numeric-field-usability--empty-value-editing)
+34. [Validation Error Focus & Smooth Auto-Scroll](#34-validation-error-focus--smooth-auto-scroll)
+35. [Unified Signature Header Actions & Removal of Duplicate Card Subheader Buttons](#35-unified-signature-header-actions--removal-of-duplicate-card-subheader-buttons)
 
 ---
 
@@ -956,5 +967,22 @@ Ensures that when validation fails upon submitting a form (such as saving an inv
 
 ---
 
-*Document Version*: `1.6.6`  
+## 35. Unified Signature Header Actions & Removal of Duplicate Card Subheader Buttons
+
+### Overview
+Streamlines the Authorized Signatures configuration interface inside [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) by removing redundant nested creation buttons:
+1. **Root Cause**:
+   - In the **Settings > Signatures** tab, the primary view header already offered top-bar action buttons:
+     - `[Draw Signature]` (`openSignatureModal('draw')`)
+     - `[Upload Signature]` (`openSignatureModal('upload')`)
+   - Directly underneath, the card container's subheader (`Registered Commercial Signatures`) rendered a second, duplicate set of smaller buttons (`[Draw]` and `[Upload]`).
+   - This duplication cluttered the card subheader and confused user workflows with conflicting visual hierarchy.
+2. **Resolution**:
+   - Removed the redundant inner buttons (`[Draw]` and `[Upload]`) from the card subheader in [`src/components/views/SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx).
+   - Preserved the top-level header bar actions (`[Draw Signature]` and `[Upload Signature]`) as the canonical, authoritative action triggers.
+   - Cleaned the card subheader to display only the section title (`Registered Commercial Signatures`) and the dynamic asset count badge (`{signaturesList.length} Assets`).
+
+---
+
+*Document Version*: `1.6.7`  
 *Maintained by*: KanakkuPro Core Engineering Team
