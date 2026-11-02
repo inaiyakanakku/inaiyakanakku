@@ -850,5 +850,19 @@ Guarantees that the Customer selection field is strictly unassigned (`null`) whe
 
 ---
 
-*Document Version*: `1.6.1`  
+## 30. Universal Currency Symbol Formatting (`₹` Instead of `INR`)
+
+### Overview
+Ensures that monetary values across the application represent currency using proper symbols (`₹`, `$`, `€`, `£`, etc.) rather than ISO text codes like `INR`:
+1. **Root Cause**:
+   - `activeCompany.baseCurrency` stores the ISO code `'INR'`. When passed directly as `baseCurrency`, views rendered text like `INR1470.00`, `- INR 0`, and `Total amount (in words): INR ...`.
+2. **Resolution**:
+   - Added `getCurrencySymbol(currency?: string): string` to [`src/lib/utils.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/utils.ts), mapping `INR`, `Rs`, `Rupees` to `₹`, `USD` to `$`, `EUR` to `€`, `GBP` to `£`, etc.
+   - Updated [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) to pass `getCurrencySymbol(activeCompany.baseCurrency)` down to `InvoicesView` and `QuotationsView`.
+   - Updated [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) to use `currencySymbol` across all table cells, quick view drawers, subtotal summaries, tax calculations, discounts, and header badges.
+   - Updated [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) and [`defaultInvoiceTemplate.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts) to display `₹` in amount-in-words lines.
+
+---
+
+*Document Version*: `1.6.2`  
 *Maintained by*: KanakkuPro Core Engineering Team

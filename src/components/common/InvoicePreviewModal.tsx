@@ -280,7 +280,7 @@ export function InvoicePreviewModal({
               <span>₹${grandTotal.toFixed(2)}</span>
             </div>
             <div style="font-size: 11px; color: #64748b; margin-top: 4px;">
-              Total Amount (in words): INR ${numberToWords(grandTotal)}.
+              Total Amount (in words): ₹ ${numberToWords(grandTotal)}.
             </div>
           </div>
         </div>
@@ -985,7 +985,7 @@ export function InvoicePreviewModal({
                       Total Items / Qty: {itemsList.length} / {totalQty}
                     </div>
                     <div className="text-slate-600">
-                      <span className="font-semibold text-slate-800">Total amount (in words):</span> INR {numberToWords(grandTotal)}.
+                      <span className="font-semibold text-slate-800">Total amount (in words):</span> ₹ {numberToWords(grandTotal)}.
                     </div>
                     <div className="pt-2 border-t border-slate-200">
                       <div className="font-bold text-slate-900 mb-1">Bank Details:</div>

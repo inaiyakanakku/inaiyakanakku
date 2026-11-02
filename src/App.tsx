@@ -77,7 +77,7 @@ import {
   Star,
 } from 'lucide-react';
 
-import { cn } from '@/lib/utils';
+import { cn, getCurrencySymbol } from '@/lib/utils';
 import {
   Sidebar,
   SidebarGroup,
@@ -3124,7 +3124,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 companyName={activeCompany.displayName}
-                baseCurrency={activeCompany.baseCurrency || '₹'}
+                baseCurrency={getCurrencySymbol(activeCompany.baseCurrency)}
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'invoices' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'invoices')}
@@ -3141,7 +3141,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 companyName={activeCompany.displayName}
-                baseCurrency={activeCompany.baseCurrency || '₹'}
+                baseCurrency={getCurrencySymbol(activeCompany.baseCurrency)}
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'quotations' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'quotations')}

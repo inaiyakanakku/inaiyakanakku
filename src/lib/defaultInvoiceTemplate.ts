@@ -101,7 +101,7 @@ export const SWIPE_GRID_TEMPLATE_HTML = `<div class="swipe-invoice-sheet">
     <div class="left-pane">
       <div class="summary-line bold">Total Items / Qty : \${document.total_items} / \${document.total_qty}</div>
       <div class="summary-line words-line">
-        <span class="bold">Total amount (in words):</span> INR \${document.amount_in_words}.
+        <span class="bold">Total amount (in words):</span> ₹ \${document.amount_in_words}.
       </div>
       <div class="bank-details-box">
         <div class="bank-title bold">Bank Details:</div>

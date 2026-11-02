@@ -39,6 +39,7 @@ import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/compon
 import { InlineError } from '@/components/ui/inline-error';
 import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
 import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
+import { getCurrencySymbol } from '@/lib/utils';
 
 export interface InvoiceItem {
   id: string;
@@ -74,6 +75,7 @@ export function CreateInvoiceView({
   onBack,
   onCreated,
 }: CreateInvoiceViewProps) {
+  const currencySymbol = getCurrencySymbol(baseCurrency);
   const [isRegisteredGst, setIsRegisteredGst] = useState<boolean>(isGstRegistered ?? true);
 
   useEffect(() => {
@@ -722,10 +724,10 @@ export function CreateInvoiceView({
               break;
             case 'selling_price':
             case 'unit_price':
-              val = `${baseCurrency}${Number(item.unitPrice ?? matchedProd?.selling_price ?? 0).toFixed(2)}`;
+              val = `${currencySymbol}${Number(item.unitPrice ?? matchedProd?.selling_price ?? 0).toFixed(2)}`;
               break;
             case 'purchase_price':
-              val = matchedProd?.purchase_price ? `${baseCurrency}${Number(matchedProd.purchase_price).toFixed(2)}` : '—';
+              val = matchedProd?.purchase_price ? `${currencySymbol}${Number(matchedProd.purchase_price).toFixed(2)}` : '—';
               break;
             case 'tax_rate_percent':
             case 'tax_rate':
@@ -768,7 +770,7 @@ export function CreateInvoiceView({
       {
         key: 'selling_price',
         label: 'Unit Price',
-        value: `${baseCurrency}${Number(item.unitPrice ?? matchedProd?.selling_price ?? 0).toFixed(2)}`,
+        value: `${currencySymbol}${Number(item.unitPrice ?? matchedProd?.selling_price ?? 0).toFixed(2)}`,
       },
       ...(isRegisteredGst ? [{
         key: 'tax_rate_percent',
@@ -1109,7 +1111,7 @@ export function CreateInvoiceView({
           <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-muted border border-border">
             <span className="text-xs text-muted-foreground font-medium">Total payable:</span>
             <span className="text-sm font-bold font-mono text-blue-600 dark:text-primary">
-              {baseCurrency}{roundedTotal.toFixed(2)}
+              {currencySymbol}{roundedTotal.toFixed(2)}
             </span>
           </div>
 
@@ -1478,7 +1480,7 @@ export function CreateInvoiceView({
                         </div>
                         <div className="text-right">
                           <div className="font-bold text-foreground font-mono">
-                            {baseCurrency}
+                            {currencySymbol}
                             {Number(p.selling_price || p.unit_rate || 0).toFixed(2)}
                           </div>
                         </div>
@@ -1650,7 +1652,7 @@ export function CreateInvoiceView({
                       />
                     </td>
                     <td className="py-2 px-2.5 text-right font-mono font-bold text-foreground">
-                      {baseCurrency}
+                      {currencySymbol}
                       {item.total.toFixed(2)}
                     </td>
                     <td className="py-2 px-1.5 text-center">
@@ -1793,7 +1795,7 @@ export function CreateInvoiceView({
               <div className="flex items-center justify-between text-muted-foreground">
                 <span>Taxable Amount</span>
                 <span className="font-mono font-semibold text-foreground">
-                  {baseCurrency}
+                  {currencySymbol}
                   {taxableAmount.toFixed(2)}
                 </span>
               </div>
@@ -1801,7 +1803,7 @@ export function CreateInvoiceView({
               <div className="flex items-center justify-between text-muted-foreground">
                 <span>Extra Discount</span>
                 <div className="flex items-center gap-1">
-                  <span>- {baseCurrency}</span>
+                  <span>- {currencySymbol}</span>
                   <input
                     type="number"
                     min="0"
@@ -1819,13 +1821,13 @@ export function CreateInvoiceView({
                     <div className="flex items-center justify-between text-muted-foreground">
                       <span>Central GST (CGST)</span>
                       <span className="font-mono font-semibold text-foreground">
-                        {baseCurrency}{(taxTotal / 2).toFixed(2)}
+                        {currencySymbol}{(taxTotal / 2).toFixed(2)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-muted-foreground">
                       <span>State GST (SGST)</span>
                       <span className="font-mono font-semibold text-foreground">
-                        {baseCurrency}{(taxTotal / 2).toFixed(2)}
+                        {currencySymbol}{(taxTotal / 2).toFixed(2)}
                       </span>
                     </div>
                   </>
@@ -1833,7 +1835,7 @@ export function CreateInvoiceView({
                   <div className="flex items-center justify-between text-muted-foreground">
                     <span>Integrated GST (IGST 100%)</span>
                     <span className="font-mono font-semibold text-foreground">
-                      {baseCurrency}{taxTotal.toFixed(2)}
+                      {currencySymbol}{taxTotal.toFixed(2)}
                     </span>
                   </div>
                 )
@@ -1853,7 +1855,7 @@ export function CreateInvoiceView({
               <div className="pt-1.5 border-t border-border flex items-center justify-between">
                 <span className="font-bold text-sm text-foreground">Total Amount</span>
                 <span className="font-mono font-extrabold text-base text-blue-600 dark:text-primary">
-                  {baseCurrency}
+                  {currencySymbol}
                   {roundedTotal.toFixed(2)}
                 </span>
               </div>
@@ -1969,7 +1971,7 @@ export function CreateInvoiceView({
           <div className="flex items-center gap-3">
             <span className="text-xs text-muted-foreground">Total payable:</span>
             <span className="text-lg font-bold font-mono text-blue-600 dark:text-primary">
-              {baseCurrency}
+              {currencySymbol}
               {roundedTotal.toFixed(2)}
             </span>
           </div>
@@ -2465,7 +2467,7 @@ export function CreateInvoiceView({
               <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
                 <div>
                   <label className="font-semibold text-foreground block mb-1">
-                    Selling Price ({baseCurrency}) *
+                    Selling Price ({currencySymbol}) *
                   </label>
                   <Input
                     type="number"
