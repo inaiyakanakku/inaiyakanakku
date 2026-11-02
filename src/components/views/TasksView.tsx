@@ -19,6 +19,7 @@ import {
   Play,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
@@ -657,10 +658,11 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-foreground">Due Date</label>
-                <Input
-                  type="date"
+                <DatePicker
                   value={form.dueDate}
-                  onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                  onChange={(val) => setForm({ ...form, dueDate: val })}
+                  size="md"
+                  placeholder="Select due date"
                 />
               </div>
 

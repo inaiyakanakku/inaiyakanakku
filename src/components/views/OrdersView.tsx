@@ -23,6 +23,7 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
@@ -582,11 +583,11 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-foreground">Expected Delivery Date</label>
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={newDueDate}
-                    onChange={(e) => setNewDueDate(e.target.value)}
-                    className="h-9 text-xs"
+                    onChange={(val) => setNewDueDate(val)}
+                    size="md"
+                    placeholder="Select delivery date"
                   />
                 </div>
 

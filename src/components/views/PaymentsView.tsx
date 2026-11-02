@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
@@ -748,11 +749,11 @@ export function PaymentsView({
                   <label className="block text-xs font-medium text-foreground mb-1">
                     Payment Receipt Date
                   </label>
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={newDate}
-                    onChange={(e) => setNewDate(e.target.value)}
-                    className="text-xs h-9"
+                    onChange={(val) => setNewDate(val)}
+                    size="md"
+                    placeholder="Select payment date"
                   />
                 </div>
 

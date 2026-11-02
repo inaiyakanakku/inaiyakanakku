@@ -39,6 +39,7 @@ import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/compon
 import { InlineError } from '@/components/ui/inline-error';
 import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
 import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
+import { DatePicker } from '@/components/ui/date-picker';
 import { getCurrencySymbol } from '@/lib/utils';
 
 export interface InvoiceItem {
@@ -1346,18 +1347,18 @@ export function CreateInvoiceView({
                 <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
                   Invoice Date
                 </label>
-                <input
-                  type="date"
+                <DatePicker
                   value={invoiceDate}
-                  onChange={(e) => {
-                    setInvoiceDate(e.target.value);
+                  onChange={(val) => {
+                    setInvoiceDate(val);
                     clearFieldError('invoiceDate');
                   }}
-                  className={`w-full h-8 px-2.5 rounded-md border ${
-                    fieldErrors.invoiceDate
-                      ? 'border-destructive ring-1 ring-destructive/40 bg-destructive/5'
-                      : 'border-border bg-muted/50'
-                  } text-xs font-mono focus:bg-white focus:outline-none`}
+                  displayFormat="dd/MM/yyyy"
+                  presets={[
+                    { label: "Today", daysOffset: 0 },
+                    { label: "Yesterday", daysOffset: -1 },
+                  ]}
+                  aria-invalid={Boolean(fieldErrors.invoiceDate)}
                 />
                 <InlineError message={fieldErrors.invoiceDate} />
               </div>
@@ -1366,18 +1367,20 @@ export function CreateInvoiceView({
                 <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
                   Due Date
                 </label>
-                <input
-                  type="date"
+                <DatePicker
                   value={dueDate}
-                  onChange={(e) => {
-                    setDueDate(e.target.value);
+                  onChange={(val) => {
+                    setDueDate(val);
                     clearFieldError('dueDate');
                   }}
-                  className={`w-full h-8 px-2.5 rounded-md border ${
-                    fieldErrors.dueDate
-                      ? 'border-destructive ring-1 ring-destructive/40 bg-destructive/5'
-                      : 'border-border bg-muted/50'
-                  } text-xs font-mono focus:bg-white focus:outline-none`}
+                  displayFormat="dd/MM/yyyy"
+                  presets={[
+                    { label: "+7 Days", daysOffset: 7 },
+                    { label: "+15 Days", daysOffset: 15 },
+                    { label: "+30 Days", daysOffset: 30 },
+                    { label: "+45 Days", daysOffset: 45 },
+                  ]}
+                  aria-invalid={Boolean(fieldErrors.dueDate)}
                 />
                 <InlineError message={fieldErrors.dueDate} />
               </div>
@@ -1910,11 +1913,14 @@ export function CreateInvoiceView({
 
                 <div>
                   <label className="text-[10px] text-muted-foreground block mb-0.5">Payment Date</label>
-                  <input
-                    type="date"
+                  <DatePicker
                     value={paymentDate}
-                    onChange={(e) => setPaymentDate(e.target.value)}
-                    className="w-full h-7 px-2 rounded border border-border bg-muted/40 text-xs font-mono"
+                    onChange={(val) => setPaymentDate(val)}
+                    size="sm"
+                    presets={[
+                      { label: "Today", daysOffset: 0 },
+                      { label: "Yesterday", daysOffset: -1 },
+                    ]}
                   />
                 </div>
 

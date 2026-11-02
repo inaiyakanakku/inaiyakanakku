@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Badge } from '@/components/ui/badge';
 import { State } from '@/components/ui/state';
 import {
@@ -740,19 +741,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
 
             {dateFilterPreset === 'CUSTOM' && (
               <div className="flex items-center gap-2">
-                <Input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="h-8 text-xs w-36"
-                />
+                <div className="w-36">
+                  <DatePicker
+                    value={startDate}
+                    onChange={(val) => setStartDate(val)}
+                    size="sm"
+                    placeholder="Start date"
+                  />
+                </div>
                 <span className="text-xs text-muted-foreground">to</span>
-                <Input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="h-8 text-xs w-36"
-                />
+                <div className="w-36">
+                  <DatePicker
+                    value={endDate}
+                    onChange={(val) => setEndDate(val)}
+                    size="sm"
+                    placeholder="End date"
+                  />
+                </div>
                 <Button
                   size="sm"
                   variant="outline"

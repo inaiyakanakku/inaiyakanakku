@@ -45,6 +45,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
+import { DatePicker } from '@/components/ui/date-picker';
 import { CreateInvoiceView } from './CreateInvoiceView';
 import { InvoiceDetailView } from './InvoiceDetailView';
 import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
@@ -1384,30 +1385,30 @@ export function InvoicesView({
             <div className="space-y-1.5">
               <div>
                 <label className="text-[10px] text-muted-foreground">From</label>
-                <input
-                  type="date"
+                <DatePicker
                   value={columnFilters.dateFrom}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setColumnFilters({
                       ...columnFilters,
-                      dateFrom: e.target.value,
+                      dateFrom: val,
                     })
                   }
-                  className="w-full h-7 px-2 border border-input rounded text-xs bg-background"
+                  size="sm"
+                  placeholder="From date"
                 />
               </div>
               <div>
                 <label className="text-[10px] text-muted-foreground">To</label>
-                <input
-                  type="date"
+                <DatePicker
                   value={columnFilters.dateTo}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setColumnFilters({
                       ...columnFilters,
-                      dateTo: e.target.value,
+                      dateTo: val,
                     })
                   }
-                  className="w-full h-7 px-2 border border-input rounded text-xs bg-background"
+                  size="sm"
+                  placeholder="To date"
                 />
               </div>
             </div>
@@ -2884,11 +2885,11 @@ export function InvoicesView({
 
               <div className="space-y-1">
                 <label className="font-semibold text-foreground">Due Date</label>
-                <input
-                  type="date"
+                <DatePicker
                   value={bulkUpdateForm.dueDate}
-                  onChange={(e) => setBulkUpdateForm({ ...bulkUpdateForm, dueDate: e.target.value })}
-                  className="w-full h-8 rounded border border-input bg-background px-2 text-xs"
+                  onChange={(val) => setBulkUpdateForm({ ...bulkUpdateForm, dueDate: val })}
+                  size="sm"
+                  placeholder="Select due date"
                 />
               </div>
 

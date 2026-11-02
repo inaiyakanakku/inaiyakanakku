@@ -864,5 +864,23 @@ Ensures that monetary values across the application represent currency using pro
 
 ---
 
-*Document Version*: `1.6.2`  
+## 31. Layro Pro DatePicker Component Adoption
+
+### Overview
+Replaces raw HTML `<input type="date">` browser pickers with the official, cohesive Layro Pro [`DatePicker`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/date-picker.tsx) across all modules:
+1. **Root Cause**:
+   - Date inputs across `CreateInvoiceView`, `InvoicesView`, `ReportsView`, `ExpensesView`, `PaymentsView`, `OrdersView`, and `TasksView` used native `<input type="date">`.
+   - On Chromium / macOS, this summoned the native system browser calendar popup (with boxy arrows, harsh blue highlights, and non-theme-responsive styling), breaking UI consistency with Layro Pro.
+2. **Resolution**:
+   - Created [`src/components/ui/date-picker.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/date-picker.tsx) following Layro Pro design specifications:
+     - `SQUIRCLE` corner curvature, `CONTROL[size]`, and `FIELD` styling matching other inputs.
+     - `CalendarDays` leading icon, formatted date display, and clear button.
+     - Porcelain floating popover (`rounded-[18px]`, squircle, backdrop blur, hairline border).
+     - Month navigation (`ChevronLeft`/`ChevronRight`), weekday grid, interactive day squircle buttons with active primary highlight and today indicator.
+     - Quick preset buttons (`Today`, `+7 Days`, `+15 Days`, `+30 Days`, etc.).
+   - Replaced all raw date inputs in `CreateInvoiceView` (Invoice Date, Due Date, Payment Date), `InvoicesView` (Date Range Filters, Bulk Due Date), `ReportsView` (Custom Range), `ExpensesView`, `PaymentsView`, `OrdersView`, and `TasksView`.
+
+---
+
+*Document Version*: `1.6.3`  
 *Maintained by*: KanakkuPro Core Engineering Team

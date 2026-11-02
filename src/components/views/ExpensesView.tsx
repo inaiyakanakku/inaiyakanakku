@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
@@ -703,11 +704,11 @@ export function ExpensesView({
                   <label className="block text-xs font-medium text-foreground mb-1">
                     Expense Date
                   </label>
-                  <Input
-                    type="date"
+                  <DatePicker
                     value={expenseDate}
-                    onChange={(e) => setExpenseDate(e.target.value)}
-                    className="text-xs h-9"
+                    onChange={(val) => setExpenseDate(val)}
+                    size="md"
+                    placeholder="Select expense date"
                   />
                 </div>
 
