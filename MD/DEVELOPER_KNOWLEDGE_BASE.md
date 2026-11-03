@@ -1200,7 +1200,16 @@ Modernizes the template and invoice visual editor ([`RichDocumentEditor.tsx`](fi
    - **Columns Layout Modal**: Preset width ratios (`50/50`, `33/67`, `67/33`, `25/75`, `75/25`), block width presets (`25%`–`100%`), alignment, and one-click vertical stacking.
    - **Action Toast Notification**: Persistent bottom-right status notification with `Undo` capability hooked into the editor's undo stack.
 
+4. **Drag & Drop Inside Template Content Resolution**:
+   - **`effectAllowed` vs `dropEffect` Protocol Alignment**:
+     - Configured `e.dataTransfer.effectAllowed = 'copyMove'` on both sidebar tiles and canvas drag handles.
+     - Dynamically set `e.dataTransfer.dropEffect = draggedCanvasBlockRef.current ? 'move' : 'copy'` on `dragover` to prevent browser drag rejection (`🚫` cursor) when reordering canvas blocks.
+   - **ContentEditable Event Binding**:
+     - Attached `onDragOver`, `onDragLeave`, and `onDrop` directly to `editableRef` (`[data-canvas-root]`). Prevents the browser's native `contentEditable` caret insertion from capturing or cancelling HTML5 drop events.
+   - **Table Markup Protection & Target Normalization**:
+     - When dragging over or dropping near table rows or cells (`TR`, `TD`, `TH`, `TBODY`, `THEAD`), the drop target automatically normalizes to the enclosing `<table>` element, guaranteeing clean `before` or `after` placement without corrupting table structures.
+
 ---
 
-*Document Version*: `1.7.4`  
+*Document Version*: `1.7.5`  
 *Maintained by*: KanakkuPro Core Engineering Team

@@ -4477,7 +4477,7 @@ export function RichDocumentEditor({
   // Drag-and-Drop Event Handlers for Sidebar Components onto Canvas
   const handleComponentDragStart = (e: React.DragEvent, type: string) => {
     e.dataTransfer.setData('text/plain', type);
-    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.effectAllowed = 'copyMove';
     setDraggedComponent(type);
   };
 
@@ -4488,7 +4488,8 @@ export function RichDocumentEditor({
 
   const handleCanvasDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = draggedCanvasBlockRef.current ? 'move' : 'copy';
     if (!editableRef.current || !paperRef.current) return;
 
     const paperBounds = paperRef.current.getBoundingClientRect();
@@ -4535,6 +4536,10 @@ export function RichDocumentEditor({
     }
 
     if (targetBlock) {
+      // If target is inside a table, normalize target to the table element to prevent breaking table markup
+      if (['TR', 'TD', 'TH', 'TBODY', 'THEAD'].includes(targetBlock.tagName)) {
+        targetBlock = targetBlock.closest('table') || targetBlock;
+      }
       const rect = targetBlock.getBoundingClientRect();
       const relX = mouseX - rect.left;
       const relY = mouseY - rect.top;
@@ -4589,13 +4594,18 @@ export function RichDocumentEditor({
         dropTargetInfo.targetEl !== droppedCanvasEl &&
         !droppedCanvasEl.contains(dropTargetInfo.targetEl)
       ) {
-        const target = dropTargetInfo.targetEl;
-        if (dropTargetInfo.position === 'before') {
-          target.before(droppedCanvasEl);
-        } else if (dropTargetInfo.position === 'after') {
-          target.after(droppedCanvasEl);
-        } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
-          insertSideBySide(target, droppedCanvasEl, dropTargetInfo.position);
+        let target = dropTargetInfo.targetEl;
+        if (['TR', 'TD', 'TH', 'TBODY', 'THEAD'].includes(target.tagName)) {
+          target = target.closest('table') || target;
+        }
+        if (target !== droppedCanvasEl && !droppedCanvasEl.contains(target)) {
+          if (dropTargetInfo.position === 'before') {
+            target.before(droppedCanvasEl);
+          } else if (dropTargetInfo.position === 'after') {
+            target.after(droppedCanvasEl);
+          } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
+            insertSideBySide(target, droppedCanvasEl, dropTargetInfo.position);
+          }
         }
         syncDomContent();
         showEditorToast('Component reordered!', true);
@@ -4743,7 +4753,10 @@ export function RichDocumentEditor({
     }
 
     if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
-      const target = dropTargetInfo.targetEl;
+      let target = dropTargetInfo.targetEl;
+      if (['TR', 'TD', 'TH', 'TBODY', 'THEAD'].includes(target.tagName)) {
+        target = target.closest('table') || target;
+      }
       if (dropTargetInfo.position === 'before') {
         target.before(newElement);
       } else if (dropTargetInfo.position === 'after') {
@@ -6406,6 +6419,9 @@ export function RichDocumentEditor({
                   }}
                   onClick={handleCanvasClick}
                   onFocus={saveSelection}
+                  onDragOver={handleCanvasDragOver}
+                  onDragLeave={handleCanvasDragLeave}
+                  onDrop={handleCanvasDrop}
                   className="outline-none min-h-[500px] w-full max-w-full box-border"
                   style={{
                     width: '100%',
@@ -6843,7 +6859,7 @@ export function RichDocumentEditor({
                       onDragStart={(e) => {
                         e.stopPropagation();
                         e.dataTransfer.setData('text/plain', 'canvas-block-move');
-                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.effectAllowed = 'copyMove';
                         draggedCanvasBlockRef.current = activeBlockEl;
                       }}
                       onDragEnd={() => {
