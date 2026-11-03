@@ -1080,6 +1080,9 @@ export function RichDocumentEditor({
 }: RichDocumentEditorProps) {
   const [htmlContent, setHtmlContent] = useState<string>(initialHtml || '');
   const [cssContent, setCssContent] = useState<string>(initialCss || '');
+  const [documentPaddingPx, setDocumentPaddingPx] = useState<number>(() => {
+    return (pageSize === 'THERMAL_80MM' || pageSize === 'THERMAL_58MM') ? 12 : 24;
+  });
 
   // Safely scope template CSS so it strictly targets data-canvas-paper without polluting document.body
   const scopedCss = useMemo(() => {
@@ -1099,10 +1102,40 @@ export function RichDocumentEditor({
   outline-offset: 3px !important;
 }
 
+/* Explicit, uniform canvas paper box model & padding on all sides */
+[data-canvas-paper] {
+  box-sizing: border-box !important;
+  padding: ${documentPaddingPx}px !important;
+}
+
+/* Canvas editable root strictly fills width within paper padding boundaries */
+[data-canvas-root] {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* Prevent top-margin of first child from stacking with page padding (creates excessive top margin) */
+[data-canvas-root] > [data-block]:first-child,
+[data-canvas-root] > *:first-child {
+  margin-top: 0 !important;
+}
+
+/* Prevent bottom-margin of last child from stacking with page padding */
+[data-canvas-root] > [data-block]:last-child,
+[data-canvas-root] > *:last-child {
+  margin-bottom: 0 !important;
+}
+
 /* Fluid Component Children: Ensure all inside components shrink along with parent component */
 [data-canvas-paper] [data-block] {
   box-sizing: border-box !important;
   max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
 }
 [data-canvas-paper] [data-block] * {
   box-sizing: border-box;
@@ -1113,6 +1146,8 @@ export function RichDocumentEditor({
   max-width: 100% !important;
   width: 100% !important;
   box-sizing: border-box !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
 }
 [data-canvas-paper] [data-block="columns"] > div,
 [data-canvas-paper] [data-block="image-text"] > div {
@@ -1194,7 +1229,7 @@ export function RichDocumentEditor({
 }
 `;
     return `${base}\n${activeIndicators}`;
-  }, [cssContent]);
+  }, [cssContent, documentPaddingPx]);
 
   const [viewMode, setViewMode] = useState<'visual' | 'code' | 'split'>('visual');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1216,9 +1251,6 @@ export function RichDocumentEditor({
   const [blockDropdownOpen, setBlockDropdownOpen] = useState(false);
   const [alignDropdownOpen, setAlignDropdownOpen] = useState(false);
   const [marginDropdownOpen, setMarginDropdownOpen] = useState(false);
-  const [documentPaddingPx, setDocumentPaddingPx] = useState<number>(() => {
-    return (pageSize === 'THERMAL_80MM' || pageSize === 'THERMAL_58MM') ? 12 : 24;
-  });
   const [blockModalOpen, setBlockModalOpen] = useState(false);
 
   // Property Modals
@@ -6459,12 +6491,13 @@ export function RichDocumentEditor({
               onDragOver={handleCanvasDragOver}
               onDragLeave={handleCanvasDragLeave}
               onDrop={handleCanvasDrop}
-              className={`relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text shrink-0 ${
+              className={`relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text shrink-0 box-border ${
                 viewMode === 'visual' ? 'block' : 'hidden'
               }`}
                 style={{
                   width: `${canvasWidthPx}px`,
                   minHeight: `${canvasMinHeightPx}px`,
+                  boxSizing: 'border-box',
                   transformOrigin: 'top center',
                   padding: `${documentPaddingPx}px`,
                   fontFamily: currentFont,
@@ -6535,7 +6568,14 @@ export function RichDocumentEditor({
                   }}
                   onClick={handleCanvasClick}
                   onFocus={saveSelection}
-                  className="outline-none min-h-[500px]"
+                  className="outline-none min-h-[500px] w-full max-w-full box-border"
+                  style={{
+                    width: '100%',
+                    maxWidth: '100%',
+                    boxSizing: 'border-box',
+                    margin: 0,
+                    padding: 0,
+                  }}
                 />
 
                 {/* Interactive Image Resize Overlay with 4 Corner Dots & Action Bar */}

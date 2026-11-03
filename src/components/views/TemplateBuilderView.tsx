@@ -1531,8 +1531,8 @@ export function TemplateBuilderView({
                 const paddingStyle = marginMatch ? `${marginMatch[1]}px` : undefined;
                 return (
                   <div
-                    className={`bg-white text-slate-900 shadow-xl border border-slate-200 rounded-sm max-w-[800px] w-full min-h-[900px] ${paddingStyle ? '' : 'p-6'}`}
-                    style={paddingStyle ? { padding: paddingStyle } : undefined}
+                    className={`bg-white text-slate-900 shadow-xl border border-slate-200 rounded-sm max-w-[800px] w-full min-h-[900px] box-border ${paddingStyle ? '' : 'p-6'}`}
+                    style={paddingStyle ? { padding: paddingStyle, boxSizing: 'border-box' } : { boxSizing: 'border-box' }}
                     dangerouslySetInnerHTML={{
                       __html: previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>',
                     }}

@@ -1099,5 +1099,27 @@ Eliminates unnatural horizontal whitespace on widescreen monitors by allowing mo
 
 ---
 
-*Document Version*: `1.7.1`  
+## 41. Uniform Four-Sided Document Margins in Rich Document Editor & Template Builder
+
+### Overview
+Guarantees uniform and symmetric document margins across all four boundaries (top, right, bottom, left) within the WYSIWYG document editor canvas and template preview, eliminating asymmetric right-side overflow and excessive top padding.
+
+1. **Root Cause Analysis**:
+   - **Top Margin Over-Application**: Child blocks (such as `COLUMNS`, `TEXT`, `TABLE`) carried inline block margins (e.g. `margin: 16px 0`). Because `[data-canvas-paper]` has padding (default 24px), CSS margin collapsing does not apply between the paper container and its children. Consequently, the top spacing became `documentPaddingPx (24px) + margin-top (16px) = 40px` (or ~47px with display scaling), appearing significantly larger than the left margin (24px).
+   - **Right Margin Collapse / Disparity**: Neither `[data-canvas-paper]` nor `[data-canvas-root]` explicitly declared `box-sizing: border-box !important` or constrained margins. Inner flex rows with child flex items expanding within `[data-canvas-root]` were stretching up to the outer width without factoring the right padding boundary cleanly, leaving only ~5px of margin on the right edge.
+2. **Resolution & Architecture**:
+   - **Paper & Root Box-Sizing Enforcement** ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx)):
+     - Added `box-sizing: border-box !important` and `padding: ${documentPaddingPx}px !important` directly to `[data-canvas-paper]`.
+     - Explicitly styled `[data-canvas-root]` with `display: block !important`, `width: 100% !important`, `max-width: 100% !important`, and `box-sizing: border-box !important`.
+   - **First/Last Child Margin Normalization**:
+     - In `scopedCss`, neutralized `margin-top: 0 !important` on `[data-canvas-root] > [data-block]:first-child` and `margin-bottom: 0 !important` on `:last-child`.
+     - Ensures the top spacing of the first element and bottom spacing of the last element strictly equal `documentPaddingPx`, matching the left and right margins identically.
+   - **Horizontal Boundary Guarantee**:
+     - Enforced `margin-left: 0 !important; margin-right: 0 !important;` on all `[data-block]` and `[data-block="columns"]` containers so elements cannot overflow the right margin boundary.
+   - **Template Preview Consistency** ([`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx)):
+     - Updated preview sheet container to enforce `box-border` and `boxSizing: 'border-box'` consistently with the live visual designer.
+
+---
+
+*Document Version*: `1.7.2`  
 *Maintained by*: KanakkuPro Core Engineering Team
