@@ -78,6 +78,9 @@ import {
   ArrowUpToLine,
   FoldVertical,
   SquareDashed,
+  LayoutGrid,
+  Move,
+  Settings,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1255,8 +1258,20 @@ export function RichDocumentEditor({
 
   // Property Modals
   const [tableModalOpen, setTableModalOpen] = useState(false);
-  const [tableCols, setTableCols] = useState<number | ''>(4);
+  const [tableModalMode, setTableModalMode] = useState<'insert' | 'edit'>('insert');
+  const [tableCols, setTableCols] = useState<number | ''>(3);
   const [tableRows, setTableRows] = useState<number | ''>(3);
+  const [tableWidthValue, setTableWidthValue] = useState<number | ''>(100);
+  const [tableWidthUnit, setTableWidthUnit] = useState<'Percentage' | 'Pixels'>('Percentage');
+  const [tableAlign, setTableAlign] = useState<'Left' | 'Center' | 'Right'>('Center');
+  const [tableHeaderMode, setTableHeaderMode] = useState<'none' | 'top' | 'left' | 'both'>('top');
+  const [tableHeaderBgColor, setTableHeaderBgColor] = useState('#f1f5f9');
+  const [tableRowBgColor, setTableRowBgColor] = useState('#ffffff');
+  const [tableAltRowBgColor, setTableAltRowBgColor] = useState('#f8fafc');
+  const [tableApplyAltRows, setTableApplyAltRows] = useState(false);
+  const [tableShowHorizontalBorder, setTableShowHorizontalBorder] = useState(true);
+  const [tableShowVerticalBorder, setTableShowVerticalBorder] = useState(true);
+  const [tableBorderColor, setTableBorderColor] = useState('#cbd5e1');
   const [tableIncludeHeader, setTableIncludeHeader] = useState(true);
   const [tableHeaders, setTableHeaders] = useState(['Item Description', 'HSN/SAC', 'Qty', 'Total (₹)']);
   const [tableWidth, setTableWidth] = useState('100%');
@@ -1298,6 +1313,7 @@ export function RichDocumentEditor({
   const paperRef = useRef<HTMLDivElement | null>(null);
 
   // Button Customization & Selection State
+  const [buttonModalOpen, setButtonModalOpen] = useState(false);
   const [activeButtonEl, setActiveButtonEl] = useState<HTMLElement | null>(null);
   const [buttonLabel, setButtonLabel] = useState('Pay Invoice / View Online →');
   const [buttonUrl, setButtonUrl] = useState('https://example.com');
@@ -1307,9 +1323,13 @@ export function RichDocumentEditor({
   const [buttonAlign, setButtonAlign] = useState<'left' | 'center' | 'right'>('center');
 
   // Spacer Customization & Selection State
+  const [spacerModalOpen, setSpacerModalOpen] = useState(false);
   const [activeSpacerEl, setActiveSpacerEl] = useState<HTMLElement | null>(null);
   const [spacerHeight, setSpacerHeight] = useState<number>(20);
   const [spacerStyle, setSpacerStyle] = useState<'blank' | 'dashed' | 'solid' | 'dotted'>('dashed');
+
+  // Columns Configuration Modal State
+  const [columnsModalOpen, setColumnsModalOpen] = useState(false);
 
   // General Block Customization State (Text, Columns, Media, Cards)
   const [activeBlockEl, setActiveBlockEl] = useState<HTMLElement | null>(null);
@@ -1319,12 +1339,37 @@ export function RichDocumentEditor({
   const [blockBorderColor, setBlockBorderColor] = useState<string>('#cbd5e1');
   const [blockBorderRadius, setBlockBorderRadius] = useState<string>('0px');
 
+  // Action Toast Notification State (with Undo support)
+  const [editorToast, setEditorToast] = useState<{ message: string; showUndo?: boolean } | null>(null);
+  const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const showEditorToast = useCallback((message: string, showUndo: boolean = true) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setEditorToast({ message, showUndo });
+    toastTimerRef.current = setTimeout(() => {
+      setEditorToast(null);
+    }, 4000);
+  }, []);
+
+  const rgbToHex = useCallback((colorStr: string): string => {
+    if (!colorStr || colorStr === 'transparent' || colorStr === 'inherit') return '#ffffff';
+    if (colorStr.startsWith('#')) return colorStr;
+    const match = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+    if (match) {
+      const r = parseInt(match[1], 10).toString(16).padStart(2, '0');
+      const g = parseInt(match[2], 10).toString(16).padStart(2, '0');
+      const b = parseInt(match[3], 10).toString(16).padStart(2, '0');
+      return `#${r}${g}${b}`;
+    }
+    return '#ffffff';
+  }, []);
+
   // Background Customization Modal State (Entire Document vs Particular Block vs Sheet)
   const [backgroundModalOpen, setBackgroundModalOpen] = useState(false);
   const [bgTargetScope, setBgTargetScope] = useState<'document' | 'block' | 'sheet'>('document');
   const [selectedBgColor, setSelectedBgColor] = useState('#ffffff');
   const [bgOpacity, setBgOpacity] = useState<number>(100);
-  const [sidebarView, setSidebarView] = useState<'components' | 'backgrounds'>('components');
+  const [sidebarView, setSidebarView] = useState<'components' | 'backgrounds' | 'table' | 'columns' | 'button'>('components');
   const [bgPaletteTab, setBgPaletteTab] = useState<'themes' | 'colors'>('themes');
   const [selectedThemeId, setSelectedThemeId] = useState<string | null>(null);
 
@@ -2006,14 +2051,167 @@ export function RichDocumentEditor({
     }
   };
 
+  // Duplicate active block or component
+  const handleDuplicateActiveBlock = () => {
+    if (!activeBlockEl || !activeBlockEl.parentNode) return;
+    const clone = activeBlockEl.cloneNode(true) as HTMLElement;
+    activeBlockEl.after(clone);
+    syncDomContent();
+    setActiveBlockEl(clone);
+    updateElementSelectionAttrs(null, null, clone);
+    setBlockOverlayRect(getRelativeRect(clone));
+    showEditorToast('Component duplicated!', true);
+  };
+
   // Delete active block or column
   const handleDeleteActiveBlock = () => {
     if (!activeBlockEl) return;
     activeBlockEl.remove();
     setActiveBlockEl(null);
+    setActiveTableEl(null);
+    setActiveTableCellEl(null);
+    setActiveButtonEl(null);
+    setActiveSpacerEl(null);
+    setSelectedImageEl(null);
     setBlockOverlayRect(null);
     updateElementSelectionAttrs(null, null, null);
     syncDomContent();
+    showEditorToast('Component deleted!', true);
+  };
+
+  // Open "Set a Table" modal prefilled with target table element's styles & contents
+  const openTableSettingsForElement = (tableEl: HTMLTableElement) => {
+    setActiveTableEl(tableEl);
+    setActiveBlockEl(tableEl);
+    setActiveBlockType('table');
+    setTableModalMode('edit');
+
+    const rows = Array.from(tableEl.querySelectorAll('tr'));
+    const rowCount = rows.length || 3;
+    let maxCols = 3;
+    rows.forEach((r) => {
+      const cells = r.querySelectorAll('td, th');
+      if (cells.length > maxCols) maxCols = cells.length;
+    });
+    setTableRows(rowCount);
+    setTableCols(maxCols);
+
+    const styleWidth = tableEl.style.width || tableEl.getAttribute('width') || '100%';
+    if (styleWidth.endsWith('%')) {
+      setTableWidthValue(parseInt(styleWidth, 10) || 100);
+      setTableWidthUnit('Percentage');
+    } else if (styleWidth.endsWith('px')) {
+      setTableWidthValue(parseInt(styleWidth, 10) || 600);
+      setTableWidthUnit('Pixels');
+    } else {
+      setTableWidthValue(100);
+      setTableWidthUnit('Percentage');
+    }
+
+    const margin = tableEl.style.margin || '';
+    const alignAttr = tableEl.getAttribute('align');
+    if (margin.includes('auto') || alignAttr === 'center') {
+      setTableAlign('Center');
+    } else if (margin.includes('0 0 0 auto') || alignAttr === 'right') {
+      setTableAlign('Right');
+    } else {
+      setTableAlign('Left');
+    }
+
+    const thead = tableEl.querySelector('thead');
+    const hasTopHeader = !!thead || (rows[0] && rows[0].querySelector('th') !== null);
+    const hasLeftHeader = rows.length > 0 && rows.every((r) => r.firstElementChild && r.firstElementChild.tagName === 'TH');
+    if (hasTopHeader && hasLeftHeader) {
+      setTableHeaderMode('both');
+    } else if (hasTopHeader) {
+      setTableHeaderMode('top');
+    } else if (hasLeftHeader) {
+      setTableHeaderMode('left');
+    } else {
+      setTableHeaderMode('none');
+    }
+
+    const firstHeaderCell = tableEl.querySelector('thead th, thead td, th');
+    if (firstHeaderCell) {
+      const bg = (firstHeaderCell as HTMLElement).style.backgroundColor;
+      if (bg) setTableHeaderBgColor(rgbToHex(bg));
+      else setTableHeaderBgColor('#f1f5f9');
+    } else {
+      setTableHeaderBgColor('#f1f5f9');
+    }
+
+    const bodyRows = tableEl.querySelectorAll('tbody tr, tr:not(thead tr)');
+    if (bodyRows.length > 0) {
+      const firstRowEl = bodyRows[0] as HTMLElement;
+      const bg = firstRowEl.style.backgroundColor;
+      if (bg) setTableRowBgColor(rgbToHex(bg));
+      else setTableRowBgColor('#ffffff');
+
+      if (bodyRows.length > 1) {
+        const secondRowEl = bodyRows[1] as HTMLElement;
+        const altBg = secondRowEl.style.backgroundColor;
+        if (altBg && altBg !== bg) {
+          setTableApplyAltRows(true);
+          setTableAltRowBgColor(rgbToHex(altBg));
+        } else {
+          setTableApplyAltRows(false);
+        }
+      }
+    }
+
+    const firstCell = tableEl.querySelector('td, th') as HTMLElement | null;
+    if (firstCell) {
+      const borderTop = firstCell.style.borderTop || tableEl.style.borderTop;
+      const borderLeft = firstCell.style.borderLeft || tableEl.style.borderLeft;
+      setTableShowHorizontalBorder(!borderTop.includes('none'));
+      setTableShowVerticalBorder(!borderLeft.includes('none'));
+    } else {
+      setTableShowHorizontalBorder(true);
+      setTableShowVerticalBorder(true);
+    }
+
+    setTableModalOpen(true);
+  };
+
+  // Button Settings Form Submission Handler
+  const handleSaveButtonSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (activeButtonEl) {
+      activeButtonEl.textContent = buttonLabel;
+      activeButtonEl.setAttribute('href', buttonUrl);
+      activeButtonEl.style.backgroundColor = buttonBgColor;
+      activeButtonEl.style.color = buttonTextColor;
+      if (buttonRadius === 'square') activeButtonEl.style.borderRadius = '0px';
+      else if (buttonRadius === 'pill') activeButtonEl.style.borderRadius = '9999px';
+      else activeButtonEl.style.borderRadius = '6px';
+
+      if (activeButtonEl.parentElement) {
+        activeButtonEl.parentElement.style.textAlign = buttonAlign;
+      }
+      syncDomContent();
+      showEditorToast('Button updated!', true);
+    }
+    setButtonModalOpen(false);
+  };
+
+  // Spacer Settings Form Submission Handler
+  const handleSaveSpacerSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (activeSpacerEl) {
+      activeSpacerEl.style.height = `${spacerHeight}px`;
+      if (spacerStyle === 'blank') {
+        activeSpacerEl.style.borderTop = 'none';
+      } else if (spacerStyle === 'dashed') {
+        activeSpacerEl.style.borderTop = '1px dashed #cbd5e1';
+      } else if (spacerStyle === 'solid') {
+        activeSpacerEl.style.borderTop = '1px solid #cbd5e1';
+      } else if (spacerStyle === 'dotted') {
+        activeSpacerEl.style.borderTop = '1px dotted #cbd5e1';
+      }
+      syncDomContent();
+      showEditorToast('Spacer updated!', true);
+    }
+    setSpacerModalOpen(false);
   };
 
   // Combine active block with next or previous sibling into a same-row container
@@ -3821,16 +4019,18 @@ export function RichDocumentEditor({
     const img = target.closest('img');
     if (img && editableRef.current?.contains(img)) {
       setSelectedImageEl(img);
+      const imgBlock = (img.closest('[data-block="image-text"], [data-block="image"]') as HTMLElement) || img;
+      setActiveBlockEl(imgBlock);
+      setActiveBlockType('image');
       setActiveTableEl(null);
       setActiveTableCellEl(null);
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
-      setActiveBlockEl(null);
-      updateElementSelectionAttrs(null, null, null);
+      updateElementSelectionAttrs(null, null, imgBlock);
       saveSelection();
       return;
     }
-    if (!target.closest('[data-image-overlay="true"]')) {
+    if (!target.closest('[data-image-overlay="true"]') && !target.closest('[data-block-resize-overlay="true"]')) {
       setSelectedImageEl(null);
     }
 
@@ -3846,11 +4046,13 @@ export function RichDocumentEditor({
       else if (spacer.style.borderTop?.includes('solid')) s = 'solid';
       setSpacerStyle(s);
 
+      setActiveBlockEl(spacer);
+      setActiveBlockType('spacer');
       setActiveTableEl(null);
       setActiveTableCellEl(null);
       setActiveButtonEl(null);
-      setActiveBlockEl(null);
-      updateElementSelectionAttrs(null, spacer, null);
+      setSelectedImageEl(null);
+      updateElementSelectionAttrs(null, spacer, spacer);
       saveSelection();
       return;
     } else {
@@ -3874,11 +4076,14 @@ export function RichDocumentEditor({
       const parentAlign = (btn.parentElement?.style.textAlign as any) || 'center';
       setButtonAlign(parentAlign);
 
+      const blockWrapper = (btn.closest('[data-block="button"]') as HTMLElement) || btn;
+      setActiveBlockEl(blockWrapper);
+      setActiveBlockType('button');
       setActiveTableEl(null);
       setActiveTableCellEl(null);
       setActiveSpacerEl(null);
-      setActiveBlockEl(null);
-      updateElementSelectionAttrs(btn, null, null);
+      setSelectedImageEl(null);
+      updateElementSelectionAttrs(btn, null, blockWrapper);
       saveSelection();
       return;
     } else {
@@ -3892,14 +4097,16 @@ export function RichDocumentEditor({
       setActiveTableEl(table);
       setActiveTableCellEl(cell);
       activeTableCellRef.current = cell;
+      setActiveBlockEl(table);
+      setActiveBlockType('table');
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
-      setActiveBlockEl(null);
-      updateElementSelectionAttrs(null, null, null);
+      setSelectedImageEl(null);
+      updateElementSelectionAttrs(null, null, table);
       saveSelection();
       return;
     } else {
-      if (!target.closest('[data-table-toolbar="true"]')) {
+      if (!target.closest('[data-table-toolbar="true"]') && !target.closest('[data-block-resize-overlay="true"]')) {
         setActiveTableEl(null);
         setActiveTableCellEl(null);
       }
@@ -4050,55 +4257,168 @@ export function RichDocumentEditor({
     execCmd('insertText', converted);
   };
 
-  // 1. Customized Table Inserter with Properties
-  const handleInsertCustomTable = (e: React.FormEvent) => {
+  // 1. Comprehensive "Set a Table" Handler (Handles both Create New & In-Place Editing)
+  const handleSaveTableSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    const cols = Math.max(1, Math.min(10, Number(tableCols) || 4));
-    const rows = Math.max(1, Math.min(30, Number(tableRows) || 3));
+    const cols = Math.max(1, Math.min(12, Number(tableCols) || 3));
+    const rows = Math.max(1, Math.min(50, Number(tableRows) || 3));
+    const widthStr = `${Number(tableWidthValue) || 100}${tableWidthUnit === 'Percentage' ? '%' : 'px'}`;
 
-    let borderStyleCss = 'border: 1px solid #cbd5e1;';
-    let cellBorderCss = 'border: 1px solid #e2e8f0;';
-    let thBorderCss = 'border: 1px solid #cbd5e1;';
+    let marginStyle = 'margin: 14px auto;';
+    if (tableAlign === 'Left') marginStyle = 'margin: 14px auto 14px 0;';
+    else if (tableAlign === 'Right') marginStyle = 'margin: 14px 0 14px auto;';
 
-    if (tableBorderStyle === 'striped') {
-      borderStyleCss = 'border: 1px solid #e2e8f0;';
-      cellBorderCss = 'border: 1px solid #e2e8f0;';
-    } else if (tableBorderStyle === 'minimal') {
-      borderStyleCss = 'border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a;';
-      cellBorderCss = 'border-bottom: 1px solid #e2e8f0; border-top: none; border-left: none; border-right: none;';
-      thBorderCss = 'border-bottom: 2px solid #0f172a; border-top: none; border-left: none; border-right: none;';
-    } else if (tableBorderStyle === 'grid') {
-      borderStyleCss = 'border: 2px solid #0f172a;';
-      cellBorderCss = 'border: 1px solid #cbd5e1;';
-      thBorderCss = 'border: 1px solid #0f172a;';
-    } else if (tableBorderStyle === 'borderless') {
-      borderStyleCss = 'border: none;';
-      cellBorderCss = 'border: none;';
-      thBorderCss = 'border: none;';
+    const hBorder = tableShowHorizontalBorder ? `1px solid ${tableBorderColor}` : 'none';
+    const vBorder = tableShowVerticalBorder ? `1px solid ${tableBorderColor}` : 'none';
+    const cellBorderCss = `border-top: ${hBorder}; border-bottom: ${hBorder}; border-left: ${vBorder}; border-right: ${vBorder};`;
+
+    if (tableModalMode === 'edit' && activeTableEl) {
+      const table = activeTableEl;
+      table.style.width = widthStr;
+      if (tableAlign === 'Left') {
+        table.style.marginLeft = '0';
+        table.style.marginRight = 'auto';
+      } else if (tableAlign === 'Right') {
+        table.style.marginLeft = 'auto';
+        table.style.marginRight = '0';
+      } else {
+        table.style.marginLeft = 'auto';
+        table.style.marginRight = 'auto';
+      }
+
+      let thead = table.querySelector('thead');
+      let tbody = table.querySelector('tbody');
+      if (!tbody) {
+        tbody = document.createElement('tbody');
+        table.appendChild(tbody);
+      }
+
+      const needHeaderRow = tableHeaderMode === 'top' || tableHeaderMode === 'both';
+      if (needHeaderRow) {
+        if (!thead) {
+          thead = document.createElement('thead');
+          table.insertBefore(thead, tbody);
+        }
+        let headRow = thead.querySelector('tr');
+        if (!headRow) {
+          headRow = document.createElement('tr');
+          thead.appendChild(headRow);
+        }
+        headRow.style.backgroundColor = tableHeaderBgColor;
+
+        const headCells = Array.from(headRow.children) as HTMLElement[];
+        for (let c = 0; c < cols; c++) {
+          let cell = headCells[c];
+          if (!cell) {
+            cell = document.createElement('th');
+            cell.textContent = `Header ${c + 1}`;
+            headRow.appendChild(cell);
+          } else if (cell.tagName !== 'TH') {
+            const th = document.createElement('th');
+            th.innerHTML = cell.innerHTML;
+            cell.replaceWith(th);
+            cell = th;
+          }
+          cell.style.cssText = `padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss}`;
+        }
+        while (headRow.children.length > cols) {
+          headRow.lastElementChild?.remove();
+        }
+      } else if (thead) {
+        const trs = Array.from(thead.querySelectorAll('tr'));
+        trs.forEach((tr) => {
+          const rowCells = Array.from(tr.children) as HTMLElement[];
+          rowCells.forEach((c) => {
+            if (c.tagName === 'TH') {
+              const td = document.createElement('td');
+              td.innerHTML = c.innerHTML;
+              c.replaceWith(td);
+            }
+          });
+          tbody?.prepend(tr);
+        });
+        thead.remove();
+      }
+
+      const existingBodyRows = Array.from(tbody.querySelectorAll('tr'));
+      const targetBodyRowCount = needHeaderRow ? Math.max(1, rows - 1) : rows;
+
+      for (let r = 0; r < targetBodyRowCount; r++) {
+        let tr = existingBodyRows[r];
+        if (!tr) {
+          tr = document.createElement('tr');
+          tbody.appendChild(tr);
+        }
+        const isAlt = tableApplyAltRows && r % 2 === 1;
+        const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
+        tr.style.backgroundColor = rowBg;
+
+        const cells = Array.from(tr.children) as HTMLElement[];
+        for (let c = 0; c < cols; c++) {
+          let cell = cells[c];
+          const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
+          if (!cell) {
+            cell = document.createElement(isLeftHeader ? 'th' : 'td');
+            cell.textContent = isLeftHeader ? `Header ${r + 1}` : `Data ${r + 1},${c + 1}`;
+            tr.appendChild(cell);
+          } else {
+            if (isLeftHeader && cell.tagName !== 'TH') {
+              const th = document.createElement('th');
+              th.innerHTML = cell.innerHTML;
+              cell.replaceWith(th);
+              cell = th;
+            } else if (!isLeftHeader && cell.tagName === 'TH') {
+              const td = document.createElement('td');
+              td.innerHTML = cell.innerHTML;
+              cell.replaceWith(td);
+              cell = td;
+            }
+          }
+          const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
+          cell.style.cssText = `padding: 8px 10px; background-color: ${cellBg}; ${isLeftHeader ? 'font-weight: 600;' : ''} ${cellBorderCss}`;
+        }
+        while (tr.children.length > cols) {
+          tr.lastElementChild?.remove();
+        }
+      }
+
+      while (tbody.children.length > targetBodyRowCount) {
+        tbody.lastElementChild?.remove();
+      }
+
+      syncDomContent();
+      setTableModalOpen(false);
+      setBlockOverlayRect(getRelativeRect(table));
+      showEditorToast('Table updated!', true);
+      return;
     }
 
-    let padCss = 'padding: 8px 10px;';
-    if (tablePadding === 'compact') padCss = 'padding: 5px 8px; font-size: 11px;';
-    if (tablePadding === 'spacious') padCss = 'padding: 12px 14px; font-size: 13px;';
+    // Insert mode: build new table HTML
+    const needHeaderRow = tableHeaderMode === 'top' || tableHeaderMode === 'both';
+    let tableHtml = `<table data-block="table" style="width: ${widthStr}; border-collapse: collapse; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
 
-    let tableHtml = `<table style="width: ${tableWidth}; border-collapse: collapse; margin: 16px 0; font-size: 12px; ${borderStyleCss}">\n`;
-
-    if (tableIncludeHeader) {
-      tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBg}; color: ${tableHeaderColor};">\n`;
+    if (needHeaderRow) {
+      tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
       for (let c = 0; c < cols; c++) {
-        const headerName = tableHeaders[c] || `Column ${c + 1}`;
-        tableHtml += `      <th style="${padCss} ${thBorderCss} text-align: left; font-weight: 600;">${headerName}</th>\n`;
+        tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss}">Header ${c + 1}</th>\n`;
       }
       tableHtml += `    </tr>\n  </thead>\n`;
     }
 
+    const bodyRowCount = needHeaderRow ? Math.max(1, rows - 1) : rows;
     tableHtml += `  <tbody>\n`;
-    for (let r = 1; r <= rows; r++) {
-      const isAlt = tableBorderStyle === 'striped' && r % 2 === 0;
-      const rowBg = isAlt ? 'background-color: #f8fafc;' : '';
-      tableHtml += `    <tr style="${rowBg}">\n`;
+    for (let r = 0; r < bodyRowCount; r++) {
+      const isAlt = tableApplyAltRows && r % 2 === 1;
+      const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
+      tableHtml += `    <tr style="background-color: ${rowBg};">\n`;
       for (let c = 0; c < cols; c++) {
-        tableHtml += `      <td style="${padCss} ${cellBorderCss}">Data ${r},${c + 1}</td>\n`;
+        const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
+        const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
+        if (isLeftHeader) {
+          tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss}">Header ${r + 1}</th>\n`;
+        } else {
+          tableHtml += `      <td style="padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss}">Data ${r + 1},${c + 1}</td>\n`;
+        }
       }
       tableHtml += `    </tr>\n`;
     }
@@ -4106,6 +4426,7 @@ export function RichDocumentEditor({
 
     insertHtmlAtCursor(tableHtml);
     setTableModalOpen(false);
+    showEditorToast('Table inserted!', true);
   };
 
   const getSnippetForComponent = (type: string): string => {
@@ -4171,7 +4492,10 @@ export function RichDocumentEditor({
     if (!editableRef.current || !paperRef.current) return;
 
     const paperBounds = paperRef.current.getBoundingClientRect();
-    const blocks = getDropCandidateBlocks(editableRef.current);
+    const allBlocks = getDropCandidateBlocks(editableRef.current);
+    const blocks = allBlocks.filter(
+      (b) => !draggedCanvasBlockRef.current || (b !== draggedCanvasBlockRef.current && !draggedCanvasBlockRef.current.contains(b))
+    );
 
     if (blocks.length === 0) {
       setDropTargetInfo({ targetEl: null, position: 'append', yOffset: 48 });
@@ -4274,6 +4598,13 @@ export function RichDocumentEditor({
           insertSideBySide(target, droppedCanvasEl, dropTargetInfo.position);
         }
         syncDomContent();
+        showEditorToast('Component reordered!', true);
+        setTimeout(() => {
+          if (editableRef.current?.contains(droppedCanvasEl)) {
+            setActiveBlockEl(droppedCanvasEl);
+            setBlockOverlayRect(getRelativeRect(droppedCanvasEl));
+          }
+        }, 50);
       }
       setDropTargetInfo(null);
       setDraggedComponent(null);
@@ -5626,6 +5957,100 @@ export function RichDocumentEditor({
                   </div>
                 </div>
               </div>
+            ) : sidebarView === 'table' ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-border/70">
+                  <button
+                    type="button"
+                    onClick={() => setSidebarView('components')}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Components</span>
+                  </button>
+                  <span className="text-[10px] bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-mono px-1.5 py-0.5 rounded font-bold">
+                    Table
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    Customize dimensions, header modes, zebra striping, and cell borders.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const t = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
+                      if (t) openTableSettingsForElement(t);
+                      else {
+                        setTableModalMode('insert');
+                        setTableModalOpen(true);
+                      }
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Settings className="h-4 w-4" />
+                    <span>{activeTableEl ? 'Edit Table Settings' : 'Set a Table'}</span>
+                  </button>
+                </div>
+              </div>
+            ) : sidebarView === 'columns' ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-border/70">
+                  <button
+                    type="button"
+                    onClick={() => setSidebarView('components')}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Components</span>
+                  </button>
+                  <span className="text-[10px] bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-mono px-1.5 py-0.5 rounded font-bold">
+                    Columns
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    Adjust column width ratios, alignment, or convert columns to vertical stack.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setColumnsModalOpen(true)}
+                    className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Settings className="h-4 w-4" />
+                    <span>Column Layout Settings</span>
+                  </button>
+                </div>
+              </div>
+            ) : sidebarView === 'button' ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-border/70">
+                  <button
+                    type="button"
+                    onClick={() => setSidebarView('components')}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Components</span>
+                  </button>
+                  <span className="text-[10px] bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-mono px-1.5 py-0.5 rounded font-bold">
+                    Button
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-[11px] text-muted-foreground">
+                    Configure button label, target link URL, background colors, and border radii.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setButtonModalOpen(true)}
+                    className="w-full py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Settings className="h-4 w-4" />
+                    <span>Configure Button</span>
+                  </button>
+                </div>
+              </div>
             ) : (
               /* Expanded 3-Column Background Themes & Patterns Drawer (Matching User Screenshot) */
               <div className="space-y-2">
@@ -5888,593 +6313,6 @@ export function RichDocumentEditor({
         {/* Center: Responsive Paper Canvas */}
         <div className="flex-1 min-h-0 min-w-0 overflow-auto p-2 sm:p-4 bg-slate-100/70 dark:bg-muted/20 relative">
           <div className="min-w-full w-fit flex flex-col items-center py-2">
-            {/* Sticky Table Customization Bar */}
-            {activeTableEl && (
-              <div
-                data-table-toolbar="true"
-                className="sticky top-0 z-20 mb-3 bg-white/95 text-slate-800 border border-slate-200/90 rounded-xl shadow-xl shadow-slate-900/5 p-2.5 flex flex-wrap items-center gap-2 text-xs backdrop-blur-md animate-in slide-in-from-top-2 duration-150 max-w-4xl dark:bg-slate-900/95 dark:text-white dark:border-slate-800"
-              >
-                <div className="flex items-center gap-1.5 pr-2 border-r border-border font-semibold text-primary">
-                  <Table className="h-4 w-4" />
-                  <span>Table Settings</span>
-                  {activeTableCellEl && (
-                    <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded font-mono">
-                      {activeTableCellEl.tagName}
-                    </span>
-                  )}
-                </div>
-
-                {/* Header Toggle */}
-                <button
-                  type="button"
-                  onClick={toggleActiveTableHeader}
-                  className={`h-7 px-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                    activeTableEl.querySelector('thead')
-                      ? 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-300'
-                      : 'bg-background border-border text-muted-foreground hover:bg-muted'
-                  }`}
-                  title="Toggle table header row on or off"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  <span>Header: {activeTableEl.querySelector('thead') ? 'ON' : 'OFF'}</span>
-                </button>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Table Width */}
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] text-muted-foreground font-medium">Width:</span>
-                  {(['100%', '80%', '60%', 'auto'] as const).map((w) => (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => setTableWidthStyle(w === 'auto' ? 'auto' : w)}
-                      className={`h-7 px-2 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                        activeTableEl.style.width === (w === 'auto' ? 'auto' : w)
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-background border-border text-foreground hover:bg-muted'
-                      }`}
-                    >
-                      {w === 'auto' ? 'Auto' : w}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Row Operations */}
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => insertTableRow(true)}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-medium flex items-center gap-1 cursor-pointer"
-                    title="Insert row above"
-                  >
-                    <Plus className="h-3 w-3 text-emerald-600" />
-                    <span>Row Above</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => insertTableRow(false)}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-medium flex items-center gap-1 cursor-pointer"
-                    title="Insert row below"
-                  >
-                    <Plus className="h-3 w-3 text-emerald-600" />
-                    <span>Row Below</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={deleteTableRow}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
-                    title="Delete current row"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    <span>Delete Row</span>
-                  </button>
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Column Operations */}
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => insertTableColumn(true)}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-medium flex items-center gap-1 cursor-pointer"
-                    title="Insert column to the left"
-                  >
-                    <Plus className="h-3 w-3 text-indigo-600" />
-                    <span>Col Left</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => insertTableColumn(false)}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-[11px] font-medium flex items-center gap-1 cursor-pointer"
-                    title="Insert column to the right"
-                  >
-                    <Plus className="h-3 w-3 text-indigo-600" />
-                    <span>Col Right</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={deleteTableColumn}
-                    className="h-7 px-2 rounded-lg border border-border bg-background hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
-                    title="Delete current column"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    <span>Delete Col</span>
-                  </button>
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Cell Background Color */}
-                {activeTableCellEl && (
-                  <div className="flex items-center gap-1">
-                    <span className="text-[11px] text-muted-foreground font-medium">Cell Bg:</span>
-                    <button
-                      type="button"
-                      onClick={() => setTableCellBg('transparent')}
-                      className="h-6 w-6 rounded border border-border bg-white text-[10px] font-bold text-slate-500 hover:scale-105"
-                      title="Reset background"
-                    >
-                      ✕
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTableCellBg('#f8fafc')}
-                      className="h-6 w-6 rounded border border-slate-300 bg-slate-100 hover:scale-105"
-                      title="Light Gray"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setTableCellBg('#eff6ff')}
-                      className="h-6 w-6 rounded border border-blue-300 bg-blue-100 hover:scale-105"
-                      title="Subtle Blue"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setTableCellBg('#f0fdf4')}
-                      className="h-6 w-6 rounded border border-emerald-300 bg-emerald-100 hover:scale-105"
-                      title="Subtle Green"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setTableCellBg('#fffbeb')}
-                      className="h-6 w-6 rounded border border-amber-300 bg-amber-100 hover:scale-105"
-                      title="Subtle Amber"
-                    />
-                  </div>
-                )}
-
-                {/* Cell Alignment */}
-                {activeTableCellEl && (
-                  <div className="flex items-center gap-0.5 border border-border rounded-lg p-0.5 bg-background">
-                    <button
-                      type="button"
-                      onClick={() => setTableCellAlign('left')}
-                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                      title="Align cell left"
-                    >
-                      <AlignLeft className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTableCellAlign('center')}
-                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                      title="Align cell center"
-                    >
-                      <AlignCenter className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTableCellAlign('right')}
-                      className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-                      title="Align cell right"
-                    >
-                      <AlignRight className="h-3 w-3" />
-                    </button>
-                  </div>
-                )}
-
-                <div className="ml-auto flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={deleteActiveTable}
-                    className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
-                    title="Delete the entire table"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete Table</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTableEl(null);
-                      setActiveTableCellEl(null);
-                    }}
-                    className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
-                    title="Close Table Toolbar"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Sticky Button Customization Bar */}
-            {activeButtonEl && (
-              <div
-                data-button-toolbar="true"
-                className="sticky top-0 z-20 mb-3 bg-white/95 text-slate-800 border border-slate-200/90 rounded-xl shadow-xl shadow-slate-900/5 p-2.5 flex flex-wrap items-center gap-2.5 text-xs backdrop-blur-md animate-in slide-in-from-top-2 duration-150 max-w-4xl dark:bg-slate-900/95 dark:text-white dark:border-slate-800"
-              >
-                <div className="flex items-center gap-1.5 pr-2.5 border-r border-border font-semibold text-blue-600 dark:text-blue-400">
-                  <RectangleHorizontal className="h-4 w-4" />
-                  <span>Button Settings</span>
-                </div>
-
-                {/* Text Label */}
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-muted-foreground font-medium">Label:</span>
-                  <input
-                    type="text"
-                    value={buttonLabel}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setButtonLabel(val);
-                      if (activeButtonEl) {
-                        activeButtonEl.textContent = val;
-                        syncDomContent();
-                      }
-                    }}
-                    placeholder="Button text"
-                    className="h-7 w-40 px-2 rounded-lg border border-border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary outline-none"
-                  />
-                </div>
-
-                {/* Destination URL */}
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-muted-foreground font-medium">Link:</span>
-                  <input
-                    type="text"
-                    value={buttonUrl}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setButtonUrl(val);
-                      if (activeButtonEl) {
-                        activeButtonEl.setAttribute('href', val);
-                        syncDomContent();
-                      }
-                    }}
-                    placeholder="https://..."
-                    className="h-7 w-36 px-2 rounded-lg border border-border bg-background text-foreground text-xs font-mono focus:ring-1 focus:ring-primary outline-none"
-                  />
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Color Palette Swatches */}
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] text-muted-foreground font-medium">Color:</span>
-                  {[
-                    { label: 'Blue', bg: '#2563eb', text: '#ffffff' },
-                    { label: 'Green', bg: '#059669', text: '#ffffff' },
-                    { label: 'Slate', bg: '#0f172a', text: '#ffffff' },
-                    { label: 'Red', bg: '#dc2626', text: '#ffffff' },
-                    { label: 'Amber', bg: '#d97706', text: '#ffffff' },
-                    { label: 'Purple', bg: '#7c3aed', text: '#ffffff' },
-                  ].map((preset) => (
-                    <button
-                      key={preset.bg}
-                      type="button"
-                      onClick={() => {
-                        setButtonBgColor(preset.bg);
-                        setButtonTextColor(preset.text);
-                        if (activeButtonEl) {
-                          activeButtonEl.style.backgroundColor = preset.bg;
-                          activeButtonEl.style.color = preset.text;
-                          syncDomContent();
-                        }
-                      }}
-                      className="h-5 w-5 rounded-full border border-white dark:border-slate-800 shadow-xs hover:scale-110 transition-transform cursor-pointer"
-                      style={{ backgroundColor: preset.bg }}
-                      title={preset.label}
-                    />
-                  ))}
-                  <label className="h-5 w-5 rounded-full border border-border overflow-hidden relative cursor-pointer" title="Custom Color">
-                    <input
-                      type="color"
-                      value={buttonBgColor.startsWith('#') ? buttonBgColor : '#2563eb'}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setButtonBgColor(val);
-                        if (activeButtonEl) {
-                          activeButtonEl.style.backgroundColor = val;
-                          syncDomContent();
-                        }
-                      }}
-                      className="absolute -top-2 -left-2 w-8 h-8 cursor-pointer opacity-0"
-                    />
-                    <div className="w-full h-full" style={{ backgroundColor: buttonBgColor }} />
-                  </label>
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Corner Radius */}
-                <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-background">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setButtonRadius('square');
-                      if (activeButtonEl) {
-                        activeButtonEl.style.borderRadius = '0px';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`h-6 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${buttonRadius === 'square' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="Square corners"
-                  >
-                    Square
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setButtonRadius('rounded');
-                      if (activeButtonEl) {
-                        activeButtonEl.style.borderRadius = '6px';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`h-6 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${buttonRadius === 'rounded' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="Rounded corners (6px)"
-                  >
-                    Rounded
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setButtonRadius('pill');
-                      if (activeButtonEl) {
-                        activeButtonEl.style.borderRadius = '9999px';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`h-6 px-1.5 rounded text-[10px] font-semibold cursor-pointer ${buttonRadius === 'pill' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="Pill / Oval shape"
-                  >
-                    Pill
-                  </button>
-                </div>
-
-                {/* Alignment */}
-                <div className="flex items-center gap-0.5 border border-border rounded-lg p-0.5 bg-background">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setButtonAlign('left');
-                      const container = (activeButtonEl?.closest('[data-block="button"]') as HTMLElement | null) || activeButtonEl?.parentElement;
-                      if (container) {
-                        container.style.textAlign = 'left';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`p-1 rounded cursor-pointer ${buttonAlign === 'left' ? 'bg-muted text-foreground font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="Align Left"
-                  >
-                    <AlignLeft className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setButtonAlign('center');
-                      const container = (activeButtonEl?.closest('[data-block="button"]') as HTMLElement | null) || activeButtonEl?.parentElement;
-                      if (container) {
-                        container.style.textAlign = 'center';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`p-1 rounded cursor-pointer ${buttonAlign === 'center' ? 'bg-muted text-foreground font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="Align Center"
-                  >
-                    <AlignCenter className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setButtonAlign('right');
-                      const container = (activeButtonEl?.closest('[data-block="button"]') as HTMLElement | null) || activeButtonEl?.parentElement;
-                      if (container) {
-                        container.style.textAlign = 'right';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`p-1 rounded cursor-pointer ${buttonAlign === 'right' ? 'bg-muted text-foreground font-bold' : 'text-muted-foreground hover:text-foreground'}`}
-                    title="Align Right"
-                  >
-                    <AlignRight className="h-3 w-3" />
-                  </button>
-                </div>
-
-                <div className="ml-auto flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeButtonEl) {
-                        const container = activeButtonEl.closest('[data-block="button"]') || activeButtonEl.parentElement || activeButtonEl;
-                        container.remove();
-                        setActiveButtonEl(null);
-                        updateElementSelectionAttrs(null, null, null);
-                        syncDomContent();
-                      }
-                    }}
-                    className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
-                    title="Delete Button"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveButtonEl(null);
-                      updateElementSelectionAttrs(null, null, null);
-                    }}
-                    className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
-                    title="Close Toolbar"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Sticky Spacer Customization Bar */}
-            {activeSpacerEl && (
-              <div
-                data-spacer-toolbar="true"
-                className="sticky top-0 z-20 mb-3 bg-white/95 text-slate-800 border border-slate-200/90 rounded-xl shadow-xl shadow-slate-900/5 p-2.5 flex flex-wrap items-center gap-2.5 text-xs backdrop-blur-md animate-in slide-in-from-top-2 duration-150 max-w-4xl dark:bg-slate-900/95 dark:text-white dark:border-slate-800"
-              >
-                <div className="flex items-center gap-1.5 pr-2.5 border-r border-border font-semibold text-sky-600 dark:text-sky-400">
-                  <MoveHorizontal className="h-4 w-4" />
-                  <span>Spacer Bar</span>
-                  <span className="text-[10px] bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-mono px-1.5 py-0.5 rounded font-bold">
-                    {spacerHeight}px
-                  </span>
-                </div>
-
-                {/* Quick Height Presets */}
-                <div className="flex items-center gap-1">
-                  <span className="text-[11px] text-muted-foreground font-medium">Height:</span>
-                  {[10, 15, 20, 30, 40, 60].map((px) => (
-                    <button
-                      key={px}
-                      type="button"
-                      onClick={() => {
-                        setSpacerHeight(px);
-                        if (activeSpacerEl) {
-                          activeSpacerEl.style.height = `${px}px`;
-                          syncDomContent();
-                        }
-                      }}
-                      className={`h-7 px-2 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${spacerHeight === px ? 'bg-primary text-primary-foreground border-primary shadow-xs' : 'border-border bg-background hover:bg-muted text-foreground'}`}
-                    >
-                      {px}px
-                    </button>
-                  ))}
-                </div>
-
-                {/* Slider for fine-tuning */}
-                <div className="flex items-center gap-1.5 px-1">
-                  <input
-                    type="range"
-                    min={5}
-                    max={120}
-                    step={5}
-                    value={spacerHeight}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setSpacerHeight(val);
-                      if (activeSpacerEl) {
-                        activeSpacerEl.style.height = `${val}px`;
-                        syncDomContent();
-                      }
-                    }}
-                    className="w-20 accent-primary cursor-pointer"
-                    title={`Adjust height: ${spacerHeight}px`}
-                  />
-                </div>
-
-                <div className="h-4 w-px bg-border" />
-
-                {/* Border / Line Style */}
-                <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-background">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSpacerStyle('blank');
-                      if (activeSpacerEl) {
-                        activeSpacerEl.style.borderTop = 'none';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`h-6 px-2 rounded text-[11px] font-medium cursor-pointer ${spacerStyle === 'blank' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    Blank
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSpacerStyle('dashed');
-                      if (activeSpacerEl) {
-                        activeSpacerEl.style.borderTop = '1px dashed #cbd5e1';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`h-6 px-2 rounded text-[11px] font-medium cursor-pointer ${spacerStyle === 'dashed' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    Dashed
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSpacerStyle('solid');
-                      if (activeSpacerEl) {
-                        activeSpacerEl.style.borderTop = '1px solid #cbd5e1';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`h-6 px-2 rounded text-[11px] font-medium cursor-pointer ${spacerStyle === 'solid' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    Solid
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSpacerStyle('dotted');
-                      if (activeSpacerEl) {
-                        activeSpacerEl.style.borderTop = '1px dotted #cbd5e1';
-                        syncDomContent();
-                      }
-                    }}
-                    className={`h-6 px-2 rounded text-[11px] font-medium cursor-pointer ${spacerStyle === 'dotted' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                  >
-                    Dotted
-                  </button>
-                </div>
-
-                <div className="ml-auto flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (activeSpacerEl) {
-                        activeSpacerEl.remove();
-                        setActiveSpacerEl(null);
-                        updateElementSelectionAttrs(null, null, null);
-                        syncDomContent();
-                      }
-                    }}
-                    className="h-7 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer shadow-xs"
-                    title="Delete Spacer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Delete</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveSpacerEl(null);
-                      updateElementSelectionAttrs(null, null, null);
-                    }}
-                    className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center cursor-pointer"
-                    title="Close Toolbar"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Hidden file input for image placeholder uploads */}
             <input
               ref={placeholderFileInputRef}
@@ -6999,337 +6837,113 @@ export function RichDocumentEditor({
                       height: `${blockOverlayRect.height + 4}px`,
                     }}
                   >
-                    {/* Floating Component Sizing, Navigation & Alignment Bar */}
+                    {/* Left Drag & Drop Handle for Existing Block Reordering */}
                     <div
-                      className="absolute bg-white/95 text-slate-800 border border-slate-200/90 rounded-xl px-2 py-1.5 flex items-center gap-1.5 shadow-xl shadow-slate-900/10 text-xs z-40 pointer-events-auto backdrop-blur-md whitespace-nowrap"
-                      style={{
-                        left: `${getClampedToolbarLeft(blockOverlayRect, 270)}px`,
-                        transform: 'translateX(-50%)',
-                        top: blockOverlayRect.top < 45 ? `${blockOverlayRect.height + 8}px` : '-42px',
+                      draggable
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        e.dataTransfer.setData('text/plain', 'canvas-block-move');
+                        e.dataTransfer.effectAllowed = 'move';
+                        draggedCanvasBlockRef.current = activeBlockEl;
                       }}
+                      onDragEnd={() => {
+                        draggedCanvasBlockRef.current = null;
+                        setDropTargetInfo(null);
+                      }}
+                      className="absolute -left-8 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white flex items-center justify-center cursor-grab active:cursor-grabbing shadow-md pointer-events-auto z-40 transition-transform hover:scale-110"
+                      title="Drag and drop to reorder this component"
+                    >
+                      <Move className="h-3.5 w-3.5" />
+                    </div>
+
+                    {/* Right Action Stack: Component Drawer/Modal, Settings, Duplicate, Delete */}
+                    <div
+                      className="absolute -right-8 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg p-1 pointer-events-auto z-40 backdrop-blur-md"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {/* Breadcrumb Navigation: Row vs Columns */}
-                      {(() => {
-                        const parentRow = getActiveRowContainer(activeBlockEl);
-                        if (!parentRow) return null;
-                        const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
-                        if (cols.length === 0) return null;
-
-                        return (
-                          <div className="flex items-center gap-1 bg-slate-100 rounded-lg px-1.5 py-0.5 text-[11px] border border-slate-200/60">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveBlockEl(parentRow);
-                                updateElementSelectionAttrs(null, null, parentRow);
-                                setBlockOverlayRect(getRelativeRect(parentRow));
-                              }}
-                              className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
-                                activeBlockEl === parentRow ? 'bg-blue-600 text-white font-bold shadow-xs' : 'hover:bg-slate-200 text-slate-600'
-                              }`}
-                              title="Select Entire Row"
-                            >
-                              Row
-                            </button>
-                            <span className="text-slate-300">›</span>
-                            {cols.map((col, idx) => {
-                              const isColActive = activeBlockEl === col || col.contains(activeBlockEl);
-                              const isImg = col.getAttribute?.('data-block') === 'image' || !!col.querySelector?.('img, [data-image-uploader="true"]');
-                              return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveBlockEl(col);
-                                    updateElementSelectionAttrs(null, null, col);
-                                    setBlockOverlayRect(getRelativeRect(col));
-                                  }}
-                                  className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
-                                    isColActive ? 'bg-blue-600 text-white font-bold shadow-xs' : 'hover:bg-slate-200 text-slate-600'
-                                  }`}
-                                  title={`Select Column ${idx + 1}`}
-                                >
-                                  {isImg ? `🖼️ Col ${idx + 1}` : `📝 Col ${idx + 1}`}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        );
-                      })()}
-
-                      {/* Group 1: Width & Ratio Presets Dropdown */}
-                      <div className="relative">
+                      {/* Contextual Layout/Drawer Shortcut */}
+                      {activeBlockType === 'table' && (
                         <button
                           type="button"
                           onClick={() => {
-                            setFloatingWidthDropdownOpen(!floatingWidthDropdownOpen);
-                            setFloatingAlignDropdownOpen(false);
+                            const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
+                            if (t) openTableSettingsForElement(t);
+                            else setSidebarView('table');
                           }}
-                          className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-1 cursor-pointer shadow-2xs text-[11px]"
-                          title="Component Width & Ratios"
+                          title="Table Properties"
+                          className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
                         >
-                          <span>{blockWidthDisplay || `${Math.round(blockOverlayRect.width)}px`}</span>
-                          <ChevronDown className="h-3 w-3 text-slate-400" />
+                          <Table className="h-3.5 w-3.5" />
                         </button>
-
-                        {floatingWidthDropdownOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-48 animate-in fade-in-50 duration-100 flex flex-col gap-2">
-                            {/* If in a 2-column row: Show column ratio presets */}
-                            {(() => {
-                              const parentRow = getActiveRowContainer(activeBlockEl);
-                              if (!parentRow) return null;
-                              const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
-                              if (cols.length !== 2) return null;
-
-                              return (
-                                <div>
-                                  <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Column Ratio</div>
-                                  <div className="grid grid-cols-3 gap-1">
-                                    {([
-                                      { label: '20/80', left: 20, right: 80 },
-                                      { label: '25/75', left: 25, right: 75 },
-                                      { label: '33/67', left: 33, right: 67 },
-                                      { label: '50/50', left: 50, right: 50 },
-                                      { label: '75/25', left: 75, right: 25 },
-                                    ] as const).map((r) => (
-                                      <button
-                                        key={r.label}
-                                        type="button"
-                                        onClick={() => {
-                                          handleSetColumnRatio(cols[0], cols[1], r.left, r.right);
-                                          setFloatingWidthDropdownOpen(false);
-                                        }}
-                                        className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer"
-                                      >
-                                        {r.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              );
-                            })()}
-
-                            {/* Width Presets */}
-                            <div>
-                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Width</div>
-                              <div className="grid grid-cols-3 gap-1">
-                                {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
-                                  <button
-                                    key={w}
-                                    type="button"
-                                    onClick={() => {
-                                      handleSetBlockWidth(w);
-                                      setFloatingWidthDropdownOpen(false);
-                                    }}
-                                    className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer"
-                                  >
-                                    {w}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-
-                      {/* Direct "Fit" Button - Shrinks to eliminate empty vertical space */}
-                      <button
-                        type="button"
-                        title="Fit Height (Shrink and remove empty vertical space)"
-                        onClick={handleFitContentHeight}
-                        className="px-2 py-1 rounded-lg hover:bg-amber-50 text-amber-700 font-medium flex items-center gap-1 cursor-pointer text-[11px]"
-                      >
-                        <FoldVertical className="h-3 w-3" />
-                        <span>Fit</span>
-                      </button>
-
-                      {/* Group 2: Alignment Dropdown (Horizontal & Vertical) */}
-                      <div className="relative">
+                      )}
+                      {activeBlockType === 'columns' && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setFloatingAlignDropdownOpen(!floatingAlignDropdownOpen);
-                            setFloatingWidthDropdownOpen(false);
-                          }}
-                          className="px-2 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-medium flex items-center gap-1 cursor-pointer text-[11px]"
-                          title="Component Alignment"
+                          onClick={() => setSidebarView('columns')}
+                          title="Column Layouts"
+                          className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
                         >
-                          <AlignCenter className="h-3 w-3" />
-                          <span>Align</span>
-                          <ChevronDown className="h-3 w-3 text-slate-400" />
+                          <LayoutGrid className="h-3.5 w-3.5" />
                         </button>
+                      )}
+                      {activeBlockType === 'button' && (
+                        <button
+                          type="button"
+                          onClick={() => setSidebarView('button')}
+                          title="Button Styles"
+                          className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
+                        >
+                          <RectangleHorizontal className="h-3.5 w-3.5" />
+                        </button>
+                      )}
 
-                        {floatingAlignDropdownOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
-                            <div>
-                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Horizontal</div>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  title="Align Left"
-                                  onClick={() => {
-                                    handleSetBlockAlign('left');
-                                    setFloatingAlignDropdownOpen(false);
-                                  }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
-                                >
-                                  <AlignLeft className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Center"
-                                  onClick={() => {
-                                    handleSetBlockAlign('center');
-                                    setFloatingAlignDropdownOpen(false);
-                                  }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
-                                >
-                                  <AlignCenter className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Align Right"
-                                  onClick={() => {
-                                    handleSetBlockAlign('right');
-                                    setFloatingAlignDropdownOpen(false);
-                                  }}
-                                  className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
-                                >
-                                  <AlignRight className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            <div>
-                              <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Vertical</div>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  title="Align Top"
-                                  onClick={() => {
-                                    handleSetVerticalAlign('top');
-                                    setFloatingAlignDropdownOpen(false);
-                                  }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
-                                >
-                                  <AlignStartVertical className="h-3 w-3" />
-                                  <span>Top</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Align Middle"
-                                  onClick={() => {
-                                    handleSetVerticalAlign('middle');
-                                    setFloatingAlignDropdownOpen(false);
-                                  }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
-                                >
-                                  <AlignCenterVertical className="h-3 w-3" />
-                                  <span>Mid</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Align Bottom"
-                                  onClick={() => {
-                                    handleSetVerticalAlign('bottom');
-                                    setFloatingAlignDropdownOpen(false);
-                                  }}
-                                  className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
-                                >
-                                  <AlignEndVertical className="h-3 w-3" />
-                                  <span>Bot</span>
-                                </button>
-                              </div>
-                            </div>
-
-                            {getActiveRowContainer(activeBlockEl) && (
-                              <div className="pt-1.5 border-t border-slate-200">
-                                <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Placement</div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handlePlaceBlockAboveRow();
-                                    setFloatingAlignDropdownOpen(false);
-                                  }}
-                                  className="w-full px-2 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-700"
-                                  title="Place active column / image as a standalone block above this row"
-                                >
-                                  <ArrowUpToLine className="h-3 w-3 text-emerald-600" />
-                                  <span>Place Above Row</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Group 3: Rearrange buttons (Up/Down) & Column Move */}
+                      {/* Settings Gear (Opens dedicated settings modal) */}
                       <button
                         type="button"
-                        title="Move Up"
-                        onClick={() => handleMoveBlock('up')}
-                        disabled={!activeBlockEl.previousElementSibling}
-                        className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer"
+                        onClick={() => {
+                          if (activeBlockType === 'table') {
+                            const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
+                            if (t) openTableSettingsForElement(t);
+                            else {
+                              setTableModalMode('insert');
+                              setTableModalOpen(true);
+                            }
+                          } else if (activeBlockType === 'button') {
+                            setButtonModalOpen(true);
+                          } else if (activeBlockType === 'spacer') {
+                            setSpacerModalOpen(true);
+                          } else if (activeBlockType === 'columns') {
+                            setColumnsModalOpen(true);
+                          } else if (activeBlockType === 'image') {
+                            setImageModalOpen(true);
+                          } else {
+                            setColumnsModalOpen(true);
+                          }
+                        }}
+                        title="Component Settings"
+                        className="h-6 w-6 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
                       >
-                        <ArrowUp className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Move Down"
-                        onClick={() => handleMoveBlock('down')}
-                        disabled={!activeBlockEl.nextElementSibling}
-                        className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 disabled:opacity-30 disabled:hover:bg-transparent text-[11px] cursor-pointer"
-                      >
-                        <ArrowDown className="h-3 w-3" />
+                        <Settings className="h-3.5 w-3.5" />
                       </button>
 
-                      {/* If in columns: Move column left / right, or break into stack */}
-                      {(() => {
-                        const parentRow = getActiveRowContainer(activeBlockEl);
-                        if (!parentRow) return null;
-                        return (
-                          <>
-                            <button
-                              type="button"
-                              title="Move Left"
-                              onClick={() => handleMoveColumn('left')}
-                              className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-[11px] cursor-pointer"
-                            >
-                              <ArrowLeft className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              title="Move Right"
-                              onClick={() => handleMoveColumn('right')}
-                              className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-[11px] cursor-pointer"
-                            >
-                              <ArrowRight className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              title="Stack columns vertically"
-                              onClick={() => handleBreakRow()}
-                              className="px-2 py-1 rounded-lg hover:bg-amber-50 text-amber-600 font-medium cursor-pointer flex items-center gap-1 text-[11px]"
-                            >
-                              <Split className="h-3 w-3" />
-                              <span>Stack</span>
-                            </button>
-                          </>
-                        );
-                      })()}
-
-                      <div className="h-3.5 w-px bg-slate-200 mx-0.5" />
-
-                      {/* Group 4: Delete Component Button */}
+                      {/* Duplicate */}
                       <button
                         type="button"
-                        title="Delete component (or press Backspace)"
+                        onClick={handleDuplicateActiveBlock}
+                        title="Duplicate Component"
+                        className="h-6 w-6 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+
+                      {/* Delete */}
+                      <button
+                        type="button"
                         onClick={handleDeleteActiveBlock}
-                        className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-200/60 cursor-pointer"
+                        title="Delete Component"
+                        className="h-6 w-6 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600 flex items-center justify-center cursor-pointer"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
@@ -7749,266 +7363,672 @@ export function RichDocumentEditor({
       )}
 
       {/* =========================================================================
-          MODAL 1: Customizable Table Inserter (Asking dimensions, headers, styles)
+          MODAL 1: "Set a Table" Modal (Matching Zoho CRM video design)
       ========================================================================= */}
       {tableModalOpen && (
         <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <form
-            onSubmit={handleInsertCustomTable}
-            className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
+            onSubmit={handleSaveTableSettings}
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-5 animate-in zoom-in-95 duration-150 text-foreground"
           >
-            <div className="flex items-center justify-between border-b pb-3">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
-                <Table className="h-5 w-5 text-indigo-600" />
-                Insert Customizable Table
+                <Table className="h-5 w-5 text-blue-600" />
+                Set a Table
               </h3>
               <button
                 type="button"
                 onClick={() => setTableModalOpen(false)}
-                className="p-1 hover:bg-muted rounded text-muted-foreground"
+                className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* Quick Templates */}
-            <div>
-              <span className="text-[11px] font-semibold text-muted-foreground block mb-1.5">
-                Quick Table Presets:
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTableCols(5);
-                    setTableRows(4);
-                    setTableIncludeHeader(true);
-                    setTableHeaders(['#', 'Item Description', 'HSN/SAC', 'Qty', 'Total (₹)']);
-                    setTableBorderStyle('modern');
-                  }}
-                  className="p-1.5 text-[11px] rounded border border-border hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-left font-medium"
-                >
-                  🧾 Invoice Items
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTableCols(4);
-                    setTableRows(3);
-                    setTableIncludeHeader(true);
-                    setTableHeaders(['Tax Type', 'Rate (%)', 'Taxable (₹)', 'Tax Total (₹)']);
-                    setTableBorderStyle('minimal');
-                  }}
-                  className="p-1.5 text-[11px] rounded border border-border hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-left font-medium"
-                >
-                  📊 Tax Summary
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTableCols(2);
-                    setTableRows(4);
-                    setTableIncludeHeader(true);
-                    setTableHeaders(['Bank Detail', 'Particulars']);
-                    setTableBorderStyle('striped');
-                  }}
-                  className="p-1.5 text-[11px] rounded border border-border hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-left font-medium"
-                >
-                  🏦 Bank Account
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTableCols(3);
-                    setTableRows(3);
-                    setTableIncludeHeader(true);
-                    setTableHeaders(['Col 1', 'Col 2', 'Col 3']);
-                    setTableBorderStyle('grid');
-                  }}
-                  className="p-1.5 text-[11px] rounded border border-border hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-left font-medium"
-                >
-                  📦 Simple 3x3
-                </button>
-              </div>
-            </div>
-
-            {/* Dimensions */}
+            {/* Rows & Columns */}
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Number of Columns</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Rows</label>
                 <Input
                   type="number"
                   min={1}
-                  max={10}
-                  value={tableCols}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === '') {
-                      setTableCols('');
-                    } else {
-                      const c = parseInt(val, 10);
-                      const safeC = isNaN(c) ? '' : Math.min(10, Math.max(1, c));
-                      setTableCols(safeC);
-                      if (typeof safeC === 'number') {
-                        setTableHeaders((prev) => {
-                          const updated = [...prev];
-                          while (updated.length < safeC) updated.push(`Header ${updated.length + 1}`);
-                          return updated.slice(0, safeC);
-                        });
-                      }
-                    }
-                  }}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Number of Rows</label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={30}
+                  max={50}
                   value={tableRows}
                   onChange={(e) => {
                     const val = e.target.value;
-                    if (val === '') {
-                      setTableRows('');
-                    } else {
-                      const r = parseInt(val, 10);
-                      setTableRows(isNaN(r) ? '' : Math.min(30, Math.max(1, r)));
+                    if (val === '') setTableRows('');
+                    else {
+                      const num = parseInt(val, 10);
+                      setTableRows(isNaN(num) ? '' : Math.min(50, Math.max(1, num)));
                     }
                   }}
+                  className="h-9 text-xs"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Columns</label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={tableCols}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '') setTableCols('');
+                    else {
+                      const num = parseInt(val, 10);
+                      setTableCols(isNaN(num) ? '' : Math.min(12, Math.max(1, num)));
+                    }
+                  }}
+                  className="h-9 text-xs"
                   required
                 />
               </div>
             </div>
 
-            {/* Header Mode Setting */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-foreground">Table Header Setting</label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setTableIncludeHeader(true)}
-                  className={`p-2.5 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-                    tableIncludeHeader
-                      ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/40 ring-1 ring-indigo-600'
-                      : 'border-border bg-card hover:bg-muted'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground">With Column Headers</span>
-                    {tableIncludeHeader && <Check className="h-4 w-4 text-indigo-600" />}
-                  </div>
-                  <span className="text-[11px] text-muted-foreground">
-                    Includes styled header row (&lt;thead&gt;) with custom titles.
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setTableIncludeHeader(false)}
-                  className={`p-2.5 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-                    !tableIncludeHeader
-                      ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/40 ring-1 ring-indigo-600'
-                      : 'border-border bg-card hover:bg-muted'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground">No Header (Simple Grid)</span>
-                    {!tableIncludeHeader && <Check className="h-4 w-4 text-indigo-600" />}
-                  </div>
-                  <span className="text-[11px] text-muted-foreground">
-                    Pure data grid (&lt;tbody&gt; only) without header row.
-                  </span>
-                </button>
+            {/* Width & Align */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Width</label>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={tableWidthUnit === 'Percentage' ? 100 : 1200}
+                    value={tableWidthValue}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '') setTableWidthValue('');
+                      else {
+                        const num = parseInt(val, 10);
+                        const maxVal = tableWidthUnit === 'Percentage' ? 100 : 1200;
+                        setTableWidthValue(isNaN(num) ? '' : Math.min(maxVal, Math.max(1, num)));
+                      }
+                    }}
+                    className="h-9 text-xs flex-1"
+                  />
+                  <select
+                    value={tableWidthUnit}
+                    onChange={(e) => setTableWidthUnit(e.target.value as any)}
+                    className="h-9 px-2 text-xs rounded-md border border-input bg-background font-medium"
+                  >
+                    <option value="Percentage">Percentage</option>
+                    <option value="Pixels">Pixels</option>
+                  </select>
+                </div>
               </div>
 
-              {tableIncludeHeader && (
-                <div className="p-3 rounded-lg bg-muted/40 border border-border/60 space-y-2">
-                  <span className="text-[11px] font-medium text-muted-foreground block">
-                    Custom Column Header Names:
-                  </span>
-                  <div className="grid grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
-                    {Array.from({ length: Number(tableCols) || 0 }).map((_, idx) => (
-                      <Input
-                        key={idx}
-                        size="sm"
-                        value={tableHeaders[idx] || ''}
-                        onChange={(e) => {
-                          const updated = [...tableHeaders];
-                          updated[idx] = e.target.value;
-                          setTableHeaders(updated);
-                        }}
-                        placeholder={`Col ${idx + 1}`}
-                        className="text-xs"
-                      />
-                    ))}
-                  </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Align</label>
+                <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-muted/30 h-9">
+                  {(['Left', 'Center', 'Right'] as const).map((align) => (
+                    <button
+                      key={align}
+                      type="button"
+                      onClick={() => setTableAlign(align)}
+                      className={`flex-1 h-7.5 rounded text-xs font-medium cursor-pointer transition-colors ${
+                        tableAlign === align
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 font-bold shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {align}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Header Style (4 Cards: None, Top, Left, Both) */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">Header</label>
+              <div className="grid grid-cols-4 gap-2">
+                {[
+                  { id: 'none', label: 'None', top: false, left: false },
+                  { id: 'top', label: 'Top', top: true, left: false },
+                  { id: 'left', label: 'Left', top: false, left: true },
+                  { id: 'both', label: 'Both', top: true, left: true },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTableHeaderMode(item.id as any)}
+                    className={`p-2 rounded-xl border flex flex-col items-center gap-2 cursor-pointer transition-all ${
+                      tableHeaderMode === item.id
+                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 ring-1 ring-blue-600'
+                        : 'border-border bg-background hover:bg-muted/50'
+                    }`}
+                  >
+                    <div className="w-10 h-7 border border-slate-300 dark:border-slate-600 rounded grid grid-cols-2 grid-rows-2 gap-0.5 p-0.5 bg-white dark:bg-slate-900">
+                      <div className={`rounded-2xs ${item.top || item.left ? 'bg-blue-500' : 'bg-slate-200 dark:bg-slate-700'}`} />
+                      <div className={`rounded-2xs ${item.top ? 'bg-blue-500' : 'bg-slate-200 dark:bg-slate-700'}`} />
+                      <div className={`rounded-2xs ${item.left ? 'bg-blue-500' : 'bg-slate-200 dark:bg-slate-700'}`} />
+                      <div className="rounded-2xs bg-slate-200 dark:bg-slate-700" />
+                    </div>
+                    <span className="text-[11px] font-semibold">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Colors Section */}
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Header Background Color</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={tableHeaderBgColor}
+                    onChange={(e) => setTableHeaderBgColor(e.target.value)}
+                    className="h-8 w-8 rounded-lg border border-border cursor-pointer p-0.5 bg-background"
+                  />
+                  <Input
+                    type="text"
+                    value={tableHeaderBgColor}
+                    onChange={(e) => setTableHeaderBgColor(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Row Background Color</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={tableRowBgColor}
+                    onChange={(e) => setTableRowBgColor(e.target.value)}
+                    className="h-8 w-8 rounded-lg border border-border cursor-pointer p-0.5 bg-background"
+                  />
+                  <Input
+                    type="text"
+                    value={tableRowBgColor}
+                    onChange={(e) => setTableRowBgColor(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Alternating Row Color (Zebra Striping) */}
+            <div className="flex items-center justify-between p-2.5 rounded-xl border border-border bg-muted/20">
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={tableApplyAltRows}
+                  onChange={(e) => setTableApplyAltRows(e.target.checked)}
+                  className="rounded border-input text-blue-600 focus:ring-blue-500 h-4 w-4"
+                />
+                <span>Apply to alternative rows</span>
+              </label>
+              {tableApplyAltRows && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={tableAltRowBgColor}
+                    onChange={(e) => setTableAltRowBgColor(e.target.value)}
+                    className="h-7 w-7 rounded border border-border cursor-pointer p-0.5 bg-background"
+                  />
+                  <span className="text-xs font-mono text-muted-foreground">{tableAltRowBgColor}</span>
                 </div>
               )}
             </div>
 
-            {/* Layout & Style Properties */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Border Style</label>
-                <select
-                  value={tableBorderStyle}
-                  onChange={(e) => setTableBorderStyle(e.target.value as any)}
-                  className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
-                >
-                  <option value="modern">Modern Clean Border</option>
-                  <option value="striped">Striped Alternating Rows</option>
-                  <option value="minimal">Minimal Underlined</option>
-                  <option value="grid">Full Boxed Grid</option>
-                  <option value="borderless">Borderless (Layout only)</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Cell Padding</label>
-                <select
-                  value={tablePadding}
-                  onChange={(e) => setTablePadding(e.target.value as any)}
-                  className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
-                >
-                  <option value="compact">Compact (6px)</option>
-                  <option value="standard">Standard (10px)</option>
-                  <option value="spacious">Spacious (14px)</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Table Width</label>
-                <select
-                  value={tableWidth}
-                  onChange={(e) => setTableWidth(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
-                >
-                  <option value="100%">100% (Full Width)</option>
-                  <option value="80%">80% Width</option>
-                  <option value="60%">60% Width</option>
-                  <option value="500px">Fixed 500px</option>
-                </select>
+            {/* Borders */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-muted-foreground block">Border</label>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tableShowHorizontalBorder}
+                    onChange={(e) => setTableShowHorizontalBorder(e.target.checked)}
+                    className="rounded border-input text-blue-600 focus:ring-blue-500 h-4 w-4"
+                  />
+                  <span>Show Horizontal Border</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tableShowVerticalBorder}
+                    onChange={(e) => setTableShowVerticalBorder(e.target.checked)}
+                    className="rounded border-input text-blue-600 focus:ring-blue-500 h-4 w-4"
+                  />
+                  <span>Show Vertical Border</span>
+                </label>
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <span className="text-[11px] text-muted-foreground">Color:</span>
+                  <input
+                    type="color"
+                    value={tableBorderColor}
+                    onChange={(e) => setTableBorderColor(e.target.value)}
+                    className="h-6 w-6 rounded border border-border cursor-pointer p-0.5 bg-background"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t">
-              <Button type="submit" size="sm" className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold">
-                Insert Table
-              </Button>
+            {/* Footer Buttons */}
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={() => setTableModalOpen(false)}
                 className="h-8 text-xs"
               >
                 Cancel
               </Button>
+              <Button
+                type="submit"
+                size="sm"
+                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4"
+              >
+                {tableModalMode === 'edit' ? 'Save' : 'Insert'}
+              </Button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* =========================================================================
+          Button Settings Modal
+      ========================================================================= */}
+      {buttonModalOpen && (
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <form
+            onSubmit={handleSaveButtonSettings}
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground"
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                <RectangleHorizontal className="h-5 w-5 text-blue-600" />
+                Button Settings
+              </h3>
+              <button
+                type="button"
+                onClick={() => setButtonModalOpen(false)}
+                className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">Button Label</label>
+              <Input
+                type="text"
+                value={buttonLabel}
+                onChange={(e) => setButtonLabel(e.target.value)}
+                placeholder="Click Here"
+                className="h-9 text-xs"
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">Link / Action URL</label>
+              <Input
+                type="url"
+                value={buttonUrl}
+                onChange={(e) => setButtonUrl(e.target.value)}
+                placeholder="https://..."
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Background Color</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={buttonBgColor}
+                    onChange={(e) => setButtonBgColor(e.target.value)}
+                    className="h-8 w-8 rounded-lg border border-border cursor-pointer p-0.5 bg-background"
+                  />
+                  <Input
+                    type="text"
+                    value={buttonBgColor}
+                    onChange={(e) => setButtonBgColor(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Text Color</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={buttonTextColor}
+                    onChange={(e) => setButtonTextColor(e.target.value)}
+                    className="h-8 w-8 rounded-lg border border-border cursor-pointer p-0.5 bg-background"
+                  />
+                  <Input
+                    type="text"
+                    value={buttonTextColor}
+                    onChange={(e) => setButtonTextColor(e.target.value)}
+                    className="h-8 text-xs font-mono"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Corner Radius</label>
+                <select
+                  value={buttonRadius}
+                  onChange={(e) => setButtonRadius(e.target.value as any)}
+                  className="w-full h-9 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
+                >
+                  <option value="rounded">Rounded</option>
+                  <option value="pill">Pill</option>
+                  <option value="square">Square</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Alignment</label>
+                <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-muted/30 h-9">
+                  {(['left', 'center', 'right'] as const).map((align) => (
+                    <button
+                      key={align}
+                      type="button"
+                      onClick={() => setButtonAlign(align)}
+                      className={`flex-1 h-7.5 rounded text-xs font-medium capitalize cursor-pointer transition-colors ${
+                        buttonAlign === align
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 font-bold shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {align}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setButtonModalOpen(false)}
+                className="h-8 text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4"
+              >
+                Save Button
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* =========================================================================
+          Spacer Bar Settings Modal
+      ========================================================================= */}
+      {spacerModalOpen && (
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <form
+            onSubmit={handleSaveSpacerSettings}
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground"
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                <MoveHorizontal className="h-5 w-5 text-blue-600" />
+                Spacer Bar Settings
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSpacerModalOpen(false)}
+                className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-muted-foreground">Height (px)</label>
+                <span className="text-xs font-mono font-bold text-blue-600">{spacerHeight}px</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {[10, 20, 30, 40, 60].map((px) => (
+                  <button
+                    key={px}
+                    type="button"
+                    onClick={() => setSpacerHeight(px)}
+                    className={`flex-1 h-7.5 rounded text-xs font-semibold border cursor-pointer transition-colors ${
+                      spacerHeight === px ? 'bg-blue-600 text-white border-blue-600' : 'border-border bg-background hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    {px}px
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                min={5}
+                max={120}
+                step={5}
+                value={spacerHeight}
+                onChange={(e) => setSpacerHeight(Number(e.target.value))}
+                className="w-full accent-blue-600 cursor-pointer mt-1"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">Divider Line Style</label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(['blank', 'dashed', 'solid', 'dotted'] as const).map((style) => (
+                  <button
+                    key={style}
+                    type="button"
+                    onClick={() => setSpacerStyle(style)}
+                    className={`h-8 rounded-lg text-xs font-medium capitalize border cursor-pointer transition-colors ${
+                      spacerStyle === style ? 'bg-blue-600 text-white border-blue-600 font-bold' : 'border-border bg-background hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    {style}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSpacerModalOpen(false)}
+                className="h-8 text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4"
+              >
+                Apply Spacer
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* =========================================================================
+          Columns & Layout Settings Modal
+      ========================================================================= */}
+      {columnsModalOpen && (
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                <LayoutGrid className="h-5 w-5 text-blue-600" />
+                Column &amp; Layout Settings
+              </h3>
+              <button
+                type="button"
+                onClick={() => setColumnsModalOpen(false)}
+                className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Quick Presets for 2-column or Multi-column row */}
+            {(() => {
+              const parentRow = getActiveRowContainer(activeBlockEl);
+              const cols = parentRow ? (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1) : [];
+
+              return (
+                <div className="space-y-3">
+                  {cols.length === 2 && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-muted-foreground">Column Width Ratios</label>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {([
+                          { label: '50/50', l: 50, r: 50 },
+                          { label: '33/67', l: 33, r: 67 },
+                          { label: '67/33', l: 67, r: 33 },
+                          { label: '25/75', l: 25, r: 75 },
+                          { label: '75/25', l: 75, r: 25 },
+                        ] as const).map((ratio) => (
+                          <button
+                            key={ratio.label}
+                            type="button"
+                            onClick={() => {
+                              handleSetColumnRatio(cols[0], cols[1], ratio.l, ratio.r);
+                              setColumnsModalOpen(false);
+                            }}
+                            className="p-2 rounded-lg border border-border bg-background hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-medium cursor-pointer text-center"
+                          >
+                            {ratio.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-muted-foreground">Width Presets</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => {
+                            handleSetBlockWidth(w);
+                            setColumnsModalOpen(false);
+                          }}
+                          className="p-2 rounded-lg border border-border bg-background hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-medium cursor-pointer text-center"
+                        >
+                          {w}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-muted-foreground">Alignment</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['left', 'center', 'right'] as const).map((al) => (
+                        <button
+                          key={al}
+                          type="button"
+                          onClick={() => {
+                            handleSetBlockAlign(al);
+                            setColumnsModalOpen(false);
+                          }}
+                          className="p-2 rounded-lg border border-border bg-background hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-medium cursor-pointer capitalize text-center"
+                        >
+                          Align {al}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {parentRow && (
+                    <div className="pt-2 border-t border-border flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleBreakRow();
+                          setColumnsModalOpen(false);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Split className="h-3.5 w-3.5" />
+                        <span>Stack Columns Vertically</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleFitContentHeight();
+                          setColumnsModalOpen(false);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                      >
+                        <FoldVertical className="h-3.5 w-3.5" />
+                        <span>Fit Height</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            <div className="flex items-center justify-end pt-3 border-t border-border">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setColumnsModalOpen(false)}
+                className="h-8 text-xs"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          Bottom-Right Editor Toast (with Undo action)
+      ========================================================================= */}
+      {editorToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-3 text-xs animate-in slide-in-from-bottom-2 duration-150">
+          <span>{editorToast.message}</span>
+          {editorToast.showUndo && (
+            <button
+              type="button"
+              onClick={() => {
+                handleUndo();
+                setEditorToast(null);
+              }}
+              className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 font-bold text-white cursor-pointer"
+            >
+              Undo
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setEditorToast(null)}
+            className="text-slate-400 hover:text-white cursor-pointer ml-1"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 

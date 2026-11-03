@@ -1153,5 +1153,54 @@ Ensures all text boxes and number fields across the entire application can be em
 
 ---
 
-*Document Version*: `1.7.3`  
+## 43. Visual Template Designer: In-Place Component Controls, Drag & Drop Reordering & "Set a Table" Modal
+
+### Overview
+Modernizes the template and invoice visual editor ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx)) to match leading modern email/document builder workflows (Zoho CRM style). Replaces intrusive sticky and floating canvas toolbars with contextual in-place component controls, full drag-and-drop reordering for existing canvas blocks, and a dedicated "Set a Table" configuration modal.
+
+1. **In-Place Component Controls & Sticky Toolbar Deprecation**:
+   - **Removed Bulky Toolbars**:
+     - Completely eliminated the 3 sticky canvas toolbars (`data-table-toolbar`, `data-button-toolbar`, and `data-spacer-toolbar`) that previously pushed the document canvas downward whenever an element was selected.
+     - Deprecated the bulky floating toolbar hovering directly across text blocks.
+   - **Left Drag Handle (`[ + ]`)**:
+     - Attached a blue square move button (`Move` icon) on the left edge of every active block.
+     - Grabbing and dragging initiates canvas block reordering (`draggedCanvasBlockRef.current = activeBlockEl`).
+     - Real-time drop guides display a horizontal blue highlight with centered pill badge (`Drop it here`).
+     - Dropping places the element before or after the target block, updates undo history, and displays an action toast (`Component reordered! Undo`).
+   - **Right Action Stack**:
+     - A compact vertical action cluster directly attached to the selected block's right edge:
+       - **Contextual Drawer Shortcut**: Instant navigation to Table, Columns, or Button drawer.
+       - **Settings Gear (`⚙️`)**: Opens dedicated modal dialogs for Table, Button, Spacer, or Columns.
+       - **Duplicate (`📋`)**: Clones the active block immediately beneath with an undoable toast.
+       - **Delete (`🗑️`)**: Deletes the active block cleanly with an undoable toast.
+
+2. **"Set a Table" Configuration Modal (Matching Zoho CRM Reference)**:
+   - **Modal Header & Dual-Mode Operation**:
+     - Operates in both `insert` mode (creating new customizable tables) and `edit` mode (updating the active table in place while preserving cell contents and user data).
+   - **Configuration Fields**:
+     - **Dimensions**: Rows (1–50) and Columns (1–12) with empty clearing support.
+     - **Width & Unit**: Value input + unit selector (`Percentage` or `Pixels`).
+     - **Alignment**: Segmented control for `Left`, `Center`, and `Right`.
+     - **Header Style Visual Cards**: 4 selectable cards with miniature graphic representations:
+       - `None`: Pure data grid without headers.
+       - `Top`: Styled column header row (`<thead>`).
+       - `Left`: Leftmost column styled as header cells (`<th>`).
+       - `Both`: Both top row and left column styled as headers.
+     - **Colors**:
+       - `Header Background Color`: Color swatch + hex input (default `#F1F5F9`).
+       - `Row Background Color`: Color swatch + hex input (default `#FFFFFF`).
+       - `Apply to alternative rows`: Zebra striping checkbox + alternate row color swatch & hex input (default `#F8FAFC`).
+     - **Borders**:
+       - Checkbox toggles for `Show Horizontal Border` and `Show Vertical Border`.
+       - Color swatch + hex input for border lines (default `#CBD5E1`).
+
+3. **Component Modals & Persistent State**:
+   - **Button Settings Modal**: Live controls for label, destination link URL, background & text colors, corner radius (`rounded`, `pill`, `square`), and alignment.
+   - **Spacer Settings Modal**: Height numeric input & range slider (5–120px) with quick presets (10px, 20px, 30px, 40px, 60px) and divider line styles (`blank`, `dashed`, `solid`, `dotted`).
+   - **Columns Layout Modal**: Preset width ratios (`50/50`, `33/67`, `67/33`, `25/75`, `75/25`), block width presets (`25%`–`100%`), alignment, and one-click vertical stacking.
+   - **Action Toast Notification**: Persistent bottom-right status notification with `Undo` capability hooked into the editor's undo stack.
+
+---
+
+*Document Version*: `1.7.4`  
 *Maintained by*: KanakkuPro Core Engineering Team
