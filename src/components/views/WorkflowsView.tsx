@@ -69,6 +69,7 @@ interface WorkflowsViewProps {
   companyId: string;
   initialCreate?: boolean;
   createTrigger?: number;
+  initialWorkflowId?: string;
 }
 
 const WORKFLOW_COLUMNS: ColumnDefinition[] = [
@@ -82,7 +83,7 @@ const WORKFLOW_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Controls', required: true, defaultVisible: true },
 ];
 
-export function WorkflowsView({ token, companyId, initialCreate = false, createTrigger }: WorkflowsViewProps) {
+export function WorkflowsView({ token, companyId, initialCreate = false, createTrigger, initialWorkflowId }: WorkflowsViewProps) {
   const [workflows, setWorkflows] = useState<WorkflowItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -91,6 +92,70 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
   const [selectedWorkflow, setSelectedWorkflow] = useState<WorkflowItem | null>(null);
+
+  const openWorkflowDetail = (wf: WorkflowItem) => {
+    setSelectedWorkflow(wf);
+    setIsCreating(false);
+    fetchExecutions(wf.id);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/workflows/${wf.id}`) {
+      window.history.pushState({ tab: 'workflows', workflowId: wf.id }, '', `#/workflows/${wf.id}`);
+    }
+  };
+
+  const closeWorkflowDetail = () => {
+    setSelectedWorkflow(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/workflows/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'workflows' }, '', '#/workflows');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash.startsWith('#/workflows/') && !hash.includes('/new') && !hash.includes('/create')) {
+        const id = hash.replace(/^#\/workflows\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          const found = workflows.find((w) => w.id === id);
+          if (found) {
+            setSelectedWorkflow(found);
+            fetchExecutions(found.id);
+          } else {
+            fetch(`/api/v1/workflows/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.data) {
+                  setSelectedWorkflow(d.data);
+                  fetchExecutions(d.data.id);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      } else if (hash === '#/workflows' || hash === '#/workflow') {
+        setSelectedWorkflow(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    syncFromLocation();
+    return () => window.removeEventListener('popstate', syncFromLocation);
+  }, [workflows, token]);
+
+  useEffect(() => {
+    if (initialWorkflowId && workflows.length > 0) {
+      const found = workflows.find((w) => w.id === initialWorkflowId);
+      if (found) {
+        setIsCreating(false);
+        setSelectedWorkflow(found);
+        fetchExecutions(found.id);
+      }
+    }
+  }, [initialWorkflowId, workflows]);
 
   // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
   useEffect(() => {
@@ -484,6 +549,149 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
         return <Badge tone="outline">{type}</Badge>;
     }
   };
+
+  // -------------------------------------------------------------
+  // FULL PAGE WORKFLOW DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (selectedWorkflow && !isCreating) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closeWorkflowDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Workflows</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <Workflow className="h-4 w-4 text-purple-600 shrink-0" />
+                <h1 className="text-base font-bold text-foreground truncate">{selectedWorkflow.name}</h1>
+                <Badge tone={selectedWorkflow.is_active ? 'success' : 'neutral'} size="sm" dot>
+                  {selectedWorkflow.is_active ? 'Active' : 'Disabled'}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete workflow '${selectedWorkflow.name}'?`)) {
+                    handleDeleteWorkflow(selectedWorkflow);
+                    closeWorkflowDetail();
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => handleManualRun(selectedWorkflow)}
+                className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>Test Trigger</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Banner */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div>
+              <div className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Automation Pipeline</div>
+              <h2 className="text-xl font-bold text-foreground mt-0.5">{selectedWorkflow.name}</h2>
+              {selectedWorkflow.description && (
+                <p className="text-xs text-muted-foreground mt-1.5 max-w-xl">{selectedWorkflow.description}</p>
+              )}
+              <div className="flex items-center gap-3 text-xs text-muted-foreground mt-3 flex-wrap">
+                <span>Trigger: {getTriggerBadge(selectedWorkflow.trigger_type)}</span>
+                <span>•</span>
+                <span>Target Module: <strong className="text-foreground capitalize">{selectedWorkflow.trigger_module || 'System'}</strong></span>
+                <span>•</span>
+                <span>Total Runs: <strong className="text-foreground">{selectedWorkflow.total_runs}</strong></span>
+                <span>•</span>
+                <span>Last Executed: {selectedWorkflow.last_run_at ? new Date(selectedWorkflow.last_run_at).toLocaleString('en-IN') : 'Never'}</span>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl border border-border bg-muted/20 text-center min-w-[130px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Status</div>
+              <div className="font-bold text-sm text-foreground mt-0.5">
+                {selectedWorkflow.is_active ? 'ENABLED' : 'PAUSED'}
+              </div>
+            </div>
+          </div>
+
+          {/* Execution History */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+              <Clock className="h-4 w-4 text-primary" /> Execution Audit &amp; Event Logs ({executions.length})
+            </h3>
+
+            {executionsLoading ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">Loading audit log...</div>
+            ) : executions.length === 0 ? (
+              <div className="p-4 bg-muted/20 border border-border rounded-xl text-xs text-muted-foreground text-center">
+                No past executions logged for this workflow. Use &ldquo;Test Trigger&rdquo; to test execution.
+              </div>
+            ) : (
+              <div className="border border-border rounded-xl overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50 text-muted-foreground font-semibold">
+                    <tr>
+                      <th className="p-3 text-left">Status</th>
+                      <th className="p-3 text-left">Trigger Event</th>
+                      <th className="p-3 text-left">Run Details</th>
+                      <th className="p-3 text-right">Execution Time</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {executions.map((x) => (
+                      <tr key={x.id} className="hover:bg-muted/20 transition-colors">
+                        <td className="p-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            x.status === 'SUCCESS'
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : 'bg-rose-500/10 text-rose-600'
+                          }`}>
+                            {x.status}
+                          </span>
+                        </td>
+                        <td className="p-3 font-mono text-[11px] text-muted-foreground">{x.trigger_event || 'MANUAL'}</td>
+                        <td className="p-3 text-muted-foreground">
+                          {x.error_message ? (
+                            <span className="text-rose-600">{x.error_message}</span>
+                          ) : (
+                            <span className="font-mono text-[11px] truncate max-w-xs block">
+                              {x.actions_executed ? JSON.stringify(x.actions_executed) : 'Executed successfully'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 text-right text-muted-foreground whitespace-nowrap">
+                          {new Date(x.executed_at).toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // -------------------------------------------------------------
   // FULL PAGE WORKFLOW CREATOR (NO POPUPS)

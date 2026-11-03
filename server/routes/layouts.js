@@ -190,6 +190,7 @@ export function createLayoutsRouter(db, authenticate) {
           sidebarWidthPreset: 'balanced',
           sidebarShowGroupLabels: true,
           sidebarHeaderStyle: 'line',
+          contentWidthMode: 'full',
           extra_settings: {},
         },
       });
@@ -232,6 +233,7 @@ export function createLayoutsRouter(db, authenticate) {
           ? req.body.sidebarShowGroupLabels
           : (req.body.extra_settings?.sidebarShowGroupLabels !== false),
         sidebarHeaderStyle: req.body.sidebarHeaderStyle ?? req.body.extra_settings?.sidebarHeaderStyle ?? 'line',
+        contentWidthMode: req.body.contentWidthMode ?? req.body.extra_settings?.contentWidthMode ?? 'full',
         ...(req.body.extra_settings || {}),
       };
 

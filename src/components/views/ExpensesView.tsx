@@ -20,6 +20,7 @@ import {
   Download,
   Edit,
   Trash2,
+  FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -543,6 +544,141 @@ export function ExpensesView({
   // Metrics
   const totalExpensesAmount = expenses.reduce((acc, e) => acc + parseFloat(e.total_amount as any || 0), 0);
   const totalTaxAmount = expenses.reduce((acc, e) => acc + parseFloat(e.tax_amount as any || 0), 0);
+
+  // -------------------------------------------------------------
+  // FULL PAGE EXPENSE DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (selectedExpense && !isCreating) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closeExpenseDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Expenses</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <Receipt className="h-4 w-4 text-indigo-600 shrink-0" />
+                <h1 className="text-base font-bold text-foreground truncate">{selectedExpense.expense_number}</h1>
+                <Badge tone="outline" className="text-[10px] font-mono">
+                  {selectedExpense.status}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete expense #${selectedExpense.expense_number}?`)) {
+                    handleDeleteExpense(selectedExpense);
+                    closeExpenseDetail();
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const toEdit = selectedExpense;
+                  closeExpenseDetail();
+                  handleEditExpense(toEdit);
+                }}
+                className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Edit className="h-3.5 w-3.5" />
+                <span>Edit Expense</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Banner */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div>
+              <div className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Expense Category</div>
+              <h2 className="text-xl font-bold text-foreground mt-0.5">{selectedExpense.category_name}</h2>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
+                <span className="font-mono text-primary font-semibold">Expense #: {selectedExpense.expense_number}</span>
+                <span>•</span>
+                <span>Vendor: {selectedExpense.vendor_name || 'Direct Payee'}</span>
+                <span>•</span>
+                <span>Date: {selectedExpense.expense_date}</span>
+                <span>•</span>
+                <span>Method: {selectedExpense.payment_method}</span>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[170px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Total Amount</div>
+              <div className="font-mono text-2xl font-bold text-indigo-600 mt-0.5">
+                ₹{parseFloat(selectedExpense.total_amount as any).toFixed(2)}
+              </div>
+              <div className="text-[11px] text-muted-foreground mt-0.5">
+                Tax: ₹{parseFloat(selectedExpense.tax_amount as any).toFixed(2)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <DollarSign className="h-4 w-4 text-emerald-600" /> Commercial Breakdown
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Base Amount</span>
+                  <span className="font-mono font-bold text-foreground">₹{parseFloat(selectedExpense.amount as any).toFixed(2)}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Tax Amount</span>
+                  <span className="font-mono font-semibold text-foreground">₹{parseFloat(selectedExpense.tax_amount as any).toFixed(2)}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Total Paid</span>
+                  <span className="font-mono font-bold text-indigo-600 text-sm">₹{parseFloat(selectedExpense.total_amount as any).toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <FileText className="h-4 w-4 text-primary" /> Payment &amp; Reference Audit
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Payment Mode</span>
+                  <span className="font-semibold text-foreground">{selectedExpense.payment_method}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Reference / UTR</span>
+                  <span className="font-mono font-medium text-foreground">{selectedExpense.reference_number || '—'}</span>
+                </div>
+                {selectedExpense.notes && (
+                  <div className="p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground block text-[11px] mb-1">Notes:</span>
+                    <p className="text-foreground leading-relaxed">{selectedExpense.notes}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // -------------------------------------------------------------
   // FULL PAGE EXPENSE CREATOR (NO POPUPS)
@@ -1120,105 +1256,7 @@ export function ExpensesView({
         </div>
       )}
 
-      {/* Detail Drawer */}
-      {selectedExpense && (
-        <div className="fixed inset-0 freeze-screen-backdrop z-50 bg-black/50 backdrop-blur-xs flex justify-end">
-          <div className="bg-card w-full max-w-md h-full shadow-2xl border-l border-border flex flex-col p-6 overflow-y-auto animate-in slide-in-from-right duration-200 space-y-6">
-            <div className="flex items-center justify-between border-b border-border pb-4">
-              <div className="flex items-center gap-2">
-                <Receipt className="h-5 w-5 text-indigo-600" />
-                <h2 className="text-base font-bold text-foreground">{selectedExpense.expense_number}</h2>
-              </div>
-              <button
-                onClick={closeExpenseDetail}
-                className="text-muted-foreground hover:text-foreground text-sm font-bold p-1 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
 
-            <div className="space-y-4 text-xs">
-              <div>
-                <span className="text-muted-foreground">Category:</span>
-                <div className="font-semibold text-foreground text-sm mt-0.5">{selectedExpense.category_name}</div>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Vendor / Payee:</span>
-                <div className="font-medium text-foreground mt-0.5">{selectedExpense.vendor_name || '—'}</div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <span className="text-muted-foreground">Base Amount:</span>
-                  <div className="font-mono font-semibold text-foreground mt-0.5">₹{parseFloat(selectedExpense.amount as any).toFixed(2)}</div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Tax Amount:</span>
-                  <div className="font-mono font-semibold text-muted-foreground mt-0.5">₹{parseFloat(selectedExpense.tax_amount as any).toFixed(2)}</div>
-                </div>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Total Paid:</span>
-                <div className="font-mono font-bold text-indigo-600 text-base mt-0.5">
-                  ₹{parseFloat(selectedExpense.total_amount as any).toFixed(2)}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <span className="text-muted-foreground">Payment Method:</span>
-                  <div className="font-medium text-foreground mt-0.5">{selectedExpense.payment_method}</div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Expense Date:</span>
-                  <div className="font-medium text-foreground mt-0.5">{selectedExpense.expense_date}</div>
-                </div>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Reference / UTR #:</span>
-                <div className="font-mono text-foreground mt-0.5">{selectedExpense.reference_number || '—'}</div>
-              </div>
-              {selectedExpense.notes && (
-                <div>
-                  <span className="text-muted-foreground">Notes:</span>
-                  <div className="text-foreground mt-0.5 p-2 bg-muted/40 rounded-lg">{selectedExpense.notes}</div>
-                </div>
-              )}
-            </div>
-
-            <div className="pt-4 border-t border-border mt-auto flex items-center justify-between gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete expense #${selectedExpense.expense_number}?`)) {
-                    handleDeleteExpense(selectedExpense);
-                  }
-                }}
-                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete
-              </Button>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => handleEditExpense(selectedExpense)}
-                  className="btn-save h-8 text-xs font-semibold cursor-pointer"
-                >
-                  <Edit className="h-3.5 w-3.5 mr-1" /> Edit Expense
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={closeExpenseDetail}
-                  className="h-8 text-xs cursor-pointer"
-                >
-                  Close
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Floating Bulk Action Bar */}
       <BulkActionBar

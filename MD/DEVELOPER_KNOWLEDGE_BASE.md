@@ -44,6 +44,8 @@
 36. [Authentication Resilience & Proxy Gateway Error Handling](#36-authentication-resilience--proxy-gateway-error-handling)
 37. [Home Page Scroll & App Shell Viewport Decoupling](#37-home-page-scroll--app-shell-viewport-decoupling)
 38. [Universal Detail Views, Row Click Navigation, Edit & Delete Across All Modules](#38-universal-detail-views-row-click-navigation-edit--delete-across-all-modules)
+39. [Top Navbar Elevation & Dropdown Stacking Context (Z-Index Hierarchy)](#39-top-navbar-elevation--dropdown-stacking-context-z-index-hierarchy)
+40. [Configurable Content Width & Fluid Full-Width Workspace Expansion](#40-configurable-content-width--fluid-full-width-workspace-expansion)
 
 ---
 
@@ -1059,5 +1061,43 @@ Standardizes record interaction ergonomics across all core business modules:
 
 ---
 
-*Document Version*: `1.7.0`  
+## 39. Top Navbar Elevation & Dropdown Stacking Context (Z-Index Hierarchy)
+
+### Overview
+Resolves an issue where top action popovers—specifically the global search menu (`Ctrl+K`), the user profile/avatar menu, and the sign-out dropdown—were clipping and appearing behind page-level sticky headers and action buttons (such as `Save Profile` and `User Profile` in Settings).
+
+1. **Root Cause**:
+   - The top navigation `<header>` in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) had `z-20` without explicit `relative` positioning.
+   - Sibling `<main>` contents (such as sticky headers in [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) and detail views) also possessed `z-20` or `z-30`.
+   - In CSS stacking contexts, elements later in the DOM tree with matching or higher z-indexes paint over preceding siblings, trapping nested popovers (`z-50`) inside the lower `<header>` stacking context.
+2. **Resolution**:
+   - Elevated `<header>` in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) to `relative z-40`, strictly above all page-level sticky headers (`z-20` and `z-30`).
+   - Positioned all dropdown triggers (Search container, `+ Create` button, Notifications bell, and User Profile avatar) with `relative z-50`.
+   - Retained system modal dialogs and full overlays at `LAYER.dialog` (`z: 70`), ensuring popups never hide behind headings while modals still overlay cleanly.
+
+---
+
+## 40. Configurable Content Width & Fluid Full-Width Workspace Expansion
+
+### Overview
+Eliminates unnatural horizontal whitespace on widescreen monitors by allowing module records, forms, invoices, and settings pages to expand across the full available screen width, while giving users full configuration over their preferred layout density.
+
+1. **Root Cause**:
+   - Across the application, page headers and content bodies were hard-constrained by fixed max-width utility classes (`max-w-5xl mx-auto`, `max-w-6xl mx-auto`, and `max-w-7xl mx-auto`).
+   - On widescreen displays (1080p, 1440p, 4K), forms such as Invoice Creator and Settings profiles were boxed into a narrow column in the center, leaving massive empty margins on both sides.
+2. **Resolution & Architecture**:
+   - **User Preference State**:
+     - Introduced `contentWidthMode` (`'full' | 'contained'`, defaulting to `'full'` for full available width).
+     - Persists client-side in `localStorage` (`app-content-width`) and automatically syncs with company layout settings in PostgreSQL via `/api/v1/layouts/theme`.
+   - **Global CSS Utility Engine** ([`src/index.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css)):
+     - Added dynamic rules targeting `[data-content-width="full"] main .max-w-4xl.mx-auto`, `.max-w-5xl`, `.max-w-6xl`, `.max-w-7xl`, and `.content-width-responsive`, expanding their width to `100% !important`.
+   - **Interactive User Configuration**:
+     - Added **Page Layout & Content Width** controls to **Settings > Appearance & Themes** (`SettingsView.tsx`) and **Settings > Preferences**.
+     - Provides interactive live previews between:
+       - **Expanded (Full Available Width) [Recommended]**: Stretches invoices, tables, and forms across the entire viewport.
+       - **Contained (Centered Boxed)**: Restricts layout to a centered readable container with classic side margins.
+
+---
+
+*Document Version*: `1.7.1`  
 *Maintained by*: KanakkuPro Core Engineering Team

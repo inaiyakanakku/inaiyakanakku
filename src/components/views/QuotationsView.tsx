@@ -824,6 +824,157 @@ export function QuotationsView({
     }
   };
 
+  // -------------------------------------------------------------
+  // FULL PAGE QUOTATION DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (selectedQuotation && !isCreating) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closeQuotationDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Quotations</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <FileSpreadsheet className="h-4 w-4 text-indigo-600 shrink-0" />
+                <h1 className="text-base font-bold text-foreground truncate">{selectedQuotation.quotation_number}</h1>
+                <div>{getStatusBadge(selectedQuotation.status)}</div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete quotation #${selectedQuotation.quotation_number}?`)) {
+                    const toDelete = selectedQuotation;
+                    closeQuotationDetail();
+                    handleDeleteQuotation(toDelete);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </Button>
+              {selectedQuotation.status !== 'CONVERTED' && (
+                <Button
+                  size="sm"
+                  onClick={(e) => {
+                    handleConvertToInvoice(selectedQuotation.id, e);
+                    closeQuotationDetail();
+                  }}
+                  className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold gap-1.5 cursor-pointer"
+                >
+                  <Receipt className="h-3.5 w-3.5" />
+                  <span>Convert to Invoice</span>
+                </Button>
+              )}
+              <Button
+                size="sm"
+                onClick={() => {
+                  const toEdit = selectedQuotation;
+                  closeQuotationDetail();
+                  handleEditQuotation(toEdit);
+                }}
+                className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Edit className="h-3.5 w-3.5" />
+                <span>Edit Quotation</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Banner */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div>
+              <div className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Client / Prospective Customer</div>
+              <h2 className="text-xl font-bold text-foreground mt-0.5">{selectedQuotation.customer_name}</h2>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
+                <span className="font-mono text-primary font-semibold">Estimate #: {selectedQuotation.quotation_number}</span>
+                <span>•</span>
+                <span>Issued: {new Date(selectedQuotation.issue_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <span>•</span>
+                <span>Valid Until: {selectedQuotation.expiry_date ? new Date(selectedQuotation.expiry_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
+                <span>•</span>
+                <span>Place of Supply: {selectedQuotation.place_of_supply || '33-Tamil Nadu'}</span>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[170px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Quotation Total</div>
+              <div className="font-mono text-2xl font-bold text-indigo-600 mt-0.5">
+                ₹{Number(selectedQuotation.grand_total).toFixed(2)}
+              </div>
+              <div className="text-[11px] text-muted-foreground mt-0.5">
+                Tax: ₹{Number(selectedQuotation.tax_total).toFixed(2)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <DollarSign className="h-4 w-4 text-emerald-600" /> Financial Summary
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Taxable Value</span>
+                  <span className="font-mono font-bold text-foreground">₹{Number(selectedQuotation.subtotal).toFixed(2)}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">GST Output Tax</span>
+                  <span className="font-mono font-semibold text-foreground">₹{Number(selectedQuotation.tax_total).toFixed(2)}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Grand Total</span>
+                  <span className="font-mono font-bold text-indigo-600 text-sm">₹{Number(selectedQuotation.grand_total).toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <FileCheck className="h-4 w-4 text-primary" /> Lifecycle &amp; Conversion Status
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Current Status</span>
+                  <div>{getStatusBadge(selectedQuotation.status)}</div>
+                </div>
+                {selectedQuotation.converted_invoice_id && (
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/50 dark:bg-purple-950/20">
+                    <span className="text-purple-700 dark:text-purple-300 font-medium">Linked Invoice</span>
+                    <span className="font-mono font-bold text-purple-700 dark:text-purple-300">
+                      {selectedQuotation.converted_invoice_number || 'Converted'}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Expiry Period</span>
+                  <span className="font-medium text-foreground">
+                    {selectedQuotation.expiry_date ? new Date(selectedQuotation.expiry_date).toLocaleDateString('en-IN') : 'Open'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ==========================================
   // FULL-PAGE CREATOR (NO POPUPS)
   // ==========================================
@@ -1659,116 +1810,7 @@ export function QuotationsView({
         </div>
       )}
 
-      {/* Quotation Detail Modal Drawer */}
-      {selectedQuotation && (
-        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between border-b pb-3">
-              <div>
-                <span className="font-mono text-xs font-bold text-indigo-600">
-                  {selectedQuotation.quotation_number}
-                </span>
-                <h3 className="font-bold text-base text-foreground mt-0.5">
-                  {selectedQuotation.customer_name}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={closeQuotationDetail}
-                className="p-1 hover:bg-muted rounded text-muted-foreground"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
 
-            <div className="bg-muted/30 p-4 rounded-lg space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Status:</span>
-                <div>{getStatusBadge(selectedQuotation.status)}</div>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Place of Supply:</span>
-                <span className="font-mono text-foreground">{selectedQuotation.place_of_supply || '33-Tamil Nadu'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Issue Date:</span>
-                <span className="font-semibold text-foreground">
-                  {new Date(selectedQuotation.issue_date).toLocaleDateString('en-IN')}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Valid Until:</span>
-                <span className="font-semibold text-foreground">
-                  {selectedQuotation.expiry_date ? new Date(selectedQuotation.expiry_date).toLocaleDateString('en-IN') : '—'}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Taxable Value:</span>
-                <span className="font-mono text-foreground">₹{Number(selectedQuotation.subtotal).toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">GST Output Tax:</span>
-                <span className="font-mono text-foreground">₹{Number(selectedQuotation.tax_total).toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between font-bold border-t border-border/80 pt-2 text-sm text-foreground">
-                <span>Quotation Value:</span>
-                <span className="font-mono text-indigo-600">₹{Number(selectedQuotation.grand_total).toFixed(2)}</span>
-              </div>
-              {selectedQuotation.converted_invoice_id && (
-                <div className="flex justify-between text-purple-600 font-semibold pt-1 border-t border-purple-100">
-                  <span>Linked Invoice:</span>
-                  <span className="font-mono">{selectedQuotation.converted_invoice_number || 'Converted'}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-2 border-t">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete quotation #${selectedQuotation.quotation_number}?`)) {
-                    handleDeleteQuotation(selectedQuotation);
-                  }
-                }}
-                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete
-              </Button>
-
-              <div className="flex items-center gap-2">
-                {selectedQuotation.status !== 'CONVERTED' && (
-                  <Button
-                    size="sm"
-                    onClick={(e) => {
-                      handleConvertToInvoice(selectedQuotation.id, e);
-                      closeQuotationDetail();
-                    }}
-                    className="h-8 text-xs bg-purple-600 hover:bg-purple-700 text-white font-semibold cursor-pointer"
-                  >
-                    <Receipt className="h-3.5 w-3.5 mr-1" /> Convert to Invoice
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  onClick={() => handleEditQuotation(selectedQuotation)}
-                  className="btn-save h-8 text-xs font-semibold cursor-pointer"
-                >
-                  <Edit className="h-3.5 w-3.5 mr-1" /> Edit Quotation
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={closeQuotationDetail}
-                  className="h-8 text-xs font-semibold cursor-pointer"
-                >
-                  Close
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Floating Bulk Action Bar */}
       <BulkActionBar

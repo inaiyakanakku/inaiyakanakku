@@ -636,6 +636,9 @@ export default function App() {
   const [freezeScreenBlur, setFreezeScreenBlur] = useState<string>(() => {
     return localStorage.getItem('app-freeze-blur') || 'medium';
   });
+  const [contentWidthMode, setContentWidthMode] = useState<'full' | 'contained'>(() => {
+    return (localStorage.getItem('app-content-width') as 'full' | 'contained') || 'full';
+  });
   const [sidebarStyle, setSidebarStyle] = useState<string>(() => {
     const raw = localStorage.getItem('app-sidebar-style') || 'lyte-canvas';
     if (raw === 'brand') return 'lyte-brand';
@@ -907,7 +910,11 @@ export default function App() {
     localStorage.setItem('app-freeze-color', freezeScreenCustom);
     localStorage.setItem('app-freeze-opacity', freezeScreenOpacity.toString());
     localStorage.setItem('app-freeze-blur', freezeScreenBlur);
-  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur]);
+
+    // 8. Content Width Mode (Full Available Width vs Contained Centered)
+    document.documentElement.setAttribute('data-content-width', contentWidthMode);
+    localStorage.setItem('app-content-width', contentWidthMode);
+  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur, contentWidthMode]);
   // SPA Browser History & Navigation
   const navigateToTab = useCallback(
     (tab: AppTab, subTab?: SettingsSubTab, options?: { replace?: boolean }) => {
@@ -1454,6 +1461,7 @@ export default function App() {
           if (d.sidebarWidthPreset) setSidebarWidthPreset(d.sidebarWidthPreset);
           if (d.sidebarShowGroupLabels !== undefined) setSidebarShowGroupLabels(d.sidebarShowGroupLabels);
           if (d.sidebarHeaderStyle) setSidebarHeaderStyle(d.sidebarHeaderStyle);
+          if (d.contentWidthMode || d.content_width_mode) setContentWidthMode(d.contentWidthMode || d.content_width_mode);
         }
       }
     } catch (e) {
@@ -2090,9 +2098,9 @@ export default function App() {
       {/* Main Workspace Area */}
       <div className="flex flex-1 flex-col min-h-0 min-w-0 overflow-hidden">
         {/* Top Navigation & Global Action Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-4 md:px-6 z-20">
+        <header className="relative flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-4 md:px-6 z-40">
           {/* Left: Global Search Input with Popover Dropdown (no freeze layer) */}
-          <div className="relative flex-1 max-w-md z-30">
+          <div className="relative flex-1 max-w-md z-50">
             <div className="relative flex items-center">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
               <input
@@ -2215,7 +2223,7 @@ export default function App() {
             </div>
 
             {/* Prominent + Create Button with Dropdown (themed & customizable button) */}
-            <div className="relative">
+            <div className="relative z-50">
               <Button
                 size="sm"
                 onClick={() => setCreateMenuOpen(!createMenuOpen)}
@@ -2327,7 +2335,7 @@ export default function App() {
             </div>
 
             {/* Notifications Bell */}
-            <div className="relative">
+            <div className="relative z-50">
               <button
                 type="button"
                 onClick={() => {
@@ -2429,7 +2437,7 @@ export default function App() {
             </button>
 
             {/* User Profile Avatar with Details */}
-            <div className="relative">
+            <div className="relative z-50">
               <button
                 type="button"
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
@@ -2765,6 +2773,8 @@ export default function App() {
                   setSidebarHeaderStyle(style);
                   localStorage.setItem('app-sidebar-header-style', style);
                 }}
+                contentWidthMode={contentWidthMode}
+                setContentWidthMode={setContentWidthMode}
                 setShowSidebarCustomizer={setShowSidebarCustomizer}
                 defaultCustomerMode={defaultCustomerMode}
                 setDefaultCustomerMode={setDefaultCustomerMode}
@@ -3233,6 +3243,7 @@ export default function App() {
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'accounts' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'accounts')}
                 createTrigger={createActionTrigger}
+                initialAccountId={parseRouteFromLocation().tab === 'accounts' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 
@@ -3254,6 +3265,7 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 permissions={permissions}
+                initialVendorId={parseRouteFromLocation().tab === 'vendors' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 
@@ -3263,6 +3275,7 @@ export default function App() {
                 companyId={activeCompany.id}
                 members={members}
                 permissions={permissions}
+                initialTaskId={parseRouteFromLocation().tab === 'tasks' ? parseRouteFromLocation().detailId : undefined}
               />
             )}
 

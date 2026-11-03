@@ -125,3 +125,13 @@
   background-color: var(--btn-cancel-hover) !important;
 }
 
+/* User-Configurable Content Width Modes: Expanded (Full Available Width) vs Contained (Centered Boxed) */
+[data-content-width="full"] main .max-w-4xl.mx-auto,
+[data-content-width="full"] main .max-w-5xl,
+[data-content-width="full"] main .max-w-6xl,
+[data-content-width="full"] main .max-w-7xl,
+[data-content-width="full"] .content-width-responsive {
+  max-width: 100% !important;
+  width: 100% !important;
+}
+

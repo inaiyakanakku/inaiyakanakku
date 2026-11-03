@@ -83,6 +83,7 @@ export interface Product {
   unit_label?: string;
   image_url?: string;
   barcode_image_url?: string;
+  description?: string;
   sales_options?: ProductSalesOption[];
 }
 
@@ -224,6 +225,26 @@ export function ProductsView({
     }
   };
 
+  const openProductDetail = (prod: Product) => {
+    setDrawerProduct(prod);
+    setIsCreating(false);
+    setEditingProductId(null);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/products/${prod.id}`) {
+      window.history.pushState({ tab: 'products', productId: prod.id }, '', `#/products/${prod.id}`);
+    }
+  };
+
+  const closeProductDetail = () => {
+    setDrawerProduct(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/products/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'products' }, '', '#/products');
+      }
+    }
+  };
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
@@ -231,15 +252,33 @@ export function ProductsView({
       if (hash === '#/products/new' || hash === '#/products/create' || hash.startsWith('#/products/new?')) {
         setIsCreating(true);
         setEditingProductId(null);
+        setDrawerProduct(null);
       } else if (hash.startsWith('#/products/edit/')) {
         const id = hash.replace(/^#\/products\/edit\//, '').split('?')[0].trim();
         if (id) {
           setIsCreating(true);
           setEditingProductId(id);
+          setDrawerProduct(null);
+        }
+      } else if (hash.startsWith('#/products/') && !hash.includes('/new') && !hash.includes('/create') && !hash.includes('/edit')) {
+        const id = hash.replace(/^#\/products\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          setEditingProductId(null);
+          const found = products.find((p) => p.id === id);
+          if (found) {
+            setDrawerProduct(found);
+          } else {
+            fetch(`/api/v1/products/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+              .then((r) => r.json())
+              .then((d) => { if (d.data) setDrawerProduct(d.data); })
+              .catch(() => {});
+          }
         }
       } else if (hash === '#/products' || hash === '#/product') {
         setIsCreating(false);
         setEditingProductId(null);
+        setDrawerProduct(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
@@ -249,7 +288,18 @@ export function ProductsView({
       window.removeEventListener('popstate', syncFromLocation);
       window.removeEventListener('hashchange', syncFromLocation);
     };
-  }, []);
+  }, [products, token]);
+
+  useEffect(() => {
+    if (initialProductId && !hashEditId && products.length > 0) {
+      const found = products.find((p) => p.id === initialProductId);
+      if (found) {
+        setIsCreating(false);
+        setEditingProductId(null);
+        setDrawerProduct(found);
+      }
+    }
+  }, [initialProductId, hashEditId, products]);
   const [savingItem, setSavingItem] = useState(false);
 
   // Drawer & Kanban State (Layro Pro)
@@ -881,6 +931,227 @@ export function ProductsView({
   };
 
   // -------------------------------------------------------------
+  // FULL PAGE PRODUCT DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (drawerProduct && !isCreating) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closeProductDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Products</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-base font-bold text-foreground truncate">{drawerProduct.name}</h1>
+                <Badge
+                  tone={
+                    drawerProduct.sale_status === 'AVAILABLE'
+                      ? 'success'
+                      : drawerProduct.sale_status === 'UNAVAILABLE'
+                      ? 'warning'
+                      : 'neutral'
+                  }
+                  size="sm"
+                  dot
+                >
+                  {drawerProduct.sale_status.toLowerCase()}
+                </Badge>
+                {drawerProduct.sku && (
+                  <Badge tone="outline" className="font-mono text-[10px] hidden sm:inline-flex">
+                    {drawerProduct.sku}
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to archive or delete '${drawerProduct.name}'?`)) {
+                    handleToggleProductStatus(drawerProduct, 'ARCHIVED');
+                    closeProductDetail();
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Archive</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const toEdit = drawerProduct;
+                  closeProductDetail();
+                  handleEditProduct(toEdit);
+                }}
+                className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Edit className="h-3.5 w-3.5" />
+                <span>Edit Product</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Hero Banner */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div className="flex items-center gap-4">
+              {drawerProduct.image_url ? (
+                <img
+                  src={drawerProduct.image_url}
+                  alt={drawerProduct.name}
+                  className="w-20 h-20 rounded-2xl object-cover border border-border shadow-xs shrink-0 bg-card"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-2xl bg-primary/10 text-primary flex items-center justify-center font-bold text-2xl shrink-0 border border-primary/20">
+                  <Package className="h-9 w-9 text-primary/70" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <h2 className="text-xl font-bold text-foreground truncate">{drawerProduct.name}</h2>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1 flex-wrap">
+                  <span className="font-mono text-primary font-semibold">SKU: {drawerProduct.sku || '—'}</span>
+                  <span>•</span>
+                  <span>Category: {drawerProduct.category_name || 'General'}</span>
+                  <span>•</span>
+                  <span className="capitalize">Type: {drawerProduct.measurement_type}</span>
+                </div>
+                {drawerProduct.description && (
+                  <p className="text-xs text-muted-foreground mt-2 line-clamp-2">{drawerProduct.description}</p>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[150px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Unit Selling Price</div>
+              <div className="font-mono text-2xl font-bold text-foreground mt-0.5">
+                ₹{Number(drawerProduct.unit_rate || drawerProduct.per_kg_rate || 0).toFixed(2)}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                per {drawerProduct.unit_label || 'Unit'}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Left Column: Pricing, Tax, Status */}
+            <div className="space-y-6">
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-primary" /> Pricing &amp; Tax Specifications
+                </h3>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Base Rate</span>
+                    <span className="font-mono font-bold text-foreground">
+                      ₹{Number(drawerProduct.unit_rate || drawerProduct.per_kg_rate || 0).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">GST Rate</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {Number(drawerProduct.tax_rate || 0)}% GST
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">HSN / SAC Code</span>
+                    <span className="font-mono font-semibold text-foreground">{drawerProduct.hsn_sac || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Unit Measurement</span>
+                    <span className="font-semibold text-foreground">{drawerProduct.unit_label || 'UNIT'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Status Controls */}
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Availability &amp; Sale Status
+                </h3>
+                <div className="grid grid-cols-3 gap-2">
+                  <Button
+                    size="sm"
+                    variant={drawerProduct.sale_status === 'AVAILABLE' ? 'primary' : 'outline'}
+                    onClick={() => handleToggleProductStatus(drawerProduct, 'AVAILABLE')}
+                    className="text-xs h-8 cursor-pointer"
+                  >
+                    Available
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={drawerProduct.sale_status === 'UNAVAILABLE' ? 'primary' : 'outline'}
+                    onClick={() => handleToggleProductStatus(drawerProduct, 'UNAVAILABLE')}
+                    className="text-xs h-8 cursor-pointer"
+                  >
+                    Unavailable
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={drawerProduct.sale_status === 'ARCHIVED' ? 'primary' : 'outline'}
+                    onClick={() => handleToggleProductStatus(drawerProduct, 'ARCHIVED')}
+                    className="text-xs h-8 cursor-pointer"
+                  >
+                    Archived
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Barcode & Identification */}
+            <div className="space-y-6">
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <Barcode className="h-4 w-4 text-indigo-600" /> Commercial Barcode &amp; SKU
+                </h3>
+                {drawerProduct.sku ? (
+                  <div className="p-4 rounded-xl border border-border bg-muted/20 flex flex-col items-center justify-center space-y-3">
+                    <BarcodeDisplay
+                      value={drawerProduct.sku}
+                      productName={drawerProduct.name}
+                    />
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground p-3 border border-border rounded-xl bg-muted/20">
+                    No SKU assigned to generate a barcode.
+                  </p>
+                )}
+              </div>
+
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Product Classification
+                </h3>
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Category</span>
+                    <span className="font-semibold text-foreground">{drawerProduct.category_name || 'General'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Inventory Method</span>
+                    <span className="font-mono text-foreground capitalize">{drawerProduct.measurement_type}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
   // FULL PAGE ITEM CREATOR (MATCHING REFERENCE IMAGE 5)
   // -------------------------------------------------------------
   if (isCreating) {
@@ -1405,7 +1676,7 @@ export function ProductsView({
                   return (
                     <tr
                       key={p.id}
-                      onClick={() => setDrawerProduct(p)}
+                      onClick={() => openProductDetail(p)}
                       className={cn(
                         "hover:bg-muted/30 transition-colors cursor-pointer group",
                         isSelected && "bg-primary/5 dark:bg-primary/10"
@@ -1530,7 +1801,7 @@ export function ProductsView({
                               <td key={colKey} className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                                 <div className="flex items-center justify-end">
                                   <RowActionMenu
-                                    onView={() => setDrawerProduct(p)}
+                                    onView={() => openProductDetail(p)}
                                     viewLabel="Inspect Details"
                                     onEdit={() => handleEditProduct(p)}
                                     editLabel="Edit Product"
@@ -1632,7 +1903,7 @@ export function ProductsView({
             onTaskClick={(task) => {
               const prod = products.find((p) => p.id === task.id);
               if (prod) {
-                setDrawerProduct(prod);
+                openProductDetail(prod);
               }
             }}
           />
@@ -1645,7 +1916,7 @@ export function ProductsView({
           {filteredProducts.map((p) => (
             <div
               key={p.id}
-              onClick={() => setDrawerProduct(p)}
+              onClick={() => openProductDetail(p)}
               className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md hover:border-amber-500/40 transition-all space-y-3 cursor-pointer group"
             >
               <div className="flex items-start justify-between">
@@ -1729,226 +2000,7 @@ export function ProductsView({
         </div>
       )}
 
-      {/* Layro Pro Product Drawer */}
-      <Drawer open={!!drawerProduct} onOpenChange={(open) => !open && setDrawerProduct(null)}>
-        {drawerProduct && (
-          <DrawerContent
-            title={drawerProduct.name}
-            description={`SKU: ${drawerProduct.sku} • Category: ${drawerProduct.category_name || 'General'}`}
-          >
-            <div className="space-y-6 pt-2">
-              {/* Product Photo Banner */}
-              {drawerProduct.image_url ? (
-                <div className="w-full h-48 rounded-xl border border-border bg-card p-2 shadow-2xs flex items-center justify-center overflow-hidden">
-                  <img
-                    src={drawerProduct.image_url}
-                    alt={drawerProduct.name}
-                    className="w-full h-full object-contain rounded-lg"
-                  />
-                </div>
-              ) : (
-                <div className="w-full h-24 rounded-xl border border-dashed border-border bg-muted/20 flex flex-col items-center justify-center text-muted-foreground text-xs gap-1.5">
-                  <ImageIcon className="h-6 w-6 text-muted-foreground/50" />
-                  <span>No product photo attached</span>
-                </div>
-              )}
 
-              {/* Status and Price Banner */}
-              <div className="rounded-xl bg-muted/40 p-4 border border-border space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                    Sale Status
-                  </span>
-                  <Badge
-                    tone={
-                      drawerProduct.sale_status === 'AVAILABLE'
-                        ? 'success'
-                        : drawerProduct.sale_status === 'UNAVAILABLE'
-                        ? 'warning'
-                        : 'neutral'
-                    }
-                    dot
-                    className="capitalize font-bold"
-                  >
-                    {drawerProduct.sale_status.toLowerCase()}
-                  </Badge>
-                </div>
-
-                <div className="flex items-baseline justify-between pt-1 border-t border-border/60">
-                  <div>
-                    <div className="text-[11px] text-muted-foreground">Selling Price</div>
-                    <div className="text-2xl font-bold font-mono text-foreground">
-                      ₹{Number(drawerProduct.unit_rate || drawerProduct.per_kg_rate || 0).toFixed(2)}
-                      {drawerProduct.unit_label && (
-                        <span className="text-xs font-normal text-muted-foreground ml-1">
-                          / {drawerProduct.unit_label}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {isRegisteredGst && (
-                    <div className="text-right">
-                      <div className="text-[11px] text-muted-foreground">Tax Rate</div>
-                      <div className="text-sm font-semibold font-mono text-foreground">
-                        {Number(drawerProduct.tax_rate)}% GST
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Product Specifications Grid */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Product Details
-                </h4>
-                <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'} gap-3 text-xs`}>
-                  <div className="p-3 rounded-lg bg-card border border-border">
-                    <span className="text-muted-foreground block text-[11px]">Measurement Type</span>
-                    <span className="font-semibold text-foreground mt-0.5 block">
-                      {drawerProduct.measurement_type}
-                    </span>
-                  </div>
-                  {isRegisteredGst && (
-                    <div className="p-3 rounded-lg bg-card border border-border">
-                      <span className="text-muted-foreground block text-[11px]">HSN / SAC Code</span>
-                      <span className="font-mono font-semibold text-foreground mt-0.5 block">
-                        {drawerProduct.hsn_sac || '—'}
-                      </span>
-                    </div>
-                  )}
-                  <div className="p-3 rounded-lg bg-card border border-border">
-                    <span className="text-muted-foreground block text-[11px]">Barcode / SKU</span>
-                    <span className="font-mono font-semibold text-blue-600 dark:text-blue-400 mt-0.5 block">
-                      {drawerProduct.sku}
-                    </span>
-                  </div>
-                  <div className="p-3 rounded-lg bg-card border border-border">
-                    <span className="text-muted-foreground block text-[11px]">Category</span>
-                    <span className="font-semibold text-foreground mt-0.5 block">
-                      {drawerProduct.category_name || 'General'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Product Barcode & Label */}
-              {drawerProduct.sku && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                    <Barcode className="h-3.5 w-3.5 text-primary" /> Generated Barcode &amp; Label
-                  </h4>
-                  <BarcodeDisplay
-                    value={drawerProduct.sku}
-                    productName={drawerProduct.name}
-                    height={52}
-                    showActions={true}
-                  />
-                </div>
-              )}
-
-              {/* Quick Status Switcher */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Update Availability Status
-                </h4>
-                <div className="grid grid-cols-3 gap-2">
-                  <Button
-                    size="sm"
-                    variant={drawerProduct.sale_status === 'AVAILABLE' ? 'primary' : 'outline'}
-                    className="h-8 text-xs font-semibold"
-                    onClick={() => handleToggleProductStatus(drawerProduct, 'AVAILABLE')}
-                  >
-                    Available
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={drawerProduct.sale_status === 'UNAVAILABLE' ? 'primary' : 'outline'}
-                    className="h-8 text-xs font-semibold"
-                    onClick={() => handleToggleProductStatus(drawerProduct, 'UNAVAILABLE')}
-                  >
-                    Unavailable
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={drawerProduct.sale_status === 'ARCHIVED' ? 'primary' : 'outline'}
-                    className="h-8 text-xs font-semibold"
-                    onClick={() => handleToggleProductStatus(drawerProduct, 'ARCHIVED')}
-                  >
-                    Archived
-                  </Button>
-                </div>
-              </div>
-
-              {/* Category Quick Move */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Assign Category
-                </h4>
-                <select
-                  value={drawerProduct.category_id || ''}
-                  onChange={async (e) => {
-                    const newCatId = e.target.value || null;
-                    const catName = categories.find((c) => c.id === newCatId)?.name || 'General';
-                    try {
-                      const res = await fetch(`/api/v1/products/${drawerProduct.id}`, {
-                        method: 'PATCH',
-                        headers: {
-                          'Content-Type': 'application/json',
-                          Authorization: `Bearer ${token}`,
-                        },
-                        body: JSON.stringify({ categoryId: newCatId }),
-                      });
-                      if (res.ok) {
-                        setDrawerProduct({
-                          ...drawerProduct,
-                          category_id: newCatId || undefined,
-                          category_name: catName,
-                        });
-                        setProducts((prev) =>
-                          prev.map((p) =>
-                            p.id === drawerProduct.id
-                              ? { ...p, category_id: newCatId || undefined, category_name: catName }
-                              : p
-                          )
-                        );
-                        notifySuccess(`Moved product to ${catName}`);
-                      }
-                    } catch (err: any) {
-                      notifyError(err.message || 'Failed to update category');
-                    }
-                  }}
-                  className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs text-foreground focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="">Uncategorized / General</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <DrawerFooter>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  handleEditProduct(drawerProduct);
-                  setDrawerProduct(null);
-                }}
-                className="gap-1.5"
-              >
-                <Edit className="h-4 w-4" />
-                <span>Edit Product</span>
-              </Button>
-              <Button variant="outline" onClick={() => setDrawerProduct(null)}>
-                Close
-              </Button>
-            </DrawerFooter>
-          </DrawerContent>
-        )}
-      </Drawer>
 
       {/* New Category Modal (Small Utility Modal for adding a category tag) */}
       {showCategoryModal && (

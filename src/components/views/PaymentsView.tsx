@@ -636,6 +636,155 @@ export function PaymentsView({
   };
 
   // -------------------------------------------------------------
+  // FULL PAGE PAYMENT DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (selectedPayment && !isCreating) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closePaymentDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Payments</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <Receipt className="h-4 w-4 text-emerald-600 shrink-0" />
+                <h1 className="text-base font-bold text-foreground truncate">{selectedPayment.payment_number}</h1>
+                {getStatusBadge(selectedPayment.status)}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to void payment #${selectedPayment.payment_number}? This will restore invoice balances.`)) {
+                    handleDeletePayment(selectedPayment.id);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Void Payment</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => window.print()}
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print Receipt</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Banner */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div>
+              <div className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Customer / Payee</div>
+              <h2 className="text-xl font-bold text-foreground mt-0.5">{selectedPayment.customer_name}</h2>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
+                <span className="font-mono text-primary font-semibold">Payment #: {selectedPayment.payment_number}</span>
+                <span>•</span>
+                <span>Method: {selectedPayment.payment_method}</span>
+                <span>•</span>
+                <span>Date: {selectedPayment.payment_date}</span>
+                {selectedPayment.reference_number && (
+                  <>
+                    <span>•</span>
+                    <span className="font-mono">Ref/UTR: {selectedPayment.reference_number}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[170px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Total Amount Paid</div>
+              <div className="font-mono text-2xl font-bold text-emerald-600 mt-0.5">
+                ₹{parseFloat(selectedPayment.amount as any).toFixed(2)}
+              </div>
+              {parseFloat(selectedPayment.unallocated_amount as any || 0) > 0 && (
+                <div className="text-[11px] text-blue-600 font-mono font-medium mt-1">
+                  ₹{parseFloat(selectedPayment.unallocated_amount as any).toFixed(2)} Advance Balance
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Allocations Breakdown */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Invoice Allocations
+            </h3>
+            {selectedPayment.allocations && selectedPayment.allocations.length > 0 ? (
+              <div className="border border-border rounded-xl overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50 text-muted-foreground font-semibold">
+                    <tr>
+                      <th className="p-3 text-left">Invoice #</th>
+                      <th className="p-3 text-right">Allocated Amount (₹)</th>
+                      <th className="p-3 text-right">Remaining Balance (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {selectedPayment.allocations.map((a) => (
+                      <tr key={a.id} className="hover:bg-muted/20 transition-colors">
+                        <td className="p-3 font-mono font-bold text-primary">{a.invoice_number}</td>
+                        <td className="p-3 text-right font-mono font-semibold text-emerald-600">
+                          ₹{parseFloat(a.allocated_amount as any).toFixed(2)}
+                        </td>
+                        <td className="p-3 text-right font-mono text-muted-foreground">
+                          ₹{parseFloat(a.current_invoice_balance as any || 0).toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="p-4 bg-muted/20 border border-border rounded-xl text-xs text-muted-foreground">
+                No specific invoice linked. Fully held as customer advance on account.
+              </div>
+            )}
+          </div>
+
+          {/* Refund History */}
+          {selectedPayment.refunds && selectedPayment.refunds.length > 0 && (
+            <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-rose-600">
+                Refund / Reversal Events
+              </h3>
+              <div className="space-y-2.5">
+                {selectedPayment.refunds.map((r) => (
+                  <div key={r.id} className="p-3.5 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900 rounded-xl text-xs space-y-1">
+                    <div className="flex justify-between font-mono">
+                      <span className="font-semibold text-rose-700 dark:text-rose-400">{r.refund_number}</span>
+                      <span className="font-bold text-rose-700 dark:text-rose-400">₹{parseFloat(r.amount as any).toFixed(2)}</span>
+                    </div>
+                    <div className="text-muted-foreground">Reason: {r.reason}</div>
+                    <div className="text-[10px] text-muted-foreground">{r.refund_date}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
   // FULL PAGE PAYMENT ENTRY (NO POPUPS)
   // -------------------------------------------------------------
   if (isCreating) {
@@ -1274,149 +1423,7 @@ export function PaymentsView({
         </div>
       )}
 
-      {/* Payment Detail Drawer */}
-      {selectedPayment && (
-        <div className="fixed inset-0 freeze-screen-backdrop z-50 bg-black/50 backdrop-blur-xs flex justify-end">
-          <div className="bg-card w-full max-w-xl h-full shadow-2xl border-l border-border flex flex-col overflow-y-auto animate-in slide-in-from-right duration-200">
-            <div className="p-5 border-b border-border flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Receipt className="h-5 w-5 text-emerald-600" />
-                <h2 className="text-base font-bold text-foreground">{selectedPayment.payment_number}</h2>
-                {getStatusBadge(selectedPayment.status)}
-              </div>
-              <button
-                onClick={closePaymentDetail}
-                className="text-muted-foreground hover:text-foreground text-sm font-bold p-1 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
 
-            <div className="p-6 space-y-6 flex-1">
-              <div className="grid grid-cols-2 gap-4 text-xs">
-                <div>
-                  <span className="text-muted-foreground">Customer:</span>
-                  <div className="font-semibold text-foreground text-sm mt-0.5">{selectedPayment.customer_name}</div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Amount:</span>
-                  <div className="font-mono font-bold text-emerald-600 text-base mt-0.5">
-                    ₹{parseFloat(selectedPayment.amount as any).toFixed(2)}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Payment Method:</span>
-                  <div className="font-medium text-foreground mt-0.5">{selectedPayment.payment_method}</div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Payment Date:</span>
-                  <div className="font-medium text-foreground mt-0.5">{selectedPayment.payment_date}</div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Reference / UTR #:</span>
-                  <div className="font-mono text-foreground mt-0.5">{selectedPayment.reference_number || '—'}</div>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Unallocated Advance:</span>
-                  <div className="font-mono font-bold text-blue-600 mt-0.5">
-                    ₹{parseFloat(selectedPayment.unallocated_amount as any || 0).toFixed(2)}
-                  </div>
-                </div>
-              </div>
-
-              {/* Allocations Breakdown */}
-              <div className="space-y-3">
-                <h3 className="text-xs font-bold text-foreground tracking-tight uppercase text-muted-foreground">
-                  Invoice Allocations
-                </h3>
-                {selectedPayment.allocations && selectedPayment.allocations.length > 0 ? (
-                  <div className="border border-border rounded-lg overflow-hidden">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/50 text-muted-foreground">
-                        <tr>
-                          <th className="p-2.5 text-left">Invoice #</th>
-                          <th className="p-2.5 text-right">Allocated (₹)</th>
-                          <th className="p-2.5 text-right">Invoice Balance (₹)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {selectedPayment.allocations.map((a) => (
-                          <tr key={a.id}>
-                            <td className="p-2.5 font-mono font-medium">{a.invoice_number}</td>
-                            <td className="p-2.5 text-right font-mono font-semibold text-emerald-600">
-                              ₹{parseFloat(a.allocated_amount as any).toFixed(2)}
-                            </td>
-                            <td className="p-2.5 text-right font-mono text-muted-foreground">
-                              ₹{parseFloat(a.current_invoice_balance as any || 0).toFixed(2)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="p-3 bg-muted/30 border border-border rounded-lg text-xs text-muted-foreground">
-                    No specific invoice linked. Fully held as customer advance on account.
-                  </div>
-                )}
-              </div>
-
-              {/* Refund History */}
-              {selectedPayment.refunds && selectedPayment.refunds.length > 0 && (
-                <div className="space-y-3">
-                  <h3 className="text-xs font-bold text-foreground tracking-tight uppercase text-rose-600">
-                    Refund / Reversal Events
-                  </h3>
-                  <div className="space-y-2">
-                    {selectedPayment.refunds.map((r) => (
-                      <div key={r.id} className="p-3 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900 rounded-lg text-xs space-y-1">
-                        <div className="flex justify-between font-mono">
-                          <span className="font-semibold text-rose-700 dark:text-rose-400">{r.refund_number}</span>
-                          <span className="font-bold text-rose-700 dark:text-rose-400">₹{parseFloat(r.amount as any).toFixed(2)}</span>
-                        </div>
-                        <div className="text-muted-foreground">Reason: {r.reason}</div>
-                        <div className="text-[10px] text-muted-foreground">{r.refund_date}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="p-4 border-t border-border flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => window.print()}
-                  className="text-xs gap-1.5 cursor-pointer"
-                >
-                  <Printer className="h-3.5 w-3.5" /> Print Receipt
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    if (confirm(`Are you sure you want to void payment #${selectedPayment.payment_number}? This will restore invoice balances.`)) {
-                      handleDeletePayment(selectedPayment.id);
-                    }
-                  }}
-                  className="text-xs gap-1.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5 text-rose-500" /> Void Payment
-                </Button>
-              </div>
-              <Button
-                size="sm"
-                onClick={closePaymentDetail}
-                className="text-xs cursor-pointer"
-              >
-                Close
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Refund Modal */}
       {refundingPayment && (

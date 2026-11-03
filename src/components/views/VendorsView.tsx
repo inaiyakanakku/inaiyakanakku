@@ -17,6 +17,9 @@ import {
   Ban,
   Edit,
   Trash2,
+  ArrowLeft,
+  ShieldCheck,
+  Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,9 +51,10 @@ interface VendorsViewProps {
   token: string;
   companyId: string;
   permissions: string[];
+  initialVendorId?: string;
 }
 
-export function VendorsView({ token, companyId }: VendorsViewProps) {
+export function VendorsView({ token, companyId, initialVendorId }: VendorsViewProps) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -65,6 +69,57 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
   // Detail View and Edit States
   const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
   const [editingVendor, setEditingVendor] = useState<Vendor | null>(null);
+
+  const openVendorDetail = (vendor: Vendor) => {
+    setSelectedVendor(vendor);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/vendors/${vendor.id}`) {
+      window.history.pushState({ tab: 'vendors', vendorId: vendor.id }, '', `#/vendors/${vendor.id}`);
+    }
+  };
+
+  const closeVendorDetail = () => {
+    setSelectedVendor(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/vendors/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'vendors' }, '', '#/vendors');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash.startsWith('#/vendors/') && !hash.includes('/new') && !hash.includes('/create')) {
+        const id = hash.replace(/^#\/vendors\//, '').split('?')[0].trim();
+        if (id) {
+          const found = vendors.find((v) => v.id === id);
+          if (found) {
+            setSelectedVendor(found);
+          } else {
+            fetch(`/api/v1/vendors/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+              .then((r) => r.json())
+              .then((d) => { if (d.data) setSelectedVendor(d.data); })
+              .catch(() => {});
+          }
+        }
+      } else if (hash === '#/vendors' || hash === '#/vendor') {
+        setSelectedVendor(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    syncFromLocation();
+    return () => window.removeEventListener('popstate', syncFromLocation);
+  }, [vendors, token]);
+
+  useEffect(() => {
+    if (initialVendorId && vendors.length > 0) {
+      const found = vendors.find((v) => v.id === initialVendorId);
+      if (found) setSelectedVendor(found);
+    }
+  }, [initialVendorId, vendors]);
 
   useEffect(() => {
     setSelectedVendorIds(new Set());
@@ -278,6 +333,177 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
     }
   };
 
+  // -------------------------------------------------------------
+  // FULL PAGE VENDOR DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (selectedVendor && !showModal) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closeVendorDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Vendors</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-base font-bold text-foreground truncate">{selectedVendor.display_name}</h1>
+                <Badge tone={selectedVendor.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                  {selectedVendor.status}
+                </Badge>
+                <Badge tone="outline" className="font-mono text-[10px] hidden sm:inline-flex">
+                  {selectedVendor.vendor_code}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete vendor '${selectedVendor.display_name}'?`)) {
+                    const toDelete = selectedVendor;
+                    closeVendorDetail();
+                    handleDeleteVendor(toDelete);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const toEdit = selectedVendor;
+                  closeVendorDetail();
+                  handleEditVendor(toEdit);
+                }}
+                className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Edit className="h-3.5 w-3.5" />
+                <span>Edit Vendor</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Banner */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold text-2xl shrink-0 border border-amber-500/20">
+                {selectedVendor.display_name.charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-foreground truncate">{selectedVendor.display_name}</h2>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1 flex-wrap">
+                  <span className="font-mono text-primary font-semibold">Code: {selectedVendor.vendor_code}</span>
+                  {selectedVendor.contact_person && (
+                    <>
+                      <span>•</span>
+                      <span>Contact: {selectedVendor.contact_person}</span>
+                    </>
+                  )}
+                  {selectedVendor.payment_terms && (
+                    <>
+                      <span>•</span>
+                      <span className="font-medium">Terms: {selectedVendor.payment_terms}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Badge tone={selectedVendor.status === 'ACTIVE' ? 'success' : 'neutral'} className="text-xs px-3 py-1">
+                {selectedVendor.status}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Left Column: Contact & Tax */}
+            <div className="space-y-6">
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <Phone className="h-4 w-4 text-primary" /> Contact Details
+                </h3>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Contact Person</span>
+                    <span className="font-semibold text-foreground">{selectedVendor.contact_person || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Phone</span>
+                    <span className="font-mono font-medium text-foreground">{selectedVendor.phone || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Email</span>
+                    <span className="font-medium text-foreground">{selectedVendor.email || '—'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax & Business Information
+                </h3>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">GSTIN</span>
+                    <span className="font-mono font-bold text-foreground">{selectedVendor.gstin || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">PAN</span>
+                    <span className="font-mono font-semibold text-foreground">{selectedVendor.pan || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Payment Terms</span>
+                    <span className="font-medium text-foreground">{selectedVendor.payment_terms || 'Net 30'}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Address & Audit */}
+            <div className="space-y-6">
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-amber-600" /> Vendor Address
+                </h3>
+                <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
+                  {selectedVendor.address || 'No physical address provided.'}
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-muted-foreground" /> Audit & Timestamps
+                </h3>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Registered Date</span>
+                    <span className="font-medium text-foreground">
+                      {new Date(selectedVendor.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
       {/* Header */}
@@ -419,7 +645,7 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
             return (
             <div
               key={vendor.id}
-              onClick={() => setSelectedVendor(vendor)}
+              onClick={() => openVendorDetail(vendor)}
               className={cn(
                 "flex flex-col justify-between p-5 rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-md transition-all duration-200 cursor-pointer",
                 isSelected && "border-primary ring-1 ring-primary/40 bg-primary/5 dark:bg-primary/10"
@@ -449,7 +675,7 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
                       {vendor.status}
                     </Badge>
                     <RowActionMenu
-                      onView={() => setSelectedVendor(vendor)}
+                      onView={() => openVendorDetail(vendor)}
                       viewLabel="View Vendor"
                       onEdit={() => handleEditVendor(vendor)}
                       editLabel="Edit Vendor"
@@ -514,114 +740,7 @@ export function VendorsView({ token, companyId }: VendorsViewProps) {
         </div>
       )}
 
-      {/* Layro Pro Vendor Detail Drawer */}
-      <Drawer open={!!selectedVendor} onOpenChange={(open) => !open && setSelectedVendor(null)}>
-        {selectedVendor && (
-          <DrawerContent
-            side="right"
-            title={selectedVendor.display_name}
-            description={`Vendor Code #${selectedVendor.vendor_code}`}
-            className="w-full sm:max-w-md"
-          >
-            <div className="space-y-6 p-4">
-              <div className="flex items-center gap-3">
-                <div className="h-14 w-14 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold text-lg shrink-0">
-                  <Building2 className="h-7 w-7" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-base text-foreground">{selectedVendor.display_name}</h3>
-                  <p className="font-mono text-xs font-semibold text-primary">{selectedVendor.vendor_code}</p>
-                  <div className="flex items-center gap-2 mt-1">
-                    <Badge tone={selectedVendor.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
-                      {selectedVendor.status}
-                    </Badge>
-                    {selectedVendor.payment_terms && (
-                      <Badge tone="outline" className="text-[10px] font-mono">
-                        {selectedVendor.payment_terms}
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-              </div>
 
-              <div className="p-4 bg-muted/40 rounded-xl space-y-3 text-xs">
-                {selectedVendor.contact_person && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Contact Person:</span>
-                    <span className="font-semibold text-foreground">{selectedVendor.contact_person}</span>
-                  </div>
-                )}
-                {selectedVendor.phone && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Phone:</span>
-                    <span className="font-medium text-foreground">{selectedVendor.phone}</span>
-                  </div>
-                )}
-                {selectedVendor.email && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Email:</span>
-                    <span className="text-foreground">{selectedVendor.email}</span>
-                  </div>
-                )}
-                {selectedVendor.gstin && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">GSTIN:</span>
-                    <span className="font-mono font-semibold text-foreground">{selectedVendor.gstin}</span>
-                  </div>
-                )}
-                {selectedVendor.pan && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">PAN:</span>
-                    <span className="font-mono text-foreground">{selectedVendor.pan}</span>
-                  </div>
-                )}
-                {selectedVendor.address && (
-                  <div className="border-t border-border/60 pt-2">
-                    <span className="text-muted-foreground block mb-1">Registered Address:</span>
-                    <span className="text-foreground leading-relaxed">{selectedVendor.address}</span>
-                  </div>
-                )}
-                <div className="flex justify-between border-t border-border/60 pt-2 text-[11px]">
-                  <span className="text-muted-foreground">Onboarded:</span>
-                  <span className="text-foreground">{new Date(selectedVendor.created_at).toLocaleDateString('en-IN')}</span>
-                </div>
-              </div>
-            </div>
-
-            <DrawerFooter className="flex items-center justify-between gap-2 border-t border-border pt-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete vendor '${selectedVendor.display_name}'?`)) {
-                    handleDeleteVendor(selectedVendor);
-                  }
-                }}
-                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete
-              </Button>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => handleEditVendor(selectedVendor)}
-                  className="btn-save h-8 text-xs font-semibold cursor-pointer"
-                >
-                  <Edit className="h-3.5 w-3.5 mr-1" /> Edit Vendor
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSelectedVendor(null)}
-                  className="h-8 text-xs cursor-pointer"
-                >
-                  Close
-                </Button>
-              </div>
-            </DrawerFooter>
-          </DrawerContent>
-        )}
-      </Drawer>
 
       {/* New Vendor Modal */}
       {showModal && (

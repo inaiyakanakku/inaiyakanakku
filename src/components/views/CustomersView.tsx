@@ -26,6 +26,7 @@ import {
   Edit,
   Trash2,
   Eye,
+  FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -786,6 +787,200 @@ export function CustomersView({
   };
 
   // -------------------------------------------------------------
+  // FULL PAGE CUSTOMER DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (drawerCustomer && !isCreating) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        {/* Sticky Top Header Bar */}
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closeCustomerDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Customers</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-base font-bold text-foreground truncate">
+                  {drawerCustomer.display_name}
+                </h1>
+                <Badge tone={drawerCustomer.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                  {drawerCustomer.status}
+                </Badge>
+                {drawerCustomer.customer_code && (
+                  <Badge tone="outline" className="font-mono text-[10px] hidden sm:inline-flex">
+                    {drawerCustomer.customer_code}
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const toDelete = drawerCustomer;
+                  closeCustomerDetail();
+                  handleArchive(toDelete.id, toDelete.display_name);
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{drawerCustomer.status === 'ACTIVE' ? 'Archive' : 'Delete'}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  const c = drawerCustomer;
+                  closeCustomerDetail();
+                  handleEditCustomer(c);
+                }}
+                className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Edit className="h-3.5 w-3.5" />
+                <span>Edit Customer</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Profile Card */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div className="flex items-center gap-4">
+              {drawerCustomer.image_url ? (
+                <img
+                  src={drawerCustomer.image_url}
+                  alt={drawerCustomer.display_name}
+                  className="w-20 h-20 rounded-2xl object-cover border border-border shadow-xs shrink-0 bg-card"
+                />
+              ) : (
+                <div className="w-20 h-20 rounded-2xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-3xl flex items-center justify-center shrink-0 border border-border/60">
+                  {drawerCustomer.display_name.charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-xl font-bold text-foreground truncate">{drawerCustomer.display_name}</h2>
+                  <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                    drawerCustomer.customer_type === 'WHOLESALE'
+                      ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                      : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                  }`}>
+                    {drawerCustomer.customer_type}
+                  </span>
+                </div>
+                {drawerCustomer.legal_name && (
+                  <p className="text-xs text-muted-foreground mt-0.5">{drawerCustomer.legal_name}</p>
+                )}
+                <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
+                  <span className="font-mono text-primary font-semibold">Code: {drawerCustomer.customer_code || '—'}</span>
+                  <span>•</span>
+                  <span>Created: {new Date(drawerCustomer.created_at || Date.now()).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 w-full sm:w-auto">
+              <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[120px]">
+                <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Account Status</div>
+                <div className="font-bold text-sm text-foreground mt-0.5">{drawerCustomer.status}</div>
+              </div>
+              <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[120px]">
+                <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Type</div>
+                <div className="font-bold text-sm text-primary mt-0.5">{drawerCustomer.customer_type}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Details Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Left Column: Contact & Tax Information */}
+            <div className="space-y-6">
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <Phone className="h-4 w-4 text-primary" /> Contact Details
+                </h3>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Phone Number</span>
+                    <span className="font-mono font-semibold text-foreground">{drawerCustomer.phone || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Email Address</span>
+                    <span className="font-medium text-foreground">{drawerCustomer.email || '—'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax & Identification
+                </h3>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">GSTIN</span>
+                    <span className="font-mono font-bold text-foreground">{drawerCustomer.gstin || 'Unregistered'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">PAN</span>
+                    <span className="font-mono font-semibold text-foreground">{drawerCustomer.pan || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">Place of Supply</span>
+                    <span className="font-medium text-foreground">{drawerCustomer.place_of_supply || '—'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {drawerCustomer.notes && (
+                <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-muted-foreground" /> Internal Notes
+                  </h3>
+                  <p className="text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed bg-muted/20 p-3 rounded-xl border border-border">
+                    {drawerCustomer.notes}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Right Column: Address Information */}
+            <div className="space-y-6">
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-blue-600" /> Billing Address
+                </h3>
+                <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
+                  {drawerCustomer.billing_address || 'No billing address provided.'}
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-emerald-600" /> Shipping Address
+                </h3>
+                <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
+                  {drawerCustomer.shipping_address || drawerCustomer.billing_address || 'Same as billing address.'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
   // FULL PAGE CUSTOMER CREATION SCREEN (NO POPUP)
   // -------------------------------------------------------------
   if (isCreating) {
@@ -1302,7 +1497,7 @@ export function CustomersView({
                   return (
                   <tr
                     key={cust.id}
-                    onClick={() => setDrawerCustomer(cust)}
+                    onClick={() => openCustomerDetail(cust)}
                     className={cn(
                       'hover:bg-muted/30 transition-colors cursor-pointer group',
                       isSelected && 'bg-primary/5 dark:bg-primary/10'
@@ -1409,7 +1604,7 @@ export function CustomersView({
                     {visibleColumns.includes('actions') && (
                       <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <RowActionMenu
-                          onView={() => setDrawerCustomer(cust)}
+                          onView={() => openCustomerDetail(cust)}
                           viewLabel="View Customer Details"
                           onEdit={() => handleEditCustomer(cust)}
                           editLabel="Edit Customer"
@@ -1478,7 +1673,7 @@ export function CustomersView({
             onTaskClick={(task) => {
               const cust = customers.find((c) => c.id === task.id);
               if (cust) {
-                setDrawerCustomer(cust);
+                openCustomerDetail(cust);
               }
             }}
           />
@@ -1491,7 +1686,7 @@ export function CustomersView({
           {displayedCustomers.map((cust) => (
             <div
               key={cust.id}
-              onClick={() => setDrawerCustomer(cust)}
+              onClick={() => openCustomerDetail(cust)}
               className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3 cursor-pointer hover:border-primary/40 group"
             >
               <div className="flex items-start justify-between">
@@ -1575,156 +1770,7 @@ export function CustomersView({
         </div>
       )}
 
-      {/* Layro Pro Customer Detail Drawer */}
-      <Drawer open={!!drawerCustomer} onOpenChange={(open) => !open && setDrawerCustomer(null)}>
-        {drawerCustomer && (
-          <DrawerContent
-            title={drawerCustomer.display_name}
-            description={`Customer Code: ${drawerCustomer.customer_code || '—'} • ${drawerCustomer.customer_type}`}
-            className="w-full sm:max-w-md"
-          >
-            <div className="space-y-5 px-5 py-4 overflow-y-auto max-h-[calc(100vh-160px)]">
-              {/* Profile Card */}
-              <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/30 border border-border">
-                {drawerCustomer.image_url ? (
-                  <img
-                    src={drawerCustomer.image_url}
-                    alt={drawerCustomer.display_name}
-                    className="w-16 h-16 rounded-xl object-cover border border-border shadow-xs shrink-0 bg-card"
-                  />
-                ) : (
-                  <div className="w-16 h-16 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-2xl flex items-center justify-center shrink-0 border border-border/60">
-                    {drawerCustomer.display_name.charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <h3 className="font-bold text-base text-foreground truncate">{drawerCustomer.display_name}</h3>
-                  {drawerCustomer.legal_name && (
-                    <p className="text-xs text-muted-foreground truncate">{drawerCustomer.legal_name}</p>
-                  )}
-                  <div className="flex items-center gap-2 mt-2">
-                    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                      drawerCustomer.customer_type === 'WHOLESALE'
-                        ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
-                        : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                    }`}>
-                      {drawerCustomer.customer_type}
-                    </span>
-                    <Badge tone={drawerCustomer.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
-                      {drawerCustomer.status}
-                    </Badge>
-                  </div>
-                </div>
-              </div>
 
-              {/* Contact Information */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Contact Details</h4>
-                <div className="grid grid-cols-1 gap-2.5 text-xs">
-                  <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
-                    <span className="text-muted-foreground flex items-center gap-2">
-                      <Phone className="h-3.5 w-3.5 text-primary" /> Phone
-                    </span>
-                    <span className="font-mono font-medium text-foreground">{drawerCustomer.phone}</span>
-                  </div>
-
-                  {drawerCustomer.email && (
-                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
-                      <span className="text-muted-foreground flex items-center gap-2">
-                        <Mail className="h-3.5 w-3.5 text-primary" /> Email
-                      </span>
-                      <span className="font-medium text-foreground truncate max-w-[200px]">{drawerCustomer.email}</span>
-                    </div>
-                  )}
-
-                  {drawerCustomer.gstin && (
-                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
-                      <span className="text-muted-foreground flex items-center gap-2">
-                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> GSTIN
-                      </span>
-                      <span className="font-mono font-bold text-foreground">{drawerCustomer.gstin}</span>
-                    </div>
-                  )}
-
-                  {drawerCustomer.pan && (
-                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
-                      <span className="text-muted-foreground flex items-center gap-2">
-                        <CreditCard className="h-3.5 w-3.5 text-indigo-600" /> PAN
-                      </span>
-                      <span className="font-mono font-semibold text-foreground">{drawerCustomer.pan}</span>
-                    </div>
-                  )}
-
-                  {drawerCustomer.place_of_supply && (
-                    <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-card">
-                      <span className="text-muted-foreground flex items-center gap-2">
-                        <MapPin className="h-3.5 w-3.5 text-amber-600" /> Place of Supply
-                      </span>
-                      <span className="font-medium text-foreground">{drawerCustomer.place_of_supply}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Addresses */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Addresses</h4>
-                <div className="space-y-2 text-xs">
-                  <div className="p-3 rounded-lg border border-border bg-card space-y-1">
-                    <span className="font-semibold text-foreground block">Billing Address</span>
-                    <p className="text-muted-foreground whitespace-pre-wrap leading-relaxed">
-                      {drawerCustomer.billing_address || '—'}
-                    </p>
-                  </div>
-
-                  {drawerCustomer.shipping_address && (
-                    <div className="p-3 rounded-lg border border-border bg-card space-y-1">
-                      <span className="font-semibold text-foreground block">Shipping Address</span>
-                      <p className="text-muted-foreground whitespace-pre-wrap leading-relaxed">
-                        {drawerCustomer.shipping_address}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <DrawerFooter className="flex items-center justify-between gap-2 border-t border-border pt-3">
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={() => {
-                    handleEditCustomer(drawerCustomer);
-                    setDrawerCustomer(null);
-                  }}
-                  className="btn-save h-8.5 text-xs font-semibold gap-1.5 cursor-pointer"
-                >
-                  <Edit className="h-3.5 w-3.5" />
-                  <span>Edit Customer</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const toDelete = drawerCustomer;
-                    setDrawerCustomer(null);
-                    handleArchive(toDelete.id, toDelete.display_name);
-                  }}
-                  className="h-8.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 gap-1.5 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>{drawerCustomer.status === 'ACTIVE' ? 'Archive' : 'Delete'}</span>
-                </Button>
-              </div>
-              <Button
-                variant="outline"
-                onClick={() => setDrawerCustomer(null)}
-                className="h-8.5 text-xs cursor-pointer"
-              >
-                Close
-              </Button>
-            </DrawerFooter>
-          </DrawerContent>
-        )}
-      </Drawer>
 
       {/* Floating Bulk Action Bar */}
       <BulkActionBar

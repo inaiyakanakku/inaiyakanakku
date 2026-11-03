@@ -21,6 +21,7 @@ import {
   Camera,
   Edit,
   Trash2,
+  Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -52,6 +53,7 @@ interface AccountsViewProps {
   permissions?: string[];
   initialCreate?: boolean;
   createTrigger?: number;
+  initialAccountId?: string;
 }
 
 const ACCOUNT_COLUMNS: ColumnDefinition[] = [
@@ -66,7 +68,7 @@ const ACCOUNT_COLUMNS: ColumnDefinition[] = [
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
 
-export function AccountsView({ token, companyId, initialCreate = false, createTrigger }: AccountsViewProps) {
+export function AccountsView({ token, companyId, initialCreate = false, createTrigger, initialAccountId }: AccountsViewProps) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
@@ -78,11 +80,71 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
 
+  const openAccountDetail = (acc: Account) => {
+    setSelectedAccount(acc);
+    setIsCreating(false);
+    setEditingAccount(null);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/accounts/${acc.id}`) {
+      window.history.pushState({ tab: 'accounts', accountId: acc.id }, '', `#/accounts/${acc.id}`);
+    }
+  };
+
+  const closeAccountDetail = () => {
+    setSelectedAccount(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/accounts/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'accounts' }, '', '#/accounts');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash.startsWith('#/accounts/') && !hash.includes('/new') && !hash.includes('/create')) {
+        const id = hash.replace(/^#\/accounts\//, '').split('?')[0].trim();
+        if (id) {
+          setIsCreating(false);
+          setEditingAccount(null);
+          const found = accounts.find((a) => a.id === id);
+          if (found) {
+            setSelectedAccount(found);
+          } else {
+            fetch(`/api/v1/accounts/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+              .then((r) => r.json())
+              .then((d) => { if (d.data) setSelectedAccount(d.data); })
+              .catch(() => {});
+          }
+        }
+      } else if (hash === '#/accounts' || hash === '#/account') {
+        setSelectedAccount(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    syncFromLocation();
+    return () => window.removeEventListener('popstate', syncFromLocation);
+  }, [accounts, token]);
+
+  useEffect(() => {
+    if (initialAccountId && accounts.length > 0) {
+      const found = accounts.find((a) => a.id === initialAccountId);
+      if (found) {
+        setIsCreating(false);
+        setEditingAccount(null);
+        setSelectedAccount(found);
+      }
+    }
+  }, [initialAccountId, accounts]);
+
   // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
   useEffect(() => {
     if (initialCreate || createTrigger) {
       setIsCreating(true);
       setEditingAccount(null);
+      setSelectedAccount(null);
     }
   }, [initialCreate, createTrigger]);
 
@@ -333,6 +395,156 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
       setSubmitting(false);
     }
   };
+
+  // -------------------------------------------------------------
+  // FULL PAGE ACCOUNT DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (selectedAccount && !isCreating) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closeAccountDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Accounts</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-base font-bold text-foreground truncate">{selectedAccount.account_name}</h1>
+                <Badge tone={selectedAccount.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                  {selectedAccount.status}
+                </Badge>
+                <Badge tone="outline" className="font-mono text-[10px] hidden sm:inline-flex">
+                  {selectedAccount.account_code}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete account ${selectedAccount.account_name} (${selectedAccount.account_code})?`)) {
+                    const toDelete = selectedAccount;
+                    closeAccountDetail();
+                    handleDeleteAccount(toDelete);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const toEdit = selectedAccount;
+                  closeAccountDetail();
+                  handleEditAccount(toEdit);
+                }}
+                className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Edit className="h-3.5 w-3.5" />
+                <span>Edit Account</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Banner */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+            <div className="flex items-center gap-4">
+              {selectedAccount.image_url ? (
+                <img
+                  src={selectedAccount.image_url}
+                  alt={selectedAccount.account_name}
+                  className="w-16 h-16 rounded-2xl object-cover border border-border shadow-xs shrink-0 bg-card"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold text-2xl shrink-0 border border-indigo-500/20">
+                  <Building2 className="h-8 w-8 text-indigo-600" />
+                </div>
+              )}
+              <div>
+                <h2 className="text-xl font-bold text-foreground truncate">{selectedAccount.account_name}</h2>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1 flex-wrap">
+                  <span className="font-mono text-primary font-semibold">GL Code: {selectedAccount.account_code}</span>
+                  <span>•</span>
+                  <span>Type: {selectedAccount.account_type}</span>
+                  <span>•</span>
+                  <span>Class: {selectedAccount.classification}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[150px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Current Balance</div>
+              <div className="font-mono text-2xl font-bold text-foreground mt-0.5">
+                ₹{Number(selectedAccount.balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                Currency: {selectedAccount.currency || 'INR'}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <Wallet className="h-4 w-4 text-primary" /> General Ledger Specifications
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Account Code</span>
+                  <span className="font-mono font-bold text-foreground">{selectedAccount.account_code}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Account Type</span>
+                  <span className="font-semibold text-foreground">{selectedAccount.account_type}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Classification</span>
+                  <span className="font-semibold text-foreground">{selectedAccount.classification}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <Clock className="h-4 w-4 text-muted-foreground" /> Audit &amp; System Metadata
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Operating Status</span>
+                  <Badge tone={selectedAccount.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm">
+                    {selectedAccount.status}
+                  </Badge>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Base Currency</span>
+                  <span className="font-mono font-medium text-foreground">{selectedAccount.currency || 'INR'}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Creation Date</span>
+                  <span className="font-medium text-foreground">
+                    {new Date(selectedAccount.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // -------------------------------------------------------------
   // FULL PAGE ACCOUNT CREATOR (NO POPUPS)
@@ -738,7 +950,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 {accounts.map((acc) => (
                   <tr
                     key={acc.id}
-                    onClick={() => setSelectedAccount(acc)}
+                    onClick={() => openAccountDetail(acc)}
                     className="hover:bg-muted/20 transition-colors cursor-pointer"
                   >
                     {visibleColumns.includes('image') && (
@@ -824,7 +1036,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                       <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end">
                           <RowActionMenu
-                            onView={() => setSelectedAccount(acc)}
+                            onView={() => openAccountDetail(acc)}
                             viewLabel="View Account"
                             onEdit={() => handleEditAccount(acc)}
                             editLabel="Edit Account"
@@ -885,7 +1097,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
             }}
             onTaskClick={(task) => {
               const acc = accounts.find((a) => a.id === task.id);
-              if (acc) setSelectedAccount(acc);
+              if (acc) openAccountDetail(acc);
             }}
           />
         </div>
@@ -897,7 +1109,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
           {accounts.map((acc) => (
             <div
               key={acc.id}
-              onClick={() => setSelectedAccount(acc)}
+              onClick={() => openAccountDetail(acc)}
               className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3 cursor-pointer"
             >
               <div className="flex items-start justify-between">
@@ -924,7 +1136,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                   </span>
                   <div onClick={(e) => e.stopPropagation()}>
                     <RowActionMenu
-                      onView={() => setSelectedAccount(acc)}
+                      onView={() => openAccountDetail(acc)}
                       viewLabel="View Account"
                       onEdit={() => handleEditAccount(acc)}
                       editLabel="Edit Account"
@@ -956,96 +1168,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
         </div>
       )}
 
-      {/* Layro Pro Account Detail Drawer */}
-      <Drawer open={!!selectedAccount} onOpenChange={(open) => !open && setSelectedAccount(null)}>
-        {selectedAccount && (
-          <DrawerContent
-            side="right"
-            title={selectedAccount.account_name}
-            description={`GL Account #${selectedAccount.account_code}`}
-            className="w-full sm:max-w-md"
-          >
-            <div className="space-y-6 p-4">
-              <div className="flex items-center gap-3">
-                {selectedAccount.image_url ? (
-                  <img
-                    src={selectedAccount.image_url}
-                    alt={selectedAccount.account_name}
-                    className="h-14 w-14 rounded-xl object-contain border border-border p-1 bg-card shadow-2xs"
-                  />
-                ) : (
-                  <div className="h-14 w-14 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center font-bold text-lg">
-                    <Building2 className="h-7 w-7" />
-                  </div>
-                )}
-                <div>
-                  <h3 className="font-bold text-base text-foreground">{selectedAccount.account_name}</h3>
-                  <p className="font-mono text-xs font-semibold text-indigo-600">{selectedAccount.account_code}</p>
-                  <div className="flex items-center gap-2 mt-1">
-                    <Badge tone="neutral" className="text-[10px]">{selectedAccount.account_type}</Badge>
-                    <Badge tone="outline" className="text-[10px]">{selectedAccount.classification}</Badge>
-                  </div>
-                </div>
-              </div>
 
-              <div className="p-4 bg-muted/40 rounded-xl space-y-3 text-xs">
-                <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Current Balance:</span>
-                  <span className="font-mono font-bold text-base text-foreground">
-                    ₹{Number(selectedAccount.balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Currency:</span>
-                  <span className="font-medium text-foreground">{selectedAccount.currency || 'INR'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Status:</span>
-                  <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600">
-                    {selectedAccount.status}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Created:</span>
-                  <span className="text-foreground">{new Date(selectedAccount.created_at).toLocaleDateString('en-IN')}</span>
-                </div>
-              </div>
-            </div>
-
-            <DrawerFooter className="flex items-center justify-between gap-2 border-t border-border pt-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete account ${selectedAccount.account_name} (${selectedAccount.account_code})?`)) {
-                    handleDeleteAccount(selectedAccount);
-                  }
-                }}
-                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete
-              </Button>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => handleEditAccount(selectedAccount)}
-                  className="btn-save h-8 text-xs font-semibold cursor-pointer"
-                >
-                  <Edit className="h-3.5 w-3.5 mr-1" /> Edit Account
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setSelectedAccount(null)}
-                  className="h-8 text-xs cursor-pointer"
-                >
-                  Close
-                </Button>
-              </div>
-            </DrawerFooter>
-          </DrawerContent>
-        )}
-      </Drawer>
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
   Download,
   Play,
   Trash2,
+  ArrowLeft,
 } from 'lucide-react';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
@@ -59,9 +60,10 @@ interface TasksViewProps {
   companyId: string;
   members: any[];
   permissions: string[];
+  initialTaskId?: string;
 }
 
-export function TasksView({ token, companyId, members }: TasksViewProps) {
+export function TasksView({ token, companyId, members, initialTaskId }: TasksViewProps) {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN' | 'IN_PROGRESS' | 'COMPLETED'>('OPEN');
@@ -88,6 +90,84 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [newComment, setNewComment] = useState('');
   const [commentsLoading, setCommentsLoading] = useState(false);
+
+  const loadComments = async (taskId: string) => {
+    setCommentsLoading(true);
+    try {
+      const res = await fetch(`/api/v1/tasks/${taskId}/comments`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setComments(data.data || []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setCommentsLoading(false);
+    }
+  };
+
+  const openTaskDetail = (task: TaskItem) => {
+    setSelectedTaskForComments(task);
+    loadComments(task.id);
+    if (typeof window !== 'undefined' && window.location.hash !== `#/tasks/${task.id}`) {
+      window.history.pushState({ tab: 'tasks', taskId: task.id }, '', `#/tasks/${task.id}`);
+    }
+  };
+
+  const closeTaskDetail = () => {
+    setSelectedTaskForComments(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/tasks/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'tasks' }, '', '#/tasks');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const hash = window.location.hash;
+      if (hash.startsWith('#/tasks/') && !hash.includes('/new') && !hash.includes('/create')) {
+        const id = hash.replace(/^#\/tasks\//, '').split('?')[0].trim();
+        if (id) {
+          const found = tasks.find((t) => t.id === id);
+          if (found) {
+            setSelectedTaskForComments(found);
+            loadComments(found.id);
+          } else {
+            fetch(`/api/v1/tasks/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.data) {
+                  setSelectedTaskForComments(d.data);
+                  loadComments(d.data.id);
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      } else if (hash === '#/tasks' || hash === '#/task') {
+        setSelectedTaskForComments(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    syncFromLocation();
+    return () => window.removeEventListener('popstate', syncFromLocation);
+  }, [tasks, token]);
+
+  useEffect(() => {
+    if (initialTaskId && tasks.length > 0) {
+      const found = tasks.find((t) => t.id === initialTaskId);
+      if (found) {
+        setSelectedTaskForComments(found);
+        loadComments(found.id);
+      }
+    }
+  }, [initialTaskId, tasks]);
 
   const loadTasks = async () => {
     setLoading(true);
@@ -204,21 +284,7 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
   };
 
   const openComments = async (task: TaskItem) => {
-    setSelectedTaskForComments(task);
-    setCommentsLoading(true);
-    try {
-      const res = await fetch(`/api/v1/tasks/${task.id}/comments`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setComments(data.data || []);
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setCommentsLoading(false);
-    }
+    openTaskDetail(task);
   };
 
   const handleSendComment = async (e: React.FormEvent) => {
@@ -356,6 +422,144 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
     exportToCSV(`tasks_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
     notifySuccess(`Exported ${selected.length} tasks to CSV.`);
   };
+
+  // -------------------------------------------------------------
+  // FULL PAGE TASK DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+  // -------------------------------------------------------------
+  if (selectedTaskForComments && !showModal) {
+    return (
+      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={closeTaskDetail}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Back to Tasks</span>
+              </button>
+              <div className="h-4 w-px bg-border shrink-0" />
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckSquare className="h-4 w-4 text-primary shrink-0" />
+                <h1 className="text-base font-bold text-foreground truncate">{selectedTaskForComments.title}</h1>
+                <Badge tone={selectedTaskForComments.status === 'COMPLETED' ? 'success' : 'neutral'} size="sm">
+                  {selectedTaskForComments.status}
+                </Badge>
+                <Badge tone={getPriorityTone(selectedTaskForComments.priority)} size="sm">
+                  {selectedTaskForComments.priority}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (confirm(`Are you sure you want to delete task '${selectedTaskForComments.title}'?`)) {
+                    const toDelete = selectedTaskForComments;
+                    closeTaskDetail();
+                    handleDeleteTask(toDelete);
+                  }
+                }}
+                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete Task</span>
+              </Button>
+              {selectedTaskForComments.status !== 'COMPLETED' && (
+                <Button
+                  size="sm"
+                  onClick={async () => {
+                    await handleCompleteTask(selectedTaskForComments.id, selectedTaskForComments.title);
+                    setSelectedTaskForComments({ ...selectedTaskForComments, status: 'COMPLETED' });
+                  }}
+                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Mark Complete</span>
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Content Body */}
+        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+          {/* Top Banner */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
+            <h2 className="text-xl font-bold text-foreground">{selectedTaskForComments.title}</h2>
+            {selectedTaskForComments.description && (
+              <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                {selectedTaskForComments.description}
+              </p>
+            )}
+            <div className="flex items-center gap-4 text-xs text-muted-foreground pt-2 border-t border-border/60 flex-wrap">
+              {selectedTaskForComments.assignee_name && (
+                <span className="flex items-center gap-1.5">
+                  <User className="h-3.5 w-3.5 text-primary" />
+                  <span>Assigned: <strong>{selectedTaskForComments.assignee_name}</strong></span>
+                </span>
+              )}
+              {selectedTaskForComments.due_date && (
+                <span className="flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-amber-600" />
+                  <span>Due: {new Date(selectedTaskForComments.due_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                </span>
+              )}
+              <span className="flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                <span>Created: {new Date(selectedTaskForComments.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Comments & Discussion */}
+          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-primary" /> Activity &amp; Discussion ({comments.length})
+            </h3>
+
+            {commentsLoading ? (
+              <div className="py-6 text-center text-xs text-muted-foreground">Loading comments...</div>
+            ) : comments.length === 0 ? (
+              <div className="py-6 text-center text-xs text-muted-foreground bg-muted/20 rounded-xl border border-border">
+                No notes or remarks posted yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {comments.map((c) => (
+                  <div key={c.id} className="p-3.5 bg-muted/20 border border-border rounded-xl space-y-1 text-xs">
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span className="font-semibold text-foreground">{c.author_name || 'Staff Member'}</span>
+                      <span>{new Date(c.created_at).toLocaleString('en-IN')}</span>
+                    </div>
+                    <p className="text-foreground leading-relaxed">{c.comment_text}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Post comment input */}
+            <form onSubmit={handleSendComment} className="pt-2 flex items-center gap-2">
+              <Input
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                placeholder="Add a remark or update to this task..."
+                className="text-xs h-9"
+              />
+              <Button type="submit" size="sm" disabled={!newComment.trim()} className="btn-save h-9 text-xs gap-1.5 cursor-pointer shrink-0">
+                <Send className="h-3.5 w-3.5" />
+                <span>Post</span>
+              </Button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -727,124 +931,7 @@ export function TasksView({ token, companyId, members }: TasksViewProps) {
         </div>
       )}
 
-      {/* Task Comments Drawer */}
-      {selectedTaskForComments && (
-        <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-end bg-black/50 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-card border-l border-border h-full w-full max-w-md shadow-2xl p-6 flex flex-col justify-between animate-in slide-in-from-right">
-            <div>
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4 text-primary" />
-                  <h3 className="font-bold text-foreground truncate">Comments</h3>
-                </div>
-                <button
-                  onClick={() => setSelectedTaskForComments(null)}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
 
-              <div className="py-3 border-b border-border/50 space-y-2">
-                <h4 className="font-semibold text-sm text-foreground">{selectedTaskForComments.title}</h4>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Badge tone={getPriorityTone(selectedTaskForComments.priority)} size="sm">
-                    {selectedTaskForComments.priority}
-                  </Badge>
-                  <span className="text-[11px] text-muted-foreground">Status: {selectedTaskForComments.status}</span>
-                  {selectedTaskForComments.due_date && (
-                    <span className="text-[11px] text-muted-foreground">
-                      Due: {new Date(selectedTaskForComments.due_date).toLocaleDateString()}
-                    </span>
-                  )}
-                  {selectedTaskForComments.assignee_name && (
-                    <span className="text-[11px] text-muted-foreground">
-                      Assigned: {selectedTaskForComments.assignee_name}
-                    </span>
-                  )}
-                </div>
-                {selectedTaskForComments.description && (
-                  <p className="text-xs text-muted-foreground bg-muted/30 p-2.5 rounded-lg leading-relaxed">
-                    {selectedTaskForComments.description}
-                  </p>
-                )}
-              </div>
-
-              <div className="py-4 space-y-3 max-h-[48vh] overflow-y-auto">
-                {commentsLoading ? (
-                  <p className="text-xs text-muted-foreground">Loading comments...</p>
-                ) : comments.length === 0 ? (
-                  <p className="text-xs text-muted-foreground italic text-center py-6">
-                    No comments yet. Post an update below.
-                  </p>
-                ) : (
-                  comments.map((c) => (
-                    <div key={c.id} className="p-3 rounded-xl bg-muted/40 border border-border/50 space-y-1 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-foreground">{c.author_name || 'Team Member'}</span>
-                        <span className="text-[10px] text-muted-foreground">
-                          {new Date(c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </span>
-                      </div>
-                      <p className="text-foreground/90">{c.comment_text}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-3 pt-3 border-t border-border">
-              <form onSubmit={handleSendComment} className="flex gap-2">
-                <Input
-                  placeholder="Write a comment..."
-                  value={newComment}
-                  onChange={(e) => setNewComment(e.target.value)}
-                  className="text-xs"
-                />
-                <Button type="submit" size="sm" className="gap-1 shrink-0">
-                  <Send className="h-3.5 w-3.5" />
-                  Post
-                </Button>
-              </form>
-
-              <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (confirm(`Are you sure you want to delete task '${selectedTaskForComments.title}'?`)) {
-                      handleDeleteTask(selectedTaskForComments);
-                    }
-                  }}
-                  className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete Task
-                </Button>
-
-                <div className="flex items-center gap-2">
-                  {selectedTaskForComments.status !== 'COMPLETED' && (
-                    <Button
-                      size="sm"
-                      onClick={() => handleCompleteTask(selectedTaskForComments.id, selectedTaskForComments.title)}
-                      className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Complete
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setSelectedTaskForComments(null)}
-                    className="h-8 text-xs cursor-pointer"
-                  >
-                    Close
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
       {/* Floating Bulk Action Bar */}
       <BulkActionBar
         selectedCount={selectedTaskIds.size}

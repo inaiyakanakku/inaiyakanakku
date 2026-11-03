@@ -140,6 +140,8 @@ export interface SettingsViewProps {
   sidebarHeaderStyle?: any;
   setSidebarHeaderStyle?: (style: any) => void;
   setShowSidebarCustomizer?: (show: boolean) => void;
+  contentWidthMode?: 'full' | 'contained';
+  setContentWidthMode?: (mode: 'full' | 'contained') => void;
   // Customer Default Preference
   defaultCustomerMode?: string;
   setDefaultCustomerMode?: (mode: 'EMPTY' | 'COUNTER_LOGIN') => void;
@@ -231,6 +233,8 @@ export function SettingsView({
   sidebarHeaderStyle = 'line',
   setSidebarHeaderStyle,
   setShowSidebarCustomizer,
+  contentWidthMode = 'full',
+  setContentWidthMode,
   defaultCustomerMode = 'EMPTY',
   setDefaultCustomerMode,
   handleSaveCustomerSetting,
@@ -651,6 +655,7 @@ export function SettingsView({
     sidebarWidthPreset,
     sidebarShowGroupLabels,
     sidebarHeaderStyle,
+    contentWidthMode,
   }), [
     theme,
     themePreset,
@@ -673,6 +678,7 @@ export function SettingsView({
     sidebarWidthPreset,
     sidebarShowGroupLabels,
     sidebarHeaderStyle,
+    contentWidthMode,
   ]);
 
   const [initialThemeSnapshot, setInitialThemeSnapshot] = useState(currentThemeSnapshot);
@@ -713,6 +719,7 @@ export function SettingsView({
             const nextSidebarWidth = d.sidebarWidthPreset || 'balanced';
             const nextSidebarLabels = d.sidebarShowGroupLabels !== false;
             const nextSidebarHeader = d.sidebarHeaderStyle || 'line';
+            const nextContentWidth = d.contentWidthMode || d.content_width_mode || 'full';
 
             if (setTheme) setTheme(nextMode);
             if (setThemePreset) setThemePreset(nextPreset);
@@ -735,6 +742,7 @@ export function SettingsView({
             if (setSidebarWidthPreset) setSidebarWidthPreset(nextSidebarWidth);
             if (setSidebarShowGroupLabels) setSidebarShowGroupLabels(nextSidebarLabels);
             if (setSidebarHeaderStyle) setSidebarHeaderStyle(nextSidebarHeader);
+            if (setContentWidthMode) setContentWidthMode(nextContentWidth);
 
             const serverSnapshot = JSON.stringify({
               theme: nextMode,
@@ -758,6 +766,7 @@ export function SettingsView({
               sidebarWidthPreset: nextSidebarWidth,
               sidebarShowGroupLabels: nextSidebarLabels,
               sidebarHeaderStyle: nextSidebarHeader,
+              contentWidthMode: nextContentWidth,
             });
             setInitialThemeSnapshot(serverSnapshot);
           }
@@ -798,6 +807,7 @@ export function SettingsView({
           sidebarWidthPreset,
           sidebarShowGroupLabels,
           sidebarHeaderStyle,
+          contentWidthMode,
         };
 
         const res = await fetch('/api/v1/layouts/theme', {
@@ -1278,6 +1288,7 @@ export function SettingsView({
                     if (setFreezeScreenCustom) setFreezeScreenCustom('#000000');
                     if (setFreezeScreenOpacity) setFreezeScreenOpacity(0.45);
                     if (setFreezeScreenBlur) setFreezeScreenBlur('medium');
+                    if (setContentWidthMode) setContentWidthMode('full');
                     showToast('Theme reset to default (Light mode with Cyber Indigo).');
                   }}
                   className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer h-8"
@@ -2368,6 +2379,66 @@ export function SettingsView({
                   </div>
                 </div>
               </div>
+
+              {/* Page Layout & Content Width Preference */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Maximize2 className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
+                      Page Layout &amp; Content Width
+                    </span>
+                  </div>
+                  <Badge tone="primary" size="sm">
+                    {contentWidthMode === 'full' ? 'Expanded' : 'Contained'}
+                  </Badge>
+                </div>
+
+                <div className="p-5 sm:p-6 space-y-4">
+                  <p className="text-xs text-muted-foreground">
+                    Choose whether records, forms, and settings pages should expand to the full width of the screen or remain in a centered boxed container.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div
+                      onClick={() => setContentWidthMode && setContentWidthMode('full')}
+                      className={`p-4 rounded-xl border text-left cursor-pointer transition-all space-y-2.5 ${
+                        contentWidthMode === 'full'
+                          ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                          : 'border-border/70 hover:border-border hover:bg-muted/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-xs text-foreground">Expanded (Full Width)</span>
+                          <Badge tone="primary" size="sm">Recommended</Badge>
+                        </div>
+                        {contentWidthMode === 'full' && <Check className="h-4 w-4 text-primary" />}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">
+                        Expands settings and module content across the full available screen width. Optimal for widescreen monitors, detailed invoices, and multi-column forms.
+                      </p>
+                    </div>
+
+                    <div
+                      onClick={() => setContentWidthMode && setContentWidthMode('contained')}
+                      className={`p-4 rounded-xl border text-left cursor-pointer transition-all space-y-2.5 ${
+                        contentWidthMode === 'contained'
+                          ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                          : 'border-border/70 hover:border-border hover:bg-muted/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-xs text-foreground">Contained (Centered Boxed)</span>
+                        {contentWidthMode === 'contained' && <Check className="h-4 w-4 text-primary" />}
+                      </div>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">
+                        Constrains content to a standard centered container with margins on both sides. Traditional boxed layout for compact reading.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -2878,6 +2949,79 @@ export function SettingsView({
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Page Layout & Content Width */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
+                <div>
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Maximize2 className="h-4 w-4 text-primary" /> Page Layout &amp; Content Width
+                  </h4>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Configure whether settings pages, invoices, forms, and module records expand across the available screen width or stay centered.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                  <div
+                    onClick={() => setContentWidthMode && setContentWidthMode('full')}
+                    className={`p-4 rounded-xl border text-left cursor-pointer transition-all space-y-3 ${
+                      contentWidthMode === 'full'
+                        ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                        : 'border-border/70 hover:border-border hover:bg-muted/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-xs text-foreground">Expanded (Full Available Width)</span>
+                        <Badge tone="primary" size="sm">Recommended</Badge>
+                      </div>
+                      {contentWidthMode === 'full' && <Check className="h-4 w-4 text-primary" />}
+                    </div>
+
+                    {/* Visual Preview */}
+                    <div className="h-12 bg-muted/40 rounded-lg p-2 flex flex-col justify-between border border-border/50">
+                      <div className="h-2 bg-primary/50 rounded w-full" />
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div className="h-3 bg-primary/25 rounded" />
+                        <div className="h-3 bg-primary/25 rounded" />
+                        <div className="h-3 bg-primary/25 rounded" />
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      Expands settings, invoices, and module content across the full available screen width. Optimal for widescreen monitors, multi-column forms, and dense data tables.
+                    </p>
+                  </div>
+
+                  <div
+                    onClick={() => setContentWidthMode && setContentWidthMode('contained')}
+                    className={`p-4 rounded-xl border text-left cursor-pointer transition-all space-y-3 ${
+                      contentWidthMode === 'contained'
+                        ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                        : 'border-border/70 hover:border-border hover:bg-muted/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-xs text-foreground">Contained (Centered Boxed)</span>
+                      {contentWidthMode === 'contained' && <Check className="h-4 w-4 text-primary" />}
+                    </div>
+
+                    {/* Visual Preview */}
+                    <div className="h-12 bg-muted/40 rounded-lg p-2 flex flex-col justify-between items-center border border-border/50">
+                      <div className="h-2 bg-muted-foreground/40 rounded w-7/12" />
+                      <div className="grid grid-cols-3 gap-1.5 w-7/12">
+                        <div className="h-3 bg-muted-foreground/25 rounded" />
+                        <div className="h-3 bg-muted-foreground/25 rounded" />
+                        <div className="h-3 bg-muted-foreground/25 rounded" />
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      Constrains content to a standard centered container with margins on both sides. Traditional boxed layout for compact reading.
+                    </p>
+                  </div>
                 </div>
               </div>
 
