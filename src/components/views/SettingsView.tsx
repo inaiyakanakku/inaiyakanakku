@@ -2486,8 +2486,8 @@ export function SettingsView({
                           type="number"
                           min={1}
                           max={10}
-                          value={seqForm.paddingWidth}
-                          onChange={(e) => setSeqForm({ ...seqForm, paddingWidth: parseInt(e.target.value, 10) || 4 })}
+                          value={seqForm.paddingWidth ?? ''}
+                          onChange={(e) => setSeqForm({ ...seqForm, paddingWidth: e.target.value === '' ? ('' as any) : parseInt(e.target.value, 10) })}
                           className="h-9 text-xs font-mono rounded-lg"
                         />
                       </div>
@@ -2497,7 +2497,7 @@ export function SettingsView({
                       <div>
                         <span className="text-xs text-muted-foreground block">Live Document Number Preview:</span>
                         <span className="text-lg font-mono font-bold text-primary">
-                          {seqForm.prefix}{'0'.repeat(Math.max(0, seqForm.paddingWidth - String(seqForm.nextNumber).length))}{seqForm.nextNumber}
+                          {seqForm.prefix}{'0'.repeat(Math.max(0, (Number(seqForm.paddingWidth) || 0) - String(seqForm.nextNumber).length))}{seqForm.nextNumber}
                         </span>
                       </div>
                       <span className="text-xs text-muted-foreground">Reference format for counter bills</span>

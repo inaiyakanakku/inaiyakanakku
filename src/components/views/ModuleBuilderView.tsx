@@ -1616,7 +1616,7 @@ export function ModuleBuilderView({
 
   // Canvas View Custom Slot Width and Item Handlers
   const handleSetSlotWidth = (rowId: string, slotId: string, widthPercent: number) => {
-    const clamped = Math.min(100, Math.max(5, widthPercent));
+    const clamped = (widthPercent as any) === '' || isNaN(widthPercent) ? ('' as any) : Math.min(100, Math.max(5, widthPercent));
     setCanvasRows((prev) =>
       prev.map((r) => {
         if (r.id !== rowId) return r;
@@ -3895,11 +3895,12 @@ export function ModuleBuilderView({
                           className="flex flex-wrap gap-2.5 items-stretch min-h-[110px] p-2 border border-dashed border-border/80 rounded-lg bg-card/60"
                         >
                           {row.slots.map((slot) => {
-                            const widthPct = slot.widthPercent || 25;
+                            const widthPct = slot.widthPercent ?? 25;
+                            const effectivePct = Number(widthPct) || 25;
                             return (
                               <div
                                 key={slot.id}
-                                style={{ flex: `0 0 calc(${widthPct}% - 10px)`, minWidth: '140px' }}
+                                style={{ flex: `0 0 calc(${effectivePct}% - 10px)`, minWidth: '140px' }}
                                 className="bg-card border border-border rounded-lg p-2.5 flex flex-col justify-between shadow-2xs space-y-2 group hover:border-primary/50 transition-all"
                               >
                                 <div className="flex items-center justify-between pb-1.5 border-b border-border/60 text-xs">
@@ -3911,7 +3912,7 @@ export function ModuleBuilderView({
                                   </div>
                                   <div className="flex items-center gap-1 shrink-0">
                                     <Badge tone="primary" size="sm" className="text-[9px]">
-                                      {widthPct}%
+                                      {effectivePct}%
                                     </Badge>
                                     <button
                                       type="button"
@@ -3948,9 +3949,10 @@ export function ModuleBuilderView({
                                         min={5}
                                         max={100}
                                         value={widthPct}
-                                        onChange={(e) =>
-                                          handleSetSlotWidth(row.id, slot.id, parseInt(e.target.value) || 10)
-                                        }
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          handleSetSlotWidth(row.id, slot.id, val === '' ? ('' as any) : parseInt(val, 10));
+                                        }}
                                         className="w-12 px-1 py-0.5 text-center text-[10.5px] font-bold bg-background border border-border rounded font-mono"
                                       />
                                       <span className="font-mono text-muted-foreground">%</span>
@@ -4353,7 +4355,7 @@ export function ModuleBuilderView({
                       <label className="text-[11px] font-semibold text-muted-foreground">Prefix</label>
                       <input
                         type="text"
-                        value={propertiesForm.auto_number_prefix || 'REC-'}
+                        value={propertiesForm.auto_number_prefix ?? ''}
                         onChange={(e) => setPropertiesForm((prev) => ({ ...prev, auto_number_prefix: e.target.value }))}
                         placeholder="e.g. INV-, REC-"
                         className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono font-bold"
@@ -4363,8 +4365,8 @@ export function ModuleBuilderView({
                       <label className="text-[11px] font-semibold text-muted-foreground">Starting Number</label>
                       <input
                         type="number"
-                        value={propertiesForm.auto_number_starting || 1001}
-                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, auto_number_starting: Number(e.target.value) }))}
+                        value={propertiesForm.auto_number_starting ?? ''}
+                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, auto_number_starting: e.target.value === '' ? ('' as any) : Number(e.target.value) }))}
                         placeholder="1001"
                         className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono"
                       />
@@ -4373,8 +4375,8 @@ export function ModuleBuilderView({
                       <label className="text-[11px] font-semibold text-muted-foreground">Digit Width</label>
                       <input
                         type="number"
-                        value={propertiesForm.auto_number_digits || 5}
-                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, auto_number_digits: Number(e.target.value) }))}
+                        value={propertiesForm.auto_number_digits ?? ''}
+                        onChange={(e) => setPropertiesForm((prev) => ({ ...prev, auto_number_digits: e.target.value === '' ? ('' as any) : Number(e.target.value) }))}
                         placeholder="5 (00001)"
                         className="w-full h-8 px-2.5 rounded-lg border border-input bg-background text-xs font-mono"
                       />

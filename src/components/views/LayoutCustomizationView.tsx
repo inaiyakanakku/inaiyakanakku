@@ -1344,7 +1344,8 @@ export const LayoutCustomizationView: React.FC<LayoutCustomizationViewProps> = (
                           <td className="py-2 px-3">
                             <input
                               type="text"
-                              value={field.section || 'general'}
+                              value={field.section ?? 'general'}
+                              placeholder="general"
                               onChange={(e) => updateFieldProperty(field.key, 'section', e.target.value)}
                               className="text-[11px] text-muted-foreground bg-transparent border-b border-transparent hover:border-border focus:border-primary rounded px-1.5 py-0.5 w-24 focus:outline-none"
                             />

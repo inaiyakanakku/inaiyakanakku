@@ -1637,9 +1637,6 @@ export function CreateInvoiceView({
                   setQuickQty(isNaN(num) ? '' : num);
                 }
               }}
-              onBlur={() => {
-                if (quickQty === '' || Number(quickQty) < 1) setQuickQty(1);
-              }}
               onFocus={(e) => e.target.select()}
               className="w-14 h-8 px-1.5 text-center rounded-md border border-border bg-muted/50 text-xs font-semibold focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
               title="Default Quantity"
@@ -1754,11 +1751,6 @@ export function CreateInvoiceView({
                               updateItem(idx, { quantity: isNaN(parsed) ? '' : parsed });
                             }
                           }}
-                          onBlur={() => {
-                            if (item.quantity === '' || Number(item.quantity) <= 0) {
-                              updateItem(idx, { quantity: 1 });
-                            }
-                          }}
                           onFocus={(e) => e.target.select()}
                           className="w-14 h-7 px-1.5 text-center rounded border border-border bg-white dark:bg-muted font-semibold text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                         />
@@ -1778,11 +1770,6 @@ export function CreateInvoiceView({
                           } else {
                             const parsed = parseFloat(val);
                             updateItem(idx, { unitPrice: isNaN(parsed) ? '' : parsed });
-                          }
-                        }}
-                        onBlur={() => {
-                          if (item.unitPrice === '' || Number(item.unitPrice) < 0) {
-                            updateItem(idx, { unitPrice: 0 });
                           }
                         }}
                         onFocus={(e) => e.target.select()}
@@ -1805,11 +1792,6 @@ export function CreateInvoiceView({
                             updateItem(idx, {
                               discountPercent: isNaN(parsed) ? '' : Math.min(100, Math.max(0, parsed)),
                             });
-                          }
-                        }}
-                        onBlur={() => {
-                          if (item.discountPercent === '' || Number(item.discountPercent) < 0) {
-                            updateItem(idx, { discountPercent: 0 });
                           }
                         }}
                         onFocus={(e) => e.target.select()}
@@ -1983,11 +1965,6 @@ export function CreateInvoiceView({
                         setExtraDiscount(isNaN(parsed) ? '' : Math.max(0, parsed));
                       }
                     }}
-                    onBlur={() => {
-                      if (extraDiscount === '' || Number(extraDiscount) < 0) {
-                        setExtraDiscount(0);
-                      }
-                    }}
                     onFocus={(e) => e.target.select()}
                     className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                   />
@@ -2091,11 +2068,6 @@ export function CreateInvoiceView({
                       } else {
                         const parsed = parseFloat(val);
                         setPaymentAmount(isNaN(parsed) ? '' : Math.max(0, parsed));
-                      }
-                    }}
-                    onBlur={() => {
-                      if (paymentAmount === '' || Number(paymentAmount) < 0) {
-                        setPaymentAmount(0);
                       }
                     }}
                     onFocus={(e) => e.target.select()}

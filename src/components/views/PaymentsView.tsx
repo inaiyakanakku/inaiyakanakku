@@ -241,7 +241,7 @@ export function PaymentsView({
 
   // Unpaid Invoices for Allocation
   const [availableInvoices, setAvailableInvoices] = useState<InvoiceOption[]>([]);
-  const [selectedAllocations, setSelectedAllocations] = useState<{ [invId: string]: number }>({});
+  const [selectedAllocations, setSelectedAllocations] = useState<{ [invId: string]: number | '' }>({});
 
   // View Mode: table | kanban | icon
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -451,7 +451,7 @@ export function PaymentsView({
   }, [isCreating]);
 
   // Allocation math helper
-  const totalAllocatedAmount = Object.values(selectedAllocations).reduce((acc, v) => acc + (v || 0), 0);
+  const totalAllocatedAmount = Object.values(selectedAllocations).reduce<number>((acc, v) => acc + (Number(v) || 0), 0);
   const paymentAmountNum = parseFloat(newAmount || '0');
   const unallocatedAdvanceAmount = Math.max(0, paymentAmountNum - totalAllocatedAmount);
 
@@ -489,13 +489,13 @@ export function PaymentsView({
 
     try {
       const allocationsPayload = Object.entries(selectedAllocations)
-        .filter(([_, amt]) => amt > 0)
+        .filter(([_, amt]) => Number(amt) > 0)
         .map(([invId, amt]) => {
           const matchedInv = availableInvoices.find((i) => i.id === invId);
           return {
             invoiceId: invId,
             invoiceNumber: matchedInv?.invoice_number,
-            amount: amt,
+            amount: Number(amt),
           };
         });
 
@@ -975,7 +975,7 @@ export function PaymentsView({
                     <tbody className="divide-y divide-border">
                       {availableInvoices.map((inv) => {
                         const isSelected = selectedAllocations[inv.id] !== undefined;
-                        const allocatedVal = selectedAllocations[inv.id] || 0;
+                        const allocatedVal = selectedAllocations[inv.id] ?? '';
 
                         return (
                           <tr key={inv.id} className={isSelected ? 'bg-emerald-50/50 dark:bg-emerald-950/20' : 'hover:bg-muted/30'}>
@@ -1001,8 +1001,14 @@ export function PaymentsView({
                                   max={inv.balance_due}
                                   value={allocatedVal}
                                   onChange={(e) => {
-                                    const val = Math.min(inv.balance_due, parseFloat(e.target.value || '0'));
-                                    setSelectedAllocations((prev) => ({ ...prev, [inv.id]: val }));
+                                    const raw = e.target.value;
+                                    if (raw === '') {
+                                      setSelectedAllocations((prev) => ({ ...prev, [inv.id]: '' }));
+                                    } else {
+                                      const parsed = parseFloat(raw);
+                                      const val = isNaN(parsed) ? '' : Math.min(inv.balance_due, parsed);
+                                      setSelectedAllocations((prev) => ({ ...prev, [inv.id]: val }));
+                                    }
                                   }}
                                   className="text-xs h-7 text-right font-mono font-semibold"
                                 />

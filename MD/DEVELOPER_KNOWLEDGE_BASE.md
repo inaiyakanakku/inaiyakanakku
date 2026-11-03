@@ -1121,5 +1121,37 @@ Guarantees uniform and symmetric document margins across all four boundaries (to
 
 ---
 
-*Document Version*: `1.7.2`  
+## 42. Non-Destructive Input Clearing & Backspace Handling Across Forms
+
+### Overview
+Ensures all text boxes and number fields across the entire application can be emptied cleanly via Backspace or user clearing without snapping or reverting to default fallback numbers (such as `1`, `0`, `'1001'`, `'REC-'`, etc.).
+
+1. **Root Cause Analysis**:
+   - **`onBlur` forced reset traps**:
+     - In [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) and [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), `onBlur` listeners checked `if (quantity === '' || Number(quantity) <= 0) setQuantity(1);` and `setUnitPrice(0)`.
+     - When a user backspaced a value to type a fresh number or tapped away, the input immediately snapped back to `1` or `0`.
+   - **`onChange` with inline `|| 1` or `|| 0`**:
+     - In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `tableCols` and `tableRows` had `onChange={(e) => setTableCols(parseInt(e.target.value) || 1)}`.
+     - When backspacing a single digit, `e.target.value` became `""`, which evaluated `parseInt("") || 1 -> NaN || 1 -> 1`, making clearing impossible during typing.
+   - **JSX `value={... || fallback}` traps**:
+     - In [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), `value={item.hsnSac || '1904'}`.
+     - In [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx), `value={propertiesForm.auto_number_starting || 1001}`, `auto_number_digits || 5`, `auto_number_prefix || 'REC-'`, and `slot.widthPercent || 25`.
+     - In [`LayoutCustomizationView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/LayoutCustomizationView.tsx), `value={field.section || 'general'}`.
+     - Using logical OR (`||`) causes empty strings `""` to evaluate to falsy, immediately reviving the right-hand fallback string or number.
+   - **`DocumentSettingsModal.tsx` & `PaymentsView.tsx` Number Casts**:
+     - PDF margin inputs and invoice payment allocation inputs coerced `""` to `0` or `Number(e.target.value) || 0`.
+
+2. **Resolution & Standardized Patterns**:
+   - **State Typing (`number | ''`)**:
+     - Inputs bound to numeric state now permit `number | ''` so that when `e.target.value === ''`, the state stores `''` cleanly.
+   - **Nullish Coalescing (`??`) in JSX**:
+     - Replaced `value={val || defaultVal}` with `value={val ?? ''}` or `value={val ?? defaultVal}` with explicit placeholder hints.
+   - **Typing-Decoupled Calculations**:
+     - Live calculations, totals, and submission payloads sanitize numeric values at computation time via `Number(val) || 0` or `val === '' ? 0 : Number(val)` rather than mutating user typing state.
+   - **Removed Forced `onBlur` Resets**:
+     - Purged all disruptive forced-minimum resets on `onBlur` across line item quantity, unit prices, discounts, and payment allocations.
+
+---
+
+*Document Version*: `1.7.3`  
 *Maintained by*: KanakkuPro Core Engineering Team

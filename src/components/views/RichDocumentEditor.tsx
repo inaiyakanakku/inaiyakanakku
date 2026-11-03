@@ -1255,8 +1255,8 @@ export function RichDocumentEditor({
 
   // Property Modals
   const [tableModalOpen, setTableModalOpen] = useState(false);
-  const [tableCols, setTableCols] = useState(4);
-  const [tableRows, setTableRows] = useState(3);
+  const [tableCols, setTableCols] = useState<number | ''>(4);
+  const [tableRows, setTableRows] = useState<number | ''>(3);
   const [tableIncludeHeader, setTableIncludeHeader] = useState(true);
   const [tableHeaders, setTableHeaders] = useState(['Item Description', 'HSN/SAC', 'Qty', 'Total (₹)']);
   const [tableWidth, setTableWidth] = useState('100%');
@@ -4053,8 +4053,8 @@ export function RichDocumentEditor({
   // 1. Customized Table Inserter with Properties
   const handleInsertCustomTable = (e: React.FormEvent) => {
     e.preventDefault();
-    const cols = Math.max(1, Math.min(10, tableCols));
-    const rows = Math.max(1, Math.min(30, tableRows));
+    const cols = Math.max(1, Math.min(10, Number(tableCols) || 4));
+    const rows = Math.max(1, Math.min(30, Number(tableRows) || 3));
 
     let borderStyleCss = 'border: 1px solid #cbd5e1;';
     let cellBorderCss = 'border: 1px solid #e2e8f0;';
@@ -7842,14 +7842,21 @@ export function RichDocumentEditor({
                   max={10}
                   value={tableCols}
                   onChange={(e) => {
-                    const c = parseInt(e.target.value) || 1;
-                    setTableCols(c);
-                    // Resize headers array
-                    setTableHeaders((prev) => {
-                      const updated = [...prev];
-                      while (updated.length < c) updated.push(`Header ${updated.length + 1}`);
-                      return updated.slice(0, c);
-                    });
+                    const val = e.target.value;
+                    if (val === '') {
+                      setTableCols('');
+                    } else {
+                      const c = parseInt(val, 10);
+                      const safeC = isNaN(c) ? '' : Math.min(10, Math.max(1, c));
+                      setTableCols(safeC);
+                      if (typeof safeC === 'number') {
+                        setTableHeaders((prev) => {
+                          const updated = [...prev];
+                          while (updated.length < safeC) updated.push(`Header ${updated.length + 1}`);
+                          return updated.slice(0, safeC);
+                        });
+                      }
+                    }
                   }}
                   required
                 />
@@ -7862,7 +7869,15 @@ export function RichDocumentEditor({
                   min={1}
                   max={30}
                   value={tableRows}
-                  onChange={(e) => setTableRows(parseInt(e.target.value) || 1)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '') {
+                      setTableRows('');
+                    } else {
+                      const r = parseInt(val, 10);
+                      setTableRows(isNaN(r) ? '' : Math.min(30, Math.max(1, r)));
+                    }
+                  }}
                   required
                 />
               </div>
@@ -7915,7 +7930,7 @@ export function RichDocumentEditor({
                     Custom Column Header Names:
                   </span>
                   <div className="grid grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
-                    {Array.from({ length: tableCols }).map((_, idx) => (
+                    {Array.from({ length: Number(tableCols) || 0 }).map((_, idx) => (
                       <Input
                         key={idx}
                         size="sm"

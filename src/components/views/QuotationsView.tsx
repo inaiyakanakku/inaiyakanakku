@@ -284,7 +284,7 @@ export function QuotationsView({
   const [expiryDays, setExpiryDays] = useState(15);
   const [notes, setNotes] = useState('This quotation is valid for 15 days from issue date. Prices are inclusive of packaging.');
   const [terms, setTerms] = useState('1. 50% advance upon order confirmation.\n2. Delivery within 7 business days.');
-  const [extraDiscount, setExtraDiscount] = useState<number>(0);
+  const [extraDiscount, setExtraDiscount] = useState<number | ''>(0);
   const [bulkDiscount, setBulkDiscount] = useState<number | ''>('');
   const [items, setItems] = useState<QuotationItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
@@ -1187,7 +1187,7 @@ export function QuotationsView({
                     </td>
                     <td className="py-2 px-3">
                       <Input
-                        value={item.hsnSac || '1904'}
+                        value={item.hsnSac ?? ''}
                         onChange={(e) => updateItem(idx, { hsnSac: e.target.value })}
                         className="h-7 text-xs font-mono"
                       />
@@ -1207,11 +1207,6 @@ export function QuotationsView({
                             updateItem(idx, { quantity: isNaN(parsed) ? '' : parsed });
                           }
                         }}
-                        onBlur={() => {
-                          if (item.quantity === '' || Number(item.quantity) <= 0) {
-                            updateItem(idx, { quantity: 1 });
-                          }
-                        }}
                         onFocus={(e) => e.target.select()}
                         className="h-7 text-xs text-right font-mono"
                       />
@@ -1229,11 +1224,6 @@ export function QuotationsView({
                           } else {
                             const parsed = parseFloat(val);
                             updateItem(idx, { unitPrice: isNaN(parsed) ? '' : parsed });
-                          }
-                        }}
-                        onBlur={() => {
-                          if (item.unitPrice === '' || Number(item.unitPrice) < 0) {
-                            updateItem(idx, { unitPrice: 0 });
                           }
                         }}
                         onFocus={(e) => e.target.select()}
@@ -1256,11 +1246,6 @@ export function QuotationsView({
                             updateItem(idx, {
                               discountPercent: isNaN(parsed) ? '' : Math.min(100, Math.max(0, parsed)),
                             });
-                          }
-                        }}
-                        onBlur={() => {
-                          if (item.discountPercent === '' || Number(item.discountPercent) < 0) {
-                            updateItem(idx, { discountPercent: 0 });
                           }
                         }}
                         onFocus={(e) => e.target.select()}
@@ -1386,7 +1371,7 @@ export function QuotationsView({
                     type="number"
                     min="0"
                     value={extraDiscount}
-                    onChange={(e) => setExtraDiscount(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => setExtraDiscount(e.target.value === '' ? '' : isNaN(parseFloat(e.target.value)) ? '' : Math.max(0, parseFloat(e.target.value)))}
                     className="h-6 w-20 text-xs text-right font-mono"
                   />
                 </div>

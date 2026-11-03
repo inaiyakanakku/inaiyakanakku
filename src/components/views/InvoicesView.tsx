@@ -2568,8 +2568,8 @@ export function InvoicesView({
                   <Input
                     type="number"
                     step="0.5"
-                    value={creditNoteForm.amount}
-                    onChange={(e) => setCreditNoteForm({ ...creditNoteForm, amount: parseFloat(e.target.value) || 0 })}
+                    value={creditNoteForm.amount ?? ''}
+                    onChange={(e) => setCreditNoteForm({ ...creditNoteForm, amount: e.target.value === '' ? ('' as any) : isNaN(parseFloat(e.target.value)) ? '' : parseFloat(e.target.value) })}
                     className="h-8 text-xs font-mono"
                   />
                 </div>

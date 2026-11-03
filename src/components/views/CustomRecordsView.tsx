@@ -566,7 +566,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                       <Input
                         required={field.is_required}
                         placeholder={field.help_text || `Enter ${field.label.toLowerCase()}`}
-                        value={formData[field.api_name] || ''}
+                        value={formData[field.api_name] ?? ''}
                         onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
                         className="text-xs h-9"
                       />
@@ -577,7 +577,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                         rows={3}
                         required={field.is_required}
                         placeholder={field.help_text || `Enter ${field.label.toLowerCase()}`}
-                        value={formData[field.api_name] || ''}
+                        value={formData[field.api_name] ?? ''}
                         onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
                         className="w-full px-3 py-2 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                       />
@@ -592,7 +592,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                           type="number"
                           step={field.field_type === 'NUMBER' ? '1' : '0.01'}
                           required={field.is_required}
-                          value={formData[field.api_name] || ''}
+                          value={formData[field.api_name] ?? ''}
                           onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
                           className={`text-xs h-9 ${field.field_type === 'CURRENCY' ? 'pl-7' : ''}`}
                         />
@@ -603,7 +603,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                       <Input
                         type={field.field_type === 'DATE' ? 'date' : 'datetime-local'}
                         required={field.is_required}
-                        value={formData[field.api_name] || ''}
+                        value={formData[field.api_name] ?? ''}
                         onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
                         className="text-xs h-9"
                       />
@@ -624,7 +624,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                     {field.field_type === 'PICKLIST' && (
                       <select
                         required={field.is_required}
-                        value={formData[field.api_name] || ''}
+                        value={formData[field.api_name] ?? ''}
                         onChange={(e) => setFormData({ ...formData, [field.api_name]: e.target.value })}
                         className="w-full h-9 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
                       >

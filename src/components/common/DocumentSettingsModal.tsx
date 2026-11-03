@@ -413,12 +413,22 @@ export function DocumentLayoutSettingsContent({
   const handleSave = async () => {
     setSaving(true);
     try {
+      const sanitizedSettings = {
+        ...settings,
+        margins: {
+          top: Number(settings.margins.top) || 0,
+          bottom: Number(settings.margins.bottom) || 0,
+          left: Number(settings.margins.left) || 0,
+          right: Number(settings.margins.right) || 0,
+        },
+      };
+
       // 1. Cache in localStorage
-      localStorage.setItem(`module_document_settings_${activeModuleKey}`, JSON.stringify(settings));
+      localStorage.setItem(`module_document_settings_${activeModuleKey}`, JSON.stringify(sanitizedSettings));
 
       // 2. Synchronize invoice formula globally if editing Invoices
       if (activeModuleKey === 'INVOICES') {
-        saveFilenameFormulaSettings(settings.display.filenameFormula, settings.display.dateFormat);
+        saveFilenameFormulaSettings(sanitizedSettings.display.filenameFormula, sanitizedSettings.display.dateFormat);
       }
 
       // 3. Persist to Postgres page_layouts table with layout_type = 'DOCUMENT_SETTINGS'
@@ -433,7 +443,7 @@ export function DocumentLayoutSettingsContent({
             entityType: activeModuleKey,
             layoutType: 'DOCUMENT_SETTINGS',
             name: `${currentModObj.label} Document Settings`,
-            settings: settings,
+            settings: sanitizedSettings,
           }),
         }).catch((err) => console.warn('Backend layout save error:', err));
       }
@@ -718,13 +728,14 @@ export function DocumentLayoutSettingsContent({
                     <label className="font-semibold text-xs">* PDF margin top</label>
                     <input
                       type="number"
-                      value={settings.margins.top}
-                      onChange={(e) =>
+                      value={settings.margins.top ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
                         setSettings((prev) => ({
                           ...prev,
-                          margins: { ...prev.margins, top: Number(e.target.value) || 0 },
-                        }))
-                      }
+                          margins: { ...prev.margins, top: val === '' ? ('' as any) : Number(val) },
+                        }));
+                      }}
                       className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
                     />
                   </div>
@@ -737,13 +748,14 @@ export function DocumentLayoutSettingsContent({
                     <label className="font-semibold text-xs">* PDF margin bottom</label>
                     <input
                       type="number"
-                      value={settings.margins.bottom}
-                      onChange={(e) =>
+                      value={settings.margins.bottom ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
                         setSettings((prev) => ({
                           ...prev,
-                          margins: { ...prev.margins, bottom: Number(e.target.value) || 0 },
-                        }))
-                      }
+                          margins: { ...prev.margins, bottom: val === '' ? ('' as any) : Number(val) },
+                        }));
+                      }}
                       className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
                     />
                   </div>
@@ -756,13 +768,14 @@ export function DocumentLayoutSettingsContent({
                     <label className="font-semibold text-xs">* PDF margin left</label>
                     <input
                       type="number"
-                      value={settings.margins.left}
-                      onChange={(e) =>
+                      value={settings.margins.left ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
                         setSettings((prev) => ({
                           ...prev,
-                          margins: { ...prev.margins, left: Number(e.target.value) || 0 },
-                        }))
-                      }
+                          margins: { ...prev.margins, left: val === '' ? ('' as any) : Number(val) },
+                        }));
+                      }}
                       className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
                     />
                   </div>
@@ -775,13 +788,14 @@ export function DocumentLayoutSettingsContent({
                     <label className="font-semibold text-xs">* PDF margin right</label>
                     <input
                       type="number"
-                      value={settings.margins.right}
-                      onChange={(e) =>
+                      value={settings.margins.right ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
                         setSettings((prev) => ({
                           ...prev,
-                          margins: { ...prev.margins, right: Number(e.target.value) || 0 },
-                        }))
-                      }
+                          margins: { ...prev.margins, right: val === '' ? ('' as any) : Number(val) },
+                        }));
+                      }}
                       className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
                     />
                   </div>
