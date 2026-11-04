@@ -1319,6 +1319,7 @@ export function RichDocumentEditor({
 
   // Button Customization & Selection State
   const [buttonModalOpen, setButtonModalOpen] = useState(false);
+  const [buttonModalMode, setButtonModalMode] = useState<'insert' | 'edit'>('insert');
   const [activeButtonEl, setActiveButtonEl] = useState<HTMLElement | null>(null);
   const [buttonLabel, setButtonLabel] = useState('Pay Invoice / View Online →');
   const [buttonUrl, setButtonUrl] = useState('https://example.com');
@@ -1326,6 +1327,11 @@ export function RichDocumentEditor({
   const [buttonTextColor, setButtonTextColor] = useState('#ffffff');
   const [buttonRadius, setButtonRadius] = useState<'square' | 'rounded' | 'pill'>('rounded');
   const [buttonAlign, setButtonAlign] = useState<'left' | 'center' | 'right'>('center');
+  const [buttonSize, setButtonSize] = useState<'small' | 'medium' | 'large' | 'xlarge'>('medium');
+  const [buttonFullWidth, setButtonFullWidth] = useState<boolean>(false);
+  const [buttonVariant, setButtonVariant] = useState<'solid' | 'outline' | 'soft'>('solid');
+  const [buttonOpenNewTab, setButtonOpenNewTab] = useState<boolean>(true);
+  const pendingButtonDropRef = useRef<any>(null);
 
   // Spacer Customization & Selection State
   const [spacerModalOpen, setSpacerModalOpen] = useState(false);
@@ -2460,24 +2466,211 @@ export function RichDocumentEditor({
     setTableModalOpen(true);
   };
 
+  // Open Button Settings pre-filled from an existing button element
+  const openButtonSettingsForElement = (btn: HTMLElement) => {
+    setActiveButtonEl(btn);
+    setButtonModalMode('edit');
+    setButtonLabel(btn.textContent?.trim() || 'Click Here');
+    setButtonUrl(btn.getAttribute('href') || '');
+    setButtonBgColor(btn.style.backgroundColor ? rgbToHex(btn.style.backgroundColor) : '#2563eb');
+    setButtonTextColor(btn.style.color ? rgbToHex(btn.style.color) : '#ffffff');
+
+    const r = btn.style.borderRadius;
+    if (r === '0px') setButtonRadius('square');
+    else if (r === '9999px') setButtonRadius('pill');
+    else setButtonRadius('rounded');
+
+    const parentAlign = (btn.parentElement?.style.textAlign as any) || 'center';
+    setButtonAlign(parentAlign);
+
+    const isFull = btn.style.width === '100%' || btn.style.display === 'block';
+    setButtonFullWidth(isFull);
+
+    const p = btn.style.padding || '';
+    if (p.includes('6px')) setButtonSize('small');
+    else if (p.includes('14px')) setButtonSize('large');
+    else if (p.includes('18px')) setButtonSize('xlarge');
+    else setButtonSize('medium');
+
+    if (btn.style.backgroundColor === 'transparent' || btn.style.border.includes('2px solid')) {
+      setButtonVariant('outline');
+    } else {
+      setButtonVariant('solid');
+    }
+
+    setButtonOpenNewTab(btn.getAttribute('target') === '_blank');
+    setButtonModalOpen(true);
+  };
+
+  // Helper to generate button HTML markup from configured properties
+  const generateButtonHtmlSnippet = (
+    label: string,
+    url: string,
+    bgColor: string,
+    textColor: string,
+    radius: 'square' | 'rounded' | 'pill',
+    size: 'small' | 'medium' | 'large' | 'xlarge',
+    align: 'left' | 'center' | 'right',
+    fullWidth: boolean,
+    variant: 'solid' | 'outline' | 'soft',
+    newTab: boolean
+  ) => {
+    let padding = '10px 22px';
+    let fontSize = '13px';
+    if (size === 'small') {
+      padding = '6px 14px';
+      fontSize = '11px';
+    } else if (size === 'large') {
+      padding = '14px 30px';
+      fontSize = '15px';
+    } else if (size === 'xlarge') {
+      padding = '18px 38px';
+      fontSize = '17px';
+    }
+
+    let borderRadius = '6px';
+    if (radius === 'square') borderRadius = '0px';
+    else if (radius === 'pill') borderRadius = '9999px';
+
+    let bg = bgColor;
+    let color = textColor;
+    let border = 'none';
+    if (variant === 'outline') {
+      bg = 'transparent';
+      color = bgColor;
+      border = `2px solid ${bgColor}`;
+    } else if (variant === 'soft') {
+      bg = colorWithOpacity(bgColor, 0.15);
+      color = bgColor;
+      border = `1px solid ${colorWithOpacity(bgColor, 0.35)}`;
+    }
+
+    const targetAttr = newTab ? 'target="_blank" rel="noopener noreferrer"' : '';
+    const displayStyle = fullWidth ? 'display: block; width: 100%; box-sizing: border-box; text-align: center;' : 'display: inline-block; box-sizing: border-box;';
+    const wrapperMargin = '16px 0';
+    const wrapperAlign = fullWidth ? 'center' : align;
+
+    const btnTag = `<a href="${url || '#'}" ${targetAttr} style="${displayStyle} background-color: ${bg}; color: ${color}; border: ${border}; padding: ${padding}; border-radius: ${borderRadius}; font-size: ${fontSize}; font-weight: 600; text-decoration: none; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.08); transition: opacity 0.15s ease;">${label || 'Click Here'}</a>`;
+
+    return `<div data-block="button" style="text-align: ${wrapperAlign}; margin: ${wrapperMargin}; width: 100%; max-width: 100%; box-sizing: border-box;">${btnTag}</div>`;
+  };
+
   // Button Settings Form Submission Handler
   const handleSaveButtonSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    if (activeButtonEl) {
-      activeButtonEl.textContent = buttonLabel;
-      activeButtonEl.setAttribute('href', buttonUrl);
-      activeButtonEl.style.backgroundColor = buttonBgColor;
-      activeButtonEl.style.color = buttonTextColor;
-      if (buttonRadius === 'square') activeButtonEl.style.borderRadius = '0px';
-      else if (buttonRadius === 'pill') activeButtonEl.style.borderRadius = '9999px';
-      else activeButtonEl.style.borderRadius = '6px';
 
-      if (activeButtonEl.parentElement) {
-        activeButtonEl.parentElement.style.textAlign = buttonAlign;
-      }
-      syncDomContent();
-      showEditorToast('Button updated!', true);
+    let padding = '10px 22px';
+    let fontSize = '13px';
+    if (buttonSize === 'small') {
+      padding = '6px 14px';
+      fontSize = '11px';
+    } else if (buttonSize === 'large') {
+      padding = '14px 30px';
+      fontSize = '15px';
+    } else if (buttonSize === 'xlarge') {
+      padding = '18px 38px';
+      fontSize = '17px';
     }
+
+    let borderRadius = '6px';
+    if (buttonRadius === 'square') borderRadius = '0px';
+    else if (buttonRadius === 'pill') borderRadius = '9999px';
+
+    let bg = buttonBgColor;
+    let color = buttonTextColor;
+    let border = 'none';
+    if (buttonVariant === 'outline') {
+      bg = 'transparent';
+      color = buttonBgColor;
+      border = `2px solid ${buttonBgColor}`;
+    } else if (buttonVariant === 'soft') {
+      bg = colorWithOpacity(buttonBgColor, 0.15);
+      color = buttonBgColor;
+      border = `1px solid ${colorWithOpacity(buttonBgColor, 0.35)}`;
+    }
+
+    if (buttonModalMode === 'edit' && activeButtonEl) {
+      activeButtonEl.textContent = buttonLabel || 'Click Here';
+      activeButtonEl.setAttribute('href', buttonUrl || '#');
+      if (buttonOpenNewTab) {
+        activeButtonEl.setAttribute('target', '_blank');
+        activeButtonEl.setAttribute('rel', 'noopener noreferrer');
+      } else {
+        activeButtonEl.removeAttribute('target');
+        activeButtonEl.removeAttribute('rel');
+      }
+
+      activeButtonEl.style.backgroundColor = bg;
+      activeButtonEl.style.color = color;
+      activeButtonEl.style.border = border;
+      activeButtonEl.style.padding = padding;
+      activeButtonEl.style.fontSize = fontSize;
+      activeButtonEl.style.borderRadius = borderRadius;
+      activeButtonEl.style.display = buttonFullWidth ? 'block' : 'inline-block';
+      activeButtonEl.style.width = buttonFullWidth ? '100%' : 'auto';
+      activeButtonEl.style.textAlign = 'center';
+      activeButtonEl.style.boxSizing = 'border-box';
+
+      const parentBlock = (activeButtonEl.closest('[data-block="button"]') as HTMLElement) || activeButtonEl.parentElement;
+      if (parentBlock) {
+        parentBlock.style.textAlign = buttonFullWidth ? 'center' : buttonAlign;
+        parentBlock.style.width = '100%';
+        parentBlock.style.boxSizing = 'border-box';
+      }
+
+      syncDomContent();
+      if (parentBlock) {
+        setBlockOverlayRect(getRelativeRect(parentBlock));
+      }
+      showEditorToast('Button updated!', true);
+    } else {
+      // Insert mode: build fresh button markup and insert at drop location or cursor
+      const buttonHtml = generateButtonHtmlSnippet(
+        buttonLabel,
+        buttonUrl,
+        buttonBgColor,
+        buttonTextColor,
+        buttonRadius,
+        buttonSize,
+        buttonAlign,
+        buttonFullWidth,
+        buttonVariant,
+        buttonOpenNewTab
+      );
+
+      const dropInfo = pendingButtonDropRef.current;
+      if (dropInfo && dropInfo.targetEl && dropInfo.targetEl.parentNode) {
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = buttonHtml.trim();
+        const newEl = (wrapper.firstElementChild as HTMLElement) || wrapper;
+
+        const targetEl = dropInfo.targetEl;
+        // If target is empty paragraph, replace it directly
+        const isEmptyPara = targetEl.tagName === 'P' && (targetEl.innerHTML === '<br>' || targetEl.innerHTML === '' || targetEl.textContent?.trim() === '');
+        if (isEmptyPara) {
+          targetEl.parentNode.replaceChild(newEl, targetEl);
+        } else if (dropInfo.position === 'before') {
+          targetEl.before(newEl);
+        } else if (dropInfo.position === 'after') {
+          targetEl.after(newEl);
+        } else if (dropInfo.position === 'left' || dropInfo.position === 'right') {
+          insertSideBySide(targetEl, newEl, dropInfo.position);
+        } else {
+          targetEl.after(newEl);
+        }
+
+        pendingButtonDropRef.current = null;
+        syncDomContent();
+        setActiveBlockEl(newEl);
+        setActiveBlockType('button');
+        setBlockOverlayRect(getRelativeRect(newEl));
+        showEditorToast('Button placed on canvas!', true);
+      } else {
+        insertHtmlAtCursor(buttonHtml);
+        showEditorToast('Button placed on canvas!', true);
+      }
+    }
+
     setButtonModalOpen(false);
   };
 
@@ -4452,10 +4645,11 @@ export function RichDocumentEditor({
     const btn = (target.closest('a') || target.closest('button') || target.closest('[data-block="button"] a')) as (HTMLElement | null);
     if (btn && editableRef.current?.contains(btn)) {
       setActiveButtonEl(btn);
+      setButtonModalMode('edit');
       setButtonLabel(btn.textContent?.trim() || 'Button');
       setButtonUrl(btn.getAttribute('href') || '');
-      setButtonBgColor(btn.style.backgroundColor || '#2563eb');
-      setButtonTextColor(btn.style.color || '#ffffff');
+      setButtonBgColor(btn.style.backgroundColor ? rgbToHex(btn.style.backgroundColor) : '#2563eb');
+      setButtonTextColor(btn.style.color ? rgbToHex(btn.style.color) : '#ffffff');
 
       const r = btn.style.borderRadius;
       if (r === '0px') setButtonRadius('square');
@@ -4464,6 +4658,23 @@ export function RichDocumentEditor({
 
       const parentAlign = (btn.parentElement?.style.textAlign as any) || 'center';
       setButtonAlign(parentAlign);
+
+      const isFull = btn.style.width === '100%' || btn.style.display === 'block';
+      setButtonFullWidth(isFull);
+
+      const p = btn.style.padding || '';
+      if (p.includes('6px')) setButtonSize('small');
+      else if (p.includes('14px')) setButtonSize('large');
+      else if (p.includes('18px')) setButtonSize('xlarge');
+      else setButtonSize('medium');
+
+      if (btn.style.backgroundColor === 'transparent' || btn.style.border.includes('2px solid')) {
+        setButtonVariant('outline');
+      } else {
+        setButtonVariant('solid');
+      }
+
+      setButtonOpenNewTab(btn.getAttribute('target') === '_blank');
 
       const blockWrapper = (btn.closest('[data-block="button"]') as HTMLElement) || btn;
       setActiveBlockEl(blockWrapper);
@@ -4956,6 +5167,24 @@ export function RichDocumentEditor({
       }
       return;
     }
+    if (type === 'BUTTON') {
+      saveSelection();
+      pendingButtonDropRef.current = null;
+      setButtonModalMode('insert');
+      setActiveButtonEl(null);
+      setButtonLabel('Pay Invoice / View Online →');
+      setButtonUrl('https://example.com');
+      setButtonBgColor('#2563eb');
+      setButtonTextColor('#ffffff');
+      setButtonRadius('rounded');
+      setButtonSize('medium');
+      setButtonFullWidth(false);
+      setButtonVariant('solid');
+      setButtonAlign('center');
+      setButtonOpenNewTab(true);
+      setButtonModalOpen(true);
+      return;
+    }
     if (type === 'IMAGE') {
       const snippet = getImagePlaceholderSnippet();
       insertHtmlAtCursor(snippet);
@@ -5229,6 +5458,27 @@ export function RichDocumentEditor({
     if (compType === 'BACKGROUND') {
       handleSelectBgTargetScope('document');
       setBackgroundModalOpen(true);
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      return;
+    }
+
+    if (compType === 'BUTTON') {
+      // Intercept BUTTON drop: capture drop location and prompt properties modal before placement!
+      pendingButtonDropRef.current = dropTargetInfo ? { ...dropTargetInfo } : null;
+      setButtonModalMode('insert');
+      setActiveButtonEl(null);
+      setButtonLabel('Pay Invoice / View Online →');
+      setButtonUrl('https://example.com');
+      setButtonBgColor('#2563eb');
+      setButtonTextColor('#ffffff');
+      setButtonRadius('rounded');
+      setButtonSize('medium');
+      setButtonFullWidth(false);
+      setButtonVariant('solid');
+      setButtonAlign('center');
+      setButtonOpenNewTab(true);
+      setButtonModalOpen(true);
       setDropTargetInfo(null);
       setDraggedComponent(null);
       return;
@@ -7697,7 +7947,9 @@ export function RichDocumentEditor({
                               setTableModalOpen(true);
                             }
                           } else if (activeBlockType === 'button') {
-                            setButtonModalOpen(true);
+                            const btn = activeButtonEl || activeBlockEl.querySelector('a') || (activeBlockEl.tagName === 'A' ? activeBlockEl as HTMLElement : null);
+                            if (btn) openButtonSettingsForElement(btn);
+                            else setButtonModalOpen(true);
                           } else if (activeBlockType === 'spacer') {
                             setSpacerModalOpen(true);
                           } else if (activeBlockType === 'columns') {
@@ -8468,54 +8720,157 @@ export function RichDocumentEditor({
       )}
 
       {/* =========================================================================
-          Button Settings Modal
+          Button Settings & Properties Modal (Prompted on drop, insert & edit)
       ========================================================================= */}
       {buttonModalOpen && (
         <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleSaveButtonSettings}
-            className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground"
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground"
           >
+            {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                 <RectangleHorizontal className="h-5 w-5 text-blue-600" />
-                Button Settings
+                {buttonModalMode === 'edit' ? 'Edit Button Properties' : 'Button Properties & Customization'}
               </h3>
               <button
                 type="button"
-                onClick={() => setButtonModalOpen(false)}
+                onClick={() => {
+                  pendingButtonDropRef.current = null;
+                  setButtonModalOpen(false);
+                }}
                 className="p-1 hover:bg-muted rounded-lg text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-muted-foreground">Button Label</label>
-              <Input
-                type="text"
-                value={buttonLabel}
-                onChange={(e) => setButtonLabel(e.target.value)}
-                placeholder="Click Here"
-                className="h-9 text-xs"
-                required
-              />
+            {/* Live Interactive Button Preview Card */}
+            <div className="rounded-xl border border-border bg-slate-50 dark:bg-muted/30 p-3 space-y-1.5">
+              <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                Live Preview:
+              </div>
+              <div
+                className="flex items-center p-3 rounded-lg bg-background border border-border/60 transition-all"
+                style={{
+                  justifyContent: buttonFullWidth ? 'center' : buttonAlign === 'left' ? 'flex-start' : buttonAlign === 'right' ? 'flex-end' : 'center',
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: buttonVariant === 'outline' ? 'transparent' : buttonVariant === 'soft' ? colorWithOpacity(buttonBgColor, 0.15) : buttonBgColor,
+                    color: buttonVariant === 'outline' ? buttonBgColor : buttonVariant === 'soft' ? buttonBgColor : buttonTextColor,
+                    border: buttonVariant === 'outline' ? `2px solid ${buttonBgColor}` : buttonVariant === 'soft' ? `1px solid ${colorWithOpacity(buttonBgColor, 0.35)}` : 'none',
+                    borderRadius: buttonRadius === 'square' ? '0px' : buttonRadius === 'pill' ? '9999px' : '6px',
+                    padding: buttonSize === 'small' ? '6px 14px' : buttonSize === 'large' ? '14px 30px' : buttonSize === 'xlarge' ? '18px 38px' : '10px 22px',
+                    fontSize: buttonSize === 'small' ? '11px' : buttonSize === 'large' ? '15px' : buttonSize === 'xlarge' ? '17px' : '13px',
+                    fontWeight: 600,
+                    width: buttonFullWidth ? '100%' : 'auto',
+                    textAlign: 'center',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.08)',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  {buttonLabel || 'Button Text'}
+                </div>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-muted-foreground">Link / Action URL</label>
-              <Input
-                type="url"
-                value={buttonUrl}
-                onChange={(e) => setButtonUrl(e.target.value)}
-                placeholder="https://..."
-                className="h-9 text-xs"
-              />
+            {/* Button Label & Action URL */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Button Label</label>
+                <Input
+                  type="text"
+                  value={buttonLabel}
+                  onChange={(e) => setButtonLabel(e.target.value)}
+                  placeholder="e.g. Pay Invoice / View Online →"
+                  className="h-9 text-xs"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Link / Action URL</label>
+                <Input
+                  type="text"
+                  value={buttonUrl}
+                  onChange={(e) => setButtonUrl(e.target.value)}
+                  placeholder="https://... or ${Invoices.Payment Link}"
+                  className="h-9 text-xs"
+                />
+              </div>
             </div>
 
+            {/* Button Size Presets */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-muted-foreground">Button Size</label>
+                <label className="flex items-center gap-1.5 text-xs font-medium cursor-pointer text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={buttonFullWidth}
+                    onChange={(e) => setButtonFullWidth(e.target.checked)}
+                    className="rounded border-border text-blue-600 focus:ring-blue-500 h-3.5 w-3.5"
+                  />
+                  <span>Full Width (100% Row)</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {([
+                  { id: 'small', label: 'Small', sub: '11px' },
+                  { id: 'medium', label: 'Medium', sub: '13px (Std)' },
+                  { id: 'large', label: 'Large', sub: '15px' },
+                  { id: 'xlarge', label: 'X-Large', sub: '17px' },
+                ] as const).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setButtonSize(s.id)}
+                    className={`py-1.5 px-2 rounded-lg border text-center transition-all cursor-pointer ${
+                      buttonSize === s.id
+                        ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-500 text-blue-700 dark:text-blue-300 font-bold shadow-xs'
+                        : 'border-border bg-background hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    <div className="text-xs leading-none">{s.label}</div>
+                    <div className="text-[9.5px] text-muted-foreground mt-0.5">{s.sub}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Button Style / Variant */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">Button Style Variant</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'solid', label: 'Solid Fill', desc: 'Bold & opaque' },
+                  { id: 'outline', label: 'Outline', desc: 'Clean border' },
+                  { id: 'soft', label: 'Soft Tint', desc: 'Subtle background' },
+                ].map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setButtonVariant(v.id as any)}
+                    className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${
+                      buttonVariant === v.id
+                        ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-500 text-blue-700 dark:text-blue-300 font-semibold shadow-xs'
+                        : 'border-border bg-background hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    <div className="text-xs font-bold leading-none">{v.label}</div>
+                    <div className="text-[9.5px] text-muted-foreground mt-0.5">{v.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Colors: Background & Text */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-muted-foreground">Background Color</label>
+                <label className="text-xs font-semibold text-muted-foreground">Button Theme Color</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
@@ -8551,6 +8906,7 @@ export function RichDocumentEditor({
               </div>
             </div>
 
+            {/* Corner Radius & Alignment */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-muted-foreground">Corner Radius</label>
@@ -8559,24 +8915,25 @@ export function RichDocumentEditor({
                   onChange={(e) => setButtonRadius(e.target.value as any)}
                   className="w-full h-9 rounded-md border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
                 >
-                  <option value="rounded">Rounded</option>
-                  <option value="pill">Pill</option>
-                  <option value="square">Square</option>
+                  <option value="rounded">Rounded (6px)</option>
+                  <option value="pill">Pill (Full Rounded)</option>
+                  <option value="square">Square (0px)</option>
                 </select>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-muted-foreground">Alignment</label>
+                <label className="text-xs font-semibold text-muted-foreground">Alignment in Row</label>
                 <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-muted/30 h-9">
                   {(['left', 'center', 'right'] as const).map((align) => (
                     <button
                       key={align}
                       type="button"
+                      disabled={buttonFullWidth}
                       onClick={() => setButtonAlign(align)}
                       className={`flex-1 h-7.5 rounded text-xs font-medium capitalize cursor-pointer transition-colors ${
-                        buttonAlign === align
+                        buttonAlign === align && !buttonFullWidth
                           ? 'bg-white dark:bg-slate-800 text-blue-600 font-bold shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
+                          : 'text-muted-foreground hover:text-foreground disabled:opacity-50'
                       }`}
                     >
                       {align}
@@ -8586,22 +8943,39 @@ export function RichDocumentEditor({
               </div>
             </div>
 
+            {/* Open Link in New Tab Toggle */}
+            <div className="flex items-center justify-between pt-1">
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer text-foreground">
+                <input
+                  type="checkbox"
+                  checked={buttonOpenNewTab}
+                  onChange={(e) => setButtonOpenNewTab(e.target.checked)}
+                  className="rounded border-border text-blue-600 focus:ring-blue-500 h-3.5 w-3.5"
+                />
+                <span>Open Link in New Tab (target="_blank")</span>
+              </label>
+            </div>
+
+            {/* Action Buttons */}
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setButtonModalOpen(false)}
-                className="h-8 text-xs"
+                onClick={() => {
+                  pendingButtonDropRef.current = null;
+                  setButtonModalOpen(false);
+                }}
+                className="h-8 text-xs cursor-pointer"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 size="sm"
-                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4"
+                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 cursor-pointer"
               >
-                Save Button
+                {buttonModalMode === 'edit' ? 'Update Button' : 'Place Button'}
               </Button>
             </div>
           </form>

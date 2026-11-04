@@ -46,6 +46,15 @@
 38. [Universal Detail Views, Row Click Navigation, Edit & Delete Across All Modules](#38-universal-detail-views-row-click-navigation-edit--delete-across-all-modules)
 39. [Top Navbar Elevation & Dropdown Stacking Context (Z-Index Hierarchy)](#39-top-navbar-elevation--dropdown-stacking-context-z-index-hierarchy)
 40. [Configurable Content Width & Fluid Full-Width Workspace Expansion](#40-configurable-content-width--fluid-full-width-workspace-expansion)
+41. [Uniform Four-Sided Document Margins in Rich Document Editor & Template Builder](#41-uniform-four-sided-document-margins-in-rich-document-editor--template-builder)
+42. [Non-Destructive Input Clearing & Backspace Handling Across Forms](#42-non-destructive-input-clearing--backspace-handling-across-forms)
+43. [Visual Template Designer: In-Place Component Controls, Drag & Drop Reordering & "Set a Table" Modal](#43-visual-template-designer-in-place-component-controls-drag--drop-reordering--set-a-table-modal)
+44. [Text Block Drag & Drop Standardization, Heading Control & Full Row Spanning](#44-text-block-drag--drop-standardization-heading-control--full-row-spanning)
+45. [Table Component Resizing, Empty Cell Initialization, Nesting Protection & Row/Column Controls](#45-table-component-resizing-empty-cell-initialization-nesting-protection--rowcolumn-controls)
+46. [Table Direct Row/Column Hover Arrows, In-Cell Action Bar & State Synchronization](#46-table-direct-rowcolumn-hover-arrows-in-cell-action-bar--state-synchronization)
+47. [Empty Blank Template Initialization & Universal Module Availability](#47-empty-blank-template-initialization--universal-module-availability)
+48. [Full-Row Image Placement Option, Unconstrained Sizing & Dynamic Resizing](#48-full-row-image-placement-option-unconstrained-sizing--dynamic-resizing)
+49. [Button Component Prompt-on-Drop Workflow & Advanced Customization Engine](#49-button-component-prompt-on-drop-workflow--advanced-customization-engine)
 
 ---
 
@@ -1343,5 +1352,47 @@ Resolves user-reported issues where images were locked to fixed 90px dimensions 
 
 ---
 
-*Document Version*: `1.8.0`  
+## 49. Button Component Prompt-on-Drop Workflow & Advanced Customization Engine
+
+### Overview
+Resolves user requirements for button components in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Interactive Placement Dialog (Prompt on Drop/Paste)**: Dropping or clicking the BUTTON component tile prompts an interactive configuration modal before placing the button on the canvas.
+2. **Deep Customization Options**: Users can configure size presets (`small`, `medium`, `large`, `xlarge`), full-row expansion (`100% width`), style variants (`solid`, `outline`, `soft`), corner radius (`rounded`, `pill`, `square`), alignment, background/text colors, URLs, and target tab (`_blank`).
+
+### Architecture & Implementation Details
+
+1. **Pending Drop Capture & Asynchronous Placement**:
+   - When the user drags a BUTTON tile from the sidebar component palette onto the canvas, `handleCanvasDrop` intercepts `compType === 'BUTTON'`.
+   - Instead of inserting static button HTML immediately, it stores the exact drop target coordinates and reference element in `pendingButtonDropRef.current`:
+     ```ts
+     pendingButtonDropRef.current = dropTargetInfo ? { ...dropTargetInfo } : null;
+     ```
+   - Sets `buttonModalMode = 'insert'`, resets fields to defaults (or sensible starting values: "Click Here", `medium` size, `solid` variant, theme primary color, `#ffffff` text, `center` alignment), and opens the Button Settings Modal.
+   - Clicking the BUTTON tile in the sidebar similarly captures the current selection range or appends at the document bottom upon saving.
+   - If the user cancels the modal (`setShowButtonModal(false)`), `pendingButtonDropRef.current` is cleared and no button is placed.
+   - On saving ("Place Button"), `handleSaveButtonSettings` generates the styled button element. If the target element is an empty paragraph (`<p><br></p>`), it replaces it directly; otherwise it inserts before or after the designated target based on `dropTargetInfo.position`.
+
+2. **In-Place Button Editing**:
+   - Clicking an existing button or its settings gear button in the hover action overlay sets `buttonModalMode = 'edit'` and populates state via `openButtonSettingsForElement(btn)`:
+     - Extracts text, href, target, background color, text color, alignment, border-radius, full-width status (`width === 100%`), and variant (`outline`, `soft`, or `solid`).
+   - On saving ("Update Button"), `handleSaveButtonSettings` updates the existing button's styles, text, and attributes in place with an active history undo checkpoint.
+
+3. **Size Presets & Styling Calculations**:
+   - `small`: Font `11px`, padding `6px 14px`, min-width `90px`.
+   - `medium` (default): Font `13px`, padding `10px 22px`, min-width `120px`.
+   - `large`: Font `15px`, padding `14px 30px`, min-width `150px`.
+   - `xlarge`: Font `17px`, padding `18px 38px`, min-width `180px`.
+   - **Full Width / Full Row Toggle**: When enabled, sets button container to `display: block; width: 100%;` and button to `display: block; width: 100%; text-align: center;`, spanning the entire row.
+
+4. **Style Variants**:
+   - `solid`: Opaque colored background (`background: ${bgColor}`), white/custom text, no border.
+   - `outline`: Transparent background (`background: transparent`), 2px solid border (`border: 2px solid ${bgColor}`), and text matching `${bgColor}`.
+   - `soft`: Subtle tint background (`background: ${bgColor}18`), matching colored text, 1px soft border.
+
+5. **Live Interactive Preview**:
+   - The Button Settings Modal renders a live preview card above the properties grid, allowing users to see font size, corner radius, padding, colors, and variant in real time as they toggle controls.
+
+---
+
+*Document Version*: `1.8.1`  
 *Maintained by*: KanakkuPro Core Engineering Team
