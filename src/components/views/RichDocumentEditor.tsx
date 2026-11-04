@@ -1199,10 +1199,36 @@ export function RichDocumentEditor({
   object-fit: contain !important;
 }
 [data-canvas-paper] [data-block] table,
-[data-canvas-paper] table[data-block] {
+[data-canvas-paper] table[data-block],
+[data-canvas-paper] table {
   max-width: 100% !important;
-  table-layout: auto;
+  table-layout: fixed !important;
   box-sizing: border-box !important;
+}
+[data-canvas-paper] table td img,
+[data-canvas-paper] table th img {
+  max-width: 100% !important;
+  max-height: 100% !important;
+  width: auto !important;
+  height: auto !important;
+  object-fit: contain !important;
+  display: block !important;
+  margin: 0 auto !important;
+  box-sizing: border-box !important;
+}
+[data-canvas-paper] td [data-block="columns"],
+[data-canvas-paper] th [data-block="columns"],
+[data-canvas-paper] td [data-col="true"],
+[data-canvas-paper] th [data-col="true"] {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  flex: none !important;
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
 }
 [data-canvas-paper] [data-block] table:not([style*="width"]),
 [data-canvas-paper] table[data-block]:not([style*="width"]) {
@@ -1967,6 +1993,18 @@ export function RichDocumentEditor({
 
   // Helper to insert an element side-by-side with target element in a flex row
   const insertSideBySide = (targetEl: HTMLElement, newEl: HTMLElement, side: 'left' | 'right') => {
+    // If target is inside a table cell, NEVER create sub-columns inside the cell!
+    const cell = targetEl.closest('td, th');
+    if (cell && editableRef.current?.contains(cell)) {
+      if (side === 'left') {
+        targetEl.before(newEl);
+      } else {
+        targetEl.after(newEl);
+      }
+      syncDomContent();
+      return;
+    }
+
     let rowContainer = getActiveRowContainer(targetEl);
     let directCol: HTMLElement | null = null;
 
@@ -4992,6 +5030,28 @@ export function RichDocumentEditor({
     const table = target.closest('table');
     const cell = target.closest('td, th') as HTMLTableCellElement | null;
     if (table && editableRef.current?.contains(table)) {
+      // Clean up any accidentally created sub-column flex rows or splitters inside any cell of this table
+      table.querySelectorAll('td [data-block="columns"], th [data-block="columns"]').forEach((wrapper) => {
+        const parent = wrapper.parentElement;
+        if (parent) {
+          while (wrapper.firstChild) {
+            parent.insertBefore(wrapper.firstChild, wrapper);
+          }
+          wrapper.remove();
+        }
+      });
+      table.querySelectorAll('td [data-col="true"], th [data-col="true"]').forEach((col) => {
+        const parent = col.parentElement;
+        if (parent) {
+          while (col.firstChild) {
+            parent.insertBefore(col.firstChild, col);
+          }
+          col.remove();
+        }
+      });
+      table.style.tableLayout = 'fixed';
+      table.style.width = table.style.width || '100%';
+
       setActiveTableEl(table);
       setActiveTableCellEl(cell);
       activeTableCellRef.current = cell;
@@ -5376,7 +5436,7 @@ export function RichDocumentEditor({
 
     // Insert mode: build new table HTML
     const needHeaderRow = tableHeaderMode === 'top' || tableHeaderMode === 'both';
-    let tableHtml = `<table data-block="table" style="width: ${widthStr}; border-collapse: collapse; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
+    let tableHtml = `<table data-block="table" style="width: ${widthStr}; table-layout: fixed; border-collapse: collapse; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
 
     if (needHeaderRow) {
       tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
@@ -5438,7 +5498,7 @@ export function RichDocumentEditor({
       case 'COLUMNS':
         return '<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
       case 'TABLE':
-        return '<table data-block="table" style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
+        return '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
       case 'PAGE_BREAK':
         return '<div style="page-break-after: always; height: 1px; border-top: 2px dashed #94a3b8; margin: 32px 0; text-align: center;"><span style="background: #ffffff; padding: 2px 8px; font-size: 10px; color: #94a3b8; font-weight: bold; text-transform: uppercase;">PAGE BREAK</span></div>';
       default:
@@ -5830,18 +5890,45 @@ export function RichDocumentEditor({
 
     if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
       let target = dropTargetInfo.targetEl;
-      if (target.tagName === 'TD' || target.tagName === 'TH') {
-        const cell = target as HTMLTableCellElement;
-        const cellText = cell.textContent?.trim() || '';
-        if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
-          cell.innerHTML = '';
+      const targetCell = (target.tagName === 'TD' || target.tagName === 'TH')
+        ? (target as HTMLTableCellElement)
+        : (target.closest('td, th') as HTMLTableCellElement | null);
+
+      if (targetCell && editableRef.current?.contains(targetCell)) {
+        const table = targetCell.closest('table');
+        if (table) {
+          table.style.tableLayout = 'fixed';
+          table.style.width = table.style.width || '100%';
         }
-        cell.appendChild(newElement);
+
+        const cellText = targetCell.textContent?.trim() || '';
+        if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+          targetCell.innerHTML = '';
+        }
+
+        // Clean out any nested sub-column flex rows or splitters inside the cell
+        const existingColWrapper = targetCell.querySelector('[data-block="columns"], [data-col="true"]');
+        if (existingColWrapper) {
+          existingColWrapper.remove();
+        }
+
+        if (compType === 'IMAGE') {
+          newElement.style.width = '100%';
+          newElement.style.maxWidth = '100%';
+          newElement.style.height = 'auto';
+          newElement.style.maxHeight = '100%';
+          newElement.style.margin = '0 auto';
+          newElement.style.display = 'block';
+          newElement.style.boxSizing = 'border-box';
+        }
+
+        targetCell.appendChild(newElement);
         syncDomContent();
         setDropTargetInfo(null);
         setDraggedComponent(null);
         return;
       }
+
       if (['TR', 'TBODY', 'THEAD'].includes(target.tagName)) {
         target = target.closest('table') || target;
       }
@@ -6303,17 +6390,14 @@ export function RichDocumentEditor({
       const img = editingImageElRef.current;
       const isInsideTableCell = !!img.closest('td, th');
       if (isInsideTableCell) {
+        const table = img.closest('table');
+        if (table) {
+          table.style.tableLayout = 'fixed';
+          table.style.width = table.style.width || '100%';
+        }
         img.src = imageUrl.trim();
         img.alt = imageAlt || 'Table Cell Image';
-        img.style.width = '100%';
-        img.style.maxWidth = '100%';
-        img.style.height = finalHeight === 'auto' ? 'auto' : finalHeight;
-        img.style.borderRadius = radiusCss;
-        img.style.border = borderCss;
-        img.style.opacity = opacityVal;
-        img.style.aspectRatio = aspectRatioCss;
-        img.style.objectFit = 'contain';
-        img.style.boxSizing = 'border-box';
+        img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
         setImageOverlayRect(getRelativeRect(img));
         syncDomContent();
         setImageModalOpen(false);
@@ -6372,16 +6456,26 @@ export function RichDocumentEditor({
     if (targetPlaceholder && targetPlaceholder.parentNode && editableRef.current?.contains(targetPlaceholder)) {
       const cell = targetPlaceholder.closest('td, th') as HTMLTableCellElement | null;
       if (cell) {
+        const table = cell.closest('table');
+        if (table) {
+          table.style.tableLayout = 'fixed';
+          table.style.width = table.style.width || '100%';
+        }
+
+        // Clean out any accidental sub-column wrappers or splitters inside the cell
+        const colWrapper = cell.querySelector('[data-block="columns"], [data-col="true"]');
+        if (colWrapper) {
+          colWrapper.remove();
+        }
+
         const img = document.createElement('img');
         img.src = imageUrl.trim();
         img.alt = imageAlt || 'Table Cell Image';
-        img.style.cssText = `width: 100%; max-width: 100%; height: ${finalHeight === 'auto' ? 'auto' : finalHeight}; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
+        img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
 
-        if (targetPlaceholder.getAttribute('data-block') === 'image-placeholder') {
-          targetPlaceholder.parentNode?.replaceChild(img, targetPlaceholder);
-        } else {
-          targetPlaceholder.replaceWith(img);
-        }
+        cell.innerHTML = '';
+        cell.appendChild(img);
+
         activePlaceholderRef.current = null;
         activeTableCellRef.current = null;
         setImageModalOpen(false);
@@ -6391,7 +6485,7 @@ export function RichDocumentEditor({
         setTimeout(() => {
           setImageOverlayRect(getRelativeRect(img));
         }, 100);
-        showEditorToast('Image inserted to match column size!', true);
+        showEditorToast('Image inserted to fit column size!', true);
         return;
       }
 
@@ -6457,14 +6551,16 @@ export function RichDocumentEditor({
     // MODE 3: Insert into active table cell if focused
     if (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current)) {
       const cell = activeTableCellRef.current;
-      const cellText = cell.textContent?.trim() || '';
-      if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
-        cell.innerHTML = '';
+      const table = cell.closest('table');
+      if (table) {
+        table.style.tableLayout = 'fixed';
+        table.style.width = table.style.width || '100%';
       }
+      cell.innerHTML = '';
       const img = document.createElement('img');
       img.src = imageUrl.trim();
       img.alt = imageAlt || 'Table Cell Image';
-      img.style.cssText = `width: 100%; max-width: 100%; height: ${finalHeight === 'auto' ? 'auto' : finalHeight}; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
+      img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
       cell.appendChild(img);
       syncDomContent();
       setImageModalOpen(false);

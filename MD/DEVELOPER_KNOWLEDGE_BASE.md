@@ -1548,5 +1548,22 @@ Enhances table column resizing usability and prevents unintended layout mutation
 
 ---
 
-*Document Version*: `1.8.8`  
+## 57. In-Table Image Isolation: Elimination of Accidental Column Splits, Unwanted Borders & Column Expansion
+
+### Overview
+Addresses user-reported issues when inserting images into table cells in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Elimination of Accidental Sub-Column Splits & Borders**:
+   - Previously, dropping an image onto a child element (e.g. `<p>`, `<br>`, `<div>`) inside a table cell failed the direct `target.tagName === 'TD'` check and fell through to `insertSideBySide()`, which created a nested 2-column flex row (`data-block="columns"`, `data-col="true"`) with extra borders and padding inside the table cell.
+   - Now, `target.closest('td, th')` is strictly checked first. Any drop inside a cell targets the table cell directly and never creates nested sub-column flex rows.
+   - Guarded `insertSideBySide()` so it immediately exits with sibling insertion if called on any element inside a table cell.
+   - Added automatic unwrapping on table click/selection to clean up any previously nested sub-column flex containers or split lines inside table cells.
+   - Added scoped CSS rules neutralizing `[data-block="columns"]` and `[data-col="true"]` inside table cells (`border: none !important; background: transparent !important; display: block !important; padding: 0 !important;`).
+2. **Strict Available-Space Image Sizing Inside Columns (No Column Blow-Out)**:
+   - Tables now default to `table-layout: fixed; width: 100%;` both in CSS and component snippets, preventing content from expanding column widths.
+   - Images inside table cells enforce `max-width: 100% !important; max-height: 100% !important; width: auto !important; height: auto !important; object-fit: contain !important;`.
+   - The image renders strictly within the available width and height of the cell, preserving the aspect ratio and ensuring column proportions never expand or blow out.
+
+---
+
+*Document Version*: `1.8.9`  
 *Maintained by*: KanakkuPro Core Engineering Team
