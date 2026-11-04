@@ -1290,6 +1290,7 @@ export function RichDocumentEditor({
   const [tablePadding, setTablePadding] = useState<'compact' | 'standard' | 'spacious'>('standard');
   const [tableHeaderBg, setTableHeaderBg] = useState('#f1f5f9');
   const [tableHeaderColor, setTableHeaderColor] = useState('#0f172a');
+  const [activeResizingColIndex, setActiveResizingColIndex] = useState<number | null>(null);
 
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [imageModalMode, setImageModalMode] = useState<'insert' | 'edit'>('insert');
@@ -2293,30 +2294,78 @@ export function RichDocumentEditor({
     if (!targetCell) return;
 
     const startX = e.clientX;
-    const startWidth = targetCell.getBoundingClientRect().width;
-    table.style.tableLayout = 'fixed';
+    const totalTableWidth = table.getBoundingClientRect().width;
+    const colStartWidths = firstRowCells.map((c) => c.getBoundingClientRect().width);
+    const startPercentages = colStartWidths.map((w) => (w / totalTableWidth) * 100);
 
-    // Lock all current column widths in pixels if not already fixed
-    firstRowCells.forEach((c) => {
-      if (!c.style.width) {
-        c.style.width = `${Math.round(c.getBoundingClientRect().width)}px`;
-      }
+    table.style.tableLayout = 'fixed';
+    table.style.width = table.style.width || '100%';
+
+    // Lock all current column widths in percentages across all rows so layout is 100% stable
+    directRows.forEach((r) => {
+      firstRowCells.forEach((_, idx) => {
+        const cell = r.cells[idx];
+        if (cell) {
+          cell.style.width = `${startPercentages[idx].toFixed(2)}%`;
+        }
+      });
     });
+
+    setActiveResizingColIndex(colIndex);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
 
     const handlePointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
-      const newWidth = Math.max(30, Math.round(startWidth + deltaX));
-      targetCell.style.width = `${newWidth}px`;
-      directRows.forEach((r) => {
-        const cell = r.cells[colIndex];
-        if (cell) cell.style.width = `${newWidth}px`;
-      });
+      const minWidthPx = 30;
+
+      if (colIndex < firstRowCells.length - 1) {
+        // Internal column boundary: adjust colIndex and colIndex + 1 without touching any other columns
+        const w_i = colStartWidths[colIndex];
+        const w_next = colStartWidths[colIndex + 1];
+        const combinedPct = startPercentages[colIndex] + startPercentages[colIndex + 1];
+
+        // Clamp deltaX so neither column shrinks below minWidthPx
+        const clampedDeltaX = Math.max(-(w_i - minWidthPx), Math.min(w_next - minWidthPx, deltaX));
+        const newWidth_i = w_i + clampedDeltaX;
+        const newPct_i = (newWidth_i / totalTableWidth) * 100;
+        const newPct_next = combinedPct - newPct_i;
+
+        directRows.forEach((r) => {
+          if (r.cells[colIndex]) {
+            r.cells[colIndex].style.width = `${newPct_i.toFixed(2)}%`;
+          }
+          if (r.cells[colIndex + 1]) {
+            r.cells[colIndex + 1].style.width = `${newPct_next.toFixed(2)}%`;
+          }
+        });
+      } else {
+        // Last column edge: adjust last column and total table width
+        const w_last = colStartWidths[colIndex];
+        const newWidth_last = Math.max(minWidthPx, Math.round(w_last + deltaX));
+        const deltaW = newWidth_last - w_last;
+        const newTableWidth = Math.max(100, Math.round(totalTableWidth + deltaW));
+        table.style.width = `${newTableWidth}px`;
+
+        directRows.forEach((r) => {
+          firstRowCells.forEach((_, k) => {
+            if (k === colIndex) {
+              if (r.cells[k]) r.cells[k].style.width = `${newWidth_last}px`;
+            } else {
+              if (r.cells[k]) r.cells[k].style.width = `${colStartWidths[k]}px`;
+            }
+          });
+        });
+      }
       setTableOverlayRect(getRelativeRect(table));
     };
 
     const handlePointerUp = () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setActiveResizingColIndex(null);
       syncDomContent();
       const freshRect = getRelativeRect(table);
       setTableOverlayRect(freshRect);
@@ -8695,24 +8744,51 @@ export function RichDocumentEditor({
                         const cRect = getRelativeRect(cell);
                         if (!cRect) return null;
                         const handleX = cRect.left + cRect.width - effectiveRect.left;
+                        const isResizingThis = activeResizingColIndex === cIdx;
                         return (
                           <div
                             key={`col-resize-${cIdx}`}
-                            className="absolute z-50 group cursor-col-resize pointer-events-auto select-none"
+                            className={`absolute z-50 group cursor-col-resize pointer-events-auto select-none transition-opacity ${
+                              activeResizingColIndex !== null && !isResizingThis ? 'pointer-events-none opacity-30' : ''
+                            }`}
                             style={{
-                              left: `${handleX - 5}px`,
+                              left: `${handleX - 8}px`,
                               top: `${effectiveRect.top - 24}px`,
-                              width: '10px',
+                              width: '16px',
                               height: `${effectiveRect.height + 24}px`,
                             }}
                             title={`Drag to resize column ${cIdx + 1}`}
                             onPointerDown={(e) => handleTableColResizeStart(e, tableEl, cIdx)}
                           >
                             {/* Vertical splitter line */}
-                            <div className="w-[2px] h-full mx-auto bg-transparent group-hover:bg-blue-500 group-active:bg-blue-600 transition-colors" />
-                            {/* Top resize indicator */}
-                            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white dark:bg-slate-800 border-2 border-blue-500 shadow-xs opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity flex items-center justify-center">
-                              <div className="w-1 h-1 bg-blue-500 rounded-full" />
+                            <div
+                              className={`w-[2px] h-full mx-auto transition-colors ${
+                                isResizingThis
+                                  ? 'bg-blue-600 shadow-sm'
+                                  : 'bg-transparent group-hover:bg-blue-500 group-active:bg-blue-600'
+                              }`}
+                            />
+
+                            {/* Top Floating Expand Badge with MoveHorizontal (<->) icon */}
+                            <div
+                              className={`absolute -top-3 left-1/2 -translate-x-1/2 h-5.5 px-1.5 rounded-md bg-blue-600 text-white shadow-md border border-white dark:border-slate-800 transition-all flex items-center justify-center gap-0.5 pointer-events-none z-50 ${
+                                isResizingThis
+                                  ? 'opacity-100 scale-105 ring-2 ring-blue-300'
+                                  : 'opacity-0 group-hover:opacity-100 group-active:opacity-100 scale-90 group-hover:scale-100'
+                              }`}
+                            >
+                              <MoveHorizontal className="h-3 w-3 text-white stroke-[2.5]" />
+                            </div>
+
+                            {/* Center Floating Expand Badge along the vertical table border */}
+                            <div
+                              className={`absolute top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-blue-600 text-white shadow-lg border-2 border-white dark:border-slate-800 transition-all flex items-center justify-center pointer-events-none z-50 ${
+                                isResizingThis
+                                  ? 'opacity-100 scale-110 ring-2 ring-blue-300'
+                                  : 'opacity-0 group-hover:opacity-100 group-active:opacity-100 scale-90 group-hover:scale-100'
+                              }`}
+                            >
+                              <MoveHorizontal className="h-3.5 w-3.5 text-white stroke-[2.5]" />
                             </div>
                           </div>
                         );

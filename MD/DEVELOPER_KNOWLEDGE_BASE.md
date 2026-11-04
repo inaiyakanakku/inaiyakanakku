@@ -1528,5 +1528,25 @@ Addresses user workflow streamlining for adding images in [`RichDocumentEditor.t
 
 ---
 
-*Document Version*: `1.8.7`  
+## 56. Adjacent Column Redistribution & Interactive Hover Expand Icons
+
+### Overview
+Enhances table column resizing usability and prevents unintended layout mutations in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Interactive Expand Icons on Hover**:
+   - Upgraded the column resize splitter handles with a generous 16px hover/grab zone (`width: 16px; left: ${handleX - 8}px`).
+   - On hover, displays an intuitive horizontal expand icon badge (`MoveHorizontal` / `↔`) at both the top column header edge and the vertical center of the column divider.
+   - Highlights the vertical boundary with a crisp 2px blue guide line (`bg-blue-500` on hover, `bg-blue-600` with active ring while dragging).
+   - Keeps global cursor locked to `col-resize` and prevents accidental document text selection during active drag operations.
+2. **Adjacent Column Redistribution (Preserving Already Resized Columns)**:
+   - Previously, modifying a single column width while maintaining `width: 100%` on a fixed table caused the browser to arbitrarily scale and readjust all other columns, destroying earlier manual resizes.
+   - Now implemented the **Adjacent Column Redistribution Model**:
+     - When dragging Divider $i$ (between Column $i$ and Column $i+1$), only Column $i$ and Column $i+1$ participate in width adjustment (`newWidth_i + newWidth_next === combinedWidth`).
+     - Both columns are updated in normalized percentage coordinates summing to their original combined percentage.
+     - All other columns ($0 \dots i-1$ and $i+2 \dots N-1$) remain strictly fixed at their exact previously assigned widths.
+     - Any column resized earlier is **never readjusted or modified** when other columns are resized.
+     - For the rightmost table edge (outer boundary), dragging resizes the last column and total table width while preserving all preceding columns intact.
+
+---
+
+*Document Version*: `1.8.8`  
 *Maintained by*: KanakkuPro Core Engineering Team
