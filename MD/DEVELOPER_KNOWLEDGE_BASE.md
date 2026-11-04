@@ -1508,5 +1508,25 @@ Addresses user-reported enhancements for tables and image placement in [`RichDoc
 
 ---
 
-*Document Version*: `1.8.6`  
+## 55. Image Component Placement: Direct Placeholder Drop & On-Click Properties Popup
+
+### Overview
+Addresses user workflow streamlining for adding images in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Drop Without Upfront Options**:
+   - Dragging the `IMAGE` component tile from the left sidebar palette and dropping it onto the canvas (or into a table cell) no longer interrupts the flow by popping up the properties modal immediately.
+   - Drops `getImagePlaceholderSnippet()` directly onto the target drop location (or appends into table cells), rendering the 90×90 rounded card with soft sky-blue background, golden sun, green mountain peaks, and the centered (+) plus icon.
+   - Similarly, clicking the `IMAGE` tile in the left component drawer inserts the placeholder directly at the caret position without immediately opening the popup modal.
+2. **On-Click Properties Popup**:
+   - Clicking anywhere on the dropped image placeholder or directly on its centered (+) circle opens the Image Properties Modal (`openImageModalForInsert()`).
+   - Keeps track of the active placeholder reference (`activePlaceholderRef.current`).
+   - If the placeholder is inside a table cell, the modal automatically recognizes the cell target and sets the dimensions to fit 100% of the column.
+3. **Seamless Replacement Upon Confirmation**:
+   - When the user selects or uploads an image, adjusts cropping, borders, sizing, or alignment in the Image Properties Modal and clicks "Done / Insert Image", `handleInsertOrUpdateImage` replaces the clicked placeholder block with the configured image.
+   - If cancelled or dismissed, the placeholder remains safely on the document canvas and can be clicked again at any time.
+4. **Interactive Hover Fix**:
+   - Corrected the `.uploader-plus-circle` CSS hover rule to preserve `translate(-50%, -50%)`, preventing the centered (+) circle from jumping off-center during hover states.
+
+---
+
+*Document Version*: `1.8.7`  
 *Maintained by*: KanakkuPro Core Engineering Team

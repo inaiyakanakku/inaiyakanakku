@@ -1230,7 +1230,7 @@ export function RichDocumentEditor({
 }
 [data-canvas-paper] [data-image-uploader="true"]:hover .uploader-plus-circle {
   background-color: #dbeafe !important;
-  transform: scale(1.08);
+  transform: translate(-50%, -50%) scale(1.08) !important;
 }
 @media print {
   [data-block="image-placeholder"], [data-image-uploader="true"] {
@@ -4832,10 +4832,16 @@ export function RichDocumentEditor({
       setSelectedImageEl(null);
       updateElementSelectionAttrs(null, null, targetPlaceholder);
 
-      // Trigger file picker ONLY when clicking the plus (+) button directly
-      if (plusTrigger) {
-        placeholderFileInputRef.current?.click();
+      // Check if placeholder is inside a table cell
+      const inCell = targetPlaceholder.closest('td, th') as HTMLTableCellElement | null;
+      if (inCell) {
+        activeTableCellRef.current = inCell;
+      } else {
+        activeTableCellRef.current = null;
       }
+
+      // Open image modal properties popup (same modal that currently opens)
+      openImageModalForInsert(targetPlaceholder);
       saveSelection();
       return;
     }
@@ -5428,12 +5434,6 @@ export function RichDocumentEditor({
       setButtonModalOpen(true);
       return;
     }
-    if (type === 'IMAGE') {
-      saveSelection();
-      pendingImageDropRef.current = null;
-      openImageModalForInsert();
-      return;
-    }
     const snippet = getSnippetForComponent(type);
     if (snippet) {
       insertHtmlAtCursor(snippet);
@@ -5731,15 +5731,6 @@ export function RichDocumentEditor({
       return;
     }
 
-    if (compType === 'IMAGE') {
-      // Intercept IMAGE drop: capture drop location and prompt properties modal before placement!
-      pendingImageDropRef.current = dropTargetInfo ? { ...dropTargetInfo } : null;
-      openImageModalForInsert();
-      setDropTargetInfo(null);
-      setDraggedComponent(null);
-      return;
-    }
-
     if (compType === 'BUTTON') {
       // Intercept BUTTON drop: capture drop location and prompt properties modal before placement!
       pendingButtonDropRef.current = dropTargetInfo ? { ...dropTargetInfo } : null;
@@ -5790,7 +5781,19 @@ export function RichDocumentEditor({
 
     if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
       let target = dropTargetInfo.targetEl;
-      if (['TR', 'TD', 'TH', 'TBODY', 'THEAD'].includes(target.tagName)) {
+      if (target.tagName === 'TD' || target.tagName === 'TH') {
+        const cell = target as HTMLTableCellElement;
+        const cellText = cell.textContent?.trim() || '';
+        if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+          cell.innerHTML = '';
+        }
+        cell.appendChild(newElement);
+        syncDomContent();
+        setDropTargetInfo(null);
+        setDraggedComponent(null);
+        return;
+      }
+      if (['TR', 'TBODY', 'THEAD'].includes(target.tagName)) {
         target = target.closest('table') || target;
       }
       // If the target element is an empty paragraph or empty block, replace it directly spanning the entire row
@@ -5836,7 +5839,10 @@ export function RichDocumentEditor({
   };
 
   // 2. Customized Image Inserter & Properties Engine
-  const openImageModalForInsert = () => {
+  const openImageModalForInsert = (placeholder?: HTMLElement | null) => {
+    if (placeholder !== undefined) {
+      activePlaceholderRef.current = placeholder;
+    }
     setImageModalMode('insert');
     editingImageElRef.current = null;
     setImageUrl('');
@@ -6312,7 +6318,94 @@ export function RichDocumentEditor({
       return;
     }
 
-    // MODE 2: Insert into active table cell if focused
+    // MODE 2: Replace active image placeholder (from drop or insert with plus icon)
+    const targetPlaceholder = activePlaceholderRef.current;
+    if (targetPlaceholder && targetPlaceholder.parentNode && editableRef.current?.contains(targetPlaceholder)) {
+      const cell = targetPlaceholder.closest('td, th') as HTMLTableCellElement | null;
+      if (cell) {
+        const img = document.createElement('img');
+        img.src = imageUrl.trim();
+        img.alt = imageAlt || 'Table Cell Image';
+        img.style.cssText = `width: 100%; max-width: 100%; height: ${finalHeight === 'auto' ? 'auto' : finalHeight}; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
+
+        if (targetPlaceholder.getAttribute('data-block') === 'image-placeholder') {
+          targetPlaceholder.parentNode?.replaceChild(img, targetPlaceholder);
+        } else {
+          targetPlaceholder.replaceWith(img);
+        }
+        activePlaceholderRef.current = null;
+        activeTableCellRef.current = null;
+        setImageModalOpen(false);
+        setImageUrl('');
+        syncDomContent();
+        setSelectedImageEl(img);
+        setTimeout(() => {
+          setImageOverlayRect(getRelativeRect(img));
+        }, 100);
+        showEditorToast('Image inserted to match column size!', true);
+        return;
+      }
+
+      // Outside table cell: create standalone or inline imgBlock
+      const imgBlock = document.createElement('div');
+      imgBlock.setAttribute('data-block', 'image');
+      imgBlock.setAttribute('contenteditable', 'false');
+      imgBlock.style.textAlign = isFull ? 'center' : imageAlignment;
+      imgBlock.style.margin = isFull ? '14px 0' : '10px 0';
+      imgBlock.style.width = isFull ? '100%' : finalWidth;
+      imgBlock.style.maxWidth = '100%';
+      imgBlock.style.minWidth = '0px';
+      imgBlock.style.display = isFull ? 'block' : 'inline-block';
+      imgBlock.style.boxSizing = 'border-box';
+      imgBlock.style.clear = isFull ? 'both' : 'none';
+
+      const img = document.createElement('img');
+      img.src = imageUrl.trim();
+      img.alt = imageAlt || 'Document Image';
+      img.style.width = '100%';
+      img.style.maxWidth = '100%';
+      img.style.height = isFull ? 'auto' : finalHeight;
+      img.style.borderRadius = radiusCss;
+      img.style.border = borderCss;
+      img.style.opacity = opacityVal;
+      img.style.aspectRatio = aspectRatioCss;
+      img.style.objectFit = objectFitCss;
+      img.style.display = 'block';
+      img.style.cursor = 'pointer';
+      img.style.boxSizing = 'border-box';
+      img.style.margin = '0 auto';
+      imgBlock.appendChild(img);
+
+      const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
+      if (isInCol) {
+        imgBlock.style.textAlign = 'left';
+        imgBlock.style.margin = '0';
+      }
+
+      if (targetPlaceholder.getAttribute('data-block') === 'image-placeholder') {
+        targetPlaceholder.parentNode?.replaceChild(imgBlock, targetPlaceholder);
+      } else {
+        const uploader = targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder;
+        if (uploader && uploader.parentNode) {
+          uploader.parentNode.replaceChild(imgBlock, uploader);
+        } else {
+          targetPlaceholder.parentNode?.replaceChild(imgBlock, targetPlaceholder);
+        }
+      }
+
+      activePlaceholderRef.current = null;
+      setImageModalOpen(false);
+      setImageUrl('');
+      syncDomContent();
+      showEditorToast('Image inserted!', true);
+      setTimeout(() => {
+        setSelectedImageEl(img);
+        setImageOverlayRect(getRelativeRect(img));
+      }, 100);
+      return;
+    }
+
+    // MODE 3: Insert into active table cell if focused
     if (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current)) {
       const cell = activeTableCellRef.current;
       const cellText = cell.textContent?.trim() || '';
@@ -10215,7 +10308,10 @@ export function RichDocumentEditor({
               </div>
               <button
                 type="button"
-                onClick={() => setImageModalOpen(false)}
+                onClick={() => {
+                  setImageModalOpen(false);
+                  activePlaceholderRef.current = null;
+                }}
                 className="p-1 hover:bg-muted rounded text-muted-foreground cursor-pointer"
               >
                 <X className="h-5 w-5" />
@@ -11067,7 +11163,10 @@ export function RichDocumentEditor({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setImageModalOpen(false)}
+                onClick={() => {
+                  setImageModalOpen(false);
+                  activePlaceholderRef.current = null;
+                }}
                 className="h-9 text-xs cursor-pointer"
               >
                 Cancel
