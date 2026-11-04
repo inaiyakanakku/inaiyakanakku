@@ -116,7 +116,27 @@ const GALLERY_SAMPLE_DATA: Record<string, string> = {
 };
 
 function generatePresetPreviewHtml(preset: GalleryTemplatePreset): string {
-  let html = preset.html || '<div style="padding:20px;text-align:center;color:#666;">Blank Template</div>';
+  if (preset.id === 'blank') {
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      overflow: hidden;
+      pointer-events: none;
+      user-select: none;
+    }
+  </style>
+</head>
+<body style="background: #ffffff; min-height: 100vh;"></body>
+</html>`;
+  }
+
+  let html = preset.html || '';
   for (const [token, val] of Object.entries(GALLERY_SAMPLE_DATA)) {
     html = html.replaceAll(token, val);
   }
@@ -744,6 +764,7 @@ export function TemplateBuilderView({
   // Gallery presets filtered strictly by selected module for creation
   const moduleGalleryPresets = useMemo(() => {
     const directMatches = TEMPLATE_GALLERY_PRESETS.filter((p) => {
+      if (p.id === 'blank') return true;
       if (p.module === galleryModule) return true;
       if (['orders', 'invoices'].includes(galleryModule) && ['orders', 'invoices'].includes(p.module)) return true;
       return false;

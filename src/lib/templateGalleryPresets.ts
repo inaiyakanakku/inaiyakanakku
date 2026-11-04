@@ -23,21 +23,8 @@ export const TEMPLATE_GALLERY_PRESETS: GalleryTemplatePreset[] = [
     module: 'invoices',
     category: 'Invoices',
     description: 'Start from scratch with a clean, unstyled blank document canvas.',
-    html: `<div style="font-family: Arial, sans-serif; padding: 24px; color: #1e293b;">
-  <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px;">
-    <div>
-      <h1 style="font-size: 24px; font-weight: bold; margin: 0; color: #0f172a;">INVOICE</h1>
-      <p style="font-size: 13px; color: #64748b; margin: 4px 0 0;">\${Invoices.Invoice Number}</p>
-    </div>
-    <div style="text-align: right;">
-      <h2 style="font-size: 16px; font-weight: bold; margin: 0;">\${Organization.Organization Name}</h2>
-      <p style="font-size: 12px; color: #64748b; margin: 2px 0 0;">\${Organization.Street}, \${Organization.City}</p>
-    </div>
-  </div>
-  <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 16px 0;" />
-  <p style="font-size: 13px; color: #64748b;">Add components from the left sidebar to build your custom invoice...</p>
-</div>`,
-    css: `body { font-family: Arial, sans-serif; background: #ffffff; margin: 0; padding: 0; }`,
+    html: '<p><br></p>',
+    css: 'body { font-family: Arial, sans-serif; background: #ffffff; margin: 0; padding: 0; }',
   },
   {
     id: 'black-and-white',

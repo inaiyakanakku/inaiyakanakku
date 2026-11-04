@@ -1300,5 +1300,20 @@ Addresses user-reported issues where opening table settings showed stale row/col
 
 ---
 
-*Document Version*: `1.7.8`  
+## 47. Empty Blank Template Initialization & Universal Module Availability
+
+### Overview
+Addresses user feedback where selecting "Blank" from the Template Gallery loaded mock content (invoice header, mock organization details, divider rule, and instruction text) rather than a clean, unpopulated canvas:
+
+1. **Clean Empty Canvas for Blank Preset**:
+   - In [`templateGalleryPresets.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/templateGalleryPresets.ts), replaced the mock invoice header, placeholder title, organization info, and `<hr>` divider with clean, empty paragraph markup: `'<p><br></p>'`.
+   - In [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), updated `generatePresetPreviewHtml` to render an empty white paper thumbnail for the "Blank" preset.
+   - When dropped onto or typed into, the empty paragraph is replaced immediately without creating blank gaps.
+
+2. **Universal Module Availability**:
+   - Updated `moduleGalleryPresets` in `TemplateBuilderView.tsx` to ensure the "Blank" template option is available across all modules (invoices, orders, delivery challans, quotations, emails, custom modules), allowing users to always start from a pure white canvas regardless of the selected module.
+
+---
+
+*Document Version*: `1.7.9`  
 *Maintained by*: KanakkuPro Core Engineering Team
