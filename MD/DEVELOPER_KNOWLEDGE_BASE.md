@@ -55,6 +55,7 @@
 47. [Empty Blank Template Initialization & Universal Module Availability](#47-empty-blank-template-initialization--universal-module-availability)
 48. [Full-Row Image Placement Option, Unconstrained Sizing & Dynamic Resizing](#48-full-row-image-placement-option-unconstrained-sizing--dynamic-resizing)
 49. [Button Component Prompt-on-Drop Workflow & Advanced Customization Engine](#49-button-component-prompt-on-drop-workflow--advanced-customization-engine)
+50. [Image Properties Dialog, Table Hover Control Persistence & Selection Cleanup](#50-image-properties-dialog-table-hover-control-persistence--selection-cleanup)
 
 ---
 
@@ -1394,5 +1395,42 @@ Resolves user requirements for button components in [`RichDocumentEditor.tsx`](f
 
 ---
 
-*Document Version*: `1.8.1`  
+## 50. Image Properties Dialog, Table Hover Control Persistence & Selection Cleanup
+
+### Overview
+Resolves user-reported workflow and formatting issues in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Selection Rectangle Cleanup on Block Move**: Fixed stale blue selection bounding box lingering at old canvas positions when buttons or blocks are dragged to new locations.
+2. **Redundant Black Table Cell Tooltip Removal**: Eliminated unwanted in-cell tooltip pill (`R{row}:C{col} | 🗑 Row 🗑 Col | +Row +Col`) from table cells.
+3. **Table Hover Controls Persistence**: Resolved issue where Add/Delete row and column options disappeared when clicking buttons or moving cursor inside the table; controls now stay visible continuously while hovering or interacting with the table, and only hide when moving out of the table area.
+4. **Smooth Image Resizing Without Full-Page Snapping**: Enhanced corner drag resizing with pointer capture, bidirectional cursor delta projection, and locked pixel widths, preventing images from unexpectedly snapping to full width.
+5. **Prompt-on-Drop Image Properties Engine**: Dropping or clicking the IMAGE component tile intercepts placement to prompt an interactive properties modal before loading the image on the canvas.
+
+### Implementation Details
+
+1. **Active Block Selection Cleanup on Drag & Drop**:
+   - In the block reorder drag handle (`onDragStart`), immediately clear `activeBlockEl` and `blockOverlayRect` so the old coordinates are removed from the screen instantly.
+   - On canvas drop (`handleCanvasDrop`), clears existing block selection and recalculates the bounding rectangle at the newly dropped position (`setBlockOverlayRect(getRelativeRect(droppedCanvasEl))`).
+
+2. **Table Hover Control Persistence & DOM Replacement Prevention**:
+   - Guarded visual mode `useEffect` against internal edits using `isInternalEditRef.current`, preventing `editableRef.current.innerHTML` from being repeatedly destroyed and re-parsed during DOM operations.
+   - Added table hover tracking (`hoveredTableEl` and `tableOverlayRect`) across `onMouseMove` and `onMouseLeave` on the canvas root.
+   - Updated `handleDeleteRowAtIndex`, `handleDeleteColumnAtIndex`, `handleAddRowAtIndex`, and `handleAddColumnAtIndex` to re-measure and immediately persist `tableOverlayRect` and `blockOverlayRect`, keeping row and column hover handles active.
+   - Removed the redundant black floating in-cell action pill.
+
+3. **Smooth Corner Image Resizing**:
+   - Added `handleEl.setPointerCapture(e.pointerId)` to eliminate dropped pointer events during rapid corner resizing.
+   - Projected cursor movement across all 4 handles (`se`, `sw`, `ne`, `nw`) using aspect-ratio-scaled effective deltas.
+   - Explicitly maintained exact pixel dimensions (`${newWidth}px`) and `display: inline-block` on the wrapper block, preventing full-page expansion upon pointer release.
+
+4. **Comprehensive Image Properties Modal**:
+   - **Upload & Presets**: Supports file dropzone/upload, public URL inputs, and verified company stamp / logo presets.
+   - **Placement & Width Mode**: Standard Image (with width presets: Small 140px, Medium 220px, Large 340px, XL 480px, or custom) vs Full Page / Full Row (100% width).
+   - **Border Size & Frame**: None, 1px (Thin), 2px (Medium), 3px (Accent), 4px (Thick), 6px (Bold) with native color picker and style selector (`solid`, `dashed`, `dotted`).
+   - **Transparency (Opacity)**: Slider from 10% to 100% with live badge.
+   - **Crop Image Options**: Presets for Original (No Crop), 1:1 Square, 4:3 Photo, 16:9 Widescreen, and Circular Crop.
+   - **Live Interactive Preview Card**: Renders real-time preview of the image reflecting all border, opacity, and crop settings.
+
+---
+
+*Document Version*: `1.8.2`  
 *Maintained by*: KanakkuPro Core Engineering Team

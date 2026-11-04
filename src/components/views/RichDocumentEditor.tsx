@@ -81,6 +81,7 @@ import {
   LayoutGrid,
   Move,
   Settings,
+  Crop,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1263,6 +1264,8 @@ export function RichDocumentEditor({
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [tableModalMode, setTableModalMode] = useState<'insert' | 'edit'>('insert');
   const [hoveredColIndex, setHoveredColIndex] = useState<number | null>(null);
+  const [hoveredTableEl, setHoveredTableEl] = useState<HTMLTableElement | null>(null);
+  const [tableOverlayRect, setTableOverlayRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const [hoveredRowIndex, setHoveredRowIndex] = useState<number | null>(null);
   const [tableCols, setTableCols] = useState<number | ''>(3);
   const [tableRows, setTableRows] = useState<number | ''>(3);
@@ -1286,6 +1289,15 @@ export function RichDocumentEditor({
   const [tableHeaderColor, setTableHeaderColor] = useState('#0f172a');
 
   const [imageModalOpen, setImageModalOpen] = useState(false);
+  const [imageModalMode, setImageModalMode] = useState<'insert' | 'edit'>('insert');
+  const editingImageElRef = useRef<HTMLImageElement | null>(null);
+  const pendingImageDropRef = useRef<{ targetEl: HTMLElement | null; position: 'before' | 'after' | 'left' | 'right' | 'append' } | null>(null);
+  const [imagePlacementMode, setImagePlacementMode] = useState<'standard' | 'full'>('standard');
+  const [imageBorderSize, setImageBorderSize] = useState<'none' | '1px' | '2px' | '3px' | '4px' | '6px'>('none');
+  const [imageBorderColor, setImageBorderColor] = useState('#cbd5e1');
+  const [imageBorderStyle, setImageBorderStyle] = useState<'solid' | 'dashed' | 'dotted'>('solid');
+  const [imageOpacity, setImageOpacity] = useState<number>(100);
+  const [imageCrop, setImageCrop] = useState<'original' | 'square' | '4:3' | '16:9' | 'circle'>('original');
   const [imageUrl, setImageUrl] = useState('');
   const [imageAlt, setImageAlt] = useState('Tax Invoice Asset');
   const [imageWidth, setImageWidth] = useState('180px');
@@ -1708,6 +1720,13 @@ export function RichDocumentEditor({
   // Ensure visual canvas DOM stays in sync when returning to visual view
   useEffect(() => {
     if (viewMode === 'visual' && editableRef.current) {
+      if (isInternalEditRef.current) {
+        isInternalEditRef.current = false;
+        return;
+      }
+      if (lastLoadedHtmlRef.current === htmlContent) {
+        return;
+      }
       if (editableRef.current.innerHTML !== htmlContent && htmlContent) {
         editableRef.current.innerHTML = htmlContent;
         lastLoadedHtmlRef.current = htmlContent;
@@ -2101,7 +2120,7 @@ export function RichDocumentEditor({
 
   // Table Row & Column Manipulation Handlers (Add, Delete, Resize)
   const handleDeleteRowAtIndex = (rowIndex: number) => {
-    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
     if (!table) return;
 
     const directRows = Array.from(table.rows);
@@ -2117,13 +2136,19 @@ export function RichDocumentEditor({
       setTableRows(remainingRows.length);
       setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
       syncDomContent();
-      setBlockOverlayRect(getRelativeRect(table));
+      const freshRect = getRelativeRect(table);
+      setBlockOverlayRect(freshRect);
+      setTableOverlayRect(freshRect);
+      setActiveTableEl(table);
+      setHoveredTableEl(table);
+      setActiveBlockEl(table);
+      setActiveBlockType('table');
       showEditorToast(`Row ${rowIndex + 1} deleted!`, true);
     }
   };
 
   const handleDeleteColumnAtIndex = (colIndex: number) => {
-    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
     if (!table) return;
 
     const directRows = Array.from(table.rows);
@@ -2147,12 +2172,18 @@ export function RichDocumentEditor({
     setTableRows(remainingRows.length);
     setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
     syncDomContent();
-    setBlockOverlayRect(getRelativeRect(table));
+    const freshRect = getRelativeRect(table);
+    setBlockOverlayRect(freshRect);
+    setTableOverlayRect(freshRect);
+    setActiveTableEl(table);
+    setHoveredTableEl(table);
+    setActiveBlockEl(table);
+    setActiveBlockType('table');
     showEditorToast(`Column ${colIndex + 1} deleted!`, true);
   };
 
   const handleAddRowAtIndex = (rowIndex: number, position: 'above' | 'below') => {
-    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
     if (!table) return;
 
     const directRows = Array.from(table.rows);
@@ -2184,12 +2215,18 @@ export function RichDocumentEditor({
     setTableRows(remainingRows.length);
     setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
     syncDomContent();
-    setBlockOverlayRect(getRelativeRect(table));
+    const freshRect = getRelativeRect(table);
+    setBlockOverlayRect(freshRect);
+    setTableOverlayRect(freshRect);
+    setActiveTableEl(table);
+    setHoveredTableEl(table);
+    setActiveBlockEl(table);
+    setActiveBlockType('table');
     showEditorToast('Row added!', true);
   };
 
   const handleAddColumnAtIndex = (colIndex: number, position: 'left' | 'right') => {
-    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
     if (!table) return;
 
     const directRows = Array.from(table.rows);
@@ -2220,7 +2257,13 @@ export function RichDocumentEditor({
     setTableRows(remainingRows.length);
     setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
     syncDomContent();
-    setBlockOverlayRect(getRelativeRect(table));
+    const freshRect = getRelativeRect(table);
+    setBlockOverlayRect(freshRect);
+    setTableOverlayRect(freshRect);
+    setActiveTableEl(table);
+    setHoveredTableEl(table);
+    setActiveBlockEl(table);
+    setActiveBlockType('table');
     showEditorToast('Column added!', true);
   };
 
@@ -3493,30 +3536,44 @@ export function RichDocumentEditor({
     e.stopPropagation();
     if (!selectedImageEl || !paperRef.current) return;
 
+    const handleEl = e.currentTarget as HTMLElement;
+    try {
+      handleEl.setPointerCapture(e.pointerId);
+    } catch {}
+
     const startX = e.clientX;
+    const startY = e.clientY;
     const startWidth = selectedImageEl.offsetWidth;
     const startHeight = selectedImageEl.offsetHeight;
-    const aspectRatio = startHeight > 0 && startWidth > 0 ? startHeight / startWidth : null;
+    const aspectRatio = startHeight > 0 && startWidth > 0 ? startHeight / startWidth : 1;
     const paperWidth = paperRef.current.clientWidth - (documentPaddingPx * 2);
-    const parentBlock = (selectedImageEl.closest('[data-block]') as HTMLElement) || selectedImageEl.parentElement;
+    const parentBlock = (selectedImageEl.closest('[data-block="image"]') as HTMLElement) || selectedImageEl.parentElement;
 
     const onPointerMove = (moveEvt: PointerEvent) => {
-      const deltaX = moveEvt.clientX - startX;
-      let newWidth = startWidth;
-      if (corner === 'se' || corner === 'ne') {
-        newWidth = startWidth + deltaX;
-      } else {
-        newWidth = startWidth - deltaX;
+      let deltaX = 0;
+      let deltaY = 0;
+      if (corner === 'se') {
+        deltaX = moveEvt.clientX - startX;
+        deltaY = moveEvt.clientY - startY;
+      } else if (corner === 'sw') {
+        deltaX = startX - moveEvt.clientX;
+        deltaY = moveEvt.clientY - startY;
+      } else if (corner === 'ne') {
+        deltaX = moveEvt.clientX - startX;
+        deltaY = startY - moveEvt.clientY;
+      } else if (corner === 'nw') {
+        deltaX = startX - moveEvt.clientX;
+        deltaY = startY - moveEvt.clientY;
       }
 
-      newWidth = Math.max(30, Math.min(paperWidth, Math.round(newWidth)));
-      const newHeight = aspectRatio ? Math.round(newWidth * aspectRatio) : Math.round(startHeight * (newWidth / startWidth));
+      const effectiveDelta = Math.abs(deltaX) >= Math.abs(deltaY) ? deltaX : (deltaY / (aspectRatio || 1));
+      let newWidth = Math.max(30, Math.min(paperWidth, Math.round(startWidth + effectiveDelta)));
+      let newHeight = Math.max(20, Math.round(newWidth * aspectRatio));
 
       selectedImageEl.style.width = `${newWidth}px`;
       selectedImageEl.style.maxWidth = '100%';
       selectedImageEl.style.height = `${newHeight}px`;
 
-      // CRITICAL: Update parent wrapper so it does not clamp the resized image
       if (parentBlock && parentBlock !== selectedImageEl) {
         parentBlock.style.width = `${newWidth}px`;
         parentBlock.style.maxWidth = '100%';
@@ -3525,15 +3582,24 @@ export function RichDocumentEditor({
         parentBlock.style.height = `${newHeight}px`;
         parentBlock.style.maxHeight = 'none';
         parentBlock.style.aspectRatio = 'auto';
+        parentBlock.style.display = 'inline-block';
       }
 
       setImageOverlayRect(getRelativeRect(selectedImageEl));
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (upEvt: PointerEvent) => {
+      try {
+        handleEl.releasePointerCapture(upEvt.pointerId);
+      } catch {}
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       syncDomContent();
+      setTimeout(() => {
+        if (selectedImageEl && editableRef.current?.contains(selectedImageEl)) {
+          setImageOverlayRect(getRelativeRect(selectedImageEl));
+        }
+      }, 50);
     };
 
     window.addEventListener('pointermove', onPointerMove);
@@ -5186,8 +5252,9 @@ export function RichDocumentEditor({
       return;
     }
     if (type === 'IMAGE') {
-      const snippet = getImagePlaceholderSnippet();
-      insertHtmlAtCursor(snippet);
+      saveSelection();
+      pendingImageDropRef.current = null;
+      openImageModalForInsert();
       return;
     }
     const snippet = getSnippetForComponent(type);
@@ -5341,12 +5408,14 @@ export function RichDocumentEditor({
         }
         syncDomContent();
         showEditorToast('Component reordered!', true);
+        setBlockOverlayRect(null);
+        setActiveBlockEl(null);
         setTimeout(() => {
           if (editableRef.current?.contains(droppedCanvasEl)) {
             setActiveBlockEl(droppedCanvasEl);
             setBlockOverlayRect(getRelativeRect(droppedCanvasEl));
           }
-        }, 50);
+        }, 100);
       }
       setDropTargetInfo(null);
       setDraggedComponent(null);
@@ -5463,6 +5532,15 @@ export function RichDocumentEditor({
       return;
     }
 
+    if (compType === 'IMAGE') {
+      // Intercept IMAGE drop: capture drop location and prompt properties modal before placement!
+      pendingImageDropRef.current = dropTargetInfo ? { ...dropTargetInfo } : null;
+      openImageModalForInsert();
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      return;
+    }
+
     if (compType === 'BUTTON') {
       // Intercept BUTTON drop: capture drop location and prompt properties modal before placement!
       pendingButtonDropRef.current = dropTargetInfo ? { ...dropTargetInfo } : null;
@@ -5558,24 +5636,146 @@ export function RichDocumentEditor({
     });
   };
 
-  // 2. Customized Image Inserter with Properties
-  const handleInsertCustomImage = (e: React.FormEvent) => {
+  // 2. Customized Image Inserter & Properties Engine
+  const openImageModalForInsert = () => {
+    setImageModalMode('insert');
+    editingImageElRef.current = null;
+    setImageUrl('');
+    setImageAlt('Document Image');
+    setImagePlacementMode('standard');
+    setImageWidth('220px');
+    setImageCustomWidth('');
+    setImageHeight('auto');
+    setImageAlignment('center');
+    setImageRadius('rounded');
+    setImageBorderSize('none');
+    setImageBorderColor('#cbd5e1');
+    setImageBorderStyle('solid');
+    setImageOpacity(100);
+    setImageCrop('original');
+    setImageModalOpen(true);
+  };
+
+  const openImageSettingsForElement = (img: HTMLImageElement | null) => {
+    if (!img) return;
+    editingImageElRef.current = img;
+    setImageModalMode('edit');
+    setImageUrl(img.src || '');
+    setImageAlt(img.alt || 'Document Image');
+
+    const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || img.parentElement;
+    const isFull = img.style.width === '100%' && (!parentBlock || parentBlock.style.width === '100%' || parentBlock.offsetWidth > 450);
+    setImagePlacementMode(isFull ? 'full' : 'standard');
+
+    setImageWidth(img.style.width || (parentBlock ? parentBlock.style.width : '220px'));
+    const align = (parentBlock?.style.textAlign as any) || 'center';
+    setImageAlignment(['left', 'center', 'right'].includes(align) ? align : 'center');
+
+    const op = parseFloat(img.style.opacity);
+    setImageOpacity(!isNaN(op) ? Math.round(op * 100) : 100);
+
+    const border = img.style.border || parentBlock?.style.border || '';
+    if (border && border !== 'none') {
+      const matchW = border.match(/(\d+)px/);
+      setImageBorderSize(matchW ? (`${matchW[1]}px` as any) : '1px');
+      const matchColor = border.match(/(#[0-9a-fA-F]{3,8}|rgba?\([^)]+\))/);
+      if (matchColor) setImageBorderColor(matchColor[1]);
+      if (border.includes('dashed')) setImageBorderStyle('dashed');
+      else if (border.includes('dotted')) setImageBorderStyle('dotted');
+      else setImageBorderStyle('solid');
+    } else {
+      setImageBorderSize('none');
+    }
+
+    const ar = img.style.aspectRatio;
+    const br = img.style.borderRadius;
+    if (br === '9999px' || br === '50%') {
+      setImageCrop('circle');
+      setImageRadius('circle');
+    } else if (ar === '1 / 1' || ar === '1') {
+      setImageCrop('square');
+    } else if (ar === '4 / 3') {
+      setImageCrop('4:3');
+    } else if (ar === '16 / 9') {
+      setImageCrop('16:9');
+    } else {
+      setImageCrop('original');
+    }
+
+    setImageModalOpen(true);
+  };
+
+  const handleSaveImageModal = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!imageUrl.trim()) return;
+    if (!imageUrl.trim()) {
+      showEditorToast('Please choose or upload an image first');
+      return;
+    }
 
-    let radiusCss = 'border-radius: 6px;';
-    if (imageRadius === 'none') radiusCss = 'border-radius: 0px;';
-    if (imageRadius === 'circle') radiusCss = 'border-radius: 9999px;';
-    if (imageRadius === 'card') radiusCss = 'border-radius: 12px;';
+    const isFull = imagePlacementMode === 'full';
+    const finalWidth = isFull ? '100%' : (imageWidth === 'custom' && imageCustomWidth ? imageCustomWidth : imageWidth);
+    const finalHeight = isFull ? 'auto' : (imageHeight || 'auto');
 
-    let borderCss = '';
-    if (imageBorder === 'thin') borderCss = 'border: 1px solid #cbd5e1;';
-    if (imageBorder === 'shadow') borderCss = 'box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); border: 1px solid #e2e8f0;';
+    let radiusCss = '6px';
+    if (imageRadius === 'none') radiusCss = '0px';
+    if (imageRadius === 'circle' || imageCrop === 'circle') radiusCss = '9999px';
+    if (imageRadius === 'card') radiusCss = '14px';
 
-    const widthStyle = imageWidth === 'custom' && imageCustomWidth ? imageCustomWidth : imageWidth;
-    const heightStyle = imageHeight || 'auto';
+    let borderCss = 'none';
+    if (imageBorderSize !== 'none') {
+      borderCss = `${imageBorderSize} ${imageBorderStyle} ${imageBorderColor}`;
+    }
 
-    // If cursor was in a table cell, insert directly into that cell without breaking table formatting
+    let aspectRatioCss = 'auto';
+    let objectFitCss = 'contain';
+    if (imageCrop === 'square') {
+      aspectRatioCss = '1 / 1';
+      objectFitCss = 'cover';
+    } else if (imageCrop === '4:3') {
+      aspectRatioCss = '4 / 3';
+      objectFitCss = 'cover';
+    } else if (imageCrop === '16:9') {
+      aspectRatioCss = '16 / 9';
+      objectFitCss = 'cover';
+    } else if (imageCrop === 'circle') {
+      aspectRatioCss = '1 / 1';
+      objectFitCss = 'cover';
+      radiusCss = '9999px';
+    }
+
+    const opacityVal = (imageOpacity / 100).toFixed(2);
+
+    // MODE 1: In-place edit of existing image
+    if (imageModalMode === 'edit' && editingImageElRef.current) {
+      const img = editingImageElRef.current;
+      const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || img.parentElement;
+
+      img.src = imageUrl.trim();
+      img.alt = imageAlt || 'Document Image';
+      img.style.width = isFull ? '100%' : finalWidth;
+      img.style.maxWidth = '100%';
+      img.style.height = finalHeight;
+      img.style.borderRadius = radiusCss;
+      img.style.border = borderCss;
+      img.style.opacity = opacityVal;
+      img.style.aspectRatio = aspectRatioCss;
+      img.style.objectFit = objectFitCss;
+
+      if (parentBlock && parentBlock !== img) {
+        parentBlock.style.textAlign = isFull ? 'left' : imageAlignment;
+        parentBlock.style.width = isFull ? '100%' : finalWidth;
+        parentBlock.style.display = isFull ? 'block' : 'inline-block';
+        parentBlock.style.maxWidth = '100%';
+      }
+
+      setImageOverlayRect(getRelativeRect(img));
+      syncDomContent();
+      setImageModalOpen(false);
+      showEditorToast('Image updated!', true);
+      return;
+    }
+
+    // MODE 2: Insert into active table cell if focused
     if (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current)) {
       const cell = activeTableCellRef.current;
       const cellText = cell.textContent?.trim() || '';
@@ -5585,89 +5785,70 @@ export function RichDocumentEditor({
       const img = document.createElement('img');
       img.src = imageUrl.trim();
       img.alt = imageAlt || 'Table Cell Image';
-      img.style.cssText = `width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: block; margin: 0 auto; cursor: pointer;`;
+      img.style.cssText = `width: ${finalWidth}; height: ${finalHeight}; max-width: 100%; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: ${objectFitCss}; display: block; margin: 0 auto; cursor: pointer;`;
       cell.appendChild(img);
       syncDomContent();
       setImageModalOpen(false);
       setImageUrl('');
+      showEditorToast('Image inserted into table cell!', true);
       return;
     }
 
-    // If an image placeholder was active, replace it directly
-    if (activePlaceholderRef.current && activePlaceholderRef.current.parentNode) {
-      const targetPlaceholder = activePlaceholderRef.current;
-      const uploader = (targetPlaceholder.hasAttribute('data-image-uploader')
-        ? targetPlaceholder
-        : targetPlaceholder.querySelector('[data-image-uploader="true"]') || targetPlaceholder) as HTMLElement;
+    // MODE 3: Insert new image block on canvas
+    const imgBlock = document.createElement('div');
+    imgBlock.setAttribute('data-block', 'image');
+    imgBlock.setAttribute('contenteditable', 'false');
+    imgBlock.style.textAlign = isFull ? 'left' : imageAlignment;
+    imgBlock.style.margin = isFull ? '14px 0' : '10px 0';
+    imgBlock.style.width = isFull ? '100%' : finalWidth;
+    imgBlock.style.maxWidth = '100%';
+    imgBlock.style.display = isFull ? 'block' : 'inline-block';
+    imgBlock.style.boxSizing = 'border-box';
 
-      // Measure placeholder dimensions accurately to render uploaded image with exact same width and height
-      let targetW = 120;
-      let targetH = 90;
-      if (uploader) {
-        const w = parseFloat(uploader.style.width) || uploader.offsetWidth;
-        const h = parseFloat(uploader.style.height) || uploader.offsetHeight;
-        if (w > 0) targetW = w;
-        if (h > 0) targetH = h;
+    const img = document.createElement('img');
+    img.src = imageUrl.trim();
+    img.alt = imageAlt || 'Document Image';
+    img.style.width = isFull ? '100%' : '100%';
+    img.style.maxWidth = '100%';
+    img.style.height = isFull ? 'auto' : finalHeight;
+    img.style.borderRadius = radiusCss;
+    img.style.border = borderCss;
+    img.style.opacity = opacityVal;
+    img.style.aspectRatio = aspectRatioCss;
+    img.style.objectFit = objectFitCss;
+    img.style.display = 'block';
+    img.style.cursor = 'pointer';
+    imgBlock.appendChild(img);
+
+    const dropInfo = pendingImageDropRef.current;
+    if (dropInfo && dropInfo.targetEl && dropInfo.targetEl.parentNode) {
+      const targetEl = dropInfo.targetEl;
+      if (
+        targetEl.tagName === 'P' &&
+        (targetEl.innerHTML === '<br>' || targetEl.textContent?.trim() === '')
+      ) {
+        targetEl.parentNode?.replaceChild(imgBlock, targetEl);
+      } else if (dropInfo.position === 'before') {
+        targetEl.before(imgBlock);
+      } else if (dropInfo.position === 'after') {
+        targetEl.after(imgBlock);
+      } else if (dropInfo.position === 'left' || dropInfo.position === 'right') {
+        insertSideBySide(targetEl, imgBlock, dropInfo.position);
+      } else {
+        targetEl.after(imgBlock);
       }
-      if (targetW === 120 && targetPlaceholder) {
-        const w = parseFloat(targetPlaceholder.style.width) || targetPlaceholder.offsetWidth;
-        const h = parseFloat(targetPlaceholder.style.height) || targetPlaceholder.offsetHeight;
-        if (w > 0) targetW = w;
-        if (h > 0) targetH = h;
-      }
-
-      const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
-      const imgBlock = document.createElement('div');
-      imgBlock.setAttribute('data-block', 'image');
-      imgBlock.setAttribute('contenteditable', 'false');
-      imgBlock.style.textAlign = imageAlignment || (isInCol ? 'left' : 'center');
-      imgBlock.style.margin = isInCol ? '0 auto' : '8px 0';
-      if (!isInCol) {
-        imgBlock.style.width = `${targetW}px`;
-        imgBlock.style.display = 'inline-block';
-      }
-
-      const isFullWidth = imageWidth === '100%';
-      const finalWidth = isFullWidth ? '100%' : (imageWidth === 'custom' && imageCustomWidth ? imageCustomWidth : (imageWidth.endsWith('px') || imageWidth.endsWith('%') ? imageWidth : `${targetW}px`));
-      const finalHeight = isFullWidth ? 'auto' : (imageHeight ? imageHeight : `${targetH}px`);
-
-      const img = document.createElement('img');
-      img.src = imageUrl.trim();
-      img.alt = imageAlt || 'Document Image';
-      img.style.cssText = `width: ${finalWidth}; height: ${finalHeight}; object-fit: contain; max-width: 100%; ${radiusCss} ${borderCss} display: inline-block; vertical-align: middle; cursor: pointer;`;
-      if (isInCol) {
-        img.style.marginTop = '0';
-        img.style.verticalAlign = 'top';
-      }
-
-      imgBlock.appendChild(img);
-
-      if (targetPlaceholder.getAttribute('data-block') === 'image-placeholder') {
-        targetPlaceholder.parentNode?.replaceChild(imgBlock, targetPlaceholder);
-      } else if (uploader.parentNode) {
-        uploader.parentNode.replaceChild(img, uploader);
-      }
-
-      setSelectedImageEl(img);
-      setActiveBlockEl(imgBlock);
-      setActiveBlockType('image');
-      activePlaceholderRef.current = null;
-      syncDomContent();
-      setImageModalOpen(false);
-      setImageUrl('');
-      return;
+    } else {
+      insertHtmlAtCursor(imgBlock.outerHTML + '<p><br/></p>');
     }
 
-    const imgTag = `<img src="${imageUrl.trim()}" alt="${imageAlt || 'Document Image'}" style="width: ${widthStyle}; height: ${heightStyle}; max-width: 100%; ${radiusCss} ${borderCss} display: inline-block; vertical-align: middle; cursor: pointer;" />`;
-
-    let finalHtml = imgTag;
-    if (imageDisplay === 'block') {
-      finalHtml = `<div style="text-align: ${imageAlignment}; margin: 12px 0;">${imgTag}</div><p><br/></p>`;
-    }
-
-    insertHtmlAtCursor(finalHtml);
+    pendingImageDropRef.current = null;
     setImageModalOpen(false);
-    setImageUrl('');
+    syncDomContent();
+    showEditorToast('Image inserted!', true);
+    setTimeout(() => {
+      setSelectedImageEl(img);
+      setImageOverlayRect(getRelativeRect(img));
+    }, 100);
   };
 
   // 3. Customized Hyperlink Inserter with Properties
@@ -7230,6 +7411,30 @@ export function RichDocumentEditor({
                   onDragOver={handleCanvasDragOver}
                   onDragLeave={handleCanvasDragLeave}
                   onDrop={handleCanvasDrop}
+                  onMouseMove={(e) => {
+                    const target = e.target as HTMLElement;
+                    const tbl = (target.closest('table') as HTMLTableElement | null);
+                    if (tbl && editableRef.current?.contains(tbl)) {
+                      if (hoveredTableEl !== tbl) {
+                        setHoveredTableEl(tbl);
+                        setTableOverlayRect(getRelativeRect(tbl));
+                      }
+                    } else if (!target.closest('[data-table-toolbar="true"]')) {
+                      if (hoveredTableEl && activeBlockType !== 'table') {
+                        setHoveredTableEl(null);
+                        setTableOverlayRect(null);
+                      }
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    const related = e.relatedTarget as HTMLElement | null;
+                    if (!related || (!related.closest('table') && !related.closest('[data-table-toolbar="true"]'))) {
+                      if (activeBlockType !== 'table') {
+                        setHoveredTableEl(null);
+                        setTableOverlayRect(null);
+                      }
+                    }
+                  }}
                   className="outline-none min-h-[500px] w-full max-w-full box-border"
                   style={{
                     width: '100%',
@@ -7271,6 +7476,17 @@ export function RichDocumentEditor({
                       >
                         <Maximize2 className="h-3 w-3" />
                         <span>Full Row</span>
+                      </button>
+
+                      {/* Image Settings & Properties Button */}
+                      <button
+                        type="button"
+                        onClick={() => openImageSettingsForElement(selectedImageEl)}
+                        className="px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-semibold flex items-center gap-1 cursor-pointer text-[11px] shadow-2xs"
+                        title="Edit Image Properties (Crop, Border, Transparency, Full Page)"
+                      >
+                        <Settings className="h-3 w-3 text-emerald-600" />
+                        <span>Settings</span>
                       </button>
 
                       {/* Group 1: Size Dropdown */}
@@ -7685,26 +7901,43 @@ export function RichDocumentEditor({
                 )}
 
                 {/* Interactive Table Row & Column Hover Arrows and Select / Delete Controls */}
-                {activeBlockType === 'table' && activeBlockEl && blockOverlayRect && (() => {
-                  const tableEl = (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null)) || activeTableEl;
+                {(() => {
+                  const tableEl = (hoveredTableEl && editableRef.current?.contains(hoveredTableEl) ? hoveredTableEl : null) ||
+                    (activeBlockType === 'table' && activeBlockEl ? (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null)) : null) ||
+                    (activeTableEl && editableRef.current?.contains(activeTableEl) ? activeTableEl : null);
                   if (!tableEl) return null;
+                  const currentTableRect = (tableEl === hoveredTableEl && tableOverlayRect) ? tableOverlayRect : (getRelativeRect(tableEl) || blockOverlayRect);
+                  if (!currentTableRect) return null;
                   const directRows = Array.from(tableEl.rows);
                   if (directRows.length === 0) return null;
                   const firstRowCells = Array.from(directRows[0].cells);
+                  const effectiveRect = currentTableRect;
 
                   return (
-                    <div data-table-toolbar="true" className="pointer-events-auto">
+                    <div
+                      data-table-toolbar="true"
+                      className="pointer-events-auto"
+                      onMouseEnter={() => setHoveredTableEl(tableEl)}
+                      onMouseLeave={(e) => {
+                        const related = e.relatedTarget as HTMLElement | null;
+                        if (!related || (!tableEl.contains(related) && !related.closest('[data-table-toolbar="true"]'))) {
+                          if (activeBlockType !== 'table') {
+                            setHoveredTableEl(null);
+                            setTableOverlayRect(null);
+                          }
+                        }
+                      }}
+                    >
                       {/* Top Column Hover Arrows */}
-                      <div className="absolute z-40 flex pointer-events-auto" style={{ top: `${blockOverlayRect.top - 25}px`, left: `${blockOverlayRect.left}px`, width: `${blockOverlayRect.width}px` }}>
+                      <div className="absolute z-40 flex pointer-events-auto" style={{ top: `${effectiveRect.top - 25}px`, left: `${effectiveRect.left}px`, width: `${effectiveRect.width}px` }}>
                         {firstRowCells.map((cell, cIdx) => {
                           const cRect = getRelativeRect(cell);
                           if (!cRect) return null;
-                          const isHovered = hoveredColIndex === cIdx;
                           return (
                             <div
                               key={`col-arrow-${cIdx}`}
                               className="absolute flex items-center justify-center transition-all"
-                              style={{ left: `${cRect.left - blockOverlayRect.left}px`, width: `${cRect.width}px`, height: '24px' }}
+                              style={{ left: `${cRect.left - effectiveRect.left}px`, width: `${cRect.width}px`, height: '24px' }}
                               onMouseEnter={() => setHoveredColIndex(cIdx)}
                               onMouseLeave={() => setHoveredColIndex(null)}
                             >
@@ -7740,7 +7973,7 @@ export function RichDocumentEditor({
                       </div>
 
                       {/* Left Row Hover Arrows */}
-                      <div className="absolute z-40 pointer-events-auto" style={{ top: `${blockOverlayRect.top}px`, left: `${blockOverlayRect.left - 72}px`, width: '70px', height: `${blockOverlayRect.height}px` }}>
+                      <div className="absolute z-40 pointer-events-auto" style={{ top: `${effectiveRect.top}px`, left: `${effectiveRect.left - 72}px`, width: '70px', height: `${effectiveRect.height}px` }}>
                         {directRows.map((r, rIdx) => {
                           const rRect = getRelativeRect(r);
                           if (!rRect) return null;
@@ -7748,7 +7981,7 @@ export function RichDocumentEditor({
                             <div
                               key={`row-arrow-${rIdx}`}
                               className="absolute right-0 flex items-center justify-end pr-1 transition-all"
-                              style={{ top: `${rRect.top - blockOverlayRect.top}px`, height: `${rRect.height}px`, width: '70px' }}
+                              style={{ top: `${rRect.top - effectiveRect.top}px`, height: `${rRect.height}px`, width: '70px' }}
                               onMouseEnter={() => setHoveredRowIndex(rIdx)}
                               onMouseLeave={() => setHoveredRowIndex(null)}
                             >
@@ -7782,63 +8015,6 @@ export function RichDocumentEditor({
                           );
                         })}
                       </div>
-
-                      {/* Active Cell Quick Action Bar */}
-                      {activeTableCellEl && tableEl.contains(activeTableCellEl) && (() => {
-                        const cellRect = getRelativeRect(activeTableCellEl);
-                        if (!cellRect) return null;
-                        const cellRowIdx = (activeTableCellEl.parentElement as HTMLTableRowElement)?.rowIndex ?? -1;
-                        const cellColIdx = activeTableCellEl.cellIndex;
-                        return (
-                          <div
-                            className="absolute z-50 flex items-center gap-1 bg-slate-900 text-white rounded-lg shadow-xl px-2 py-1 text-[11px] pointer-events-auto transform -translate-y-full mb-1"
-                            style={{
-                              top: `${cellRect.top - 4}px`,
-                              left: `${Math.max(8, cellRect.left)}px`,
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <span className="text-slate-400 font-medium text-[10px] border-r border-slate-700 pr-1.5 mr-0.5">
-                              R{cellRowIdx + 1}:C{cellColIdx + 1}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteRowAtIndex(cellRowIdx)}
-                              className="px-1.5 py-0.5 rounded hover:bg-red-900/60 text-red-300 hover:text-white flex items-center gap-1 cursor-pointer font-medium"
-                              title="Delete this row"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                              Row
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteColumnAtIndex(cellColIdx)}
-                              className="px-1.5 py-0.5 rounded hover:bg-red-900/60 text-red-300 hover:text-white flex items-center gap-1 cursor-pointer font-medium"
-                              title="Delete this column"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                              Col
-                            </button>
-                            <span className="text-slate-600">|</span>
-                            <button
-                              type="button"
-                              onClick={() => handleAddRowAtIndex(cellRowIdx, 'below')}
-                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-emerald-400 flex items-center gap-0.5 cursor-pointer font-medium"
-                              title="Add row below"
-                            >
-                              +Row
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleAddColumnAtIndex(cellColIdx, 'right')}
-                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-emerald-400 flex items-center gap-0.5 cursor-pointer font-medium"
-                              title="Add col right"
-                            >
-                              +Col
-                            </button>
-                          </div>
-                        );
-                      })()}
                     </div>
                   );
                 })()}
@@ -7863,10 +8039,15 @@ export function RichDocumentEditor({
                         e.dataTransfer.setData('text/plain', 'canvas-block-move');
                         e.dataTransfer.effectAllowed = 'copyMove';
                         draggedCanvasBlockRef.current = activeBlockEl;
+                        // Hide selection overlay immediately from old location
+                        setBlockOverlayRect(null);
+                        setActiveBlockEl(null);
                       }}
                       onDragEnd={() => {
                         draggedCanvasBlockRef.current = null;
                         setDropTargetInfo(null);
+                        setBlockOverlayRect(null);
+                        setActiveBlockEl(null);
                       }}
                       className="absolute -left-8 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white flex items-center justify-center cursor-grab active:cursor-grabbing shadow-md pointer-events-auto z-40 transition-transform hover:scale-110"
                       title="Drag and drop to reorder this component"
@@ -7874,7 +8055,8 @@ export function RichDocumentEditor({
                       <Move className="h-3.5 w-3.5" />
                     </div>
 
-                    {/* Right Action Stack: Component Drawer/Modal, Settings, Duplicate, Delete */}
+                    {/* Right Action Stack: Component Drawer/Modal, Settings,
+  Crop, Duplicate, Delete */}
                     <div
                       className="absolute -right-8 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg p-1 pointer-events-auto z-40 backdrop-blur-md"
                       onClick={(e) => e.stopPropagation()}
@@ -7950,6 +8132,10 @@ export function RichDocumentEditor({
                             const btn = activeButtonEl || activeBlockEl.querySelector('a') || (activeBlockEl.tagName === 'A' ? activeBlockEl as HTMLElement : null);
                             if (btn) openButtonSettingsForElement(btn);
                             else setButtonModalOpen(true);
+                          } else if (activeBlockType === 'image' || activeBlockType === 'image-placeholder') {
+                            const img = selectedImageEl || activeBlockEl.querySelector('img') || (activeBlockEl.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
+                            if (img) openImageSettingsForElement(img);
+                            else openImageModalForInsert();
                           } else if (activeBlockType === 'spacer') {
                             setSpacerModalOpen(true);
                           } else if (activeBlockType === 'columns') {
@@ -9382,23 +9568,28 @@ export function RichDocumentEditor({
       )}
 
       {/* =========================================================================
-          MODAL 2: Customizable Image Inserter (Dimensions, alignment, styling)
+          MODAL 2: Customizable Image Properties Engine & Inserter
       ========================================================================= */}
       {imageModalOpen && (
-        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 overflow-y-auto">
           <form
-            onSubmit={handleInsertCustomImage}
-            className="bg-card border border-border rounded-xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
+            onSubmit={handleSaveImageModal}
+            className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 my-8 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="font-bold text-base text-foreground flex items-center gap-2">
-                <ImageIcon className="h-5 w-5 text-emerald-600" />
-                Insert Image &amp; Graphics
-              </h3>
+              <div>
+                <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                  <ImageIcon className="h-5 w-5 text-emerald-600" />
+                  <span>{imageModalMode === 'edit' ? 'Edit Image Properties' : 'Image Properties & Placement'}</span>
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Configure image file, border size, full page or standard, transparency, and crop
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setImageModalOpen(false)}
-                className="p-1 hover:bg-muted rounded text-muted-foreground"
+                className="p-1 hover:bg-muted rounded text-muted-foreground cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -9408,7 +9599,7 @@ export function RichDocumentEditor({
             {activeTableCellRef.current && (
               <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                 <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-                <span>Target: Image will be inserted directly inside the active Table Column.</span>
+                <span>Target: Image will be inserted directly inside the active Table Cell.</span>
               </div>
             )}
 
@@ -9481,11 +9672,11 @@ export function RichDocumentEditor({
                       type="button"
                       onClick={() => {
                         setImageUrl('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=300&q=80');
-                        setImageAlt('AK Millet Snacks Brand Logo');
-                        setImageWidth('160px');
-                        setImageAlignment('left');
+                        setImageAlt('Brand Logo');
+                        setImageWidth('180px');
+                        setImageAlignment('center');
                       }}
-                      className="p-2 text-xs rounded border border-border hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-left font-medium"
+                      className="p-2 text-xs rounded border border-border hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-left font-medium cursor-pointer"
                     >
                       🏢 Company Logo
                     </button>
@@ -9494,10 +9685,10 @@ export function RichDocumentEditor({
                       onClick={() => {
                         setImageUrl('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" stroke="%231e40af" stroke-width="3" fill="none"/><text x="50" y="55" font-size="12" font-family="sans-serif" font-weight="bold" text-anchor="middle" fill="%231e40af">VERIFIED</text></svg>');
                         setImageAlt('Authorized Digital Stamp');
-                        setImageWidth('110px');
-                        setImageAlignment('right');
+                        setImageWidth('120px');
+                        setImageAlignment('center');
                       }}
-                      className="p-2 text-xs rounded border border-border hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-left font-medium"
+                      className="p-2 text-xs rounded border border-border hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-left font-medium cursor-pointer"
                     >
                       🛡️ Official Stamp
                     </button>
@@ -9516,18 +9707,23 @@ export function RichDocumentEditor({
               </div>
             )}
 
-            {/* Live Loading Preview Card */}
+            {/* Live Interactive Preview Card */}
             {imageUrl.trim() && (
               <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-muted-foreground">Live Image Preview:</span>
-                  {imageNaturalDims && (
+                  <div className="flex items-center gap-2">
                     <span className="text-[10px] font-mono bg-background border px-1.5 py-0.5 rounded text-foreground">
-                      {imageNaturalDims.width} × {imageNaturalDims.height} px
+                      Opacity: {imageOpacity}%
                     </span>
-                  )}
+                    {imageNaturalDims && (
+                      <span className="text-[10px] font-mono bg-background border px-1.5 py-0.5 rounded text-foreground">
+                        {imageNaturalDims.width} × {imageNaturalDims.height} px
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center justify-center min-h-[90px] max-h-36 overflow-hidden rounded-lg bg-background/60 border border-border/80 p-2 relative">
+                <div className="flex items-center justify-center min-h-[100px] max-h-40 overflow-hidden rounded-lg bg-background/60 border border-border/80 p-3 relative">
                   <img
                     src={imageUrl.trim()}
                     alt={imageAlt || 'Preview'}
@@ -9544,8 +9740,12 @@ export function RichDocumentEditor({
                     }}
                     style={{
                       maxWidth: '100%',
-                      maxHeight: '120px',
-                      objectFit: 'contain',
+                      maxHeight: '130px',
+                      opacity: imageOpacity / 100,
+                      borderRadius: imageRadius === 'none' ? '0px' : imageRadius === 'circle' || imageCrop === 'circle' ? '9999px' : imageRadius === 'card' ? '14px' : '6px',
+                      border: imageBorderSize !== 'none' ? `${imageBorderSize} ${imageBorderStyle} ${imageBorderColor}` : 'none',
+                      aspectRatio: imageCrop === 'square' || imageCrop === 'circle' ? '1 / 1' : imageCrop === '4:3' ? '4 / 3' : imageCrop === '16:9' ? '16 / 9' : 'auto',
+                      objectFit: imageCrop === 'original' ? 'contain' : 'cover',
                     }}
                   />
                 </div>
@@ -9557,8 +9757,200 @@ export function RichDocumentEditor({
               </div>
             )}
 
+            {/* Placement: Standard vs Full Page */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Placement &amp; Width Mode</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setImagePlacementMode('standard')}
+                  className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                    imagePlacementMode === 'standard'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                      : 'bg-background border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <ImageIcon className="h-4 w-4" />
+                  <span>Standard Image</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImagePlacementMode('full')}
+                  className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                    imagePlacementMode === 'full'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                      : 'bg-background border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Maximize2 className="h-4 w-4" />
+                  <span>Full Page / Full Row (100%)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Standard Size & Alignment controls */}
+            {imagePlacementMode === 'standard' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">Standard Width</label>
+                  <select
+                    value={imageWidth}
+                    onChange={(e) => setImageWidth(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
+                  >
+                    <option value="140px">140 px (Small)</option>
+                    <option value="220px">220 px (Medium)</option>
+                    <option value="340px">340 px (Large)</option>
+                    <option value="480px">480 px (X-Large)</option>
+                    <option value="custom">Custom Size</option>
+                  </select>
+                  {imageWidth === 'custom' && (
+                    <Input
+                      value={imageCustomWidth}
+                      onChange={(e) => setImageCustomWidth(e.target.value)}
+                      placeholder="e.g. 200px or 50%"
+                      className="mt-1"
+                    />
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-foreground">Alignment in Row</label>
+                  <div className="flex items-center rounded-lg border border-input p-0.5 h-9 bg-background">
+                    <button
+                      type="button"
+                      onClick={() => setImageAlignment('left')}
+                      className={`flex-1 h-7 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'left' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
+                    >
+                      Left
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageAlignment('center')}
+                      className={`flex-1 h-7 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'center' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
+                    >
+                      Center
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageAlignment('right')}
+                      className={`flex-1 h-7 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'right' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
+                    >
+                      Right
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Border Size & Border Styling */}
+            <div className="space-y-2 border-t pt-3">
+              <label className="text-xs font-semibold text-foreground block">Border Size &amp; Frame</label>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Border Thickness</label>
+                  <select
+                    value={imageBorderSize}
+                    onChange={(e) => setImageBorderSize(e.target.value as any)}
+                    className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
+                  >
+                    <option value="none">No Border</option>
+                    <option value="1px">1 px (Thin)</option>
+                    <option value="2px">2 px (Medium)</option>
+                    <option value="3px">3 px (Accent)</option>
+                    <option value="4px">4 px (Thick)</option>
+                    <option value="6px">6 px (Bold Frame)</option>
+                  </select>
+                </div>
+
+                {imageBorderSize !== 'none' ? (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Border Color &amp; Style</label>
+                    <div className="flex items-center gap-1.5 h-9">
+                      <input
+                        type="color"
+                        value={imageBorderColor}
+                        onChange={(e) => setImageBorderColor(e.target.value)}
+                        className="w-8 h-8 rounded border border-border cursor-pointer shrink-0 p-0"
+                      />
+                      <select
+                        value={imageBorderStyle}
+                        onChange={(e) => setImageBorderStyle(e.target.value as any)}
+                        className="flex-1 h-8 rounded-lg border border-input bg-background px-1.5 text-xs font-medium text-foreground cursor-pointer"
+                      >
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                        <option value="dotted">Dotted</option>
+                      </select>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Corner Radius</label>
+                    <select
+                      value={imageRadius}
+                      onChange={(e) => setImageRadius(e.target.value as any)}
+                      className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
+                    >
+                      <option value="none">Sharp Corners (0px)</option>
+                      <option value="rounded">Rounded (6px)</option>
+                      <option value="card">Card (14px)</option>
+                      <option value="circle">Circular / Capsule</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Transparency (Opacity) */}
+            <div className="space-y-1.5 border-t pt-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-foreground">Transparency (Opacity)</label>
+                <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  {imageOpacity}% {imageOpacity === 100 ? '(Opaque)' : imageOpacity < 50 ? '(Very Translucent)' : '(Subtle)'}
+                </span>
+              </div>
+              <input
+                type="range"
+                min="10"
+                max="100"
+                step="5"
+                value={imageOpacity}
+                onChange={(e) => setImageOpacity(parseInt(e.target.value, 10))}
+                className="w-full accent-emerald-600 cursor-pointer h-2 bg-slate-200 dark:bg-slate-700 rounded-lg"
+              />
+            </div>
+
+            {/* Crop Image Options */}
+            <div className="space-y-1.5 border-t pt-3">
+              <label className="text-xs font-semibold text-foreground block">Crop Image Options</label>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[
+                  { id: 'original', label: 'Original', desc: 'No Crop' },
+                  { id: 'square', label: '1:1', desc: 'Square' },
+                  { id: '4:3', label: '4:3', desc: 'Photo' },
+                  { id: '16:9', label: '16:9', desc: 'Wide' },
+                  { id: 'circle', label: 'Circle', desc: 'Round' },
+                ].map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setImageCrop(c.id as any)}
+                    className={`py-2 px-1 rounded-lg border text-center cursor-pointer transition-all ${
+                      imageCrop === c.id
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold shadow-xs'
+                        : 'bg-background border-border text-slate-600 dark:text-slate-400 hover:text-foreground'
+                    }`}
+                  >
+                    <div className="text-xs">{c.label}</div>
+                    <div className="text-[10px] text-muted-foreground">{c.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Alt text */}
-            <div className="space-y-1">
+            <div className="space-y-1 border-t pt-3">
               <label className="text-xs font-semibold text-foreground">Alt Text (Accessibility &amp; SEO)</label>
               <Input
                 value={imageAlt}
@@ -9567,107 +9959,23 @@ export function RichDocumentEditor({
               />
             </div>
 
-            {/* Sizing & Dimensions */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Width</label>
-                <select
-                  value={imageWidth}
-                  onChange={(e) => setImageWidth(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
-                >
-                  <option value="120px">120 px (Small)</option>
-                  <option value="160px">160 px (Medium)</option>
-                  <option value="220px">220 px (Large)</option>
-                  <option value="300px">300 px (Banner)</option>
-                  <option value="100%">100% Full Width</option>
-                  <option value="custom">Custom Size</option>
-                </select>
-                {imageWidth === 'custom' && (
-                  <Input
-                    value={imageCustomWidth}
-                    onChange={(e) => setImageCustomWidth(e.target.value)}
-                    placeholder="e.g. 175px or 40%"
-                    className="mt-1"
-                  />
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Alignment</label>
-                <div className="flex items-center rounded-lg border border-input p-0.5 h-9 bg-background">
-                  <button
-                    type="button"
-                    onClick={() => setImageAlignment('left')}
-                    className={`flex-1 h-7 rounded text-xs font-medium ${imageAlignment === 'left' ? 'bg-emerald-500 text-white' : 'text-foreground'}`}
-                  >
-                    Left
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImageAlignment('center')}
-                    className={`flex-1 h-7 rounded text-xs font-medium ${imageAlignment === 'center' ? 'bg-emerald-500 text-white' : 'text-foreground'}`}
-                  >
-                    Center
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImageAlignment('right')}
-                    className={`flex-1 h-7 rounded text-xs font-medium ${imageAlignment === 'right' ? 'bg-emerald-500 text-white' : 'text-foreground'}`}
-                  >
-                    Right
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Corner Radius & Border Style */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Corner Radius</label>
-                <select
-                  value={imageRadius}
-                  onChange={(e) => setImageRadius(e.target.value as any)}
-                  className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
-                >
-                  <option value="none">Sharp Corners (0px)</option>
-                  <option value="rounded">Rounded (6px)</option>
-                  <option value="card">Card (12px)</option>
-                  <option value="circle">Circular / Pill</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Border Effect</label>
-                <select
-                  value={imageBorder}
-                  onChange={(e) => setImageBorder(e.target.value as any)}
-                  className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
-                >
-                  <option value="none">None</option>
-                  <option value="thin">Thin Border (1px)</option>
-                  <option value="shadow">Drop Shadow</option>
-                </select>
-              </div>
-            </div>
-
             <div className="flex items-center justify-end gap-2 pt-3 border-t">
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!imageUrl.trim()}
-                className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-              >
-                Insert Image
-              </Button>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => setImageModalOpen(false)}
-                className="h-8 text-xs"
+                className="h-9 text-xs cursor-pointer"
               >
                 Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!imageUrl.trim()}
+                className="h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer px-4 shadow-sm"
+              >
+                {imageModalMode === 'edit' ? 'Update Image' : 'Done / Insert Image'}
               </Button>
             </div>
           </form>
