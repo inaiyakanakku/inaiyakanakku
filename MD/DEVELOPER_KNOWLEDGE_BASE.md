@@ -1447,5 +1447,25 @@ Resolves user-reported image customizer issues in [`RichDocumentEditor.tsx`](fil
 
 ---
 
-*Document Version*: `1.8.3`  
+## 52. Strict Document Bounds for 100% Full-Row Images & Multi-Column Row Extraction
+
+### Overview
+Resolves user-reported layout overflow where setting an image to `100%` or `Full Row` caused it to spill past the right margin of the document:
+1. **Root Cause**: When an image was inside an `image-text` component, multi-column layout, or flex row alongside a text column, setting the image to `100%` width did not extract it from the flex container. Column 1 (image) expanded to `100%`, which pushed Column 2 (text) into the right margin and crushed it into a 1-character-wide vertical strip, while the entire flex row overflowed the document width by `100% + gap + text width`.
+2. **Autonomous Row Extraction (`extractToStandaloneFullRow`)**:
+   - Setting an image to `100%` or `Full Row` now autonomously extracts the image out of any flex row, multi-column row, or `image-text` container into its own standalone block.
+   - For `image-text` containers, the second column (text/paragraph) is gracefully preserved and converted into its own full-width standalone text block placed below the image, eliminating squished vertical text.
+   - For `columns` and general flex rows, if only one column remains after extracting the image, that column is automatically unwrapped so its contents span the full width naturally without lingering flex constraints.
+3. **Strict Document Boundary Containment**:
+   - Standalone full-row images enforce `width: 100%; max-width: 100%; min-width: 0px; box-sizing: border-box; margin: 14px 0; padding: 0; clear: both; text-align: center;` on the wrapper, and `width: 100%; max-width: 100%; height: auto; display: block; box-sizing: border-box; margin: 0 auto;` on the `<img>` element.
+   - Guarantees the image fits exactly inside the document content area between the left and right margins, never overflowing or spilling into the margins.
+4. **Integration Across All Full-Row Triggers**:
+   - Floating Image Toolbar `Full Row` button.
+   - Floating Image Toolbar Size dropdown (`100%` option).
+   - Component Action Stack `Full Row` icon button.
+   - Image Properties Modal (`imagePlacementMode === 'full'` and 100% width options).
+
+---
+
+*Document Version*: `1.8.4`  
 *Maintained by*: KanakkuPro Core Engineering Team

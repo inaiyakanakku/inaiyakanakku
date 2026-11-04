@@ -3494,22 +3494,117 @@ export function RichDocumentEditor({
     };
   }, [selectedImageEl, getRelativeRect]);
 
-  // Full Row Image Placement Handler (Expands image to full available width of row)
-  const handleSetImageFullRow = () => {
-    const imgEl = selectedImageEl || activeBlockEl?.querySelector('img') || (activeBlockEl?.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
-    const parentBlock = (imgEl?.closest('[data-block]') as HTMLElement) || activeBlockEl;
-    if (!parentBlock && !imgEl) return;
+  // Helper to extract an image/block out of any flex row, multi-column row, or image-text container into its own standalone 100% full-width row
+  const extractToStandaloneFullRow = (targetEl: HTMLElement): HTMLElement => {
+    let parentBlock = (targetEl.closest('[data-block="image"]') as HTMLElement) ||
+                      (targetEl.closest('[data-block]') as HTMLElement) ||
+                      targetEl;
 
-    // If inside a multi-column flex container, extract to its own full row
-    const targetEl = imgEl || parentBlock;
-    const parentRow = targetEl ? getActiveRowContainer(targetEl) : null;
-    if (parentRow && parentBlock && parentBlock.parentElement === parentRow) {
-      parentRow.after(parentBlock);
-      parentBlock.style.flex = '';
-      parentBlock.removeAttribute('data-col');
-    }
+    // 1. Check if inside a row container (columns, image-text, layout=row, or display:flex)
+    const rowContainer = getActiveRowContainer(targetEl);
+    if (rowContainer && rowContainer.parentNode) {
+      const rowBlockType = rowContainer.getAttribute('data-block');
 
-    if (parentBlock) {
+      // Special case: image-text block (contains an image/uploader col + a text col)
+      if (rowBlockType === 'image-text') {
+        // Extract the other column's contents (usually text/paragraph)
+        const cols = (Array.from(rowContainer.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+        const textCol = cols.find((c) => !c.contains(targetEl));
+
+        // Create clean standalone imgBlock
+        const standaloneImgBlock = document.createElement('div');
+        standaloneImgBlock.setAttribute('data-block', 'image');
+        standaloneImgBlock.setAttribute('contenteditable', 'false');
+        standaloneImgBlock.style.cssText = 'width: 100%; max-width: 100%; min-width: 0px; box-sizing: border-box; display: block; margin: 14px 0; padding: 0; text-align: center; clear: both;';
+
+        const img = targetEl.tagName === 'IMG' ? targetEl : targetEl.querySelector('img');
+        if (img) {
+          img.style.width = '100%';
+          img.style.maxWidth = '100%';
+          img.style.height = 'auto';
+          img.style.maxHeight = 'none';
+          img.style.display = 'block';
+          img.style.aspectRatio = 'auto';
+          img.style.objectFit = 'contain';
+          img.style.boxSizing = 'border-box';
+          img.style.margin = '0 auto';
+          standaloneImgBlock.appendChild(img);
+        }
+
+        rowContainer.before(standaloneImgBlock);
+
+        // If there was text, convert it to a clean standalone text block
+        if (textCol && textCol.textContent?.trim()) {
+          const textBlock = document.createElement('div');
+          textBlock.setAttribute('data-block', 'text');
+          textBlock.style.cssText = 'width: 100%; max-width: 100%; min-width: 0px; box-sizing: border-box; margin: 12px 0; clear: both;';
+          textBlock.innerHTML = textCol.innerHTML;
+          standaloneImgBlock.after(textBlock);
+        }
+
+        rowContainer.remove();
+        return standaloneImgBlock;
+      }
+
+      // General case: data-block="columns" or data-layout="row" or flex element
+      // Find the direct column of rowContainer that holds targetEl
+      let directCol: HTMLElement = targetEl;
+      while (directCol.parentElement && directCol.parentElement !== rowContainer && directCol.parentElement !== editableRef.current) {
+        directCol = directCol.parentElement;
+      }
+
+      if (directCol.parentElement === rowContainer) {
+        directCol.remove();
+      }
+
+      // Prepare standalone image block
+      const standaloneImgBlock = document.createElement('div');
+      standaloneImgBlock.setAttribute('data-block', 'image');
+      standaloneImgBlock.setAttribute('contenteditable', 'false');
+      standaloneImgBlock.style.cssText = 'width: 100%; max-width: 100%; min-width: 0px; box-sizing: border-box; display: block; margin: 14px 0; padding: 0; text-align: center; clear: both;';
+
+      const img = targetEl.tagName === 'IMG' ? targetEl : targetEl.querySelector('img');
+      if (img) {
+        img.style.width = '100%';
+        img.style.maxWidth = '100%';
+        img.style.height = 'auto';
+        img.style.maxHeight = 'none';
+        img.style.display = 'block';
+        img.style.aspectRatio = 'auto';
+        img.style.objectFit = 'contain';
+        img.style.boxSizing = 'border-box';
+        img.style.margin = '0 auto';
+        standaloneImgBlock.appendChild(img);
+      }
+
+      rowContainer.before(standaloneImgBlock);
+
+      // Clean up remaining columns in rowContainer
+      const remainingCols = (Array.from(rowContainer.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+      if (remainingCols.length === 0) {
+        rowContainer.remove();
+      } else if (remainingCols.length === 1) {
+        // Only 1 column left - unwrap it so it doesn't stay trapped in a flex column
+        const onlyCol = remainingCols[0];
+        onlyCol.style.flex = '';
+        onlyCol.style.width = '100%';
+        onlyCol.style.maxWidth = '100%';
+        onlyCol.style.boxSizing = 'border-box';
+        onlyCol.removeAttribute('data-col');
+        rowContainer.replaceWith(onlyCol);
+      } else {
+        // Adjust remaining columns evenly
+        const pct = (100 / remainingCols.length).toFixed(2);
+        remainingCols.forEach((col) => {
+          col.style.flex = `0 0 ${pct}%`;
+          col.style.maxWidth = `${pct}%`;
+          col.style.boxSizing = 'border-box';
+        });
+      }
+
+      return standaloneImgBlock;
+    } else {
+      // Standalone element already
       parentBlock.style.width = '100%';
       parentBlock.style.maxWidth = '100%';
       parentBlock.style.minWidth = '0px';
@@ -3517,29 +3612,45 @@ export function RichDocumentEditor({
       parentBlock.style.maxHeight = 'none';
       parentBlock.style.display = 'block';
       parentBlock.style.margin = '14px 0';
-      parentBlock.style.textAlign = 'center';
-      parentBlock.style.aspectRatio = 'auto';
+      parentBlock.style.padding = '0';
       parentBlock.style.boxSizing = 'border-box';
-    }
+      parentBlock.style.clear = 'both';
+      parentBlock.removeAttribute('data-col');
 
-    if (imgEl) {
-      imgEl.style.width = '100%';
-      imgEl.style.maxWidth = '100%';
-      imgEl.style.height = 'auto';
-      imgEl.style.maxHeight = 'none';
-      imgEl.style.display = 'block';
-      imgEl.style.aspectRatio = 'auto';
-      imgEl.style.objectFit = 'contain';
-      imgEl.style.boxSizing = 'border-box';
-      setImageOverlayRect(getRelativeRect(imgEl));
-    }
+      const img = targetEl.tagName === 'IMG' ? targetEl : targetEl.querySelector('img');
+      if (img) {
+        img.style.width = '100%';
+        img.style.maxWidth = '100%';
+        img.style.height = 'auto';
+        img.style.maxHeight = 'none';
+        img.style.display = 'block';
+        img.style.aspectRatio = 'auto';
+        img.style.objectFit = 'contain';
+        img.style.boxSizing = 'border-box';
+        img.style.margin = '0 auto';
+      }
 
-    if (parentBlock) {
-      setBlockOverlayRect(getRelativeRect(parentBlock));
+      return parentBlock;
     }
+  };
+
+  // Full Row Image Placement Handler (Expands image to full available width within document)
+  const handleSetImageFullRow = () => {
+    const imgEl = selectedImageEl || activeBlockEl?.querySelector('img') || (activeBlockEl?.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
+    if (!imgEl && !activeBlockEl) return;
+    const target = imgEl || activeBlockEl!;
+    const standaloneBlock = extractToStandaloneFullRow(target);
+    const finalImg = standaloneBlock.querySelector('img') || (standaloneBlock.tagName === 'IMG' ? standaloneBlock as HTMLImageElement : null);
+
+    if (finalImg) {
+      setSelectedImageEl(finalImg);
+      setImageOverlayRect(getRelativeRect(finalImg));
+    }
+    setActiveBlockEl(standaloneBlock);
+    setBlockOverlayRect(getRelativeRect(standaloneBlock));
 
     syncDomContent();
-    showEditorToast('Image set to Full Row (100% width)', true);
+    showEditorToast('Image set to Full Row within document (100%)', true);
   };
 
   const handleStartResize = (e: React.PointerEvent, corner: 'nw' | 'ne' | 'se' | 'sw') => {
@@ -5867,11 +5978,30 @@ export function RichDocumentEditor({
     // MODE 1: In-place edit of existing image
     if (imageModalMode === 'edit' && editingImageElRef.current) {
       const img = editingImageElRef.current;
+      if (isFull) {
+        const standaloneBlock = extractToStandaloneFullRow(img);
+        img.src = imageUrl.trim();
+        img.alt = imageAlt || 'Document Image';
+        img.style.borderRadius = radiusCss;
+        img.style.border = borderCss;
+        img.style.opacity = opacityVal;
+        img.style.aspectRatio = aspectRatioCss;
+        img.style.objectFit = objectFitCss;
+
+        setImageOverlayRect(getRelativeRect(img));
+        setBlockOverlayRect(getRelativeRect(standaloneBlock));
+        setActiveBlockEl(standaloneBlock);
+        syncDomContent();
+        setImageModalOpen(false);
+        showEditorToast('Image set to Full Row within document', true);
+        return;
+      }
+
       const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || img.parentElement;
 
       img.src = imageUrl.trim();
       img.alt = imageAlt || 'Document Image';
-      img.style.width = isFull ? '100%' : finalWidth;
+      img.style.width = finalWidth;
       img.style.maxWidth = '100%';
       img.style.height = finalHeight;
       img.style.borderRadius = radiusCss;
@@ -5881,9 +6011,9 @@ export function RichDocumentEditor({
       img.style.objectFit = objectFitCss;
 
       if (parentBlock && parentBlock !== img) {
-        parentBlock.style.textAlign = isFull ? 'left' : imageAlignment;
-        parentBlock.style.width = isFull ? '100%' : finalWidth;
-        parentBlock.style.display = isFull ? 'block' : 'inline-block';
+        parentBlock.style.textAlign = imageAlignment;
+        parentBlock.style.width = finalWidth;
+        parentBlock.style.display = 'inline-block';
         parentBlock.style.maxWidth = '100%';
       }
 
@@ -5917,17 +6047,19 @@ export function RichDocumentEditor({
     const imgBlock = document.createElement('div');
     imgBlock.setAttribute('data-block', 'image');
     imgBlock.setAttribute('contenteditable', 'false');
-    imgBlock.style.textAlign = isFull ? 'left' : imageAlignment;
+    imgBlock.style.textAlign = isFull ? 'center' : imageAlignment;
     imgBlock.style.margin = isFull ? '14px 0' : '10px 0';
     imgBlock.style.width = isFull ? '100%' : finalWidth;
     imgBlock.style.maxWidth = '100%';
+    imgBlock.style.minWidth = '0px';
     imgBlock.style.display = isFull ? 'block' : 'inline-block';
     imgBlock.style.boxSizing = 'border-box';
+    imgBlock.style.clear = isFull ? 'both' : 'none';
 
     const img = document.createElement('img');
     img.src = imageUrl.trim();
     img.alt = imageAlt || 'Document Image';
-    img.style.width = isFull ? '100%' : '100%';
+    img.style.width = '100%';
     img.style.maxWidth = '100%';
     img.style.height = isFull ? 'auto' : finalHeight;
     img.style.borderRadius = radiusCss;
@@ -5937,6 +6069,8 @@ export function RichDocumentEditor({
     img.style.objectFit = objectFitCss;
     img.style.display = 'block';
     img.style.cursor = 'pointer';
+    img.style.boxSizing = 'border-box';
+    img.style.margin = '0 auto';
     imgBlock.appendChild(img);
 
     const dropInfo = pendingImageDropRef.current;
@@ -5947,6 +6081,13 @@ export function RichDocumentEditor({
         (targetEl.innerHTML === '<br>' || targetEl.textContent?.trim() === '')
       ) {
         targetEl.parentNode?.replaceChild(imgBlock, targetEl);
+      } else if (isFull) {
+        // Full-row image must always be on its own standalone row, never placed side-by-side
+        if (dropInfo.position === 'before') {
+          targetEl.before(imgBlock);
+        } else {
+          targetEl.after(imgBlock);
+        }
       } else if (dropInfo.position === 'before') {
         targetEl.before(imgBlock);
       } else if (dropInfo.position === 'after') {
