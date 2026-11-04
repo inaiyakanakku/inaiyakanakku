@@ -1315,5 +1315,33 @@ Addresses user feedback where selecting "Blank" from the Template Gallery loaded
 
 ---
 
-*Document Version*: `1.7.9`  
+## 48. Full-Row Image Placement Option, Unconstrained Sizing & Dynamic Resizing
+
+### Overview
+Resolves user-reported issues where images were locked to fixed 90px dimensions with no option to place images in a full row, and could not be resized:
+
+1. **Root Causes of Image Sizing & Resizing Restrictions**:
+   - **Hardcoded Clamp Restrictions**: `getImagePlaceholderSnippet()` and `handlePlaceholderFileChange()` previously applied hardcoded `min-width: 90px; max-width: 90px; min-height: 90px; max-height: 90px;` and `aspect-ratio: 1 / 1` on the parent `<div data-block="image">` and placeholder wrapper blocks.
+   - **Corner Drag Disconnect**: `handleStartResize` previously updated only the inner `<img>` element's inline `style.width`, leaving the parent wrapper block clamped at 90px, thereby clipping or preventing visual expansion.
+   - **Modal Width Dropdown Override**: In `handleInsertCustomImage`, selecting "100% Full Width" was overridden by fallback `${targetW}px` logic.
+
+2. **Full-Row Image Placement ("Full Row" / 100% Width)**:
+   - Added `handleSetImageFullRow()` in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+     - If the image is inside a multi-column flex container, extracts it cleanly to its own independent row.
+     - Sets wrapper block to `width: 100%; max-width: 100%; min-width: 0; display: block; margin: 14px 0;`.
+     - Sets the image to `width: 100%; max-width: 100%; height: auto; max-height: none; display: block; aspect-ratio: auto; object-fit: contain;`.
+   - Exposed this control via:
+     - **Floating Image Toolbar**: Dedicated **"Full Row"** button with `Maximize2` icon.
+     - **Size Dropdown**: Prominent **"Full Row (100% Width)"** preset button alongside `25%`, `50%`, `75%`, `100%`, and `1:1 Square`.
+     - **Right Action Stack**: Contextual full-row action button for active image blocks.
+     - **Image Settings Modal**: Direct support for "100% Full Width" option.
+
+3. **Smooth Corner & Block Handle Drag Resizing**:
+   - Removed `min-width` and `max-width` hard locks from placeholder and uploaded image blocks.
+   - Updated `handleStartResize` to dynamically resize both `selectedImageEl` and its parent wrapper block in tandem.
+   - Updated `handleStartBlockResize` so dragging East (`e`), West (`w`), South (`s`), or corner handles on `data-block="image"` and `data-block="image-placeholder"` dynamically adjusts container and inner image width/height without dimensional locks.
+
+---
+
+*Document Version*: `1.8.0`  
 *Maintained by*: KanakkuPro Core Engineering Team

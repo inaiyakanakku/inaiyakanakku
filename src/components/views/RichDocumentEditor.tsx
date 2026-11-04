@@ -708,7 +708,7 @@ export function colorWithOpacity(color: string, opacityPercent: number): string 
  * Absolutely no text labels ("Remove texts and all in placeholder").
  */
 export function getImagePlaceholderSnippet(): string {
-  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; min-width: 90px; min-height: 90px; max-width: 90px; max-height: 90px; aspect-ratio: 1 / 1; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
+  return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; aspect-ratio: 1 / 1; max-width: 100%; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
 }
 
 export interface HistorySnapshot {
@@ -3247,6 +3247,54 @@ export function RichDocumentEditor({
     };
   }, [selectedImageEl, getRelativeRect]);
 
+  // Full Row Image Placement Handler (Expands image to full available width of row)
+  const handleSetImageFullRow = () => {
+    const imgEl = selectedImageEl || activeBlockEl?.querySelector('img') || (activeBlockEl?.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
+    const parentBlock = (imgEl?.closest('[data-block]') as HTMLElement) || activeBlockEl;
+    if (!parentBlock && !imgEl) return;
+
+    // If inside a multi-column flex container, extract to its own full row
+    const targetEl = imgEl || parentBlock;
+    const parentRow = targetEl ? getActiveRowContainer(targetEl) : null;
+    if (parentRow && parentBlock && parentBlock.parentElement === parentRow) {
+      parentRow.after(parentBlock);
+      parentBlock.style.flex = '';
+      parentBlock.removeAttribute('data-col');
+    }
+
+    if (parentBlock) {
+      parentBlock.style.width = '100%';
+      parentBlock.style.maxWidth = '100%';
+      parentBlock.style.minWidth = '0px';
+      parentBlock.style.minHeight = '0px';
+      parentBlock.style.maxHeight = 'none';
+      parentBlock.style.display = 'block';
+      parentBlock.style.margin = '14px 0';
+      parentBlock.style.textAlign = 'center';
+      parentBlock.style.aspectRatio = 'auto';
+      parentBlock.style.boxSizing = 'border-box';
+    }
+
+    if (imgEl) {
+      imgEl.style.width = '100%';
+      imgEl.style.maxWidth = '100%';
+      imgEl.style.height = 'auto';
+      imgEl.style.maxHeight = 'none';
+      imgEl.style.display = 'block';
+      imgEl.style.aspectRatio = 'auto';
+      imgEl.style.objectFit = 'contain';
+      imgEl.style.boxSizing = 'border-box';
+      setImageOverlayRect(getRelativeRect(imgEl));
+    }
+
+    if (parentBlock) {
+      setBlockOverlayRect(getRelativeRect(parentBlock));
+    }
+
+    syncDomContent();
+    showEditorToast('Image set to Full Row (100% width)', true);
+  };
+
   const handleStartResize = (e: React.PointerEvent, corner: 'nw' | 'ne' | 'se' | 'sw') => {
     e.preventDefault();
     e.stopPropagation();
@@ -3257,6 +3305,7 @@ export function RichDocumentEditor({
     const startHeight = selectedImageEl.offsetHeight;
     const aspectRatio = startHeight > 0 && startWidth > 0 ? startHeight / startWidth : null;
     const paperWidth = paperRef.current.clientWidth - (documentPaddingPx * 2);
+    const parentBlock = (selectedImageEl.closest('[data-block]') as HTMLElement) || selectedImageEl.parentElement;
 
     const onPointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
@@ -3268,11 +3317,21 @@ export function RichDocumentEditor({
       }
 
       newWidth = Math.max(30, Math.min(paperWidth, Math.round(newWidth)));
+      const newHeight = aspectRatio ? Math.round(newWidth * aspectRatio) : Math.round(startHeight * (newWidth / startWidth));
+
       selectedImageEl.style.width = `${newWidth}px`;
-      if (aspectRatio) {
-        selectedImageEl.style.height = `${Math.round(newWidth * aspectRatio)}px`;
-      } else {
-        selectedImageEl.style.height = 'auto';
+      selectedImageEl.style.maxWidth = '100%';
+      selectedImageEl.style.height = `${newHeight}px`;
+
+      // CRITICAL: Update parent wrapper so it does not clamp the resized image
+      if (parentBlock && parentBlock !== selectedImageEl) {
+        parentBlock.style.width = `${newWidth}px`;
+        parentBlock.style.maxWidth = '100%';
+        parentBlock.style.minWidth = '0px';
+        parentBlock.style.minHeight = '0px';
+        parentBlock.style.height = `${newHeight}px`;
+        parentBlock.style.maxHeight = 'none';
+        parentBlock.style.aspectRatio = 'auto';
       }
 
       setImageOverlayRect(getRelativeRect(selectedImageEl));
@@ -3413,12 +3472,32 @@ export function RichDocumentEditor({
           }
           setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
         } else {
-          newWidth = Math.max(80, Math.min(containerWidth, Math.round(newWidth)));
-          const pct = Math.min(100, Math.max(15, Math.round((newWidth / containerWidth) * 100)));
+          newWidth = Math.max(50, Math.min(containerWidth, Math.round(newWidth)));
+          const pct = Math.min(100, Math.max(10, Math.round((newWidth / containerWidth) * 100)));
+          const blockType = activeBlockEl.getAttribute('data-block');
           if (activeBlockEl.tagName === 'TABLE') {
             activeBlockEl.style.setProperty('width', `${newWidth}px`, 'important');
             activeBlockEl.style.maxWidth = '100%';
             activeBlockEl.style.boxSizing = 'border-box';
+          } else if (blockType === 'image' || blockType === 'image-placeholder') {
+            activeBlockEl.style.width = `${newWidth}px`;
+            activeBlockEl.style.maxWidth = '100%';
+            activeBlockEl.style.minWidth = '0px';
+            activeBlockEl.style.minHeight = '0px';
+            activeBlockEl.style.maxHeight = 'none';
+            activeBlockEl.style.aspectRatio = 'auto';
+            activeBlockEl.style.boxSizing = 'border-box';
+            const innerImg = activeBlockEl.querySelector('img');
+            if (innerImg) {
+              innerImg.style.width = '100%';
+              innerImg.style.maxWidth = '100%';
+              innerImg.style.height = 'auto';
+            }
+            const innerUploader = activeBlockEl.querySelector('[data-image-uploader="true"]') as HTMLElement | null;
+            if (innerUploader) {
+              innerUploader.style.width = '100%';
+              innerUploader.style.maxWidth = '100%';
+            }
           } else {
             activeBlockEl.style.width = `${pct}%`;
             activeBlockEl.style.maxWidth = '100%';
@@ -3767,27 +3846,25 @@ export function RichDocumentEditor({
         }
 
         const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
+        const isFullRow = targetPlaceholder.style.width === '100%' || targetPlaceholder.offsetWidth > 350;
+
         const imgBlock = document.createElement('div');
         imgBlock.setAttribute('data-block', 'image');
         imgBlock.setAttribute('contenteditable', 'false');
         imgBlock.style.textAlign = isInCol ? 'left' : 'center';
-        imgBlock.style.margin = isInCol ? '0' : '8px 0';
-        imgBlock.style.width = `${squareSize}px`;
-        imgBlock.style.height = `${squareSize}px`;
-        imgBlock.style.minWidth = `${squareSize}px`;
-        imgBlock.style.minHeight = `${squareSize}px`;
-        imgBlock.style.maxWidth = `${squareSize}px`;
-        imgBlock.style.maxHeight = `${squareSize}px`;
-        imgBlock.style.aspectRatio = '1 / 1';
-        imgBlock.style.display = 'inline-block';
+        imgBlock.style.margin = isInCol ? '0' : '12px 0';
+        imgBlock.style.width = isFullRow ? '100%' : `${squareSize}px`;
+        imgBlock.style.height = isFullRow ? 'auto' : `${squareSize}px`;
+        imgBlock.style.maxWidth = '100%';
+        imgBlock.style.display = isFullRow ? 'block' : 'inline-block';
         imgBlock.style.boxSizing = 'border-box';
 
         const img = document.createElement('img');
         img.src = dataUrl;
         img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
         img.style.width = '100%';
-        img.style.height = '100%';
-        img.style.aspectRatio = '1 / 1';
+        img.style.height = isFullRow ? 'auto' : '100%';
+        img.style.aspectRatio = isFullRow ? 'auto' : '1 / 1';
         img.style.objectFit = 'contain';
         img.style.maxWidth = '100%';
         img.style.borderRadius = '10px';
@@ -5300,8 +5377,9 @@ export function RichDocumentEditor({
         imgBlock.style.display = 'inline-block';
       }
 
-      const finalWidth = imageWidth === 'custom' && imageCustomWidth ? imageCustomWidth : `${targetW}px`;
-      const finalHeight = imageHeight ? imageHeight : `${targetH}px`;
+      const isFullWidth = imageWidth === '100%';
+      const finalWidth = isFullWidth ? '100%' : (imageWidth === 'custom' && imageCustomWidth ? imageCustomWidth : (imageWidth.endsWith('px') || imageWidth.endsWith('%') ? imageWidth : `${targetW}px`));
+      const finalHeight = isFullWidth ? 'auto' : (imageHeight ? imageHeight : `${targetH}px`);
 
       const img = document.createElement('img');
       img.src = imageUrl.trim();
@@ -6934,6 +7012,17 @@ export function RichDocumentEditor({
                       }}
                       onClick={(e) => e.stopPropagation()}
                     >
+                      {/* Direct Full Row Button */}
+                      <button
+                        type="button"
+                        onClick={handleSetImageFullRow}
+                        className="px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-semibold flex items-center gap-1 cursor-pointer text-[11px] shadow-2xs"
+                        title="Place Image in Full Row (100% width)"
+                      >
+                        <Maximize2 className="h-3 w-3" />
+                        <span>Full Row</span>
+                      </button>
+
                       {/* Group 1: Size Dropdown */}
                       <div className="relative">
                         <button
@@ -6951,22 +7040,46 @@ export function RichDocumentEditor({
                         </button>
 
                         {floatingImageSizeOpen && (
-                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
+                          <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-48 animate-in fade-in-50 duration-100 flex flex-col gap-2">
                             <div>
                               <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Image Size</div>
-                              <div className="grid grid-cols-3 gap-1">
-                                {(['25%', '50%', '100%'] as const).map((w) => (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleSetImageFullRow();
+                                  setFloatingImageSizeOpen(false);
+                                }}
+                                className="w-full py-1 px-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-center cursor-pointer text-[11px] flex items-center justify-center gap-1 shadow-xs mb-1.5"
+                              >
+                                <Maximize2 className="h-3 w-3" />
+                                <span>Full Row (100% Width)</span>
+                              </button>
+                              <div className="grid grid-cols-4 gap-1">
+                                {(['25%', '50%', '75%', '100%'] as const).map((w) => (
                                   <button
                                     key={w}
                                     type="button"
                                     onClick={() => {
-                                      selectedImageEl.style.width = w;
-                                      selectedImageEl.style.height = 'auto';
-                                      setImageOverlayRect(getRelativeRect(selectedImageEl));
-                                      syncDomContent();
+                                      if (w === '100%') {
+                                        handleSetImageFullRow();
+                                      } else {
+                                        const parentBlock = (selectedImageEl.closest('[data-block]') as HTMLElement) || selectedImageEl.parentElement;
+                                        selectedImageEl.style.width = w;
+                                        selectedImageEl.style.height = 'auto';
+                                        selectedImageEl.style.aspectRatio = 'auto';
+                                        if (parentBlock && parentBlock !== selectedImageEl) {
+                                          parentBlock.style.width = w;
+                                          parentBlock.style.maxWidth = '100%';
+                                          parentBlock.style.minWidth = '0px';
+                                          parentBlock.style.display = 'inline-block';
+                                          parentBlock.style.aspectRatio = 'auto';
+                                        }
+                                        setImageOverlayRect(getRelativeRect(selectedImageEl));
+                                        syncDomContent();
+                                      }
                                       setFloatingImageSizeOpen(false);
                                     }}
-                                    className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[11px] font-medium text-center cursor-pointer"
+                                    className="px-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[10.5px] font-medium text-center cursor-pointer"
                                   >
                                     {w}
                                   </button>
@@ -7549,6 +7662,16 @@ export function RichDocumentEditor({
                           className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
                         >
                           <RectangleHorizontal className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {(activeBlockType === 'image' || activeBlockType === 'image-placeholder') && (
+                        <button
+                          type="button"
+                          onClick={handleSetImageFullRow}
+                          title="Place Image in Full Row (100% width)"
+                          className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
                         </button>
                       )}
                       {(activeBlockType === 'text' || activeBlockType === 'p' || /^h[1-6]$/i.test(activeBlockType)) && (
