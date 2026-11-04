@@ -1196,10 +1196,13 @@ export function RichDocumentEditor({
 }
 [data-canvas-paper] [data-block] table,
 [data-canvas-paper] table[data-block] {
-  width: 100% !important;
   max-width: 100% !important;
-  table-layout: auto !important;
+  table-layout: auto;
   box-sizing: border-box !important;
+}
+[data-canvas-paper] [data-block] table:not([style*="width"]),
+[data-canvas-paper] table[data-block]:not([style*="width"]) {
+  width: 100%;
 }
 [data-canvas-paper] [data-block] td,
 [data-canvas-paper] [data-block] th {
@@ -2086,6 +2089,155 @@ export function RichDocumentEditor({
     updateElementSelectionAttrs(null, null, null);
     syncDomContent();
     showEditorToast('Component deleted!', true);
+  };
+
+  // Table Row & Column Manipulation Handlers (Add, Delete, Resize)
+  const handleAddTableRow = (position: 'below' | 'above' = 'below') => {
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    let targetTr = activeTableCellEl?.closest('tr');
+    let tbody = table.querySelector('tbody');
+    if (!tbody) {
+      tbody = document.createElement('tbody');
+      table.appendChild(tbody);
+    }
+
+    if (!targetTr) {
+      const allRows = table.querySelectorAll('tr');
+      targetTr = (allRows[allRows.length - 1] as HTMLTableRowElement | null);
+    }
+
+    let colCount = 3;
+    if (targetTr) {
+      colCount = targetTr.children.length;
+    } else {
+      const firstRow = table.querySelector('tr');
+      if (firstRow) colCount = firstRow.children.length;
+    }
+
+    const newTr = document.createElement('tr');
+    const isAlt = tableApplyAltRows && tbody.children.length % 2 === 1;
+    newTr.style.backgroundColor = isAlt ? tableAltRowBgColor : tableRowBgColor;
+
+    for (let c = 0; c < colCount; c++) {
+      const newTd = document.createElement('td');
+      newTd.innerHTML = '&nbsp;';
+      const refCell = targetTr?.children[c] as HTMLElement | null;
+      if (refCell) {
+        newTd.style.cssText = refCell.style.cssText;
+      } else {
+        newTd.style.cssText = `padding: 8px 10px; border: 1px solid ${tableBorderColor};`;
+      }
+      newTr.appendChild(newTd);
+    }
+
+    if (targetTr && position === 'above') {
+      targetTr.before(newTr);
+    } else if (targetTr && position === 'below') {
+      targetTr.after(newTr);
+    } else {
+      tbody.appendChild(newTr);
+    }
+
+    setTableRows(table.querySelectorAll('tr').length);
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(table));
+    showEditorToast('Row added!', true);
+  };
+
+  const handleDeleteTableRow = () => {
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    const allRows = Array.from(table.querySelectorAll('tr'));
+    if (allRows.length <= 1) {
+      showEditorToast('Cannot delete the only remaining row.');
+      return;
+    }
+
+    let targetTr = activeTableCellEl?.closest('tr');
+    if (!targetTr) {
+      targetTr = allRows[allRows.length - 1];
+    }
+
+    targetTr.remove();
+    setActiveTableCellEl(null);
+    setTableRows(table.querySelectorAll('tr').length);
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(table));
+    showEditorToast('Row removed!', true);
+  };
+
+  const handleAddTableColumn = (position: 'right' | 'left' = 'right') => {
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    const targetIndex = activeTableCellEl ? activeTableCellEl.cellIndex : -1;
+    const allRows = Array.from(table.querySelectorAll('tr'));
+    if (allRows.length === 0) return;
+
+    allRows.forEach((tr) => {
+      const isHeaderRow = tr.closest('thead') !== null || tr.firstElementChild?.tagName === 'TH';
+      const cellTag = isHeaderRow ? 'th' : 'td';
+      const newCell = document.createElement(cellTag);
+      newCell.innerHTML = '&nbsp;';
+
+      const cells = Array.from(tr.children) as HTMLElement[];
+      const refCell = targetIndex >= 0 && cells[targetIndex] ? cells[targetIndex] : cells[cells.length - 1];
+
+      if (refCell) {
+        newCell.style.cssText = refCell.style.cssText;
+      } else {
+        newCell.style.cssText = `padding: 8px 10px; border: 1px solid ${tableBorderColor};`;
+      }
+
+      if (targetIndex >= 0 && cells[targetIndex]) {
+        if (position === 'left') {
+          cells[targetIndex].before(newCell);
+        } else {
+          cells[targetIndex].after(newCell);
+        }
+      } else {
+        tr.appendChild(newCell);
+      }
+    });
+
+    const maxCols = Math.max(...allRows.map((r) => r.children.length));
+    setTableCols(maxCols);
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(table));
+    showEditorToast('Column added!', true);
+  };
+
+  const handleDeleteTableColumn = () => {
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    const allRows = Array.from(table.querySelectorAll('tr'));
+    if (allRows.length === 0) return;
+
+    const firstRowCells = Array.from(allRows[0].children);
+    if (firstRowCells.length <= 1) {
+      showEditorToast('Cannot delete the only remaining column.');
+      return;
+    }
+
+    const targetIndex = activeTableCellEl ? activeTableCellEl.cellIndex : (firstRowCells.length - 1);
+
+    allRows.forEach((tr) => {
+      const cells = Array.from(tr.children);
+      if (cells[targetIndex]) {
+        cells[targetIndex].remove();
+      }
+    });
+
+    setActiveTableCellEl(null);
+    const maxCols = Math.max(...allRows.map((r) => r.children.length));
+    setTableCols(maxCols);
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(table));
+    showEditorToast('Column removed!', true);
   };
 
   // Open "Set a Table" modal prefilled with target table element's styles & contents
@@ -3135,12 +3287,18 @@ export function RichDocumentEditor({
           }
           setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
         } else {
-          newWidth = Math.max(100, Math.min(containerWidth, Math.round(newWidth)));
+          newWidth = Math.max(80, Math.min(containerWidth, Math.round(newWidth)));
           const pct = Math.min(100, Math.max(15, Math.round((newWidth / containerWidth) * 100)));
-          activeBlockEl.style.width = `${pct}%`;
-          activeBlockEl.style.maxWidth = '100%';
-          activeBlockEl.style.boxSizing = 'border-box';
-          setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
+          if (activeBlockEl.tagName === 'TABLE') {
+            activeBlockEl.style.setProperty('width', `${newWidth}px`, 'important');
+            activeBlockEl.style.maxWidth = '100%';
+            activeBlockEl.style.boxSizing = 'border-box';
+          } else {
+            activeBlockEl.style.width = `${pct}%`;
+            activeBlockEl.style.maxWidth = '100%';
+            activeBlockEl.style.boxSizing = 'border-box';
+          }
+          setBlockWidthDisplay(`${newWidth}px (${pct}%)`);
         }
       }
 
@@ -3150,7 +3308,9 @@ export function RichDocumentEditor({
           parentRow.style.alignItems = 'flex-start';
         }
         const newHeight = Math.max(20, startHeight + deltaY);
-        if (deltaY < 0) {
+        if (activeBlockEl.tagName === 'TABLE') {
+          activeBlockEl.style.setProperty('height', `${newHeight}px`, 'important');
+        } else if (deltaY < 0) {
           // Shrinking upwards to eliminate empty vertical space
           activeBlockEl.style.minHeight = '0px';
           activeBlockEl.style.height = `${newHeight}px`;
@@ -4399,7 +4559,7 @@ export function RichDocumentEditor({
           let cell = headCells[c];
           if (!cell) {
             cell = document.createElement('th');
-            cell.textContent = `Header ${c + 1}`;
+            cell.innerHTML = '&nbsp;';
             headRow.appendChild(cell);
           } else if (cell.tagName !== 'TH') {
             const th = document.createElement('th');
@@ -4447,7 +4607,7 @@ export function RichDocumentEditor({
           const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
           if (!cell) {
             cell = document.createElement(isLeftHeader ? 'th' : 'td');
-            cell.textContent = isLeftHeader ? `Header ${r + 1}` : `Data ${r + 1},${c + 1}`;
+            cell.innerHTML = '&nbsp;';
             tr.appendChild(cell);
           } else {
             if (isLeftHeader && cell.tagName !== 'TH') {
@@ -4488,7 +4648,7 @@ export function RichDocumentEditor({
     if (needHeaderRow) {
       tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
       for (let c = 0; c < cols; c++) {
-        tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss}">Header ${c + 1}</th>\n`;
+        tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss}">&nbsp;</th>\n`;
       }
       tableHtml += `    </tr>\n  </thead>\n`;
     }
@@ -4503,16 +4663,29 @@ export function RichDocumentEditor({
         const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
         const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
         if (isLeftHeader) {
-          tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss}">Header ${r + 1}</th>\n`;
+          tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss}">&nbsp;</th>\n`;
         } else {
-          tableHtml += `      <td style="padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss}">Data ${r + 1},${c + 1}</td>\n`;
+          tableHtml += `      <td style="padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss}">&nbsp;</td>\n`;
         }
       }
       tableHtml += `    </tr>\n`;
     }
     tableHtml += `  </tbody>\n</table>\n<p><br/></p>`;
 
-    insertHtmlAtCursor(tableHtml);
+    // If cursor/selection is inside an existing table, insert the new table AFTER the existing table (never nest inside a cell)
+    const existingTable = activeTableEl || activeTableCellEl?.closest('table');
+    if (existingTable && existingTable.parentNode) {
+      const divWrap = document.createElement('div');
+      divWrap.innerHTML = tableHtml.trim();
+      const newTblEl = divWrap.firstElementChild as HTMLElement;
+      existingTable.after(newTblEl);
+      const afterP = document.createElement('p');
+      afterP.innerHTML = '<br/>';
+      newTblEl.after(afterP);
+      syncDomContent();
+    } else {
+      insertHtmlAtCursor(tableHtml);
+    }
     setTableModalOpen(false);
     showEditorToast('Table inserted!', true);
   };
@@ -4532,7 +4705,7 @@ export function RichDocumentEditor({
       case 'COLUMNS':
         return '<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
       case 'TABLE':
-        return '<table data-block="table" style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">#</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">Item Description</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">HSN/SAC</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: right; font-weight: 600;">Qty</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: right; font-weight: 600;">Total (₹)</th></tr></thead><tbody><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">1</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">Organic Barnyard Millet Flakes</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">19041090</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">10</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">840.00</td></tr><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">2</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">Kodo Millet Crunch Mix</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">19041090</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">5</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0; text-align: right;">420.00</td></tr></tbody></table>';
+        return '<table data-block="table" style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
       case 'PAGE_BREAK':
         return '<div style="page-break-after: always; height: 1px; border-top: 2px dashed #94a3b8; margin: 32px 0; text-align: center;"><span style="background: #ffffff; padding: 2px 8px; font-size: 10px; color: #94a3b8; font-weight: bold; text-transform: uppercase;">PAGE BREAK</span></div>';
       default:
@@ -6112,6 +6285,42 @@ export function RichDocumentEditor({
                     <Settings className="h-4 w-4" />
                     <span>{activeTableEl ? 'Edit Table Settings' : 'Set a Table'}</span>
                   </button>
+
+                  <div className="pt-2 border-t border-border space-y-1.5">
+                    <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                      Manage Rows &amp; Columns:
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleAddTableRow('below')}
+                        className="py-1.5 px-2 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-medium text-foreground cursor-pointer text-center"
+                      >
+                        + Add Row
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDeleteTableRow}
+                        className="py-1.5 px-2 rounded-lg border border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/20 hover:bg-red-100 text-red-600 text-[11px] font-medium cursor-pointer text-center"
+                      >
+                        - Delete Row
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddTableColumn('right')}
+                        className="py-1.5 px-2 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-medium text-foreground cursor-pointer text-center"
+                      >
+                        + Add Column
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDeleteTableColumn}
+                        className="py-1.5 px-2 rounded-lg border border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/20 hover:bg-red-100 text-red-600 text-[11px] font-medium cursor-pointer text-center"
+                      >
+                        - Delete Column
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : sidebarView === 'columns' ? (
@@ -6985,20 +7194,54 @@ export function RichDocumentEditor({
                       className="absolute -right-8 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg p-1 pointer-events-auto z-40 backdrop-blur-md"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {/* Contextual Layout/Drawer Shortcut */}
+                      {/* Contextual Layout/Drawer Shortcut & Table Tools */}
                       {activeBlockType === 'table' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
-                            if (t) openTableSettingsForElement(t);
-                            else setSidebarView('table');
-                          }}
-                          title="Table Properties"
-                          className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
-                        >
-                          <Table className="h-3.5 w-3.5" />
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
+                              if (t) openTableSettingsForElement(t);
+                              else setSidebarView('table');
+                            }}
+                            title="Table Properties"
+                            className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
+                          >
+                            <Table className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddTableRow('below')}
+                            title="Add Row Below (+Row)"
+                            className="h-5.5 px-1 rounded bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] flex items-center justify-center cursor-pointer border border-emerald-300 dark:border-emerald-800"
+                          >
+                            +R
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDeleteTableRow}
+                            title="Delete Row (-Row)"
+                            className="h-5.5 px-1 rounded bg-red-50 dark:bg-red-950/40 hover:bg-red-100 text-red-600 dark:text-red-400 font-bold text-[10px] flex items-center justify-center cursor-pointer border border-red-300 dark:border-red-900"
+                          >
+                            -R
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddTableColumn('right')}
+                            title="Add Column Right (+Col)"
+                            className="h-5.5 px-1 rounded bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] flex items-center justify-center cursor-pointer border border-emerald-300 dark:border-emerald-800"
+                          >
+                            +C
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleDeleteTableColumn}
+                            title="Delete Column (-Col)"
+                            className="h-5.5 px-1 rounded bg-red-50 dark:bg-red-950/40 hover:bg-red-100 text-red-600 dark:text-red-400 font-bold text-[10px] flex items-center justify-center cursor-pointer border border-red-300 dark:border-red-900"
+                          >
+                            -C
+                          </button>
+                        </>
                       )}
                       {activeBlockType === 'columns' && (
                         <button
@@ -7522,10 +7765,32 @@ export function RichDocumentEditor({
               </button>
             </div>
 
-            {/* Rows & Columns */}
+            {/* Rows & Columns with Quick Add/Remove */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-muted-foreground">Rows</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-muted-foreground">Rows</label>
+                  {tableModalMode === 'edit' && activeTableEl && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleAddTableRow('below')}
+                        className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 font-bold text-[10px] cursor-pointer"
+                        title="Add row below"
+                      >
+                        + Row
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDeleteTableRow}
+                        className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 font-bold text-[10px] cursor-pointer"
+                        title="Delete current row"
+                      >
+                        - Row
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <Input
                   type="number"
                   min={1}
@@ -7544,7 +7809,29 @@ export function RichDocumentEditor({
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-muted-foreground">Columns</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-muted-foreground">Columns</label>
+                  {tableModalMode === 'edit' && activeTableEl && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleAddTableColumn('right')}
+                        className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 font-bold text-[10px] cursor-pointer"
+                        title="Add column right"
+                      >
+                        + Col
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDeleteTableColumn}
+                        className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 font-bold text-[10px] cursor-pointer"
+                        title="Delete current column"
+                      >
+                        - Col
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <Input
                   type="number"
                   min={1}

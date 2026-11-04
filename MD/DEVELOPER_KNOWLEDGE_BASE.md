@@ -1238,5 +1238,39 @@ Standardizes text block insertion and drag-and-drop mechanics in [`RichDocumentE
 
 ---
 
-*Document Version*: `1.7.6`  
+## 45. Table Component Resizing, Empty Cell Initialization, Nesting Protection & Row/Column Controls
+
+### Overview
+Resolves table layout sizing, initialization cleanliness, and dynamic row/column management in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Dynamic Table Resizing (Width & Height)**:
+   - **Root Cause of Non-Responsive Resizing**:
+     - Scoped CSS previously enforced `width: 100% !important;` on `[data-canvas-paper] table[data-block]`, which overrode all inline `style.width` adjustments made during handle dragging. In addition, the resize mouse-move handler forcefully reset `activeBlockEl.style.height = 'auto';`, which collapsed user height adjustments.
+   - **Resolution**:
+     - Removed `width: 100% !important;` from the scoped CSS rules, replacing it with `max-width: 100% !important; table-layout: auto; box-sizing: border-box !important;` while applying `width: 100%` only to tables without an explicit inline width (`table:not([style*="width"]) { width: 100%; }`).
+     - In `handleStartBlockResize`, updated resize calculations for `TABLE` elements to apply `activeBlockEl.style.setProperty('width', `${newWidth}px`, 'important')` for horizontal/corner handles (`e`, `w`, `se`, `sw`) and `activeBlockEl.style.setProperty('height', `${newHeight}px`, 'important')` for vertical/corner handles (`s`, `se`, `sw`) without forcing `height = 'auto'`.
+
+2. **Clean Empty Table Initialization & "Header: None" Protection**:
+   - **Root Cause of Unwanted Content**:
+     - Table snippet generation previously generated mock strings (`Data 1,1`, `Data 1,2`, `Organic Barnyard Millet Flakes`, etc.).
+   - **Resolution**:
+     - Both `getSnippetForComponent('TABLE')` and `handleSaveTableSettings` now generate completely clean, empty cells (`<td>&nbsp;</td>`).
+     - When `Header: None` is selected in Table Settings, `<thead>` is omitted entirely and clean `<tbody>` rows with `&nbsp;` cells are initialized without dummy text.
+
+3. **Prevention of Nested Table Insertion**:
+   - When saving or inserting a table while the cursor or selection is inside an existing table cell (`TD` or `TH`), `handleSaveTableSettings` now finds the enclosing `<table>` and inserts the new table immediately after the existing table (`insertTarget.after(newTable)`), preventing corrupting cell nesting.
+
+4. **Dynamic Row and Column Management (+Row, -Row, +Col, -Col)**:
+   - Added direct table structure mutation handlers:
+     - `handleAddTableRow()`: Appends an empty row (`<tr><td>&nbsp;</td>...</tr>`) matching existing column count.
+     - `handleDeleteTableRow()`: Removes the last row from `<tbody>`.
+     - `handleAddTableColumn()`: Appends an empty cell (`<td>&nbsp;</td>`) to each row (and `<th>&nbsp;</th>` to `<thead>` if present).
+     - `handleDeleteTableColumn()`: Removes the last cell from each row.
+   - Exposed these controls in three prominent UI locations:
+     - **Right Action Stack**: Fast-access action buttons (`+R`, `-R`, `+C`, `-C`) directly next to the active table block overlay.
+     - **Sidebar Drawer**: Interactive Table Structure management panel in the left sidebar drawer (`sidebarView === 'table'`).
+     - **Table Settings Modal**: Quick Row/Col adjustment buttons inside the "Set a Table" dialog.
+
+---
+
+*Document Version*: `1.7.7`  
 *Maintained by*: KanakkuPro Core Engineering Team
