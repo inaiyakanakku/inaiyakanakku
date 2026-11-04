@@ -1490,6 +1490,7 @@ export function RichDocumentEditor({
     active: boolean;
     x: number;
     y: number;
+    isAbove?: boolean;
     query: string;
     selectedModule: string | null;
     selectedIndex: number;
@@ -1500,6 +1501,7 @@ export function RichDocumentEditor({
     active: false,
     x: 0,
     y: 0,
+    isAbove: false,
     query: '',
     selectedModule: 'all_context',
     selectedIndex: 0,
@@ -1507,6 +1509,8 @@ export function RichDocumentEditor({
     hashOffset: -1,
     caretOffset: -1,
   });
+
+  const [isMentionModuleOpen, setIsMentionModuleOpen] = useState(false);
 
   // Compile token modules with server mergeGroups
   const allTokenModules = useMemo<TokenModuleGroup[]>(() => {
@@ -1581,6 +1585,39 @@ export function RichDocumentEditor({
     ]);
     return allTokenModules.filter((m: TokenModuleGroup) => !contextIds.has(m.id));
   }, [allTokenModules, currentMod, relatedMods]);
+
+  // Available Modules list for the inline mention dropdown
+  const availableModules = useMemo(() => {
+    const list: Array<{ id: string; name: string }> = [];
+    if (currentMod) {
+      list.push({ id: currentMod.id, name: currentMod.name });
+    }
+    if (userMod) {
+      list.push({ id: userMod.id, name: userMod.name });
+    }
+    if (orgMod) {
+      list.push({ id: orgMod.id, name: 'Organization' });
+    }
+    list.push({ id: 'all_context', name: 'General' });
+    relatedMods.forEach((rm: TokenModuleGroup) => {
+      if (!list.some((m) => m.id === rm.id)) {
+        list.push({ id: rm.id, name: rm.name });
+      }
+    });
+    otherMods.forEach((om: TokenModuleGroup) => {
+      if (!list.some((m) => m.id === om.id)) {
+        list.push({ id: om.id, name: om.name });
+      }
+    });
+    return list;
+  }, [currentMod, userMod, orgMod, relatedMods, otherMods]);
+
+  const activeModuleName = useMemo(() => {
+    const sel = inlineMention.selectedModule || (currentMod ? currentMod.id : 'all_context');
+    if (sel === 'all_context') return 'General';
+    const found = availableModules.find((m) => m.id === sel);
+    return found ? found.name : (currentMod?.name || 'General');
+  }, [inlineMention.selectedModule, currentMod, availableModules]);
 
   // Compute displayed tokens based on selectedModule and query filter
   type DisplayedTokenItem = TokenDefinition & { moduleId: string; moduleName: string; categoryLabel: string };
@@ -4554,23 +4591,26 @@ export function RichDocumentEditor({
         }
 
         const rect = range.getBoundingClientRect();
-        let posX = Math.max(16, Math.min(window.innerWidth - 340, rect.left));
-        let posY = rect.bottom + 8;
-        if (posY + 320 > window.innerHeight) {
-          posY = Math.max(16, rect.top - 328);
+        let posX = Math.max(16, Math.min(window.innerWidth - 300, rect.left - 24));
+        let posY = rect.bottom + 10;
+        let isAbove = false;
+        if (posY + 340 > window.innerHeight) {
+          posY = Math.max(16, rect.top - 340);
+          isAbove = true;
         }
 
-        setInlineMention({
+        setInlineMention((prev) => ({
           active: true,
           x: posX,
           y: posY,
+          isAbove,
           query: query.toLowerCase(),
-          selectedModule: query.includes('.') ? query.split('.')[0] : 'all_context',
+          selectedModule: prev.selectedModule || (currentMod ? currentMod.id : 'all_context'),
           selectedIndex: 0,
           hashNode: node,
           hashOffset: lastHash,
           caretOffset: offset,
-        });
+        }));
         return;
       }
     }
@@ -9415,7 +9455,7 @@ export function RichDocumentEditor({
 
       {/* =========================================================================
           INLINE AUTOCOMPLETE POPUP (Triggered when typing '#' or clicking # Token)
-          Module followed by fields -> Enter or Insert button inserts placeholder
+          Module followed by fields -> Enter or clicking field inserts placeholder
       ========================================================================= */}
       {inlineMention.active && (
         <div
@@ -9426,266 +9466,108 @@ export function RichDocumentEditor({
             top: `${inlineMention.y}px`,
             zIndex: 9999,
           }}
-          className="w-96 max-h-[460px] bg-white dark:bg-card border border-slate-200 dark:border-border rounded-xl shadow-2xl overflow-hidden flex flex-col text-xs animate-in fade-in zoom-in-95 duration-150 select-none"
+          className="w-72 max-h-[380px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-visible flex flex-col text-xs animate-in fade-in zoom-in-95 duration-150 select-none"
           onMouseDown={(e) => e.preventDefault()}
         >
-          {/* Header */}
-          <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-muted border-b border-slate-200 dark:border-border flex items-center justify-between">
-            <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-foreground">
-              <Hash className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span>Insert Field Token</span>
-              <span className="text-[10px] font-normal text-muted-foreground ml-1">
-                ({displayedTokens.length} available)
-              </span>
-            </div>
+          {/* Pointer Arrow pointing directly to # */}
+          {inlineMention.isAbove ? (
+            <div className="absolute -bottom-1.5 left-7 w-3 h-3 bg-white dark:bg-slate-900 border-b border-r border-slate-200 dark:border-slate-800 rotate-45 z-10 shadow-xs" />
+          ) : (
+            <div className="absolute -top-1.5 left-7 w-3 h-3 bg-white dark:bg-slate-900 border-t border-l border-slate-200 dark:border-slate-800 rotate-45 z-10 shadow-xs" />
+          )}
+
+          {/* Top Module Dropdown Selector matching UI & Reference */}
+          <div className="p-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 rounded-t-xl relative z-20">
             <button
               type="button"
-              onClick={() => setInlineMention((prev) => ({ ...prev, active: false }))}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              onClick={() => setIsMentionModuleOpen((prev) => !prev)}
+              className="w-full h-8.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-750 dark:bg-slate-800 dark:hover:bg-slate-750 text-white flex items-center justify-between text-xs font-semibold shadow-xs transition-colors cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              <span className="truncate pr-2 font-medium">{activeModuleName}</span>
+              <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform text-slate-300 ${isMentionModuleOpen ? 'rotate-180' : ''}`} />
             </button>
-          </div>
 
-          {/* Module Dropdown & Quick Search Filter */}
-          <div className="p-3 bg-slate-50/80 dark:bg-muted/40 border-b border-slate-200 dark:border-border space-y-2.5">
-            <div className="space-y-1.5">
-              <label htmlFor="token-module-dropdown" className="text-[11px] font-bold text-slate-700 dark:text-foreground flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <Package className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  Select Module
-                </span>
-                {inlineMention.selectedModule && inlineMention.selectedModule !== 'all_context' && (
-                  <button
-                    type="button"
-                    onClick={() => setInlineMention((prev) => ({ ...prev, selectedModule: 'all_context', query: '', selectedIndex: 0 }))}
-                    className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-semibold cursor-pointer"
-                  >
-                    View All Context
-                  </button>
-                )}
-              </label>
-
-              {/* Module Dropdown Selector */}
-              <select
-                id="token-module-dropdown"
-                value={inlineMention.selectedModule || 'all_context'}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setInlineMention((prev) => ({
-                    ...prev,
-                    selectedModule: val,
-                    selectedIndex: 0,
-                  }));
-                }}
-                className="w-full h-8.5 px-2.5 rounded-lg border border-slate-300 dark:border-border bg-white dark:bg-background text-xs font-semibold text-slate-900 dark:text-foreground focus:ring-2 focus:ring-blue-500 focus:outline-hidden cursor-pointer shadow-2xs"
+            {/* Module Dropdown Menu matching screenshot */}
+            {isMentionModuleOpen && (
+              <div
+                className="absolute top-11.5 left-2 right-2 bg-slate-800 dark:bg-slate-800 text-white border border-slate-700/80 rounded-lg shadow-2xl py-1 z-50 max-h-56 overflow-y-auto"
+                onMouseDown={(e) => e.stopPropagation()}
               >
-                <optgroup label="⭐ Common Modules (All Templates)">
-                  <option value="company">🏢 Company (Legal Name, GSTIN, Address, Bank, GPay)</option>
-                  <option value="signature">✍️ Signature (Authorized Stamp, Signer, Designation)</option>
-                  <option value="current_user">👤 Users (Current Staff Name, Email, Role)</option>
-                </optgroup>
-
-                <optgroup label="📄 Document Context">
-                  {currentMod && (
-                    <option value={currentMod.id}>📌 Current Module ({currentMod.name})</option>
-                  )}
-                  <option value="customers">👥 Customers (Party Details, GSTIN, Address)</option>
-                  <option value="lines">📋 Line Items (Repeating Item Rows)</option>
-                  <option value="orders">📦 Sales Orders (Order #, Dates, Total)</option>
-                  <option value="products">🏷️ Products (Item Catalog, SKU, HSN, Stock)</option>
-                </optgroup>
-
-                <option value="all_context">🌐 All Context Fields Combined</option>
-
-                {otherMods.length > 0 && (
-                  <optgroup label="Custom Studio Modules">
-                    {otherMods.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-
-              {/* Quick 1-Click Module Filter Pills */}
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-                <button
-                  type="button"
-                  onClick={() => setInlineMention((p) => ({ ...p, selectedModule: 'company', selectedIndex: 0 }))}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                    inlineMention.selectedModule === 'company'
-                      ? 'bg-blue-600 text-white shadow-2xs'
-                      : 'bg-muted hover:bg-muted/80 text-foreground'
-                  }`}
-                >
-                  🏢 Company
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInlineMention((p) => ({ ...p, selectedModule: 'signature', selectedIndex: 0 }))}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                    inlineMention.selectedModule === 'signature'
-                      ? 'bg-purple-600 text-white shadow-2xs'
-                      : 'bg-muted hover:bg-muted/80 text-foreground'
-                  }`}
-                >
-                  ✍️ Signature
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInlineMention((p) => ({ ...p, selectedModule: 'current_user', selectedIndex: 0 }))}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                    inlineMention.selectedModule === 'current_user'
-                      ? 'bg-cyan-600 text-white shadow-2xs'
-                      : 'bg-muted hover:bg-muted/80 text-foreground'
-                  }`}
-                >
-                  👤 Users
-                </button>
-                {currentMod && (
-                  <button
-                    type="button"
-                    onClick={() => setInlineMention((p) => ({ ...p, selectedModule: currentMod.id, selectedIndex: 0 }))}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                      inlineMention.selectedModule === currentMod.id
-                        ? 'bg-indigo-600 text-white shadow-2xs'
-                        : 'bg-muted hover:bg-muted/80 text-foreground'
-                    }`}
-                  >
-                    📌 {currentMod.name}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setInlineMention((p) => ({ ...p, selectedModule: 'all_context', selectedIndex: 0 }))}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                    inlineMention.selectedModule === 'all_context'
-                      ? 'bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900 shadow-2xs'
-                      : 'bg-muted hover:bg-muted/80 text-foreground'
-                  }`}
-                >
-                  🌐 All Fields
-                </button>
+                {availableModules.map((mod) => {
+                  const isSelected = (inlineMention.selectedModule || (currentMod?.id || 'all_context')) === mod.id;
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      onClick={() => {
+                        setInlineMention((prev) => ({
+                          ...prev,
+                          selectedModule: mod.id,
+                          selectedIndex: 0,
+                        }));
+                        setIsMentionModuleOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2 hover:bg-slate-700/80 transition-colors cursor-pointer ${
+                        isSelected ? 'bg-slate-700/60 font-semibold text-white' : 'text-slate-200'
+                      }`}
+                    >
+                      <div className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
+                        {isSelected && <Check className="h-3.5 w-3.5 text-blue-400 stroke-[2.5]" />}
+                      </div>
+                      <span className="truncate">{mod.name}</span>
+                    </button>
+                  );
+                })}
               </div>
-            </div>
-
-            {/* Quick field search filter input */}
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                autoFocus
-                placeholder="Filter fields (e.g. name, gstin, total, bank, email)..."
-                value={inlineMention.query}
-                onChange={(e) =>
-                  setInlineMention((prev) => ({
-                    ...prev,
-                    query: e.target.value.toLowerCase(),
-                    selectedIndex: 0,
-                  }))
-                }
-                className="w-full pl-8 pr-7 py-1.5 bg-white dark:bg-background border border-slate-200 dark:border-border rounded-lg text-xs outline-none focus:ring-1 focus:ring-blue-500 text-foreground"
-              />
-              {inlineMention.query && (
-                <button
-                  type="button"
-                  onClick={() => setInlineMention((prev) => ({ ...prev, query: '', selectedIndex: 0 }))}
-                  className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Body List of Fields */}
-          <div className="overflow-y-auto max-h-[280px] p-2 space-y-2.5">
-            {displayedTokens.length === 0 ? (
-              <div className="p-6 text-center space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">
-                  No fields match &ldquo;{inlineMention.query}&rdquo;
-                </p>
-                <p className="text-[11px] text-muted-foreground/70">
-                  Try another keyword or select a different module from the dropdown.
-                </p>
-              </div>
-            ) : (
-              sectionsToRender.map((sec) => (
-                <div key={sec.title} className="space-y-1">
-                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between bg-muted/50 rounded-md">
-                    <span className="flex items-center gap-1.5">
-                      {sec.icon}
-                      <span>{sec.title}</span>
-                    </span>
-                    <span className="text-[9.5px] font-semibold text-muted-foreground/70">
-                      {sec.tokens.length}
-                    </span>
-                  </div>
-
-                  <div className="space-y-0.5">
-                    {sec.tokens.map((t) => {
-                      const globalIdx = displayedTokens.findIndex((dt) => dt.token === t.token);
-                      const isSelected = globalIdx === inlineMention.selectedIndex;
-                      return (
-                        <div
-                          key={t.token}
-                          onClick={() => handleInsertInlineToken(t.token)}
-                          className={`p-2 rounded-lg cursor-pointer flex items-center justify-between group transition-colors ${
-                            isSelected
-                              ? 'bg-blue-100/90 dark:bg-primary/20 ring-1 ring-blue-500/50'
-                              : 'hover:bg-blue-50 dark:hover:bg-primary/10'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1 pr-2">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-xs font-bold text-blue-600 dark:text-blue-400 truncate">
-                                {t.token}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-muted-foreground truncate">
-                              <span className="font-medium text-slate-700 dark:text-slate-300">{t.label}</span>
-                              {t.example && (
-                                <>
-                                  {' '}•{' '}
-                                  <span className="italic text-slate-400 dark:text-slate-500">
-                                    &ldquo;{t.example}&rdquo;
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                          </div>
-
-                          <Button
-                            size="sm"
-                            variant={isSelected ? 'primary' : 'ghost'}
-                            className={`h-6 px-2 text-[10px] font-semibold shrink-0 cursor-pointer ${
-                              isSelected
-                                ? 'btn-save'
-                                : 'text-primary hover:bg-primary/10'
-                            }`}
-                          >
-                            Insert
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))
             )}
           </div>
 
-          <div className="px-3 py-1.5 bg-slate-50 dark:bg-muted/50 border-t border-slate-100 dark:border-border text-[10px] text-slate-400 flex items-center justify-between">
-            <span className="flex items-center gap-1">
-              <span>Use</span>
-              <kbd className="font-mono bg-white dark:bg-card px-1 py-0.2 rounded border border-slate-200 text-[9px]">↑↓</kbd>
-              <span>+</span>
-              <kbd className="font-mono bg-white dark:bg-card px-1 py-0.2 rounded border border-slate-200 text-[9px]">Enter</kbd>
-              <span>or click Insert</span>
-            </span>
-            <kbd className="font-mono bg-white dark:bg-card px-1 py-0.5 rounded border border-slate-200">ESC to close</kbd>
+          {/* Quick Filter Status Indicator if query typed */}
+          {inlineMention.query && (
+            <div className="px-3 py-1 bg-blue-50/70 dark:bg-blue-950/30 border-b border-blue-100 dark:border-blue-900/40 flex items-center justify-between text-[11px] text-blue-600 dark:text-blue-400">
+              <span className="truncate">Filter: &ldquo;{inlineMention.query}&rdquo;</span>
+              <button
+                type="button"
+                onClick={() => setInlineMention((prev) => ({ ...prev, query: '', selectedIndex: 0 }))}
+                className="hover:text-blue-800 dark:hover:text-blue-300 ml-1 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Fields List matching screenshot */}
+          <div className="overflow-y-auto max-h-[260px] p-1.5 space-y-0.5 relative z-10 [scrollbar-width:thin]">
+            {displayedTokens.length === 0 ? (
+              <div className="p-5 text-center text-xs text-muted-foreground">
+                <p className="font-medium">No fields found</p>
+                <p className="text-[11px] text-muted-foreground/70 mt-0.5">
+                  Try another search or pick a different module.
+                </p>
+              </div>
+            ) : (
+              displayedTokens.map((t, idx) => {
+                const isSelected = idx === inlineMention.selectedIndex;
+                return (
+                  <div
+                    key={t.token}
+                    onClick={() => handleInsertInlineToken(t.token)}
+                    className={`px-3 py-2 rounded-lg cursor-pointer flex items-center justify-between transition-colors ${
+                      isSelected
+                        ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 ring-1 ring-blue-500/30 font-medium'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    <span className="text-xs font-medium truncate pr-2">
+                      {t.label}
+                    </span>
+                    <span className="text-[10.5px] font-mono text-slate-400 dark:text-slate-500 shrink-0">
+                      {t.token.replace(/^\${/, '').replace(/}$/, '')}
+                    </span>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       )}

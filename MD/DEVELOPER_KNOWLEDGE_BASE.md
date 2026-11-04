@@ -1617,5 +1617,33 @@ Resolves user-reported issues in [`RichDocumentEditor.tsx`](file:///Users/sundar
 
 ---
 
-*Document Version*: `1.9.1`  
+## 60. Modern Inline `#` Merge Field Popover & Module Selector Matching App Design System
+
+### Overview
+Transforms the `#` merge field mention popup in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) to match the compact popover layout and KanakkuPro UI theme:
+
+1. **Pointing Arrow (`▲`) Aligned with `#`**:
+   - Added an authentic upward/downward-pointing triangular arrow anchor (`▲`) aligned with the `#` trigger cursor coordinates.
+   - Adjusts dynamically if the popup is placed above or below the cursor, ensuring smooth visual connection with the text caret.
+
+2. **Top Module Dropdown Selector with Active Checkmark**:
+   - Replaced bulky filter pills and native select inputs with a custom dark-slate module dropdown matching the reference design.
+   - Prominently displays the active module name (`LeadSSSS...`, `Invoices`, `Users`, etc.) with a chevron indicator.
+   - Clicking opens the module selection menu featuring checkmarks (`✓`) next to the active module:
+     - Active / Current Module
+     - Users
+     - Organization
+     - General (All Context)
+     - Related / Custom Studio Modules
+   - Selecting any module instantly switches the field list below.
+
+3. **Compact, Focused Field List & Real-Time Filtering**:
+   - Reduced popover width to a sleek `w-72` card with rounded corners (`rounded-xl`), soft borders, and deep elevation shadows (`shadow-2xl`).
+   - Fields display clean titles (`Title`, `Email`, `Phone`, etc.) as primary text with subtle token identifiers.
+   - Supports active keyboard navigation (`ArrowUp`, `ArrowDown`, `Enter`, `Tab`, `Escape`) and click-to-insert.
+   - Real-time query filtering when typing after `#` with active filter indicator and clear button.
+
+---
+
+*Document Version*: `1.9.2`  
 *Maintained by*: KanakkuPro Core Engineering Team
