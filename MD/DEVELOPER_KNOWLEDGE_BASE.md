@@ -1486,5 +1486,27 @@ Addresses user feedback on image cropping, button drag selection ghosting, and t
 
 ---
 
-*Document Version*: `1.8.5`  
+## 54. On-Click Table Controls, Interactive Column Resizing, In-Table Image Sizing & Cell Double-Click Content Selection
+
+### Overview
+Addresses user-reported enhancements for tables and image placement in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **On-Click Only Column & Row Add/Delete Controls**:
+   - Removed automatic display on mouse hover (`hoveredTableEl` bypass in `onMouseMove`).
+   - Column actions (`↓ Col {n} 🗑 +`) and row actions (`→ {m} 🗑 +`) now **only appear when the user actively clicks into the table** (`activeTableEl || activeTableCellEl`).
+   - Clicking outside the table immediately closes and hides the controls.
+2. **Interactive Table Column Resize Splitters**:
+   - Added interactive vertical column splitter handles (`col-resize`) between each column along the column boundary (`handleTableColResizeStart`).
+   - Dragging a splitter dynamically adjusts the width of the target column across all table rows in real time with minimum width protection (30px).
+   - Locks table layout (`table-layout: fixed`) and persists pixel column widths on all cells upon release.
+3. **Automatic Column-Width Image Fitting Inside Tables**:
+   - Dropping or uploading an image inside any table cell automatically sizes the image to `width: 100%; max-width: 100%; height: auto; box-sizing: border-box; display: block; object-fit: contain;`.
+   - In-place image editing inside table cells enforces `width: 100%` and `max-width: 100%` so images stay strictly within their table column without overflowing or distorting column proportions.
+4. **Double-Click Cell Box & Checkbox Content Selection**:
+   - Added canvas `onDoubleClick` event listener.
+   - Double-clicking inside any table cell (`td, th`) automatically selects the full text content of the cell (`range.selectNodeContents(cell)`).
+   - Double-clicking on checkbox containers, inputs, or labels also selects their full contents.
+
+---
+
+*Document Version*: `1.8.6`  
 *Maintained by*: KanakkuPro Core Engineering Team

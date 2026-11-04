@@ -2282,6 +2282,52 @@ export function RichDocumentEditor({
     showEditorToast('Column added!', true);
   };
 
+  const handleTableColResizeStart = (e: React.PointerEvent, table: HTMLTableElement, colIndex: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const directRows = Array.from(table.rows);
+    if (directRows.length === 0) return;
+    const firstRowCells = Array.from(directRows[0].cells);
+    const targetCell = firstRowCells[colIndex];
+    if (!targetCell) return;
+
+    const startX = e.clientX;
+    const startWidth = targetCell.getBoundingClientRect().width;
+    table.style.tableLayout = 'fixed';
+
+    // Lock all current column widths in pixels if not already fixed
+    firstRowCells.forEach((c) => {
+      if (!c.style.width) {
+        c.style.width = `${Math.round(c.getBoundingClientRect().width)}px`;
+      }
+    });
+
+    const handlePointerMove = (moveEvt: PointerEvent) => {
+      const deltaX = moveEvt.clientX - startX;
+      const newWidth = Math.max(30, Math.round(startWidth + deltaX));
+      targetCell.style.width = `${newWidth}px`;
+      directRows.forEach((r) => {
+        const cell = r.cells[colIndex];
+        if (cell) cell.style.width = `${newWidth}px`;
+      });
+      setTableOverlayRect(getRelativeRect(table));
+    };
+
+    const handlePointerUp = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      syncDomContent();
+      const freshRect = getRelativeRect(table);
+      setTableOverlayRect(freshRect);
+      setBlockOverlayRect(freshRect);
+      showEditorToast(`Column ${colIndex + 1} resized!`, true);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+  };
+
   const handleAddTableRow = (position: 'below' | 'above' = 'below') => {
     const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
@@ -5556,6 +5602,32 @@ export function RichDocumentEditor({
         const file = e.dataTransfer.files[0];
         if (file.type.startsWith('image/')) {
           const target = e.target as HTMLElement;
+          const targetCell = target.closest('td, th') as HTMLTableCellElement | null;
+          if (targetCell && editableRef.current?.contains(targetCell)) {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+              const dataUrl = event.target?.result as string;
+              if (!dataUrl) return;
+              const cellText = targetCell.textContent?.trim() || '';
+              if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+                targetCell.innerHTML = '';
+              }
+              const img = document.createElement('img');
+              img.src = dataUrl;
+              img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Table Image';
+              img.style.cssText = 'width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer; object-fit: contain;';
+              targetCell.appendChild(img);
+              setSelectedImageEl(img);
+              setImageOverlayRect(getRelativeRect(img));
+              syncDomContent();
+              showEditorToast('Image inserted to match column size!', true);
+            };
+            reader.readAsDataURL(file);
+            setDropTargetInfo(null);
+            setDraggedComponent(null);
+            return;
+          }
+
           const placeholder = (target.closest('[data-block="image-placeholder"]') || target.closest('[data-image-uploader="true"]')) as HTMLElement | null;
           const reader = new FileReader();
           reader.onload = (event) => {
@@ -5772,9 +5844,15 @@ export function RichDocumentEditor({
     setOriginalNaturalDims(null);
     setImageAlt('Document Image');
     setImagePlacementMode('standard');
-    setImageWidthVal(240);
-    setImageWidthUnit('px');
-    setImageWidth('240px');
+    if (activeTableCellRef.current) {
+      setImageWidthVal(100);
+      setImageWidthUnit('%');
+      setImageWidth('100%');
+    } else {
+      setImageWidthVal(240);
+      setImageWidthUnit('px');
+      setImageWidth('240px');
+    }
     setImageCustomWidth('');
     setImageHeightVal('auto');
     setImageHeight('auto');
@@ -6168,6 +6246,26 @@ export function RichDocumentEditor({
     // MODE 1: In-place edit of existing image
     if (imageModalMode === 'edit' && editingImageElRef.current) {
       const img = editingImageElRef.current;
+      const isInsideTableCell = !!img.closest('td, th');
+      if (isInsideTableCell) {
+        img.src = imageUrl.trim();
+        img.alt = imageAlt || 'Table Cell Image';
+        img.style.width = '100%';
+        img.style.maxWidth = '100%';
+        img.style.height = finalHeight === 'auto' ? 'auto' : finalHeight;
+        img.style.borderRadius = radiusCss;
+        img.style.border = borderCss;
+        img.style.opacity = opacityVal;
+        img.style.aspectRatio = aspectRatioCss;
+        img.style.objectFit = 'contain';
+        img.style.boxSizing = 'border-box';
+        setImageOverlayRect(getRelativeRect(img));
+        syncDomContent();
+        setImageModalOpen(false);
+        showEditorToast('Image updated to fit column size!', true);
+        return;
+      }
+
       if (isFull) {
         const standaloneBlock = extractToStandaloneFullRow(img);
         img.src = imageUrl.trim();
@@ -6224,12 +6322,12 @@ export function RichDocumentEditor({
       const img = document.createElement('img');
       img.src = imageUrl.trim();
       img.alt = imageAlt || 'Table Cell Image';
-      img.style.cssText = `width: ${finalWidth}; height: ${finalHeight}; max-width: 100%; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: ${objectFitCss}; display: block; margin: 0 auto; cursor: pointer;`;
+      img.style.cssText = `width: 100%; max-width: 100%; height: ${finalHeight === 'auto' ? 'auto' : finalHeight}; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
       cell.appendChild(img);
       syncDomContent();
       setImageModalOpen(false);
       setImageUrl('');
-      showEditorToast('Image inserted into table cell!', true);
+      showEditorToast('Image inserted to match column size!', true);
       return;
     }
 
@@ -7857,6 +7955,35 @@ export function RichDocumentEditor({
                     setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
                   }}
                   onClick={handleCanvasClick}
+                  onDoubleClick={(e) => {
+                    const target = e.target as HTMLElement;
+                    // 1. Double clicking on table cell (cell box) selects its whole content
+                    const cell = target.closest('td, th') as HTMLTableCellElement | null;
+                    if (cell && editableRef.current?.contains(cell)) {
+                      e.preventDefault();
+                      const sel = window.getSelection();
+                      if (sel) {
+                        const range = document.createRange();
+                        range.selectNodeContents(cell);
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                      }
+                      return;
+                    }
+                    // 2. Double clicking on checkbox or label selects its content
+                    const checkboxEl = target.closest('[data-block="checkbox"], input[type="checkbox"], label') as HTMLElement | null;
+                    if (checkboxEl && editableRef.current?.contains(checkboxEl)) {
+                      e.preventDefault();
+                      const sel = window.getSelection();
+                      if (sel) {
+                        const range = document.createRange();
+                        range.selectNodeContents(checkboxEl);
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                      }
+                      return;
+                    }
+                  }}
                   onFocus={saveSelection}
                   onDragStart={() => {
                     // Instantly hide stale component overlays whenever content is dragged
@@ -7870,13 +7997,7 @@ export function RichDocumentEditor({
                   onDrop={handleCanvasDrop}
                   onMouseMove={(e) => {
                     const target = e.target as HTMLElement;
-                    const tbl = (target.closest('table') as HTMLTableElement | null);
-                    if (tbl && editableRef.current?.contains(tbl)) {
-                      if (hoveredTableEl !== tbl) {
-                        setHoveredTableEl(tbl);
-                        setTableOverlayRect(getRelativeRect(tbl));
-                      }
-                    } else if (!target.closest('[data-table-toolbar="true"]')) {
+                    if (!target.closest('table') && !target.closest('[data-table-toolbar="true"]')) {
                       if (hoveredTableEl && activeBlockType !== 'table' && !activeTableEl) {
                         setHoveredTableEl(null);
                         setTableOverlayRect(null);
@@ -8371,13 +8492,12 @@ export function RichDocumentEditor({
                   </div>
                 )}
 
-                {/* Interactive Table Row & Column Hover Arrows and Select / Delete Controls */}
+                {/* Interactive Table Row & Column Controls and Column Resizing Splitters */}
                 {(() => {
-                  const tableEl = (hoveredTableEl && editableRef.current?.contains(hoveredTableEl) ? hoveredTableEl : null) ||
-                    (activeBlockType === 'table' && activeBlockEl ? (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null)) : null) ||
+                  const tableEl = (activeBlockType === 'table' && activeBlockEl ? (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null)) : null) ||
                     (activeTableEl && editableRef.current?.contains(activeTableEl) ? activeTableEl : null);
                   if (!tableEl) return null;
-                  const currentTableRect = (tableEl === hoveredTableEl && tableOverlayRect) ? tableOverlayRect : (getRelativeRect(tableEl) || blockOverlayRect);
+                  const currentTableRect = getRelativeRect(tableEl) || tableOverlayRect || blockOverlayRect;
                   if (!currentTableRect) return null;
                   const directRows = Array.from(tableEl.rows);
                   if (directRows.length === 0) return null;
@@ -8388,16 +8508,6 @@ export function RichDocumentEditor({
                     <div
                       data-table-toolbar="true"
                       className="pointer-events-auto"
-                      onMouseEnter={() => setHoveredTableEl(tableEl)}
-                      onMouseLeave={(e) => {
-                        const related = e.relatedTarget as HTMLElement | null;
-                        if (related && !tableEl.contains(related) && !related.closest('[data-table-toolbar="true"]')) {
-                          if (activeBlockType !== 'table' && !activeTableEl) {
-                            setHoveredTableEl(null);
-                            setTableOverlayRect(null);
-                          }
-                        }
-                      }}
                     >
                       {/* Top Column Hover Arrows */}
                       <div className="absolute z-40 flex pointer-events-auto" style={{ top: `${effectiveRect.top - 25}px`, left: `${effectiveRect.left}px`, width: `${effectiveRect.width}px` }}>
@@ -8486,6 +8596,34 @@ export function RichDocumentEditor({
                           );
                         })}
                       </div>
+
+                      {/* Interactive Column Resize Handles (Splitters between and at edges of columns) */}
+                      {firstRowCells.map((cell, cIdx) => {
+                        const cRect = getRelativeRect(cell);
+                        if (!cRect) return null;
+                        const handleX = cRect.left + cRect.width - effectiveRect.left;
+                        return (
+                          <div
+                            key={`col-resize-${cIdx}`}
+                            className="absolute z-50 group cursor-col-resize pointer-events-auto select-none"
+                            style={{
+                              left: `${handleX - 5}px`,
+                              top: `${effectiveRect.top - 24}px`,
+                              width: '10px',
+                              height: `${effectiveRect.height + 24}px`,
+                            }}
+                            title={`Drag to resize column ${cIdx + 1}`}
+                            onPointerDown={(e) => handleTableColResizeStart(e, tableEl, cIdx)}
+                          >
+                            {/* Vertical splitter line */}
+                            <div className="w-[2px] h-full mx-auto bg-transparent group-hover:bg-blue-500 group-active:bg-blue-600 transition-colors" />
+                            {/* Top resize indicator */}
+                            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white dark:bg-slate-800 border-2 border-blue-500 shadow-xs opacity-0 group-hover:opacity-100 group-active:opacity-100 transition-opacity flex items-center justify-center">
+                              <div className="w-1 h-1 bg-blue-500 rounded-full" />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })()}
