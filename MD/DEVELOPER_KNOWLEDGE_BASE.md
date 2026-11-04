@@ -1432,5 +1432,20 @@ Resolves user-reported workflow and formatting issues in [`RichDocumentEditor.ts
 
 ---
 
-*Document Version*: `1.8.2`  
+## 51. Interactive Manual Image Crop Studio, Precise Width & Height Engine & Original Shape Preservation
+
+### Overview
+Resolves user-reported image customizer issues in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Fix Circle / Oval Cropping on Original Image Selection**: Fixed issue where choosing "Original" crop retained previously set circular `border-radius: 9999px` or defaulted to rounded styling, turning rectangular images into ovals or capsules. Selecting "Original" now strictly enforces sharp corners (`0px` / natural rectangular border radius), `aspect-ratio: auto`, and `object-fit: contain`.
+2. **Interactive Manual Crop Studio**: Built-in visual cropping workspace allowing users to adjust a crop frame over the source image using interactive boundary sliders (Left X, Top Y, Width, Height) and aspect ratio presets, backed by an HTML5 `<canvas>` slice engine that exports exact pixel crops (`canvas.toDataURL('image/png')`).
+3. **Revert to Original Backup Engine**: Automatically stores the uncropped original image source (`originalImageUrl`) and natural dimensions (`originalNaturalDims`), allowing users to revert cropped images back to their pristine original form with a single click.
+4. **Direct Width & Height Dimension Controls with Aspect Ratio Locking**:
+   - Added direct numeric inputs for Width (`px` or `%`) and Height (`px` or `auto`).
+   - Added an interactive **Lock Aspect Ratio** toggle (`Lock` / `Unlock` icons) that automatically computes proportional heights from widths (and vice-versa) based on the image's natural aspect ratio.
+   - Added quick size chip presets (`120px`, `180px`, `240px`, `360px`, `500px`, `Full Row`).
+5. **Direct Crop Button in Floating Toolbar and Action Stack**: Added instant one-click `Crop` action buttons to the floating image toolbar and canvas block overlay stack, launching directly into the manual crop workspace.
+
+---
+
+*Document Version*: `1.8.3`  
 *Maintained by*: KanakkuPro Core Engineering Team

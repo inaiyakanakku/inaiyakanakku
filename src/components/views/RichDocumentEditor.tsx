@@ -82,6 +82,9 @@ import {
   Move,
   Settings,
   Crop,
+  Lock,
+  Unlock,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1297,16 +1300,24 @@ export function RichDocumentEditor({
   const [imageBorderColor, setImageBorderColor] = useState('#cbd5e1');
   const [imageBorderStyle, setImageBorderStyle] = useState<'solid' | 'dashed' | 'dotted'>('solid');
   const [imageOpacity, setImageOpacity] = useState<number>(100);
-  const [imageCrop, setImageCrop] = useState<'original' | 'square' | '4:3' | '16:9' | 'circle'>('original');
+  const [imageCrop, setImageCrop] = useState<'original' | 'square' | '4:3' | '16:9' | 'circle' | 'custom'>('original');
   const [imageUrl, setImageUrl] = useState('');
+  const [originalImageUrl, setOriginalImageUrl] = useState('');
+  const [originalNaturalDims, setOriginalNaturalDims] = useState<{ width: number; height: number } | null>(null);
   const [imageAlt, setImageAlt] = useState('Tax Invoice Asset');
-  const [imageWidth, setImageWidth] = useState('180px');
+  const [imageWidth, setImageWidth] = useState('240px');
+  const [imageWidthVal, setImageWidthVal] = useState<number>(240);
+  const [imageWidthUnit, setImageWidthUnit] = useState<'px' | '%'>('px');
   const [imageCustomWidth, setImageCustomWidth] = useState('');
   const [imageHeight, setImageHeight] = useState('auto');
-  const [imageAlignment, setImageAlignment] = useState<'left' | 'center' | 'right'>('left');
+  const [imageHeightVal, setImageHeightVal] = useState<number | 'auto'>('auto');
+  const [imageLockAspectRatio, setImageLockAspectRatio] = useState(true);
+  const [imageAlignment, setImageAlignment] = useState<'left' | 'center' | 'right'>('center');
   const [imageDisplay, setImageDisplay] = useState<'block' | 'inline'>('block');
-  const [imageRadius, setImageRadius] = useState<'none' | 'rounded' | 'circle' | 'card'>('rounded');
+  const [imageRadius, setImageRadius] = useState<'none' | 'rounded' | 'circle' | 'card'>('none');
   const [imageBorder, setImageBorder] = useState<'none' | 'thin' | 'shadow'>('none');
+  const [isCroppingManual, setIsCroppingManual] = useState(false);
+  const [cropBox, setCropBox] = useState<{ x: number; y: number; width: number; height: number }>({ x: 0, y: 0, width: 100, height: 100 });
 
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
@@ -4063,6 +4074,11 @@ export function RichDocumentEditor({
       const result = e.target?.result as string;
       if (result) {
         setImageUrl(result);
+        setOriginalImageUrl(result);
+        setIsCroppingManual(false);
+        setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+        setImageCrop('original');
+        setImageRadius('none');
         if (!imageAlt || imageAlt === 'Tax Invoice Asset') {
           setImageAlt(file.name.replace(/\.[^/.]+$/, ''));
         }
@@ -4123,10 +4139,10 @@ export function RichDocumentEditor({
         img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
         img.style.width = '100%';
         img.style.height = isFullRow ? 'auto' : '100%';
-        img.style.aspectRatio = isFullRow ? 'auto' : '1 / 1';
+        img.style.aspectRatio = 'auto';
         img.style.objectFit = 'contain';
         img.style.maxWidth = '100%';
-        img.style.borderRadius = '10px';
+        img.style.borderRadius = '0px';
         img.style.display = 'block';
         img.style.cursor = 'pointer';
         if (isInCol) {
@@ -5467,7 +5483,7 @@ export function RichDocumentEditor({
             imgBlock.style.minHeight = `${squareSize}px`;
             imgBlock.style.maxWidth = `${squareSize}px`;
             imgBlock.style.maxHeight = `${squareSize}px`;
-            imgBlock.style.aspectRatio = '1 / 1';
+            imgBlock.style.aspectRatio = 'auto';
             imgBlock.style.display = 'inline-block';
             imgBlock.style.boxSizing = 'border-box';
 
@@ -5476,10 +5492,10 @@ export function RichDocumentEditor({
             img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
             img.style.width = '100%';
             img.style.height = '100%';
-            img.style.aspectRatio = '1 / 1';
+            img.style.aspectRatio = 'auto';
             img.style.objectFit = 'contain';
             img.style.maxWidth = '100%';
-            img.style.borderRadius = '10px';
+            img.style.borderRadius = '0px';
             img.style.display = 'block';
             img.style.cursor = 'pointer';
             if (isInCol) {
@@ -5641,18 +5657,26 @@ export function RichDocumentEditor({
     setImageModalMode('insert');
     editingImageElRef.current = null;
     setImageUrl('');
+    setOriginalImageUrl('');
+    setOriginalNaturalDims(null);
     setImageAlt('Document Image');
     setImagePlacementMode('standard');
-    setImageWidth('220px');
+    setImageWidthVal(240);
+    setImageWidthUnit('px');
+    setImageWidth('240px');
     setImageCustomWidth('');
+    setImageHeightVal('auto');
     setImageHeight('auto');
+    setImageLockAspectRatio(true);
     setImageAlignment('center');
-    setImageRadius('rounded');
+    setImageRadius('none');
     setImageBorderSize('none');
     setImageBorderColor('#cbd5e1');
     setImageBorderStyle('solid');
     setImageOpacity(100);
     setImageCrop('original');
+    setIsCroppingManual(false);
+    setCropBox({ x: 0, y: 0, width: 100, height: 100 });
     setImageModalOpen(true);
   };
 
@@ -5661,13 +5685,32 @@ export function RichDocumentEditor({
     editingImageElRef.current = img;
     setImageModalMode('edit');
     setImageUrl(img.src || '');
+    setOriginalImageUrl(img.src || '');
     setImageAlt(img.alt || 'Document Image');
 
     const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || img.parentElement;
     const isFull = img.style.width === '100%' && (!parentBlock || parentBlock.style.width === '100%' || parentBlock.offsetWidth > 450);
     setImagePlacementMode(isFull ? 'full' : 'standard');
 
-    setImageWidth(img.style.width || (parentBlock ? parentBlock.style.width : '220px'));
+    const rawW = img.style.width || (parentBlock ? parentBlock.style.width : '240px');
+    if (rawW.includes('%')) {
+      setImageWidthUnit('%');
+      setImageWidthVal(parseInt(rawW, 10) || 100);
+    } else {
+      setImageWidthUnit('px');
+      setImageWidthVal(parseInt(rawW, 10) || 240);
+    }
+    setImageWidth(rawW);
+
+    const rawH = img.style.height || (parentBlock ? parentBlock.style.height : 'auto');
+    if (rawH === 'auto' || !rawH) {
+      setImageHeightVal('auto');
+      setImageHeight('auto');
+    } else {
+      setImageHeightVal(parseInt(rawH, 10) || 180);
+      setImageHeight(rawH);
+    }
+
     const align = (parentBlock?.style.textAlign as any) || 'center';
     setImageAlignment(['left', 'center', 'right'].includes(align) ? align : 'center');
 
@@ -5692,17 +5735,84 @@ export function RichDocumentEditor({
     if (br === '9999px' || br === '50%') {
       setImageCrop('circle');
       setImageRadius('circle');
-    } else if (ar === '1 / 1' || ar === '1') {
-      setImageCrop('square');
-    } else if (ar === '4 / 3') {
-      setImageCrop('4:3');
-    } else if (ar === '16 / 9') {
-      setImageCrop('16:9');
+    } else if (br === '14px') {
+      setImageRadius('card');
+      setImageCrop(ar === '1 / 1' || ar === '1' ? 'square' : ar === '4 / 3' ? '4:3' : ar === '16 / 9' ? '16:9' : 'original');
+    } else if (br === '6px' || br === '8px' || br === '10px') {
+      setImageRadius('rounded');
+      setImageCrop(ar === '1 / 1' || ar === '1' ? 'square' : ar === '4 / 3' ? '4:3' : ar === '16 / 9' ? '16:9' : 'original');
     } else {
-      setImageCrop('original');
+      setImageRadius('none');
+      if (ar === '1 / 1' || ar === '1') {
+        setImageCrop('square');
+      } else if (ar === '4 / 3') {
+        setImageCrop('4:3');
+      } else if (ar === '16 / 9') {
+        setImageCrop('16:9');
+      } else {
+        setImageCrop('original');
+      }
     }
 
+    setIsCroppingManual(false);
+    setCropBox({ x: 0, y: 0, width: 100, height: 100 });
     setImageModalOpen(true);
+  };
+
+  // Interactive manual crop handlers
+  const applyCropToCanvas = () => {
+    const sourceUrl = originalImageUrl || imageUrl;
+    if (!sourceUrl) return;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = sourceUrl;
+    img.onload = () => {
+      const natW = img.naturalWidth;
+      const natH = img.naturalHeight;
+      const pixelX = Math.round((cropBox.x / 100) * natW);
+      const pixelY = Math.round((cropBox.y / 100) * natH);
+      const pixelW = Math.max(10, Math.round((cropBox.width / 100) * natW));
+      const pixelH = Math.max(10, Math.round((cropBox.height / 100) * natH));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = pixelW;
+      canvas.height = pixelH;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, pixelX, pixelY, pixelW, pixelH, 0, 0, pixelW, pixelH);
+        const croppedDataUrl = canvas.toDataURL('image/png');
+        setImageUrl(croppedDataUrl);
+        setImageNaturalDims({ width: pixelW, height: pixelH });
+        if (imageLockAspectRatio) {
+          const w = imageWidthVal || 240;
+          const newH = Math.round(w * (pixelH / pixelW));
+          setImageHeightVal(newH);
+          setImageHeight(`${newH}px`);
+        }
+        setIsCroppingManual(false);
+        showEditorToast('Image cropped successfully!', true);
+      }
+    };
+  };
+
+  const resetToOriginalImage = () => {
+    if (originalImageUrl) {
+      setImageUrl(originalImageUrl);
+    }
+    if (originalNaturalDims) {
+      setImageNaturalDims(originalNaturalDims);
+      if (imageLockAspectRatio) {
+        const w = imageWidthVal || 240;
+        const newH = Math.round(w * (originalNaturalDims.height / originalNaturalDims.width));
+        setImageHeightVal(newH);
+        setImageHeight(`${newH}px`);
+      }
+    }
+    setImageCrop('original');
+    setImageRadius('none');
+    setIsCroppingManual(false);
+    setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+    showEditorToast('Restored original uncropped image', true);
   };
 
   const handleSaveImageModal = (e: React.FormEvent) => {
@@ -5713,13 +5823,19 @@ export function RichDocumentEditor({
     }
 
     const isFull = imagePlacementMode === 'full';
-    const finalWidth = isFull ? '100%' : (imageWidth === 'custom' && imageCustomWidth ? imageCustomWidth : imageWidth);
-    const finalHeight = isFull ? 'auto' : (imageHeight || 'auto');
+    const finalWidth = isFull ? '100%' : (imageWidthUnit === '%' ? `${imageWidthVal}%` : `${imageWidthVal}px`);
+    const finalHeight = isFull ? 'auto' : (imageHeightVal === 'auto' ? 'auto' : `${imageHeightVal}px`);
 
-    let radiusCss = '6px';
-    if (imageRadius === 'none') radiusCss = '0px';
-    if (imageRadius === 'circle' || imageCrop === 'circle') radiusCss = '9999px';
-    if (imageRadius === 'card') radiusCss = '14px';
+    let radiusCss = '0px';
+    if (imageCrop === 'circle' || imageRadius === 'circle') {
+      radiusCss = '9999px';
+    } else if (imageRadius === 'card') {
+      radiusCss = '14px';
+    } else if (imageRadius === 'rounded') {
+      radiusCss = '6px';
+    } else {
+      radiusCss = '0px';
+    }
 
     let borderCss = 'none';
     if (imageBorderSize !== 'none') {
@@ -5741,6 +5857,9 @@ export function RichDocumentEditor({
       aspectRatioCss = '1 / 1';
       objectFitCss = 'cover';
       radiusCss = '9999px';
+    } else {
+      aspectRatioCss = 'auto';
+      objectFitCss = 'contain';
     }
 
     const opacityVal = (imageOpacity / 100).toFixed(2);
@@ -7489,6 +7608,20 @@ export function RichDocumentEditor({
                         <span>Settings</span>
                       </button>
 
+                      {/* Direct Crop Studio Button */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openImageSettingsForElement(selectedImageEl);
+                          setIsCroppingManual(true);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-900/40 hover:bg-blue-100 dark:hover:bg-blue-800 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700 font-semibold flex items-center gap-1 cursor-pointer text-[11px] shadow-2xs"
+                        title="Crop Image (Square, 4:3, 16:9, or Manual Area)"
+                      >
+                        <Crop className="h-3 w-3 text-blue-600" />
+                        <span>Crop</span>
+                      </button>
+
                       {/* Group 1: Size Dropdown */}
                       <div className="relative">
                         <button
@@ -8153,6 +8286,24 @@ export function RichDocumentEditor({
                       >
                         <Settings className="h-3.5 w-3.5" />
                       </button>
+
+                      {/* Direct Crop Button if Image */}
+                      {(activeBlockType === 'image' || activeBlockType === 'image-placeholder') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const img = selectedImageEl || activeBlockEl.querySelector('img') || (activeBlockEl.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
+                            if (img) {
+                              openImageSettingsForElement(img);
+                              setIsCroppingManual(true);
+                            }
+                          }}
+                          title="Crop Image"
+                          className="h-6 w-6 rounded hover:bg-blue-50 dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
+                        >
+                          <Crop className="h-3.5 w-3.5" />
+                        </button>
+                      )}
 
                       {/* Duplicate */}
                       <button
@@ -9700,22 +9851,40 @@ export function RichDocumentEditor({
                   <label className="text-xs font-semibold text-foreground">Image Source URL or Data URI</label>
                   <Input
                     value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
+                    onChange={(e) => {
+                      setImageUrl(e.target.value);
+                      setOriginalImageUrl(e.target.value);
+                      setIsCroppingManual(false);
+                      setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+                      setImageCrop('original');
+                      setImageRadius('none');
+                    }}
                     placeholder="https://example.com/logo.png or data:image/..."
                   />
                 </div>
               </div>
             )}
 
-            {/* Live Interactive Preview Card */}
+            {/* Live Interactive Preview & Crop Studio Card */}
             {imageUrl.trim() && (
-              <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-2">
+              <div className="rounded-xl border border-border bg-muted/20 p-3 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-muted-foreground">Live Image Preview:</span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono bg-background border px-1.5 py-0.5 rounded text-foreground">
-                      Opacity: {imageOpacity}%
-                    </span>
+                  <span className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1.5">
+                    <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>{isCroppingManual ? 'Manual Crop Workspace:' : 'Live Image Preview:'}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {originalImageUrl && originalImageUrl !== imageUrl && (
+                      <button
+                        type="button"
+                        onClick={resetToOriginalImage}
+                        title="Reset to original uncropped image"
+                        className="text-[10px] flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800 cursor-pointer font-medium"
+                      >
+                        <RotateCcw className="h-2.5 w-2.5" />
+                        <span>Revert to Original</span>
+                      </button>
+                    )}
                     {imageNaturalDims && (
                       <span className="text-[10px] font-mono bg-background border px-1.5 py-0.5 rounded text-foreground">
                         {imageNaturalDims.width} × {imageNaturalDims.height} px
@@ -9723,32 +9892,220 @@ export function RichDocumentEditor({
                     )}
                   </div>
                 </div>
-                <div className="flex items-center justify-center min-h-[100px] max-h-40 overflow-hidden rounded-lg bg-background/60 border border-border/80 p-3 relative">
-                  <img
-                    src={imageUrl.trim()}
-                    alt={imageAlt || 'Preview'}
-                    onLoad={(e) => {
-                      setImagePreviewStatus('success');
-                      setImageNaturalDims({
-                        width: e.currentTarget.naturalWidth,
-                        height: e.currentTarget.naturalHeight,
-                      });
-                    }}
-                    onError={() => {
-                      setImagePreviewStatus('error');
-                      setImageNaturalDims(null);
-                    }}
-                    style={{
-                      maxWidth: '100%',
-                      maxHeight: '130px',
-                      opacity: imageOpacity / 100,
-                      borderRadius: imageRadius === 'none' ? '0px' : imageRadius === 'circle' || imageCrop === 'circle' ? '9999px' : imageRadius === 'card' ? '14px' : '6px',
-                      border: imageBorderSize !== 'none' ? `${imageBorderSize} ${imageBorderStyle} ${imageBorderColor}` : 'none',
-                      aspectRatio: imageCrop === 'square' || imageCrop === 'circle' ? '1 / 1' : imageCrop === '4:3' ? '4 / 3' : imageCrop === '16:9' ? '16 / 9' : 'auto',
-                      objectFit: imageCrop === 'original' ? 'contain' : 'cover',
-                    }}
-                  />
-                </div>
+
+                {/* If Interactive Manual Crop Studio is Active */}
+                {isCroppingManual ? (
+                  <div className="space-y-3 bg-slate-950 text-white rounded-lg p-3 border border-slate-800">
+                    <div className="text-[11px] text-slate-300 flex items-center justify-between">
+                      <span className="font-semibold text-emerald-400 flex items-center gap-1">
+                        <Crop className="h-3.5 w-3.5" />
+                        Adjust Crop Area
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        Box: {Math.round(cropBox.width)}% × {Math.round(cropBox.height)}%
+                      </span>
+                    </div>
+
+                    {/* Visual Crop Box Preview Area */}
+                    <div className="relative w-full h-44 bg-slate-900 rounded overflow-hidden flex items-center justify-center select-none border border-slate-700">
+                      <img
+                        src={originalImageUrl || imageUrl}
+                        alt="Crop target"
+                        className="max-w-full max-h-full object-contain pointer-events-none"
+                      />
+                      {/* Active Crop Box Overlay */}
+                      <div
+                        className="absolute border-2 border-emerald-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none"
+                        style={{
+                          left: `${cropBox.x}%`,
+                          top: `${cropBox.y}%`,
+                          width: `${cropBox.width}%`,
+                          height: `${cropBox.height}%`,
+                        }}
+                      >
+                        <div className="absolute -top-1.5 -left-1.5 w-3 h-3 bg-emerald-400 rounded-full border border-white" />
+                        <div className="absolute -top-1.5 -right-1.5 w-3 h-3 bg-emerald-400 rounded-full border border-white" />
+                        <div className="absolute -bottom-1.5 -left-1.5 w-3 h-3 bg-emerald-400 rounded-full border border-white" />
+                        <div className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-emerald-400 rounded-full border border-white" />
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[9px] font-mono bg-emerald-900/80 text-emerald-200 px-1 rounded">
+                          Crop Area
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Precision Crop Sliders */}
+                    <div className="grid grid-cols-2 gap-2 text-[10px]">
+                      <div>
+                        <div className="flex justify-between text-slate-400 mb-0.5">
+                          <span>Left Offset (X)</span>
+                          <span>{cropBox.x}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="80"
+                          value={cropBox.x}
+                          onChange={(e) => {
+                            const newX = parseInt(e.target.value, 10);
+                            setCropBox((prev) => ({
+                              ...prev,
+                              x: newX,
+                              width: Math.min(prev.width, 100 - newX),
+                            }));
+                          }}
+                          className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex justify-between text-slate-400 mb-0.5">
+                          <span>Top Offset (Y)</span>
+                          <span>{cropBox.y}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="80"
+                          value={cropBox.y}
+                          onChange={(e) => {
+                            const newY = parseInt(e.target.value, 10);
+                            setCropBox((prev) => ({
+                              ...prev,
+                              y: newY,
+                              height: Math.min(prev.height, 100 - newY),
+                            }));
+                          }}
+                          className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex justify-between text-slate-400 mb-0.5">
+                          <span>Crop Width</span>
+                          <span>{cropBox.width}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="10"
+                          max={100 - cropBox.x}
+                          value={cropBox.width}
+                          onChange={(e) => {
+                            setCropBox((prev) => ({
+                              ...prev,
+                              width: parseInt(e.target.value, 10),
+                            }));
+                          }}
+                          className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex justify-between text-slate-400 mb-0.5">
+                          <span>Crop Height</span>
+                          <span>{cropBox.height}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="10"
+                          max={100 - cropBox.y}
+                          value={cropBox.height}
+                          onChange={(e) => {
+                            setCropBox((prev) => ({
+                              ...prev,
+                              height: parseInt(e.target.value, 10),
+                            }));
+                          }}
+                          className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Crop Action Buttons */}
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-800">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setCropBox({ x: 0, y: 0, width: 100, height: 100 })}
+                          className="px-2 py-1 text-[10px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                        >
+                          Max Frame
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCropBox({ x: 10, y: 10, width: 80, height: 80 });
+                          }}
+                          className="px-2 py-1 text-[10px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                        >
+                          1:1 Square
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setIsCroppingManual(false)}
+                          className="h-7 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={applyCropToCanvas}
+                          className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer shadow-xs"
+                        >
+                          Apply Crop
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  /* Standard Image Preview */
+                  <div className="flex items-center justify-center min-h-[110px] max-h-48 overflow-hidden rounded-lg bg-background/60 border border-border/80 p-3 relative">
+                    <img
+                      src={imageUrl.trim()}
+                      alt={imageAlt || 'Preview'}
+                      onLoad={(e) => {
+                        setImagePreviewStatus('success');
+                        const natW = e.currentTarget.naturalWidth;
+                        const natH = e.currentTarget.naturalHeight;
+                        setImageNaturalDims({ width: natW, height: natH });
+                        if (!originalNaturalDims) {
+                          setOriginalNaturalDims({ width: natW, height: natH });
+                        }
+                        if (!originalImageUrl) {
+                          setOriginalImageUrl(imageUrl);
+                        }
+                        if (imageModalMode === 'insert' && (imageWidthVal === 180 || imageWidthVal === 220 || imageWidthVal === 240)) {
+                          const defaultW = Math.min(natW, 260);
+                          setImageWidthVal(defaultW);
+                          setImageWidth(`${defaultW}px`);
+                          if (natW > 0 && natH > 0) {
+                            const calcH = Math.round(defaultW * (natH / natW));
+                            setImageHeightVal(calcH);
+                            setImageHeight(`${calcH}px`);
+                          }
+                        }
+                      }}
+                      onError={() => {
+                        setImagePreviewStatus('error');
+                        setImageNaturalDims(null);
+                      }}
+                      style={{
+                        maxWidth: '100%',
+                        maxHeight: '140px',
+                        opacity: imageOpacity / 100,
+                        borderRadius: imageCrop === 'circle' || imageRadius === 'circle' ? '9999px' : imageRadius === 'card' ? '14px' : imageRadius === 'rounded' ? '6px' : '0px',
+                        border: imageBorderSize !== 'none' ? `${imageBorderSize} ${imageBorderStyle} ${imageBorderColor}` : 'none',
+                        aspectRatio: imageCrop === 'square' || imageCrop === 'circle' ? '1 / 1' : imageCrop === '4:3' ? '4 / 3' : imageCrop === '16:9' ? '16 / 9' : 'auto',
+                        objectFit: imageCrop === 'original' ? 'contain' : 'cover',
+                      }}
+                    />
+                  </div>
+                )}
+
                 {imagePreviewStatus === 'error' && (
                   <p className="text-[11px] text-destructive font-medium">
                     ⚠️ Failed to load image preview. Please check your URL or choose another file.
@@ -9757,102 +10114,308 @@ export function RichDocumentEditor({
               </div>
             )}
 
-            {/* Placement: Standard vs Full Page */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Placement &amp; Width Mode</label>
-              <div className="grid grid-cols-2 gap-2">
+            {/* Sizing & Dimensions Studio */}
+            <div className="space-y-2 border-t pt-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-foreground">Dimensions &amp; Sizing</label>
+                <div className="flex items-center gap-1 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setImagePlacementMode('standard')}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                      imagePlacementMode === 'standard'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-400'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Custom Size
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImagePlacementMode('full');
+                      setImageWidthUnit('%');
+                      setImageWidthVal(100);
+                      setImageHeightVal('auto');
+                    }}
+                    className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                      imagePlacementMode === 'full'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-400'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Full Row (100%)
+                  </button>
+                </div>
+              </div>
+
+              {imagePlacementMode === 'standard' && (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-3 items-end">
+                    {/* Width input */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-medium text-muted-foreground">Width</label>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setImageWidthUnit('px')}
+                            className={`text-[10px] px-1.5 py-0.2 rounded font-mono cursor-pointer ${imageWidthUnit === 'px' ? 'bg-primary text-primary-foreground font-bold' : 'bg-muted text-muted-foreground'}`}
+                          >
+                            px
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setImageWidthUnit('%')}
+                            className={`text-[10px] px-1.5 py-0.2 rounded font-mono cursor-pointer ${imageWidthUnit === '%' ? 'bg-primary text-primary-foreground font-bold' : 'bg-muted text-muted-foreground'}`}
+                          >
+                            %
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="number"
+                          min={10}
+                          max={imageWidthUnit === '%' ? 100 : 2500}
+                          value={imageWidthVal}
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10) || 0;
+                            setImageWidthVal(val);
+                            setImageWidth(`${val}${imageWidthUnit}`);
+                            if (imageLockAspectRatio && imageNaturalDims && imageNaturalDims.width > 0 && imageNaturalDims.height > 0 && imageHeightVal !== 'auto') {
+                              const ratio = imageNaturalDims.height / imageNaturalDims.width;
+                              const newH = Math.round(val * ratio);
+                              setImageHeightVal(newH);
+                              setImageHeight(`${newH}px`);
+                            }
+                          }}
+                          className="h-8 text-xs font-mono"
+                        />
+                        <span className="text-xs text-muted-foreground font-mono shrink-0">{imageWidthUnit}</span>
+                      </div>
+                    </div>
+
+                    {/* Height input */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-medium text-muted-foreground">Height</label>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (imageHeightVal === 'auto') {
+                                if (imageNaturalDims && imageNaturalDims.width > 0) {
+                                  const ratio = imageNaturalDims.height / imageNaturalDims.width;
+                                  const newH = Math.round((imageWidthVal || 240) * ratio);
+                                  setImageHeightVal(newH);
+                                  setImageHeight(`${newH}px`);
+                                } else {
+                                  setImageHeightVal(180);
+                                  setImageHeight('180px');
+                                }
+                              } else {
+                                setImageHeightVal('auto');
+                                setImageHeight('auto');
+                              }
+                            }}
+                            className={`text-[10px] px-1.5 py-0.2 rounded cursor-pointer ${imageHeightVal === 'auto' ? 'bg-primary text-primary-foreground font-bold' : 'bg-muted text-muted-foreground'}`}
+                          >
+                            Auto
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setImageLockAspectRatio(!imageLockAspectRatio)}
+                            className={`text-[10px] p-1 rounded cursor-pointer ${imageLockAspectRatio ? 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40' : 'text-muted-foreground'}`}
+                            title={imageLockAspectRatio ? 'Aspect ratio locked' : 'Aspect ratio unlocked'}
+                          >
+                            {imageLockAspectRatio ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {imageHeightVal === 'auto' ? (
+                          <div className="h-8 flex-1 flex items-center px-2.5 border border-input rounded-md bg-muted/40 text-xs text-muted-foreground italic">
+                            Auto (Proportional)
+                          </div>
+                        ) : (
+                          <>
+                            <Input
+                              type="number"
+                              min={10}
+                              max={2500}
+                              value={imageHeightVal}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10) || 0;
+                                setImageHeightVal(val);
+                                setImageHeight(`${val}px`);
+                                if (imageLockAspectRatio && imageNaturalDims && imageNaturalDims.width > 0 && imageNaturalDims.height > 0) {
+                                  const ratio = imageNaturalDims.width / imageNaturalDims.height;
+                                  const newW = Math.round(val * ratio);
+                                  setImageWidthVal(newW);
+                                  setImageWidth(`${newW}${imageWidthUnit}`);
+                                }
+                              }}
+                              className="h-8 text-xs font-mono"
+                            />
+                            <span className="text-xs text-muted-foreground font-mono shrink-0">px</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quick Preset Size Chips */}
+                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                    <span className="text-[10px] text-muted-foreground font-medium">Quick Sizes:</span>
+                    {[
+                      { label: '120px', w: 120 },
+                      { label: '180px', w: 180 },
+                      { label: '240px', w: 240 },
+                      { label: '360px', w: 360 },
+                      { label: '500px', w: 500 },
+                    ].map((chip) => (
+                      <button
+                        key={chip.w}
+                        type="button"
+                        onClick={() => {
+                          setImageWidthUnit('px');
+                          setImageWidthVal(chip.w);
+                          setImageWidth(`${chip.w}px`);
+                          if (imageLockAspectRatio && imageNaturalDims && imageNaturalDims.width > 0 && imageNaturalDims.height > 0) {
+                            const ratio = imageNaturalDims.height / imageNaturalDims.width;
+                            const newH = Math.round(chip.w * ratio);
+                            if (imageHeightVal !== 'auto') {
+                              setImageHeightVal(newH);
+                              setImageHeight(`${newH}px`);
+                            }
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded text-[10px] border cursor-pointer transition-colors ${
+                          imageWidthUnit === 'px' && imageWidthVal === chip.w
+                            ? 'bg-emerald-600 text-white border-emerald-600 font-semibold'
+                            : 'bg-background hover:bg-muted text-foreground border-border'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Alignment */}
+                  <div className="space-y-1 pt-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Alignment in Block</label>
+                    <div className="flex items-center rounded-lg border border-input p-0.5 h-8 bg-background max-w-xs">
+                      <button
+                        type="button"
+                        onClick={() => setImageAlignment('left')}
+                        className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'left' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
+                      >
+                        Left
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImageAlignment('center')}
+                        className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'center' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
+                      >
+                        Center
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImageAlignment('right')}
+                        className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'right' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
+                      >
+                        Right
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Crop & Ratio Options */}
+            <div className="space-y-1.5 border-t pt-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Crop className="h-3.5 w-3.5 text-blue-600" />
+                  <span>Crop Image Options</span>
+                </label>
                 <button
                   type="button"
-                  onClick={() => setImagePlacementMode('standard')}
-                  className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                    imagePlacementMode === 'standard'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 shadow-xs'
-                      : 'bg-background border-border text-muted-foreground hover:text-foreground'
+                  onClick={() => setIsCroppingManual(!isCroppingManual)}
+                  className={`text-[11px] font-medium px-2 py-0.5 rounded cursor-pointer transition-colors flex items-center gap-1 ${
+                    isCroppingManual
+                      ? 'bg-blue-600 text-white font-bold'
+                      : 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100'
                   }`}
                 >
-                  <ImageIcon className="h-4 w-4" />
-                  <span>Standard Image</span>
+                  <Crop className="h-3 w-3" />
+                  <span>{isCroppingManual ? 'Close Crop Tool' : 'Open Manual Crop Tool'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setImagePlacementMode('full')}
-                  className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                    imagePlacementMode === 'full'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 shadow-xs'
-                      : 'bg-background border-border text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <Maximize2 className="h-4 w-4" />
-                  <span>Full Page / Full Row (100%)</span>
-                </button>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1.5">
+                {[
+                  { id: 'original', label: 'Original', desc: 'No Crop / Natural' },
+                  { id: 'square', label: '1:1', desc: 'Square' },
+                  { id: '4:3', label: '4:3', desc: 'Photo' },
+                  { id: '16:9', label: '16:9', desc: 'Wide' },
+                  { id: 'circle', label: 'Circle', desc: 'Round' },
+                ].map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      if (c.id === 'original') {
+                        setImageCrop('original');
+                        setImageRadius('none');
+                        if (originalImageUrl) {
+                          setImageUrl(originalImageUrl);
+                        }
+                        if (originalNaturalDims) {
+                          setImageNaturalDims(originalNaturalDims);
+                          if (imageLockAspectRatio) {
+                            const w = imageWidthVal || 240;
+                            const newH = Math.round(w * (originalNaturalDims.height / originalNaturalDims.width));
+                            setImageHeightVal(newH);
+                            setImageHeight(`${newH}px`);
+                          }
+                        }
+                        setIsCroppingManual(false);
+                        setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+                      } else if (c.id === 'circle') {
+                        setImageCrop('circle');
+                        setImageRadius('circle');
+                      } else {
+                        setImageCrop(c.id as any);
+                        if (imageRadius === 'circle') {
+                          setImageRadius('none');
+                        }
+                      }
+                    }}
+                    className={`py-1.5 px-1 rounded-lg border text-center cursor-pointer transition-all ${
+                      imageCrop === c.id
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold shadow-xs'
+                        : 'bg-background border-border text-slate-600 dark:text-slate-400 hover:text-foreground'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{c.label}</div>
+                    <div className="text-[9px] text-muted-foreground">{c.desc}</div>
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Standard Size & Alignment controls */}
-            {imagePlacementMode === 'standard' && (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Standard Width</label>
-                  <select
-                    value={imageWidth}
-                    onChange={(e) => setImageWidth(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
-                  >
-                    <option value="140px">140 px (Small)</option>
-                    <option value="220px">220 px (Medium)</option>
-                    <option value="340px">340 px (Large)</option>
-                    <option value="480px">480 px (X-Large)</option>
-                    <option value="custom">Custom Size</option>
-                  </select>
-                  {imageWidth === 'custom' && (
-                    <Input
-                      value={imageCustomWidth}
-                      onChange={(e) => setImageCustomWidth(e.target.value)}
-                      placeholder="e.g. 200px or 50%"
-                      className="mt-1"
-                    />
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Alignment in Row</label>
-                  <div className="flex items-center rounded-lg border border-input p-0.5 h-9 bg-background">
-                    <button
-                      type="button"
-                      onClick={() => setImageAlignment('left')}
-                      className={`flex-1 h-7 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'left' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
-                    >
-                      Left
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImageAlignment('center')}
-                      className={`flex-1 h-7 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'center' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
-                    >
-                      Center
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImageAlignment('right')}
-                      className={`flex-1 h-7 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'right' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
-                    >
-                      Right
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Border Size & Border Styling */}
+            {/* Border Size, Style & Corner Radius */}
             <div className="space-y-2 border-t pt-3">
-              <label className="text-xs font-semibold text-foreground block">Border Size &amp; Frame</label>
+              <label className="text-xs font-semibold text-foreground block">Border Frame &amp; Corner Shape</label>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-muted-foreground">Border Thickness</label>
                   <select
                     value={imageBorderSize}
                     onChange={(e) => setImageBorderSize(e.target.value as any)}
-                    className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
+                    className="w-full h-8 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
                   >
                     <option value="none">No Border</option>
                     <option value="1px">1 px (Thin)</option>
@@ -9863,10 +10426,24 @@ export function RichDocumentEditor({
                   </select>
                 </div>
 
-                {imageBorderSize !== 'none' ? (
-                  <div className="space-y-1">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Corner Radius</label>
+                  <select
+                    value={imageRadius}
+                    onChange={(e) => setImageRadius(e.target.value as any)}
+                    className="w-full h-8 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
+                  >
+                    <option value="none">Sharp Corners (0px - Natural)</option>
+                    <option value="rounded">Rounded (6px)</option>
+                    <option value="card">Card (14px)</option>
+                    <option value="circle">Circular / Capsule (9999px)</option>
+                  </select>
+                </div>
+
+                {imageBorderSize !== 'none' && (
+                  <div className="col-span-2 space-y-1">
                     <label className="text-[11px] font-medium text-muted-foreground">Border Color &amp; Style</label>
-                    <div className="flex items-center gap-1.5 h-9">
+                    <div className="flex items-center gap-2 h-8">
                       <input
                         type="color"
                         value={imageBorderColor}
@@ -9876,27 +10453,13 @@ export function RichDocumentEditor({
                       <select
                         value={imageBorderStyle}
                         onChange={(e) => setImageBorderStyle(e.target.value as any)}
-                        className="flex-1 h-8 rounded-lg border border-input bg-background px-1.5 text-xs font-medium text-foreground cursor-pointer"
+                        className="flex-1 h-8 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
                       >
                         <option value="solid">Solid</option>
                         <option value="dashed">Dashed</option>
                         <option value="dotted">Dotted</option>
                       </select>
                     </div>
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Corner Radius</label>
-                    <select
-                      value={imageRadius}
-                      onChange={(e) => setImageRadius(e.target.value as any)}
-                      className="w-full h-9 rounded-lg border border-input bg-background px-2 text-xs font-medium text-foreground cursor-pointer"
-                    >
-                      <option value="none">Sharp Corners (0px)</option>
-                      <option value="rounded">Rounded (6px)</option>
-                      <option value="card">Card (14px)</option>
-                      <option value="circle">Circular / Capsule</option>
-                    </select>
                   </div>
                 )}
               </div>
@@ -9919,34 +10482,6 @@ export function RichDocumentEditor({
                 onChange={(e) => setImageOpacity(parseInt(e.target.value, 10))}
                 className="w-full accent-emerald-600 cursor-pointer h-2 bg-slate-200 dark:bg-slate-700 rounded-lg"
               />
-            </div>
-
-            {/* Crop Image Options */}
-            <div className="space-y-1.5 border-t pt-3">
-              <label className="text-xs font-semibold text-foreground block">Crop Image Options</label>
-              <div className="grid grid-cols-5 gap-1.5">
-                {[
-                  { id: 'original', label: 'Original', desc: 'No Crop' },
-                  { id: 'square', label: '1:1', desc: 'Square' },
-                  { id: '4:3', label: '4:3', desc: 'Photo' },
-                  { id: '16:9', label: '16:9', desc: 'Wide' },
-                  { id: 'circle', label: 'Circle', desc: 'Round' },
-                ].map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setImageCrop(c.id as any)}
-                    className={`py-2 px-1 rounded-lg border text-center cursor-pointer transition-all ${
-                      imageCrop === c.id
-                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold shadow-xs'
-                        : 'bg-background border-border text-slate-600 dark:text-slate-400 hover:text-foreground'
-                    }`}
-                  >
-                    <div className="text-xs">{c.label}</div>
-                    <div className="text-[10px] text-muted-foreground">{c.desc}</div>
-                  </button>
-                ))}
-              </div>
             </div>
 
             {/* Alt text */}
