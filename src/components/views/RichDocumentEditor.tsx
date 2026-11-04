@@ -4747,6 +4747,16 @@ export function RichDocumentEditor({
     // If an image is selected with dots/outline:
     if (selectedImageEl) {
       if (e.key === 'Backspace' || e.key === 'Delete') {
+        const sel = window.getSelection();
+        if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
+          // If the user has a text cursor or selection inside a text node, they are actively editing text.
+          // Never delete components or images during text editing!
+          if (sel.anchorNode !== selectedImageEl && !selectedImageEl.contains(sel.anchorNode) && sel.anchorNode.nodeType === Node.TEXT_NODE) {
+            setSelectedImageEl(null);
+            setImageOverlayRect(null);
+            return;
+          }
+        }
         e.preventDefault();
         selectedImageEl.remove();
         setSelectedImageEl(null);
@@ -4760,6 +4770,14 @@ export function RichDocumentEditor({
     if (activeSpacerEl && (e.key === 'Backspace' || e.key === 'Delete')) {
       const activeEl = document.activeElement;
       if (activeEl?.tagName !== 'INPUT' && activeEl?.tagName !== 'TEXTAREA') {
+        const sel = window.getSelection();
+        if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
+          if (sel.anchorNode !== activeSpacerEl && !activeSpacerEl.contains(sel.anchorNode) && sel.anchorNode.nodeType === Node.TEXT_NODE) {
+            setActiveSpacerEl(null);
+            updateElementSelectionAttrs(null, null, null);
+            return;
+          }
+        }
         e.preventDefault();
         activeSpacerEl.remove();
         setActiveSpacerEl(null);
@@ -4773,6 +4791,14 @@ export function RichDocumentEditor({
     if (activeButtonEl && (e.key === 'Backspace' || e.key === 'Delete')) {
       const activeEl = document.activeElement;
       if (activeEl?.tagName !== 'INPUT' && activeEl?.tagName !== 'TEXTAREA') {
+        const sel = window.getSelection();
+        if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
+          if (sel.anchorNode !== activeButtonEl && !activeButtonEl.contains(sel.anchorNode) && sel.anchorNode.nodeType === Node.TEXT_NODE) {
+            setActiveButtonEl(null);
+            updateElementSelectionAttrs(null, null, null);
+            return;
+          }
+        }
         e.preventDefault();
         const container = activeButtonEl.closest('[data-block="button"]') || activeButtonEl.parentElement || activeButtonEl;
         container.remove();
@@ -4780,23 +4806,6 @@ export function RichDocumentEditor({
         updateElementSelectionAttrs(null, null, null);
         syncDomContent();
         return;
-      }
-    }
-
-    // If a block is selected:
-    if (activeBlockEl && (e.key === 'Backspace' || e.key === 'Delete')) {
-      const activeEl = document.activeElement;
-      if (activeEl?.tagName !== 'INPUT' && activeEl?.tagName !== 'TEXTAREA') {
-        // Only delete block if selection is not active typing text
-        const sel = window.getSelection();
-        if (sel && sel.toString().length === 0) {
-          e.preventDefault();
-          activeBlockEl.remove();
-          setActiveBlockEl(null);
-          updateElementSelectionAttrs(null, null, null);
-          syncDomContent();
-          return;
-        }
       }
     }
 
@@ -5098,6 +5107,8 @@ export function RichDocumentEditor({
         setActiveBlockType(targetBlock.getAttribute('data-block') || 'column');
         setActiveButtonEl(null);
         setActiveSpacerEl(null);
+        setSelectedImageEl(null);
+        setImageOverlayRect(null);
         updateElementSelectionAttrs(null, null, targetBlock);
         syncBlockBorderState(targetBlock);
         syncBackgroundStateFromElement(targetBlock);
@@ -5109,6 +5120,8 @@ export function RichDocumentEditor({
         setActiveBlockType(flexRow.getAttribute('data-block') || 'columns');
         setActiveButtonEl(null);
         setActiveSpacerEl(null);
+        setSelectedImageEl(null);
+        setImageOverlayRect(null);
         updateElementSelectionAttrs(null, null, flexRow);
         syncBlockBorderState(flexRow);
         syncBackgroundStateFromElement(flexRow);
@@ -5124,6 +5137,8 @@ export function RichDocumentEditor({
       setActiveBlockType(block.getAttribute('data-block') || 'block');
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
+      setSelectedImageEl(null);
+      setImageOverlayRect(null);
       updateElementSelectionAttrs(null, null, block);
       syncBlockBorderState(block);
       syncBackgroundStateFromElement(block);

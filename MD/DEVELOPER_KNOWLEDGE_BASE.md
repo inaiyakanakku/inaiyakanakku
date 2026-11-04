@@ -1565,5 +1565,25 @@ Addresses user-reported issues when inserting images into table cells in [`RichD
 
 ---
 
-*Document Version*: `1.8.9`  
+## 58. Component Deletion Safeguards During Text Editing & Backspace Key Handling
+
+### Overview
+Addresses user-reported issue where editing text and pressing Backspace or Delete inside an editable component caused the entire block/component to be deleted instead of performing normal character deletion in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+
+1. **Elimination of Erroneous Block Deletion on Backspace**:
+   - Previously, `handleKeyDown` checked `if (activeBlockEl && (e.key === 'Backspace' || e.key === 'Delete'))` with the condition `sel && sel.toString().length === 0`.
+   - In browser DOM Selection API, a collapsed blinking text cursor during normal typing/editing has `sel.toString().length === 0`.
+   - Consequently, any user typing in a heading, paragraph, card, or column who pressed Backspace to delete a single character suffered an immediate `activeBlockEl.remove()`, deleting the entire component container.
+   - Removed the block deletion on Backspace/Delete completely. Components are deleted strictly via deliberate UI actions (such as the `<Trash2 />` icon on the floating block toolbar or table row/column delete buttons).
+
+2. **Active Text Editing Guard for Media & Inline Elements**:
+   - For `selectedImageEl`, `activeSpacerEl`, and `activeButtonEl`, added an active text-editing check (`sel.anchorNode.nodeType === Node.TEXT_NODE`).
+   - If the user has a text cursor or active selection in a text node within the document canvas, pressing Backspace or Delete performs native text character deletion and clears stale media/element selection without removing the component.
+
+3. **Air-Tight Canvas Deselection on Text & Column Clicks**:
+   - In `handleCanvasClick`, explicitly cleared `selectedImageEl` and `imageOverlayRect` whenever the user clicks into columns, blocks, or text elements, ensuring stale image handles never linger while editing text.
+
+---
+
+*Document Version*: `1.9.0`  
 *Maintained by*: KanakkuPro Core Engineering Team
