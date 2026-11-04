@@ -1211,5 +1211,32 @@ Modernizes the template and invoice visual editor ([`RichDocumentEditor.tsx`](fi
 
 ---
 
-*Document Version*: `1.7.5`  
+## 44. Text Block Drag & Drop Standardization, Heading Control & Full Row Spanning
+
+### Overview
+Standardizes text block insertion and drag-and-drop mechanics in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) to prevent duplicate drop side-effects, remove unwanted default heading titles, provide dedicated in-modal heading toggles, and enforce full row spanning (`width: 100%`) on empty or available canvas rows.
+
+1. **Elimination of Duplicate Insertion & Unwanted Side-by-Side Splits**:
+   - **Root Cause of Duplicate Dropping**:
+     - `handleCanvasDrop` was previously listening on both `paperRef` and `editableRef`. Without `e.stopPropagation()` and a drop-lock debounce guard, a single drop gesture fired once on the inner root and bubbled up to the outer container. The second firing detected the newly inserted block and triggered an unwanted side-by-side split (`insertSideBySide`).
+   - **Resolution**:
+     - Added `e.stopPropagation()` and `isDroppingRef.current` lock guard (250ms debounce) to guarantee atomic single-drop execution per gesture.
+     - Refined side-by-side drop detection: `TEXT` blocks are explicitly excluded from automatic column splitting. Text drops are always placed vertically (`before` or `after`), using the entire available row.
+     - If the target block is an empty line or placeholder paragraph (`<p><br></p>`), dropping directly replaces the empty paragraph without leaving blank gaps.
+
+2. **Heading-Free Default Text Block & Dedicated Settings Modal**:
+   - **Clean Default Snippet**:
+     - Dropping or clicking the `TEXT` tile now inserts a clean, single-paragraph text block without any `<h2>Heading Title</h2>` prefix:
+       `<div data-block="text" style="width: 100%; max-width: 100%; box-sizing: border-box; margin: 12px 0;"><p style="font-size: 13px; color: #334155; line-height: 1.6; margin: 0; width: 100%;">...</p></div>`
+   - **Text Component Settings Modal**:
+     - Added a dedicated settings dialog triggered by the Settings Gear (`⚙️`) or the contextual `Type` icon on any active text block:
+       - **Include Heading Title**: Toggleable checkbox (default: `false` / unchecked).
+       - **Heading Controls**: Heading Level selector (`H1` 22px, `H2` 18px, `H3` 15px) and custom Heading Title text input.
+       - **Text Alignment**: Segmented selector (`Left`, `Center`, `Right`, `Justify`).
+       - **Font Size**: Presets (`11px`, `12px`, `13px`, `14px`, `16px`, `18px`).
+       - **Full Row Width**: Enforces `width: 100%` and `box-sizing: border-box` across the entire row.
+
+---
+
+*Document Version*: `1.7.6`  
 *Maintained by*: KanakkuPro Core Engineering Team
