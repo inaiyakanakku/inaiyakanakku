@@ -1262,6 +1262,8 @@ export function RichDocumentEditor({
   // Property Modals
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [tableModalMode, setTableModalMode] = useState<'insert' | 'edit'>('insert');
+  const [hoveredColIndex, setHoveredColIndex] = useState<number | null>(null);
+  const [hoveredRowIndex, setHoveredRowIndex] = useState<number | null>(null);
   const [tableCols, setTableCols] = useState<number | ''>(3);
   const [tableRows, setTableRows] = useState<number | ''>(3);
   const [tableWidthValue, setTableWidthValue] = useState<number | ''>(100);
@@ -2092,6 +2094,130 @@ export function RichDocumentEditor({
   };
 
   // Table Row & Column Manipulation Handlers (Add, Delete, Resize)
+  const handleDeleteRowAtIndex = (rowIndex: number) => {
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    const directRows = Array.from(table.rows);
+    if (directRows.length <= 1) {
+      showEditorToast('Cannot delete the only remaining row.');
+      return;
+    }
+
+    if (rowIndex >= 0 && rowIndex < directRows.length) {
+      directRows[rowIndex].remove();
+      setActiveTableCellEl(null);
+      const remainingRows = Array.from(table.rows);
+      setTableRows(remainingRows.length);
+      setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
+      syncDomContent();
+      setBlockOverlayRect(getRelativeRect(table));
+      showEditorToast(`Row ${rowIndex + 1} deleted!`, true);
+    }
+  };
+
+  const handleDeleteColumnAtIndex = (colIndex: number) => {
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    const directRows = Array.from(table.rows);
+    if (directRows.length === 0) return;
+
+    const firstRowCells = Array.from(directRows[0].cells);
+    if (firstRowCells.length <= 1) {
+      showEditorToast('Cannot delete the only remaining column.');
+      return;
+    }
+
+    directRows.forEach((tr) => {
+      const cells = Array.from(tr.cells);
+      if (cells[colIndex]) {
+        cells[colIndex].remove();
+      }
+    });
+
+    setActiveTableCellEl(null);
+    const remainingRows = Array.from(table.rows);
+    setTableRows(remainingRows.length);
+    setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(table));
+    showEditorToast(`Column ${colIndex + 1} deleted!`, true);
+  };
+
+  const handleAddRowAtIndex = (rowIndex: number, position: 'above' | 'below') => {
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    const directRows = Array.from(table.rows);
+    if (directRows.length === 0) return;
+
+    const targetTr = directRows[rowIndex] || directRows[directRows.length - 1];
+    const colCount = Math.max(...directRows.map((r) => r.cells.length), 1);
+    const newTr = document.createElement('tr');
+
+    for (let c = 0; c < colCount; c++) {
+      const newTd = document.createElement('td');
+      newTd.innerHTML = '&nbsp;';
+      const refCell = targetTr.cells[c];
+      if (refCell) {
+        newTd.style.cssText = refCell.style.cssText;
+      } else {
+        newTd.style.cssText = `padding: 8px 10px; border: 1px solid ${tableBorderColor};`;
+      }
+      newTr.appendChild(newTd);
+    }
+
+    if (position === 'above') {
+      targetTr.before(newTr);
+    } else {
+      targetTr.after(newTr);
+    }
+
+    const remainingRows = Array.from(table.rows);
+    setTableRows(remainingRows.length);
+    setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(table));
+    showEditorToast('Row added!', true);
+  };
+
+  const handleAddColumnAtIndex = (colIndex: number, position: 'left' | 'right') => {
+    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    const directRows = Array.from(table.rows);
+    if (directRows.length === 0) return;
+
+    directRows.forEach((tr) => {
+      const isHeaderRow = tr.closest('thead') !== null || tr.firstElementChild?.tagName === 'TH';
+      const cellTag = isHeaderRow ? 'th' : 'td';
+      const newCell = document.createElement(cellTag);
+      newCell.innerHTML = '&nbsp;';
+
+      const cells = Array.from(tr.cells);
+      const refCell = cells[colIndex] || cells[cells.length - 1];
+      if (refCell) {
+        newCell.style.cssText = refCell.style.cssText;
+        if (position === 'left') {
+          refCell.before(newCell);
+        } else {
+          refCell.after(newCell);
+        }
+      } else {
+        newCell.style.cssText = `padding: 8px 10px; border: 1px solid ${tableBorderColor};`;
+        tr.appendChild(newCell);
+      }
+    });
+
+    const remainingRows = Array.from(table.rows);
+    setTableRows(remainingRows.length);
+    setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(table));
+    showEditorToast('Column added!', true);
+  };
+
   const handleAddTableRow = (position: 'below' | 'above' = 'below') => {
     const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
@@ -2140,7 +2266,9 @@ export function RichDocumentEditor({
       tbody.appendChild(newTr);
     }
 
-    setTableRows(table.querySelectorAll('tr').length);
+    const currentRows = Array.from(table.rows);
+    setTableRows(currentRows.length);
+    setTableCols(currentRows.length > 0 ? Math.max(...currentRows.map((r) => r.cells.length), 1) : 1);
     syncDomContent();
     setBlockOverlayRect(getRelativeRect(table));
     showEditorToast('Row added!', true);
@@ -2163,7 +2291,9 @@ export function RichDocumentEditor({
 
     targetTr.remove();
     setActiveTableCellEl(null);
-    setTableRows(table.querySelectorAll('tr').length);
+    const remainingRows = Array.from(table.rows);
+    setTableRows(remainingRows.length);
+    setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
     syncDomContent();
     setBlockOverlayRect(getRelativeRect(table));
     showEditorToast('Row removed!', true);
@@ -2247,13 +2377,9 @@ export function RichDocumentEditor({
     setActiveBlockType('table');
     setTableModalMode('edit');
 
-    const rows = Array.from(tableEl.querySelectorAll('tr'));
-    const rowCount = rows.length || 3;
-    let maxCols = 3;
-    rows.forEach((r) => {
-      const cells = r.querySelectorAll('td, th');
-      if (cells.length > maxCols) maxCols = cells.length;
-    });
+    const directRows = Array.from(tableEl.rows);
+    const rowCount = directRows.length > 0 ? directRows.length : 1;
+    const maxCols = directRows.length > 0 ? Math.max(...directRows.map((r) => r.cells.length), 1) : 1;
     setTableRows(rowCount);
     setTableCols(maxCols);
 
@@ -2280,8 +2406,8 @@ export function RichDocumentEditor({
     }
 
     const thead = tableEl.querySelector('thead');
-    const hasTopHeader = !!thead || (rows[0] && rows[0].querySelector('th') !== null);
-    const hasLeftHeader = rows.length > 0 && rows.every((r) => r.firstElementChild && r.firstElementChild.tagName === 'TH');
+    const hasTopHeader = !!thead || (directRows[0] && directRows[0].querySelector('th') !== null);
+    const hasLeftHeader = directRows.length > 0 && directRows.every((r) => r.firstElementChild && r.firstElementChild.tagName === 'TH');
     if (hasTopHeader && hasLeftHeader) {
       setTableHeaderMode('both');
     } else if (hasTopHeader) {
@@ -3714,6 +3840,23 @@ export function RichDocumentEditor({
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0) {
       const range = sel.getRangeAt(0);
+      const ancestor = range.commonAncestorContainer;
+      const targetEl = (ancestor.nodeType === Node.ELEMENT_NODE ? ancestor : ancestor.parentElement) as HTMLElement | null;
+      const tableAncestor = targetEl?.closest('table');
+      if (tableAncestor && htmlSnippet.includes('<table')) {
+        // PREVENT NESTED TABLE: Insert after the ancestor table instead of inside its cell!
+        const divWrap = document.createElement('div');
+        divWrap.innerHTML = htmlSnippet.trim();
+        const firstChild = divWrap.firstElementChild as HTMLElement;
+        if (firstChild) {
+          tableAncestor.after(firstChild);
+          const afterP = document.createElement('p');
+          afterP.innerHTML = '<br/>';
+          firstChild.after(afterP);
+          syncDomContent();
+          return;
+        }
+      }
       range.deleteContents();
       const el = document.createElement('div');
       el.innerHTML = htmlSnippet;
@@ -4520,8 +4663,12 @@ export function RichDocumentEditor({
     const vBorder = tableShowVerticalBorder ? `1px solid ${tableBorderColor}` : 'none';
     const cellBorderCss = `border-top: ${hBorder}; border-bottom: ${hBorder}; border-left: ${vBorder}; border-right: ${vBorder};`;
 
-    if (tableModalMode === 'edit' && activeTableEl) {
-      const table = activeTableEl;
+    const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+
+    if (tableModalMode === 'edit' && targetTable) {
+      const table = targetTable;
+      // Sanitize: remove any accidental nested tables inside cells to heal table structure
+      table.querySelectorAll('td table, th table').forEach((inner) => inner.remove());
       table.style.width = widthStr;
       if (tableAlign === 'Left') {
         table.style.marginLeft = '0';
@@ -4721,7 +4868,15 @@ export function RichDocumentEditor({
       return;
     }
     if (type === 'TABLE') {
-      setTableModalOpen(true);
+      const currentTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+      if (currentTable && editableRef.current?.contains(currentTable)) {
+        openTableSettingsForElement(currentTable);
+      } else {
+        setTableModalMode('insert');
+        setTableRows(3);
+        setTableCols(3);
+        setTableModalOpen(true);
+      }
       return;
     }
     if (type === 'IMAGE') {
@@ -5886,10 +6041,18 @@ export function RichDocumentEditor({
             type="button"
             onClick={() => {
               saveSelection();
-              setTableModalOpen(true);
+              const currentTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+              if (currentTable && editableRef.current?.contains(currentTable)) {
+                openTableSettingsForElement(currentTable);
+              } else {
+                setTableModalMode('insert');
+                setTableRows(3);
+                setTableCols(3);
+                setTableModalOpen(true);
+              }
             }}
             className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
-            title="Insert Table (Choose rows, columns, borders & padding)"
+            title="Table Properties (Choose rows, columns, borders & padding)"
           >
             <Table className="h-3.5 w-3.5 text-indigo-600" />
           </button>
@@ -7158,6 +7321,165 @@ export function RichDocumentEditor({
                   </div>
                 )}
 
+                {/* Interactive Table Row & Column Hover Arrows and Select / Delete Controls */}
+                {activeBlockType === 'table' && activeBlockEl && blockOverlayRect && (() => {
+                  const tableEl = (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null)) || activeTableEl;
+                  if (!tableEl) return null;
+                  const directRows = Array.from(tableEl.rows);
+                  if (directRows.length === 0) return null;
+                  const firstRowCells = Array.from(directRows[0].cells);
+
+                  return (
+                    <div data-table-toolbar="true" className="pointer-events-auto">
+                      {/* Top Column Hover Arrows */}
+                      <div className="absolute z-40 flex pointer-events-auto" style={{ top: `${blockOverlayRect.top - 25}px`, left: `${blockOverlayRect.left}px`, width: `${blockOverlayRect.width}px` }}>
+                        {firstRowCells.map((cell, cIdx) => {
+                          const cRect = getRelativeRect(cell);
+                          if (!cRect) return null;
+                          const isHovered = hoveredColIndex === cIdx;
+                          return (
+                            <div
+                              key={`col-arrow-${cIdx}`}
+                              className="absolute flex items-center justify-center transition-all"
+                              style={{ left: `${cRect.left - blockOverlayRect.left}px`, width: `${cRect.width}px`, height: '24px' }}
+                              onMouseEnter={() => setHoveredColIndex(cIdx)}
+                              onMouseLeave={() => setHoveredColIndex(null)}
+                            >
+                              <div className="flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-t-md shadow-xs px-1 py-0.5 text-[10px] text-slate-700 dark:text-slate-200">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteColumnAtIndex(cIdx);
+                                  }}
+                                  title={`Delete Column ${cIdx + 1}`}
+                                  className="flex items-center gap-1 hover:text-red-600 dark:hover:text-red-400 font-semibold cursor-pointer px-1 py-0.2 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                >
+                                  <ArrowDown className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                                  <span>Col {cIdx + 1}</span>
+                                  <Trash2 className="h-3 w-3 text-red-500 hover:text-red-700" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleAddColumnAtIndex(cIdx, 'right');
+                                  }}
+                                  title="Add Column to the Right"
+                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1 py-0.2 rounded font-bold cursor-pointer"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Left Row Hover Arrows */}
+                      <div className="absolute z-40 pointer-events-auto" style={{ top: `${blockOverlayRect.top}px`, left: `${blockOverlayRect.left - 72}px`, width: '70px', height: `${blockOverlayRect.height}px` }}>
+                        {directRows.map((r, rIdx) => {
+                          const rRect = getRelativeRect(r);
+                          if (!rRect) return null;
+                          return (
+                            <div
+                              key={`row-arrow-${rIdx}`}
+                              className="absolute right-0 flex items-center justify-end pr-1 transition-all"
+                              style={{ top: `${rRect.top - blockOverlayRect.top}px`, height: `${rRect.height}px`, width: '70px' }}
+                              onMouseEnter={() => setHoveredRowIndex(rIdx)}
+                              onMouseLeave={() => setHoveredRowIndex(null)}
+                            >
+                              <div className="flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-l-md shadow-xs px-1 py-0.5 text-[10px] text-slate-700 dark:text-slate-200">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteRowAtIndex(rIdx);
+                                  }}
+                                  title={`Delete Row ${rIdx + 1}`}
+                                  className="flex items-center gap-1 hover:text-red-600 dark:hover:text-red-400 font-semibold cursor-pointer px-1 py-0.2 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                >
+                                  <ArrowRight className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                                  <span>{rIdx + 1}</span>
+                                  <Trash2 className="h-3 w-3 text-red-500 hover:text-red-700" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleAddRowAtIndex(rIdx, 'below');
+                                  }}
+                                  title="Add Row Below"
+                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1 py-0.2 rounded font-bold cursor-pointer"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Active Cell Quick Action Bar */}
+                      {activeTableCellEl && tableEl.contains(activeTableCellEl) && (() => {
+                        const cellRect = getRelativeRect(activeTableCellEl);
+                        if (!cellRect) return null;
+                        const cellRowIdx = (activeTableCellEl.parentElement as HTMLTableRowElement)?.rowIndex ?? -1;
+                        const cellColIdx = activeTableCellEl.cellIndex;
+                        return (
+                          <div
+                            className="absolute z-50 flex items-center gap-1 bg-slate-900 text-white rounded-lg shadow-xl px-2 py-1 text-[11px] pointer-events-auto transform -translate-y-full mb-1"
+                            style={{
+                              top: `${cellRect.top - 4}px`,
+                              left: `${Math.max(8, cellRect.left)}px`,
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <span className="text-slate-400 font-medium text-[10px] border-r border-slate-700 pr-1.5 mr-0.5">
+                              R{cellRowIdx + 1}:C{cellColIdx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRowAtIndex(cellRowIdx)}
+                              className="px-1.5 py-0.5 rounded hover:bg-red-900/60 text-red-300 hover:text-white flex items-center gap-1 cursor-pointer font-medium"
+                              title="Delete this row"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Row
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteColumnAtIndex(cellColIdx)}
+                              className="px-1.5 py-0.5 rounded hover:bg-red-900/60 text-red-300 hover:text-white flex items-center gap-1 cursor-pointer font-medium"
+                              title="Delete this column"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Col
+                            </button>
+                            <span className="text-slate-600">|</span>
+                            <button
+                              type="button"
+                              onClick={() => handleAddRowAtIndex(cellRowIdx, 'below')}
+                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-emerald-400 flex items-center gap-0.5 cursor-pointer font-medium"
+                              title="Add row below"
+                            >
+                              +Row
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleAddColumnAtIndex(cellColIdx, 'right')}
+                              className="px-1.5 py-0.5 rounded hover:bg-slate-800 text-emerald-400 flex items-center gap-0.5 cursor-pointer font-medium"
+                              title="Add col right"
+                            >
+                              +Col
+                            </button>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  );
+                })()}
+
                 {/* Interactive Component / Block Resize Overlay with Handles & Dimensions */}
                 {activeBlockEl && blockOverlayRect && !selectedImageEl && (
                   <div
@@ -7196,52 +7518,18 @@ export function RichDocumentEditor({
                     >
                       {/* Contextual Layout/Drawer Shortcut & Table Tools */}
                       {activeBlockType === 'table' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
-                              if (t) openTableSettingsForElement(t);
-                              else setSidebarView('table');
-                            }}
-                            title="Table Properties"
-                            className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
-                          >
-                            <Table className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAddTableRow('below')}
-                            title="Add Row Below (+Row)"
-                            className="h-5.5 px-1 rounded bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] flex items-center justify-center cursor-pointer border border-emerald-300 dark:border-emerald-800"
-                          >
-                            +R
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleDeleteTableRow}
-                            title="Delete Row (-Row)"
-                            className="h-5.5 px-1 rounded bg-red-50 dark:bg-red-950/40 hover:bg-red-100 text-red-600 dark:text-red-400 font-bold text-[10px] flex items-center justify-center cursor-pointer border border-red-300 dark:border-red-900"
-                          >
-                            -R
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAddTableColumn('right')}
-                            title="Add Column Right (+Col)"
-                            className="h-5.5 px-1 rounded bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] flex items-center justify-center cursor-pointer border border-emerald-300 dark:border-emerald-800"
-                          >
-                            +C
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleDeleteTableColumn}
-                            title="Delete Column (-Col)"
-                            className="h-5.5 px-1 rounded bg-red-50 dark:bg-red-950/40 hover:bg-red-100 text-red-600 dark:text-red-400 font-bold text-[10px] flex items-center justify-center cursor-pointer border border-red-300 dark:border-red-900"
-                          >
-                            -C
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
+                            if (t) openTableSettingsForElement(t);
+                            else setSidebarView('table');
+                          }}
+                          title="Table Properties"
+                          className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
+                        >
+                          <Table className="h-3.5 w-3.5" />
+                        </button>
                       )}
                       {activeBlockType === 'columns' && (
                         <button

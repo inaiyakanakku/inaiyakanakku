@@ -1272,5 +1272,33 @@ Resolves table layout sizing, initialization cleanliness, and dynamic row/column
 
 ---
 
-*Document Version*: `1.7.7`  
+## 46. Table Direct Row/Column Hover Arrows, In-Cell Action Bar & State Synchronization
+
+### Overview
+Addresses user-reported issues where opening table settings showed stale row/column counts, accidental inner table nesting occurred during save, and replaces external row/column buttons near the settings gear with direct hover arrows and in-cell context controls in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+
+1. **Accurate Row and Column State Reflection**:
+   - **Root Cause of Stale Counts**:
+     - `openTableSettingsForElement` previously queried `tableEl.querySelectorAll('tr')`, counting rows across nested tables, and initialized `maxCols = 3`, preventing the modal from displaying 1 or 2 columns if columns had been removed.
+   - **Resolution**:
+     - Replaced with direct DOM collections: `Array.from(tableEl.rows)` and `directRows.map(r => r.cells.length)`.
+     - Whenever rows or columns are added or deleted, `setTableRows(remainingRows.length)` and `setTableCols(remainingCols)` are dynamically updated, ensuring the Settings modal reflects the exact current table dimensions.
+
+2. **Ironclad Defense Against Inner / Nested Table Creation**:
+   - **Root Causes**:
+     - Clicks from the top toolbar or sidebar component tiles could invoke `setTableModalOpen(true)` in insert mode while the cursor/selection was still inside a table cell. `insertHtmlAtCursor` previously inserted the table fragment directly inside the active `<td>`.
+   - **Resolution**:
+     - Both toolbar and sidebar table triggers now inspect `activeTableEl` or the current selection ancestor. If an active table exists, they call `openTableSettingsForElement` in edit mode.
+     - `insertHtmlAtCursor` adds a hard defense: if `htmlSnippet` contains `<table` and the selection is inside any table element (`TD`, `TH`, `TR`, `TABLE`), the snippet is inserted **after** the ancestor table (`tableAncestor.after(...)`), never inside a cell.
+     - `handleSaveTableSettings` edit mode automatically sanitizes accidental nested tables (`table.querySelectorAll('td table, th table').forEach(inner => inner.remove())`).
+
+3. **Interactive Hover Arrows and Direct Row/Column Deletion**:
+   - Removed the `+R`, `-R`, `+C`, `-C` buttons near the settings gear in the Right Action Stack.
+   - **Column Hover Handles**: Positioned at the top of each column with down-arrow (`↓ Col X`) and a trash button (`Trash2`), plus `+` button to add columns.
+   - **Row Hover Handles**: Positioned at the left edge of each row with right-arrow (`→ X`) and a trash button (`Trash2`), plus `+` button to add rows below.
+   - **Active Cell Quick Action Bar**: When any cell is clicked, a floating dark badge displays `R{x}:C{y}` with direct **Delete Row**, **Delete Col**, **+Row**, and **+Col** action buttons.
+
+---
+
+*Document Version*: `1.7.8`  
 *Maintained by*: KanakkuPro Core Engineering Team
