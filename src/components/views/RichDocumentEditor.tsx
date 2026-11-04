@@ -4898,6 +4898,142 @@ export function RichDocumentEditor({
     checkInlineHashMention();
   };
 
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    // 1. Image file paste (e.g. screenshot or image from clipboard)
+    if (e.clipboardData.files && e.clipboardData.files.length > 0) {
+      const file = e.clipboardData.files[0];
+      if (file.type.startsWith('image/')) {
+        e.preventDefault();
+        const target = e.target as HTMLElement;
+        const targetCell = target.closest('td, th') as HTMLTableCellElement | null;
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const dataUrl = event.target?.result as string;
+          if (!dataUrl) return;
+          if (targetCell && editableRef.current?.contains(targetCell)) {
+            const cellText = targetCell.textContent?.trim() || '';
+            if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+              targetCell.innerHTML = '';
+            }
+            const img = document.createElement('img');
+            img.src = dataUrl;
+            img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Table Image';
+            img.style.cssText = 'width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer; object-fit: contain;';
+            targetCell.appendChild(img);
+            setSelectedImageEl(img);
+            setImageOverlayRect(getRelativeRect(img));
+          } else if (editableRef.current) {
+            const imgBlock = document.createElement('div');
+            imgBlock.setAttribute('data-block', 'image');
+            imgBlock.setAttribute('contenteditable', 'false');
+            imgBlock.style.cssText = 'text-align: center; margin: 12px 0; width: 100%; box-sizing: border-box;';
+            const img = document.createElement('img');
+            img.src = dataUrl;
+            img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Pasted Image';
+            img.style.cssText = 'max-width: 100%; height: auto; display: inline-block; cursor: pointer; object-fit: contain; border-radius: 0px;';
+            imgBlock.appendChild(img);
+            insertHtmlAtCursor(imgBlock.outerHTML);
+          }
+          syncDomContent();
+          showEditorToast('Image pasted!', true);
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+    }
+
+    // 2. HTML paste (e.g. copied components, tables, headings, sections)
+    const pastedHtml = e.clipboardData.getData('text/html');
+    if (pastedHtml) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(pastedHtml, 'text/html');
+      const body = doc.body;
+
+      const hasTable = !!body.querySelector('table');
+      const hasHeadings = !!body.querySelector('h1, h2, h3, h4, h5, h6');
+      const hasBlocks = !!body.querySelector('[data-block]') || body.children.length > 1;
+
+      if (hasTable || hasHeadings || hasBlocks) {
+        e.preventDefault();
+
+        // Drill down through single outer wrappers
+        let container: HTMLElement = body;
+        while (container.children.length === 1 && container.firstElementChild) {
+          const first = container.firstElementChild as HTMLElement;
+          if (['TABLE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'IMG'].includes(first.tagName) || first.hasAttribute('data-block')) break;
+          container = first;
+        }
+
+        const rawChildren = Array.from(container.children) as HTMLElement[];
+        const splitComponents: HTMLElement[] = [];
+
+        rawChildren.forEach((child) => {
+          // If a container wraps a table and other elements (like headings/text), separate the table!
+          if (child.tagName !== 'TABLE' && child.querySelector('table')) {
+            const tables = Array.from(child.querySelectorAll('table')) as HTMLTableElement[];
+            tables.forEach((t) => {
+              t.remove();
+              t.setAttribute('data-block', 'table');
+              t.style.tableLayout = 'fixed';
+              t.style.width = t.style.width || '100%';
+            });
+
+            if (child.textContent?.trim()) {
+              if (!child.hasAttribute('data-block')) {
+                const headingTag = child.querySelector('h1, h2, h3, h4, h5, h6')?.tagName.toLowerCase() || 'text';
+                child.setAttribute('data-block', headingTag);
+              }
+              splitComponents.push(child);
+            }
+            tables.forEach((t) => splitComponents.push(t));
+          } else {
+            if (child.tagName === 'TABLE') {
+              child.setAttribute('data-block', 'table');
+              child.style.tableLayout = 'fixed';
+              child.style.width = child.style.width || '100%';
+            } else if (['H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(child.tagName)) {
+              child.setAttribute('data-block', child.tagName.toLowerCase());
+            } else if (child.tagName === 'P') {
+              child.setAttribute('data-block', 'text');
+            } else if (!child.hasAttribute('data-block')) {
+              child.setAttribute('data-block', 'block');
+            }
+            splitComponents.push(child);
+          }
+        });
+
+        // Insert split components as individual siblings at root/container level
+        const sel = window.getSelection();
+        let targetEl: HTMLElement | null = null;
+        if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
+          let currNode: Node | null = sel.anchorNode;
+          while (currNode && currNode.parentElement !== editableRef.current) {
+            currNode = currNode.parentElement;
+          }
+          if (currNode instanceof HTMLElement) {
+            targetEl = currNode;
+          }
+        }
+
+        if (targetEl && targetEl.parentNode) {
+          let curr = targetEl;
+          splitComponents.forEach((comp) => {
+            curr.after(comp);
+            curr = comp;
+          });
+        } else if (editableRef.current) {
+          splitComponents.forEach((comp) => {
+            editableRef.current?.appendChild(comp);
+          });
+        }
+
+        syncDomContent();
+        showEditorToast('Components pasted as individual blocks!', true);
+        return;
+      }
+    }
+  };
+
   const handleCanvasClick = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
 
@@ -5130,7 +5266,28 @@ export function RichDocumentEditor({
       }
     }
 
-    // 6. Check if clicked a regular standalone dropped component block (e.g. text, button, card)
+    // 6. Check if clicked an individual heading or text component directly
+    const textHeading = target.closest('h1, h2, h3, h4, h5, h6, p, blockquote') as HTMLElement | null;
+    if (textHeading && editableRef.current?.contains(textHeading) && !textHeading.closest('td, th')) {
+      const parentWrapper = textHeading.parentElement;
+      const dedicatedWrapper = (parentWrapper && parentWrapper.getAttribute('data-block') === 'text' && parentWrapper.children.length === 1)
+        ? parentWrapper
+        : textHeading;
+
+      setActiveBlockEl(dedicatedWrapper);
+      setActiveBlockType(textHeading.tagName.toLowerCase());
+      setActiveButtonEl(null);
+      setActiveSpacerEl(null);
+      setSelectedImageEl(null);
+      setImageOverlayRect(null);
+      updateElementSelectionAttrs(null, null, dedicatedWrapper);
+      syncBlockBorderState(dedicatedWrapper);
+      syncBackgroundStateFromElement(dedicatedWrapper);
+      saveSelection();
+      return;
+    }
+
+    // 7. Check if clicked a regular standalone dropped component block (e.g. card, container)
     const block = target.closest('[data-block]') as HTMLElement | null;
     if (block && editableRef.current?.contains(block) && block.getAttribute('data-block') !== 'spacer' && block.getAttribute('data-block') !== 'button') {
       setActiveBlockEl(block);
@@ -5146,7 +5303,7 @@ export function RichDocumentEditor({
       return;
     } else if (editableRef.current) {
       const candidates = extractDropCandidateBlocks(editableRef.current);
-      const hit = candidates.find((c) => c.contains(target) && c !== editableRef.current && c.tagName !== 'TABLE' && c.tagName !== 'IMG');
+      const hit = [...candidates].reverse().find((c) => c.contains(target) && c !== editableRef.current && c.tagName !== 'TABLE' && c.tagName !== 'IMG');
       if (hit) {
         setActiveBlockEl(hit);
         setActiveBlockType(hit.getAttribute('data-block') || hit.tagName.toLowerCase());
@@ -5232,7 +5389,8 @@ export function RichDocumentEditor({
 
   // Text Settings Handlers (Inspects element, reads existing heading, alignment, and typography)
   const openTextSettingsForElement = (el: HTMLElement) => {
-    const heading = el.querySelector('h1, h2, h3, h4, h5, h6');
+    const isHeadingTag = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(el.tagName);
+    const heading = isHeadingTag ? el : el.querySelector('h1, h2, h3, h4, h5, h6');
     if (heading) {
       setTextHasHeading(true);
       setTextHeadingTitle(heading.textContent?.trim() || 'Heading Title');
@@ -5244,7 +5402,7 @@ export function RichDocumentEditor({
       setTextHeadingLevel('h2');
     }
 
-    const p = el.querySelector('p') || el;
+    const p = (['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(el.tagName) ? el : null) || el.querySelector('p') || el;
     let align: 'left' | 'center' | 'right' | 'justify' = 'left';
     if (p.style?.textAlign) {
       align = p.style.textAlign as any;
@@ -5256,7 +5414,7 @@ export function RichDocumentEditor({
     setTextAlignment(['left', 'center', 'right', 'justify'].includes(align) ? align : 'left');
 
     const fs = parseInt(p.style?.fontSize || '13', 10);
-    setTextFontSize(isNaN(fs) ? 13 : fs);
+    setTextFontSize(isNaN(fs) ? (isHeadingTag ? 22 : 13) : fs);
     setTextModalOpen(true);
   };
 
@@ -5265,6 +5423,32 @@ export function RichDocumentEditor({
     if (!activeBlockEl) return;
 
     const block = activeBlockEl;
+
+    // Direct Heading Element Update
+    if (['H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(block.tagName)) {
+      let targetHeading: HTMLElement = block;
+      const targetTag = textHeadingLevel.toUpperCase();
+      if (block.tagName !== targetTag) {
+        targetHeading = document.createElement(targetTag);
+        targetHeading.innerHTML = block.innerHTML;
+        targetHeading.style.cssText = block.style.cssText;
+        targetHeading.setAttribute('data-block', textHeadingLevel);
+        block.replaceWith(targetHeading);
+        setActiveBlockEl(targetHeading);
+        setActiveBlockType(textHeadingLevel);
+      }
+      targetHeading.style.textAlign = textAlignment;
+      targetHeading.style.fontSize = `${textFontSize}px`;
+      if (textHeadingTitle) {
+        targetHeading.textContent = textHeadingTitle;
+      }
+      syncDomContent();
+      setTextModalOpen(false);
+      setBlockOverlayRect(getRelativeRect(targetHeading));
+      showEditorToast('Heading format updated!', true);
+      return;
+    }
+
     block.style.width = '100%';
     block.style.maxWidth = '100%';
     block.style.boxSizing = 'border-box';
@@ -8207,6 +8391,7 @@ export function RichDocumentEditor({
                     isDeletingRef.current = true;
                     setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
                   }}
+                  onPaste={handlePaste}
                   onClick={handleCanvasClick}
                   onDoubleClick={(e) => {
                     const target = e.target as HTMLElement;
@@ -8920,36 +9105,44 @@ export function RichDocumentEditor({
                       height: `${blockOverlayRect.height + 4}px`,
                     }}
                   >
-                    {/* Left Drag & Drop Handle for Existing Block Reordering */}
+                    {/* Floating Action Bar OUTSIDE of the editable content area */}
                     <div
-                      draggable
-                      onDragStart={(e) => {
-                        e.stopPropagation();
-                        e.dataTransfer.setData('text/plain', 'canvas-block-move');
-                        e.dataTransfer.effectAllowed = 'copyMove';
-                        draggedCanvasBlockRef.current = activeBlockEl;
-                        // Hide selection overlay immediately from old location
-                        setBlockOverlayRect(null);
-                        setActiveBlockEl(null);
+                      className="absolute flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg px-2 py-1 pointer-events-auto z-40 backdrop-blur-md text-slate-700 dark:text-slate-200"
+                      style={{
+                        top: blockOverlayRect.top < 44 ? `${blockOverlayRect.height + 8}px` : '-42px',
+                        right: '0px',
                       }}
-                      onDragEnd={() => {
-                        draggedCanvasBlockRef.current = null;
-                        setDropTargetInfo(null);
-                        setBlockOverlayRect(null);
-                        setActiveBlockEl(null);
-                      }}
-                      className="absolute -left-8 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white flex items-center justify-center cursor-grab active:cursor-grabbing shadow-md pointer-events-auto z-40 transition-transform hover:scale-110"
-                      title="Drag and drop to reorder this component"
-                    >
-                      <Move className="h-3.5 w-3.5" />
-                    </div>
-
-                    {/* Right Action Stack: Component Drawer/Modal, Settings,
-  Crop, Duplicate, Delete */}
-                    <div
-                      className="absolute -right-8 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg p-1 pointer-events-auto z-40 backdrop-blur-md"
                       onClick={(e) => e.stopPropagation()}
                     >
+                      {/* Drag & Drop Reorder Handle */}
+                      <div
+                        draggable
+                        onDragStart={(e) => {
+                          e.stopPropagation();
+                          e.dataTransfer.setData('text/plain', 'canvas-block-move');
+                          e.dataTransfer.effectAllowed = 'copyMove';
+                          draggedCanvasBlockRef.current = activeBlockEl;
+                          setBlockOverlayRect(null);
+                          setActiveBlockEl(null);
+                        }}
+                        onDragEnd={() => {
+                          draggedCanvasBlockRef.current = null;
+                          setDropTargetInfo(null);
+                          setBlockOverlayRect(null);
+                          setActiveBlockEl(null);
+                        }}
+                        className="h-6 px-2 rounded bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white flex items-center gap-1 text-[11px] font-medium cursor-grab active:cursor-grabbing shadow-xs pointer-events-auto transition-transform hover:scale-105"
+                        title="Drag and drop to reorder this component"
+                      >
+                        <Move className="h-3 w-3" />
+                        <span>Move</span>
+                      </div>
+
+                      {/* Component Type Badge */}
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1 border-r border-slate-200 dark:border-slate-700">
+                        {activeBlockType === 'table' ? 'Table' : /^h[1-6]$/i.test(activeBlockType) ? activeBlockType.toUpperCase() : activeBlockType}
+                      </span>
+
                       {/* Contextual Layout/Drawer Shortcut & Table Tools */}
                       {activeBlockType === 'table' && (
                         <button
@@ -8999,7 +9192,7 @@ export function RichDocumentEditor({
                         <button
                           type="button"
                           onClick={() => openTextSettingsForElement(activeBlockEl)}
-                          title="Text Settings (Toggle Heading, Typography)"
+                          title="Text Settings (Heading Level, Font Size, Alignment)"
                           className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
                         >
                           <Type className="h-3.5 w-3.5" />

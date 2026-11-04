@@ -1585,5 +1585,37 @@ Addresses user-reported issue where editing text and pressing Backspace or Delet
 
 ---
 
-*Document Version*: `1.9.0`  
+## 59. Component Independence, Multi-Block Paste Splitting & Non-Overlapping Floating Toolbars
+
+### Overview
+Resolves user-reported issues in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) where pasting multi-part content (such as an "INVOICE" heading and a table) merged them into an unseparable single container, clicking the heading selected the entire merged container instead of the heading, and the block options toolbar overlapped table text:
+
+1. **Multi-Block & Table Paste Isolation**:
+   - Implemented a comprehensive `handlePaste` event listener on `[data-canvas-root="true"]`.
+   - When HTML containing tables, headings, or multiple blocks is pasted:
+     - Automatically unwraps single container wrappers.
+     - Detects when a container encloses both a table and text/headings, cleanly extracting the table as a separate sibling component (`data-block="table"`).
+     - Assigns individual component identifiers (`data-block="h1"`, `data-block="table"`, etc.) to each element.
+     - Inserts the split components as sequential, independent siblings at the cursor root level rather than dumping the table inside an existing text block or paragraph.
+     - Preserves clean image pasting for screenshots and clipboard image files.
+
+2. **Precise Component Selection & Format Targeting**:
+   - In `handleCanvasClick`, added explicit detection for individual headings and text components (`h1..h6`, `p`, `blockquote`) before falling back to outer containers.
+   - When the user clicks an "INVOICE" heading (even if situated above or near a table inside a parent container), the selection bounds snap directly to that individual heading (`activeBlockEl = headingEl`, `activeBlockType = 'h1'`).
+   - The user can select, reorder, format (bold, italic, font size, typography, alignment), duplicate, and delete the heading independently without affecting the table below it.
+   - When clicking inside the table, table selection targets the table directly.
+   - Candidate block search traverses in reverse order (`[...candidates].reverse()`) so innermost sub-components match prior to outer section wrappers.
+   - Updated `openTextSettingsForElement` and `handleSaveTextSettings` to directly read and mutate heading tags, font sizes, text titles, and alignments when `activeBlockEl` is directly a heading element.
+
+3. **Non-Overlapping Floating Action Toolbar Outside Editable Area**:
+   - Previously, the block options stack was vertically centered at `-right-8 top-1/2` and the drag handle at `-left-8 top-1/2`, which placed them directly over the rightmost table column content (e.g. "Invoice #", "Due Date:") and left margins.
+   - Relocated the block action toolbar to a clean horizontal floating pill bar positioned strictly **outside of the editable area**:
+     - Placed above the block (`top: -42px; right: 0px`) or below if near the top edge (`top: blockOverlayRect.height + 8px`).
+     - Integrated the "Move" drag-and-drop reorder handle directly into the floating bar.
+     - Displays component type badge, type-specific formatting shortcuts, component settings (`⚙`), crop (if image), duplicate (`📑`), and delete (`🗑`).
+     - Content inside table columns and text elements is never obscured or overlapped.
+
+---
+
+*Document Version*: `1.9.1`  
 *Maintained by*: KanakkuPro Core Engineering Team
