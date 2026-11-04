@@ -1467,5 +1467,24 @@ Resolves user-reported layout overflow where setting an image to `100%` or `Full
 
 ---
 
-*Document Version*: `1.8.4`  
+## 53. Precision Interactive Image Crop Studio, Drag-to-Resize Frame & Selection Ghost Fixes
+
+### Overview
+Addresses user feedback on image cropping, button drag selection ghosting, and table control stability in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Interactive Crop Studio Overhaul**:
+   - **Strict Image Alignment**: Replaced outer container percentage overlays with an inner inline-block wrapper (`cropWrapperRef`) tightly wrapping the rendered `<img>` element. Crop box coordinates (`cropBox.x`, `cropBox.y`, `cropBox.width`, `cropBox.height`) now strictly and identically map to the image's natural pixels without letterbox offsets.
+   - **Direct Pointer Drag & Resize**: Users can directly drag inside the crop box to reposition it, and drag any of the 4 corner handles (`nw`, `ne`, `se`, `sw`) or 4 edge handles (`n`, `s`, `e`, `w`) to resize the crop box interactively.
+   - **Rule-of-Thirds Grid & Live Pixel Readout**: Added a visual rule-of-thirds composition grid inside the crop frame and a live real-time dimension badge displaying actual crop pixels (e.g. `720 × 540 px`) alongside percentage dimensions.
+   - **Intelligent Aspect Ratio Preset Aligners**: One-click preset buttons (`Max 100%`, `1:1 Square`, `4:3 Photo`, `16:9 Wide`, `3:4 Portrait`) calculate and center the crop frame based on the image's natural aspect ratio.
+   - **Canvas Slicing & CORS/Data URI Resilience**: Fixed silent canvas crop failures by omitting `crossOrigin = 'anonymous'` on `data:` and `blob:` URIs, adding robust fallback loading, handling tainted canvases gracefully, and ensuring the cropped image updates both the preview and live document canvas element immediately with synchronized proportional heights.
+2. **Component Selection Overlay Ghost Elimination**:
+   - Fixed issue where moving a button or component left behind a stale blue selection outline at the old position.
+   - Drag operations on the document canvas now immediately unmount and clear stale selection overlays (`setBlockOverlayRect(null)`, `setActiveBlockEl(null)`), preventing leftover ghost outlines.
+3. **Table Row/Column Controls Stability**:
+   - Fixed issue where the table row and column add/delete toolbars disappeared unexpectedly when moving the cursor inside the table or clicking row/column operations.
+   - Retained table controls during active table interaction and avoided closing controls on transient mouseleaves or DOM mutations.
+
+---
+
+*Document Version*: `1.8.5`  
 *Maintained by*: KanakkuPro Core Engineering Team

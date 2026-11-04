@@ -1318,6 +1318,10 @@ export function RichDocumentEditor({
   const [imageBorder, setImageBorder] = useState<'none' | 'thin' | 'shadow'>('none');
   const [isCroppingManual, setIsCroppingManual] = useState(false);
   const [cropBox, setCropBox] = useState<{ x: number; y: number; width: number; height: number }>({ x: 0, y: 0, width: 100, height: 100 });
+  const cropWrapperRef = useRef<HTMLDivElement | null>(null);
+  const cropImageRef = useRef<HTMLImageElement | null>(null);
+  const cropDragModeRef = useRef<'move' | 'nw' | 'ne' | 'se' | 'sw' | 'n' | 's' | 'e' | 'w' | null>(null);
+  const cropDragStartRef = useRef<{ clientX: number; clientY: number; startBox: { x: number; y: number; width: number; height: number }; wrapperRect: DOMRect } | null>(null);
 
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
@@ -5537,12 +5541,8 @@ export function RichDocumentEditor({
         showEditorToast('Component reordered!', true);
         setBlockOverlayRect(null);
         setActiveBlockEl(null);
-        setTimeout(() => {
-          if (editableRef.current?.contains(droppedCanvasEl)) {
-            setActiveBlockEl(droppedCanvasEl);
-            setBlockOverlayRect(getRelativeRect(droppedCanvasEl));
-          }
-        }, 100);
+        setActiveButtonEl(null);
+        setSelectedImageEl(null);
       }
       setDropTargetInfo(null);
       setDraggedComponent(null);
@@ -5870,45 +5870,221 @@ export function RichDocumentEditor({
     setImageModalOpen(true);
   };
 
-  // Interactive manual crop handlers
+  // Interactive manual crop handlers & pointers
+  const handleCropPointerDown = (
+    e: React.PointerEvent,
+    mode: 'move' | 'nw' | 'ne' | 'se' | 'sw' | 'n' | 's' | 'e' | 'w'
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!cropWrapperRef.current) return;
+    const wrapperRect = cropWrapperRef.current.getBoundingClientRect();
+    if (wrapperRect.width <= 0 || wrapperRect.height <= 0) return;
+
+    cropDragModeRef.current = mode;
+    cropDragStartRef.current = {
+      clientX: e.clientX,
+      clientY: e.clientY,
+      startBox: { ...cropBox },
+      wrapperRect,
+    };
+
+    const handlePointerMove = (moveEvt: PointerEvent) => {
+      if (!cropDragModeRef.current || !cropDragStartRef.current) return;
+      const { clientX: startX, clientY: startY, startBox, wrapperRect: rect } = cropDragStartRef.current;
+      const deltaXPercent = ((moveEvt.clientX - startX) / rect.width) * 100;
+      const deltaYPercent = ((moveEvt.clientY - startY) / rect.height) * 100;
+
+      const dragMode = cropDragModeRef.current;
+      if (dragMode === 'move') {
+        let newX = startBox.x + deltaXPercent;
+        let newY = startBox.y + deltaYPercent;
+        newX = Math.max(0, Math.min(100 - startBox.width, newX));
+        newY = Math.max(0, Math.min(100 - startBox.height, newY));
+        setCropBox({
+          ...startBox,
+          x: Math.round(newX * 10) / 10,
+          y: Math.round(newY * 10) / 10,
+        });
+      } else {
+        let { x, y, width, height } = startBox;
+        if (dragMode.includes('w')) {
+          const potentialX = Math.max(0, Math.min(startBox.x + startBox.width - 5, startBox.x + deltaXPercent));
+          width = startBox.x + startBox.width - potentialX;
+          x = potentialX;
+        }
+        if (dragMode.includes('e')) {
+          width = Math.max(5, Math.min(100 - startBox.x, startBox.width + deltaXPercent));
+        }
+        if (dragMode.includes('n')) {
+          const potentialY = Math.max(0, Math.min(startBox.y + startBox.height - 5, startBox.y + deltaYPercent));
+          height = startBox.y + startBox.height - potentialY;
+          y = potentialY;
+        }
+        if (dragMode.includes('s')) {
+          height = Math.max(5, Math.min(100 - startBox.y, startBox.height + deltaYPercent));
+        }
+
+        setCropBox({
+          x: Math.round(x * 10) / 10,
+          y: Math.round(y * 10) / 10,
+          width: Math.round(width * 10) / 10,
+          height: Math.round(height * 10) / 10,
+        });
+      }
+    };
+
+    const handlePointerUp = () => {
+      cropDragModeRef.current = null;
+      cropDragStartRef.current = null;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+  };
+
+  const setCropBoxToRatio = (ratioW: number, ratioH: number) => {
+    const natW = imageNaturalDims?.width || cropImageRef.current?.naturalWidth || 100;
+    const natH = imageNaturalDims?.height || cropImageRef.current?.naturalHeight || 100;
+    const imgRatio = natW / natH;
+    const targetRatio = ratioW / ratioH;
+
+    let boxW = 100;
+    let boxH = 100;
+    let boxX = 0;
+    let boxY = 0;
+
+    if (imgRatio > targetRatio) {
+      boxH = 100;
+      boxW = Math.round(((targetRatio / imgRatio) * 100) * 10) / 10;
+      boxX = Math.round(((100 - boxW) / 2) * 10) / 10;
+      boxY = 0;
+    } else {
+      boxW = 100;
+      boxH = Math.round(((imgRatio / targetRatio) * 100) * 10) / 10;
+      boxX = 0;
+      boxY = Math.round(((100 - boxH) / 2) * 10) / 10;
+    }
+
+    setCropBox({ x: boxX, y: boxY, width: boxW, height: boxH });
+  };
+
   const applyCropToCanvas = () => {
     const sourceUrl = originalImageUrl || imageUrl;
-    if (!sourceUrl) return;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.src = sourceUrl;
-    img.onload = () => {
-      const natW = img.naturalWidth;
-      const natH = img.naturalHeight;
-      const pixelX = Math.round((cropBox.x / 100) * natW);
-      const pixelY = Math.round((cropBox.y / 100) * natH);
-      const pixelW = Math.max(10, Math.round((cropBox.width / 100) * natW));
-      const pixelH = Math.max(10, Math.round((cropBox.height / 100) * natH));
+    if (!sourceUrl) {
+      showEditorToast('No image source to crop');
+      return;
+    }
 
-      const canvas = document.createElement('canvas');
-      canvas.width = pixelW;
-      canvas.height = pixelH;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(img, pixelX, pixelY, pixelW, pixelH, 0, 0, pixelW, pixelH);
+    const performCanvasCrop = (imgObj: HTMLImageElement) => {
+      try {
+        const natW = imgObj.naturalWidth || imgObj.width;
+        const natH = imgObj.naturalHeight || imgObj.height;
+        if (!natW || !natH) {
+          showEditorToast('Unable to determine image dimensions for cropping');
+          return;
+        }
+
+        const pixelX = Math.max(0, Math.min(natW - 1, Math.round((cropBox.x / 100) * natW)));
+        const pixelY = Math.max(0, Math.min(natH - 1, Math.round((cropBox.y / 100) * natH)));
+        const pixelW = Math.max(1, Math.min(natW - pixelX, Math.round((cropBox.width / 100) * natW)));
+        const pixelH = Math.max(1, Math.min(natH - pixelY, Math.round((cropBox.height / 100) * natH)));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = pixelW;
+        canvas.height = pixelH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          showEditorToast('Canvas context not available');
+          return;
+        }
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(imgObj, pixelX, pixelY, pixelW, pixelH, 0, 0, pixelW, pixelH);
+
         const croppedDataUrl = canvas.toDataURL('image/png');
         setImageUrl(croppedDataUrl);
         setImageNaturalDims({ width: pixelW, height: pixelH });
+
+        let newH = pixelH;
         if (imageLockAspectRatio) {
           const w = imageWidthVal || 240;
-          const newH = Math.round(w * (pixelH / pixelW));
+          newH = Math.round(w * (pixelH / pixelW));
           setImageHeightVal(newH);
           setImageHeight(`${newH}px`);
         }
+
+        if (imageModalMode === 'edit' && editingImageElRef.current) {
+          const liveImg = editingImageElRef.current;
+          liveImg.src = croppedDataUrl;
+          if (imagePlacementMode === 'full') {
+            liveImg.style.width = '100%';
+            liveImg.style.height = 'auto';
+          } else if (imageLockAspectRatio) {
+            liveImg.style.height = `${newH}px`;
+          }
+          liveImg.style.objectFit = 'contain';
+          liveImg.style.aspectRatio = 'auto';
+          setImageOverlayRect(getRelativeRect(liveImg));
+          syncDomContent();
+        }
+
         setIsCroppingManual(false);
-        showEditorToast('Image cropped successfully!', true);
+        setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+        showEditorToast(`Cropped to ${pixelW} × ${pixelH} px!`, true);
+      } catch (err: any) {
+        console.error('Crop error:', err);
+        showEditorToast('Could not crop image: ' + (err?.message || 'Security limitation'));
       }
     };
+
+    if (cropImageRef.current && cropImageRef.current.complete && cropImageRef.current.naturalWidth > 0) {
+      try {
+        performCanvasCrop(cropImageRef.current);
+        return;
+      } catch (err) {
+        // Fall back to offscreen Image
+      }
+    }
+
+    const img = new Image();
+    if (sourceUrl.startsWith('http://') || sourceUrl.startsWith('https://')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => performCanvasCrop(img);
+    img.onerror = () => {
+      if (img.crossOrigin) {
+        const fallback = new Image();
+        fallback.onload = () => performCanvasCrop(fallback);
+        fallback.onerror = () => showEditorToast('Failed to load image for cropping');
+        fallback.src = sourceUrl;
+      } else {
+        showEditorToast('Failed to load image for cropping');
+      }
+    };
+    img.src = sourceUrl;
   };
 
   const resetToOriginalImage = () => {
     if (originalImageUrl) {
       setImageUrl(originalImageUrl);
+      if (imageModalMode === 'edit' && editingImageElRef.current) {
+        editingImageElRef.current.src = originalImageUrl;
+        if (originalNaturalDims) {
+          if (imageLockAspectRatio && imagePlacementMode !== 'full') {
+            const w = imageWidthVal || 240;
+            const newH = Math.round(w * (originalNaturalDims.height / originalNaturalDims.width));
+            editingImageElRef.current.style.height = `${newH}px`;
+          }
+        }
+        editingImageElRef.current.style.aspectRatio = 'auto';
+        editingImageElRef.current.style.objectFit = 'contain';
+        setImageOverlayRect(getRelativeRect(editingImageElRef.current));
+        syncDomContent();
+      }
     }
     if (originalNaturalDims) {
       setImageNaturalDims(originalNaturalDims);
@@ -5935,7 +6111,17 @@ export function RichDocumentEditor({
 
     const isFull = imagePlacementMode === 'full';
     const finalWidth = isFull ? '100%' : (imageWidthUnit === '%' ? `${imageWidthVal}%` : `${imageWidthVal}px`);
-    const finalHeight = isFull ? 'auto' : (imageHeightVal === 'auto' ? 'auto' : `${imageHeightVal}px`);
+    let finalHeight = isFull ? 'auto' : (imageHeightVal === 'auto' ? 'auto' : `${imageHeightVal}px`);
+
+    if (!isFull) {
+      if (imageCrop === 'square' || imageCrop === 'circle') {
+        finalHeight = `${imageWidthVal}px`;
+      } else if (imageCrop === '4:3') {
+        finalHeight = `${Math.round((imageWidthVal || 240) * (3 / 4))}px`;
+      } else if (imageCrop === '16:9') {
+        finalHeight = `${Math.round((imageWidthVal || 240) * (9 / 16))}px`;
+      }
+    }
 
     let radiusCss = '0px';
     if (imageCrop === 'circle' || imageRadius === 'circle') {
@@ -5945,6 +6131,10 @@ export function RichDocumentEditor({
     } else if (imageRadius === 'rounded') {
       radiusCss = '6px';
     } else {
+      radiusCss = '0px';
+    }
+
+    if (imageCrop === 'original' && imageRadius !== 'card' && imageRadius !== 'rounded') {
       radiusCss = '0px';
     }
 
@@ -7668,6 +7858,13 @@ export function RichDocumentEditor({
                   }}
                   onClick={handleCanvasClick}
                   onFocus={saveSelection}
+                  onDragStart={() => {
+                    // Instantly hide stale component overlays whenever content is dragged
+                    setBlockOverlayRect(null);
+                    setActiveBlockEl(null);
+                    setActiveButtonEl(null);
+                    setSelectedImageEl(null);
+                  }}
                   onDragOver={handleCanvasDragOver}
                   onDragLeave={handleCanvasDragLeave}
                   onDrop={handleCanvasDrop}
@@ -7680,7 +7877,7 @@ export function RichDocumentEditor({
                         setTableOverlayRect(getRelativeRect(tbl));
                       }
                     } else if (!target.closest('[data-table-toolbar="true"]')) {
-                      if (hoveredTableEl && activeBlockType !== 'table') {
+                      if (hoveredTableEl && activeBlockType !== 'table' && !activeTableEl) {
                         setHoveredTableEl(null);
                         setTableOverlayRect(null);
                       }
@@ -7688,8 +7885,8 @@ export function RichDocumentEditor({
                   }}
                   onMouseLeave={(e) => {
                     const related = e.relatedTarget as HTMLElement | null;
-                    if (!related || (!related.closest('table') && !related.closest('[data-table-toolbar="true"]'))) {
-                      if (activeBlockType !== 'table') {
+                    if (related && !related.closest('table') && !related.closest('[data-table-toolbar="true"]')) {
+                      if (activeBlockType !== 'table' && !activeTableEl) {
                         setHoveredTableEl(null);
                         setTableOverlayRect(null);
                       }
@@ -8194,8 +8391,8 @@ export function RichDocumentEditor({
                       onMouseEnter={() => setHoveredTableEl(tableEl)}
                       onMouseLeave={(e) => {
                         const related = e.relatedTarget as HTMLElement | null;
-                        if (!related || (!tableEl.contains(related) && !related.closest('[data-table-toolbar="true"]'))) {
-                          if (activeBlockType !== 'table') {
+                        if (related && !tableEl.contains(related) && !related.closest('[data-table-toolbar="true"]')) {
+                          if (activeBlockType !== 'table' && !activeTableEl) {
                             setHoveredTableEl(null);
                             setTableOverlayRect(null);
                           }
@@ -10035,174 +10232,275 @@ export function RichDocumentEditor({
                 </div>
 
                 {/* If Interactive Manual Crop Studio is Active */}
-                {isCroppingManual ? (
-                  <div className="space-y-3 bg-slate-950 text-white rounded-lg p-3 border border-slate-800">
-                    <div className="text-[11px] text-slate-300 flex items-center justify-between">
-                      <span className="font-semibold text-emerald-400 flex items-center gap-1">
-                        <Crop className="h-3.5 w-3.5" />
-                        Adjust Crop Area
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        Box: {Math.round(cropBox.width)}% × {Math.round(cropBox.height)}%
-                      </span>
-                    </div>
+                {isCroppingManual ? (() => {
+                  const natW = imageNaturalDims?.width || cropImageRef.current?.naturalWidth || 100;
+                  const natH = imageNaturalDims?.height || cropImageRef.current?.naturalHeight || 100;
+                  const curPixelW = Math.max(1, Math.round((cropBox.width / 100) * natW));
+                  const curPixelH = Math.max(1, Math.round((cropBox.height / 100) * natH));
 
-                    {/* Visual Crop Box Preview Area */}
-                    <div className="relative w-full h-44 bg-slate-900 rounded overflow-hidden flex items-center justify-center select-none border border-slate-700">
-                      <img
-                        src={originalImageUrl || imageUrl}
-                        alt="Crop target"
-                        className="max-w-full max-h-full object-contain pointer-events-none"
-                      />
-                      {/* Active Crop Box Overlay */}
-                      <div
-                        className="absolute border-2 border-emerald-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none"
-                        style={{
-                          left: `${cropBox.x}%`,
-                          top: `${cropBox.y}%`,
-                          width: `${cropBox.width}%`,
-                          height: `${cropBox.height}%`,
-                        }}
-                      >
-                        <div className="absolute -top-1.5 -left-1.5 w-3 h-3 bg-emerald-400 rounded-full border border-white" />
-                        <div className="absolute -top-1.5 -right-1.5 w-3 h-3 bg-emerald-400 rounded-full border border-white" />
-                        <div className="absolute -bottom-1.5 -left-1.5 w-3 h-3 bg-emerald-400 rounded-full border border-white" />
-                        <div className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-emerald-400 rounded-full border border-white" />
-                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[9px] font-mono bg-emerald-900/80 text-emerald-200 px-1 rounded">
-                          Crop Area
+                  return (
+                    <div className="space-y-3 bg-slate-950 text-white rounded-xl p-3 border border-slate-800 shadow-inner">
+                      {/* Crop Studio Header */}
+                      <div className="flex items-center justify-between text-[11px] pb-1 border-b border-slate-800/80">
+                        <span className="font-semibold text-emerald-400 flex items-center gap-1.5">
+                          <Crop className="h-3.5 w-3.5" />
+                          <span>Interactive Crop Studio</span>
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono bg-emerald-950/80 text-emerald-300 border border-emerald-800/60 px-2 py-0.5 rounded">
+                            {curPixelW} × {curPixelH} px ({Math.round(cropBox.width)}% × {Math.round(cropBox.height)}%)
+                          </span>
                         </div>
                       </div>
-                    </div>
 
-                    {/* Precision Crop Sliders */}
-                    <div className="grid grid-cols-2 gap-2 text-[10px]">
-                      <div>
-                        <div className="flex justify-between text-slate-400 mb-0.5">
-                          <span>Left Offset (X)</span>
-                          <span>{cropBox.x}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="0"
-                          max="80"
-                          value={cropBox.x}
-                          onChange={(e) => {
-                            const newX = parseInt(e.target.value, 10);
-                            setCropBox((prev) => ({
-                              ...prev,
-                              x: newX,
-                              width: Math.min(prev.width, 100 - newX),
-                            }));
-                          }}
-                          className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
-                        />
+                      {/* Aspect Ratio Preset Buttons */}
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="text-[10px] text-slate-400 font-medium mr-1">Ratios:</span>
+                        {[
+                          { label: 'Max (100%)', w: 0, h: 0 },
+                          { label: '1:1 Square', w: 1, h: 1 },
+                          { label: '4:3 Photo', w: 4, h: 3 },
+                          { label: '16:9 Wide', w: 16, h: 9 },
+                          { label: '3:4 Portrait', w: 3, h: 4 },
+                        ].map((btn) => (
+                          <button
+                            key={btn.label}
+                            type="button"
+                            onClick={() => {
+                              if (btn.w === 0) {
+                                setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+                              } else {
+                                setCropBoxToRatio(btn.w, btn.h);
+                              }
+                            }}
+                            className="px-2 py-0.5 text-[10px] rounded-md bg-slate-800 hover:bg-slate-700 active:bg-emerald-600 text-slate-200 hover:text-white border border-slate-700 cursor-pointer font-medium transition-colors"
+                          >
+                            {btn.label}
+                          </button>
+                        ))}
                       </div>
 
-                      <div>
-                        <div className="flex justify-between text-slate-400 mb-0.5">
-                          <span>Top Offset (Y)</span>
-                          <span>{cropBox.y}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="0"
-                          max="80"
-                          value={cropBox.y}
-                          onChange={(e) => {
-                            const newY = parseInt(e.target.value, 10);
-                            setCropBox((prev) => ({
-                              ...prev,
-                              y: newY,
-                              height: Math.min(prev.height, 100 - newY),
-                            }));
-                          }}
-                          className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
-                        />
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-slate-400 mb-0.5">
-                          <span>Crop Width</span>
-                          <span>{cropBox.width}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="10"
-                          max={100 - cropBox.x}
-                          value={cropBox.width}
-                          onChange={(e) => {
-                            setCropBox((prev) => ({
-                              ...prev,
-                              width: parseInt(e.target.value, 10),
-                            }));
-                          }}
-                          className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
-                        />
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-slate-400 mb-0.5">
-                          <span>Crop Height</span>
-                          <span>{cropBox.height}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="10"
-                          max={100 - cropBox.y}
-                          value={cropBox.height}
-                          onChange={(e) => {
-                            setCropBox((prev) => ({
-                              ...prev,
-                              height: parseInt(e.target.value, 10),
-                            }));
-                          }}
-                          className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Crop Action Buttons */}
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-800">
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setCropBox({ x: 0, y: 0, width: 100, height: 100 })}
-                          className="px-2 py-1 text-[10px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
+                      {/* Visual Crop Box Preview Area */}
+                      <div className="relative w-full min-h-[200px] max-h-[300px] bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center select-none border border-slate-800 p-2">
+                        <div
+                          ref={cropWrapperRef}
+                          className="relative inline-block select-none max-w-full"
+                          style={{ maxHeight: '270px' }}
                         >
-                          Max Frame
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCropBox({ x: 10, y: 10, width: 80, height: 80 });
-                          }}
-                          className="px-2 py-1 text-[10px] rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium cursor-pointer"
-                        >
-                          1:1 Square
-                        </button>
+                          <img
+                            ref={cropImageRef}
+                            src={originalImageUrl || imageUrl}
+                            alt="Crop target"
+                            className="block max-h-[270px] max-w-full object-contain pointer-events-none select-none rounded-xs"
+                            draggable={false}
+                            onLoad={(e) => {
+                              const nw = e.currentTarget.naturalWidth;
+                              const nh = e.currentTarget.naturalHeight;
+                              setImageNaturalDims({ width: nw, height: nh });
+                              if (!originalNaturalDims) {
+                                setOriginalNaturalDims({ width: nw, height: nh });
+                              }
+                            }}
+                          />
+
+                          {/* Active Crop Box with Rule-of-Thirds Grid, Move Drag, and Resize Handles */}
+                          <div
+                            className="absolute border-2 border-emerald-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.65)] select-none cursor-move z-20"
+                            style={{
+                              left: `${cropBox.x}%`,
+                              top: `${cropBox.y}%`,
+                              width: `${cropBox.width}%`,
+                              height: `${cropBox.height}%`,
+                            }}
+                            onPointerDown={(e) => handleCropPointerDown(e, 'move')}
+                          >
+                            {/* Rule of Thirds Grid Lines */}
+                            <div className="absolute inset-0 pointer-events-none grid grid-cols-3 grid-rows-3 opacity-30">
+                              <div className="border-r border-b border-emerald-300" />
+                              <div className="border-r border-b border-emerald-300" />
+                              <div className="border-b border-emerald-300" />
+                              <div className="border-r border-b border-emerald-300" />
+                              <div className="border-r border-b border-emerald-300" />
+                              <div className="border-b border-emerald-300" />
+                              <div className="border-r border-b border-emerald-300" />
+                              <div className="border-r border-b border-emerald-300" />
+                              <div />
+                            </div>
+
+                            {/* Center Grab Badge */}
+                            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-[9px] font-mono bg-emerald-950/90 text-emerald-300 px-1.5 py-0.5 rounded shadow pointer-events-none border border-emerald-500/50 whitespace-nowrap">
+                              {curPixelW} × {curPixelH}
+                            </div>
+
+                            {/* 4 Corner Handles (NW, NE, SE, SW) */}
+                            <div
+                              className="absolute -top-2 -left-2 w-4 h-4 bg-white border-2 border-emerald-500 rounded-full cursor-nwse-resize shadow-md hover:scale-125 transition-transform z-30"
+                              onPointerDown={(e) => handleCropPointerDown(e, 'nw')}
+                              title="Resize top-left"
+                            />
+                            <div
+                              className="absolute -top-2 -right-2 w-4 h-4 bg-white border-2 border-emerald-500 rounded-full cursor-nesw-resize shadow-md hover:scale-125 transition-transform z-30"
+                              onPointerDown={(e) => handleCropPointerDown(e, 'ne')}
+                              title="Resize top-right"
+                            />
+                            <div
+                              className="absolute -bottom-2 -left-2 w-4 h-4 bg-white border-2 border-emerald-500 rounded-full cursor-nesw-resize shadow-md hover:scale-125 transition-transform z-30"
+                              onPointerDown={(e) => handleCropPointerDown(e, 'sw')}
+                              title="Resize bottom-left"
+                            />
+                            <div
+                              className="absolute -bottom-2 -right-2 w-4 h-4 bg-white border-2 border-emerald-500 rounded-full cursor-nwse-resize shadow-md hover:scale-125 transition-transform z-30"
+                              onPointerDown={(e) => handleCropPointerDown(e, 'se')}
+                              title="Resize bottom-right"
+                            />
+
+                            {/* 4 Edge Handles (N, S, W, E) */}
+                            <div
+                              className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-6 h-2 bg-emerald-400 rounded-full cursor-ns-resize z-30 opacity-80 hover:opacity-100"
+                              onPointerDown={(e) => handleCropPointerDown(e, 'n')}
+                            />
+                            <div
+                              className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-6 h-2 bg-emerald-400 rounded-full cursor-ns-resize z-30 opacity-80 hover:opacity-100"
+                              onPointerDown={(e) => handleCropPointerDown(e, 's')}
+                            />
+                            <div
+                              className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-2 h-6 bg-emerald-400 rounded-full cursor-ew-resize z-30 opacity-80 hover:opacity-100"
+                              onPointerDown={(e) => handleCropPointerDown(e, 'w')}
+                            />
+                            <div
+                              className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-2 h-6 bg-emerald-400 rounded-full cursor-ew-resize z-30 opacity-80 hover:opacity-100"
+                              onPointerDown={(e) => handleCropPointerDown(e, 'e')}
+                            />
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setIsCroppingManual(false)}
-                          className="h-7 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={applyCropToCanvas}
-                          className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer shadow-xs"
-                        >
-                          Apply Crop
-                        </Button>
+
+                      {/* Precision Crop Sliders */}
+                      <div className="grid grid-cols-2 gap-2 text-[10px]">
+                        <div>
+                          <div className="flex justify-between text-slate-400 mb-0.5">
+                            <span>Left Position (X)</span>
+                            <span>{cropBox.x}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0"
+                            max="90"
+                            value={cropBox.x}
+                            onChange={(e) => {
+                              const newX = parseFloat(e.target.value);
+                              setCropBox((prev) => ({
+                                ...prev,
+                                x: newX,
+                                width: Math.min(prev.width, 100 - newX),
+                              }));
+                            }}
+                            className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-slate-400 mb-0.5">
+                            <span>Top Position (Y)</span>
+                            <span>{cropBox.y}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0"
+                            max="90"
+                            value={cropBox.y}
+                            onChange={(e) => {
+                              const newY = parseFloat(e.target.value);
+                              setCropBox((prev) => ({
+                                ...prev,
+                                y: newY,
+                                height: Math.min(prev.height, 100 - newY),
+                              }));
+                            }}
+                            className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-slate-400 mb-0.5">
+                            <span>Crop Width</span>
+                            <span>{cropBox.width}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="5"
+                            max={100 - cropBox.x}
+                            value={cropBox.width}
+                            onChange={(e) => {
+                              setCropBox((prev) => ({
+                                ...prev,
+                                width: parseFloat(e.target.value),
+                              }));
+                            }}
+                            className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-slate-400 mb-0.5">
+                            <span>Crop Height</span>
+                            <span>{cropBox.height}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="5"
+                            max={100 - cropBox.y}
+                            value={cropBox.height}
+                            onChange={(e) => {
+                              setCropBox((prev) => ({
+                                ...prev,
+                                height: parseFloat(e.target.value),
+                              }));
+                            }}
+                            className="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-800 rounded"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Crop Action Buttons */}
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+                        <div className="flex items-center gap-1.5">
+                          {originalImageUrl && originalImageUrl !== imageUrl && (
+                            <button
+                              type="button"
+                              onClick={resetToOriginalImage}
+                              className="px-2 py-1 text-[10px] rounded bg-amber-950/60 hover:bg-amber-900/80 text-amber-300 border border-amber-700/60 font-medium cursor-pointer flex items-center gap-1"
+                              title="Revert back to uncropped original"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              <span>Revert Original</span>
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setIsCroppingManual(false)}
+                            className="h-7 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={applyCropToCanvas}
+                            className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer shadow-md flex items-center gap-1"
+                          >
+                            <Crop className="h-3.5 w-3.5" />
+                            <span>Apply Crop ({curPixelW} × {curPixelH} px)</span>
+                          </Button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ) : (
+                  );
+                })() : (
                   /* Standard Image Preview */
                   <div className="flex items-center justify-center min-h-[110px] max-h-48 overflow-hidden rounded-lg bg-background/60 border border-border/80 p-3 relative">
                     <img
@@ -10508,30 +10806,21 @@ export function RichDocumentEditor({
                     type="button"
                     onClick={() => {
                       if (c.id === 'original') {
-                        setImageCrop('original');
-                        setImageRadius('none');
-                        if (originalImageUrl) {
-                          setImageUrl(originalImageUrl);
-                        }
-                        if (originalNaturalDims) {
-                          setImageNaturalDims(originalNaturalDims);
-                          if (imageLockAspectRatio) {
-                            const w = imageWidthVal || 240;
-                            const newH = Math.round(w * (originalNaturalDims.height / originalNaturalDims.width));
-                            setImageHeightVal(newH);
-                            setImageHeight(`${newH}px`);
-                          }
-                        }
-                        setIsCroppingManual(false);
-                        setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+                        resetToOriginalImage();
                       } else if (c.id === 'circle') {
                         setImageCrop('circle');
                         setImageRadius('circle');
+                        setIsCroppingManual(true);
+                        setCropBoxToRatio(1, 1);
                       } else {
                         setImageCrop(c.id as any);
                         if (imageRadius === 'circle') {
                           setImageRadius('none');
                         }
+                        setIsCroppingManual(true);
+                        if (c.id === 'square') setCropBoxToRatio(1, 1);
+                        else if (c.id === '4:3') setCropBoxToRatio(4, 3);
+                        else if (c.id === '16:9') setCropBoxToRatio(16, 9);
                       }
                     }}
                     className={`py-1.5 px-1 rounded-lg border text-center cursor-pointer transition-all ${
