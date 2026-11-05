@@ -1137,6 +1137,69 @@ export const EDITOR_FONT_GROUPS = [
   },
 ];
 
+/**
+ * Automatically separates any <table> elements that are nested inside text blocks, headings, or general containers
+ * so that headings (e.g. "INVOICE") and tables are always distinct, independently selectable sibling blocks.
+ */
+export function separateEmbeddedTables(root: HTMLElement): boolean {
+  let modified = false;
+  const tables = Array.from(root.querySelectorAll('table'));
+
+  for (const table of tables) {
+    // Skip if table is inside another table cell (nested grid) or not inside root
+    if (table.closest('td, th') || !root.contains(table)) continue;
+
+    // Find the topmost container of the table below root
+    let container: HTMLElement | null = table;
+    while (container && container.parentElement && container.parentElement !== root) {
+      if (container.parentElement.hasAttribute('data-block') && container.parentElement.getAttribute('data-block') === 'columns') {
+        break;
+      }
+      container = container.parentElement;
+    }
+
+    if (!container || container === table) {
+      if (!table.hasAttribute('data-block')) {
+        table.setAttribute('data-block', 'table');
+      }
+      continue;
+    }
+
+    // `container` contains `table` AND is a direct child of `root` (or flex column).
+    // Let's check if `container` has other content (like "INVOICE" heading or text).
+    const clone = container.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('table').forEach((t) => t.remove());
+    const hasOtherContent = !!clone.textContent?.trim() || clone.querySelectorAll('img, button, input').length > 0;
+
+    if (!hasOtherContent) {
+      // Container had ONLY the table (maybe with empty whitespace/wrappers).
+      // Unwrap the table out of the container so the table is directly at the root!
+      container.replaceWith(table);
+      table.setAttribute('data-block', 'table');
+      table.style.tableLayout = 'fixed';
+      table.style.width = table.style.width || '100%';
+      modified = true;
+    } else {
+      // Container has "INVOICE" or other text/headings alongside the table!
+      // Move table to be a sibling directly after container.
+      container.after(table);
+      table.setAttribute('data-block', 'table');
+      table.style.tableLayout = 'fixed';
+      table.style.width = table.style.width || '100%';
+
+      // Ensure container is a clean text/heading block
+      if (!container.hasAttribute('data-block')) {
+        const heading = container.querySelector('h1, h2, h3, h4, h5, h6');
+        container.setAttribute('data-block', heading ? heading.tagName.toLowerCase() : 'text');
+      }
+
+      modified = true;
+    }
+  }
+
+  return modified;
+}
+
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
@@ -1834,6 +1897,7 @@ export function RichDocumentEditor({
   useEffect(() => {
     if (editableRef.current) {
       editableRef.current.innerHTML = initialHtml || '';
+      separateEmbeddedTables(editableRef.current);
       lastLoadedHtmlRef.current = initialHtml || '';
       lastEmittedHtmlRef.current = initialHtml || '';
       setHtmlContent(initialHtml || '');
@@ -1879,6 +1943,7 @@ export function RichDocumentEditor({
     setCssContent(initialCss || '');
     if (editableRef.current) {
       editableRef.current.innerHTML = initialHtml || '';
+      separateEmbeddedTables(editableRef.current);
       const rootChild = editableRef.current.firstElementChild as HTMLElement | null;
       if (rootChild && rootChild.style.padding) {
         const match = rootChild.style.padding.match(/(\d+)px/);
@@ -5742,6 +5807,12 @@ export function RichDocumentEditor({
       return;
     }
 
+    // Always ensure any tables accidentally placed inside text/heading blocks are separated as distinct siblings
+    if (editableRef.current) {
+      const separated = separateEmbeddedTables(editableRef.current);
+      if (separated) syncDomContent();
+    }
+
     // 0. Check if clicked an image placeholder or upload trigger
     const plusTrigger = target.closest('.uploader-plus-circle, [data-upload-trigger="plus"]') as HTMLElement | null;
     const placeholder = target.closest('[data-block="image-placeholder"]') as HTMLElement | null;
@@ -5962,6 +6033,9 @@ export function RichDocumentEditor({
     // 6. Check if clicked an individual heading or text component directly
     const textHeading = target.closest('h1, h2, h3, h4, h5, h6, p, blockquote') as HTMLElement | null;
     if (textHeading && editableRef.current?.contains(textHeading) && !textHeading.closest('td, th')) {
+      if (textHeading.parentElement && textHeading.parentElement.querySelector('table') && textHeading.parentElement !== editableRef.current) {
+        separateEmbeddedTables(editableRef.current);
+      }
       const parentWrapper = textHeading.parentElement;
       const dedicatedWrapper = (parentWrapper && parentWrapper.getAttribute('data-block') === 'text' && parentWrapper.children.length === 1)
         ? parentWrapper
@@ -5971,6 +6045,7 @@ export function RichDocumentEditor({
       setActiveBlockType(textHeading.tagName.toLowerCase());
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
+      setActiveTableEl(null);
       setSelectedImageEl(null);
       setImageOverlayRect(null);
       updateElementSelectionAttrs(null, null, dedicatedWrapper);
@@ -5981,12 +6056,22 @@ export function RichDocumentEditor({
     }
 
     // 7. Check if clicked a regular standalone dropped component block (e.g. card, container)
-    const block = target.closest('[data-block]') as HTMLElement | null;
+    let block = target.closest('[data-block]') as HTMLElement | null;
     if (block && editableRef.current?.contains(block) && block.getAttribute('data-block') !== 'spacer' && block.getAttribute('data-block') !== 'button') {
+      // If block contains a table and user clicked outside the table (e.g. on "INVOICE"), separate the table immediately!
+      if (block.querySelector('table') && !target.closest('table')) {
+        separateEmbeddedTables(editableRef.current);
+        const innerHeading = target.closest('h1, h2, h3, h4, h5, h6, p, [data-block="text"]') as HTMLElement | null;
+        if (innerHeading && editableRef.current?.contains(innerHeading)) {
+          block = innerHeading;
+        }
+      }
+
       setActiveBlockEl(block);
-      setActiveBlockType(block.getAttribute('data-block') || 'block');
+      setActiveBlockType(block.getAttribute('data-block') || 'text');
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
+      setActiveTableEl(null);
       setSelectedImageEl(null);
       setImageOverlayRect(null);
       updateElementSelectionAttrs(null, null, block);
@@ -8514,7 +8599,7 @@ export function RichDocumentEditor({
             type="button"
             onClick={() => {
               saveSelection();
-              handleSelectBgTargetScope('document');
+              handleSelectBgTargetScope(activeBlockEl ? 'block' : 'document');
               setBackgroundModalOpen(true);
             }}
             className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-purple-50 dark:hover:bg-purple-950/40 transition-colors text-foreground cursor-pointer"
@@ -10251,14 +10336,27 @@ export function RichDocumentEditor({
                         </button>
                       )}
                       {(activeBlockType === 'text' || activeBlockType === 'p' || /^h[1-6]$/i.test(activeBlockType)) && (
-                        <button
-                          type="button"
-                          onClick={() => openTextSettingsForElement(activeBlockEl)}
-                          title="Text Settings (Heading Level, Font Size, Alignment)"
-                          className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
-                        >
-                          <Type className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => openTextSettingsForElement(activeBlockEl)}
+                            title="Text Settings (Heading Level, Font Size, Alignment)"
+                            className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
+                          >
+                            <Type className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleSelectBgTargetScope('block');
+                              setBackgroundModalOpen(true);
+                            }}
+                            title="Block Theme & Background Fill"
+                            className="h-6 w-6 rounded hover:bg-purple-50 text-purple-600 dark:text-purple-400 flex items-center justify-center cursor-pointer"
+                          >
+                            <PaintBucket className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       )}
 
                       {/* Settings Gear (Opens dedicated settings modal) */}

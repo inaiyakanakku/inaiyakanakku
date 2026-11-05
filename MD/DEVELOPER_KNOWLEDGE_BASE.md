@@ -1770,5 +1770,30 @@ Resolves table content font formatting failures, expands font family choices to 
 
 ---
 
-*Document Version*: `1.9.6`  
+## 65. Isolated Heading Selection Engine & Embedded Table Separation
+
+### Overview
+Resolves the issue where clicking the "INVOICE" heading selected the entire parent wrapper containing both "INVOICE" and the table beneath it, preventing users from styling or theming the heading independently.
+
+1. **Root Cause Analysis**:
+   - In template presets or pasted content, a `<table>` element was trapped as a descendant of an outer text block or container div (`<div data-block="text">...INVOICE...<table>...</table></div>`).
+   - Clicking inside the table matched `target.closest('table')`, which correctly selected the `<table>` element alone.
+   - However, clicking on "INVOICE" did not match a table, causing `handleCanvasClick` to match the outer `target.closest('[data-block]')`, which resolved to the entire parent div containing both "INVOICE" and the table.
+
+2. **Automated Embedded Table Separation Engine (`separateEmbeddedTables`)**:
+   - Recursively inspects the DOM for `<table>` elements nested inside text/heading blocks or parent containers that also hold text, headings, or other non-table content.
+   - Automatically un-nests and moves the `<table>` outside the container as an independent sibling directly following the text block (`container.after(table)`).
+   - Assigns `data-block="table"` to the table with `table-layout: fixed; width: 100%`.
+   - Leaves the container holding strictly the heading/text component with `data-block="text"` (or heading level).
+   - Executed automatically on initial template load, template content updates, and during canvas click interactions.
+
+3. **Isolated Heading / Text Component Selection**:
+   - In `handleCanvasClick`, clicking on headings or text above a table isolates that text element as `activeBlockEl`.
+   - The selection box, drag handles, and floating toolbar surround ONLY the heading block ("INVOICE"), without wrapping the table.
+   - Added direct **Block Theme & Background Fill** (`PaintBucket`) and **Text Settings** (`Type`) action buttons on the heading's floating toolbar.
+   - Opening the Background Modal automatically sets `scope = 'block'` when an active heading/text block is selected, allowing instant theme/background customization.
+
+---
+
+*Document Version*: `1.9.7`  
 *Maintained by*: KanakkuPro Core Engineering Team
