@@ -1091,6 +1091,52 @@ export function extractDropCandidateBlocks(root: HTMLElement): HTMLElement[] {
   return blocks;
 }
 
+// 27 Comprehensive Professional Fonts Across Modern Sans-Serif, Serif, and Monospace
+export const EDITOR_FONT_GROUPS = [
+  {
+    category: 'Modern Sans-Serif',
+    fonts: [
+      'Inter',
+      'Roboto',
+      'Segoe UI',
+      'Open Sans',
+      'Lato',
+      'Montserrat',
+      'Poppins',
+      'Arial',
+      'Helvetica',
+      'Trebuchet MS',
+      'Verdana',
+      'Tahoma',
+      'Century Gothic',
+      'system-ui',
+    ],
+  },
+  {
+    category: 'Professional Serif',
+    fonts: [
+      'Times New Roman',
+      'Georgia',
+      'Garamond',
+      'Playfair Display',
+      'Merriweather',
+      'Baskerville',
+      'Palatino',
+      'Cambria',
+    ],
+  },
+  {
+    category: 'Monospace & Numbers',
+    fonts: [
+      'Courier New',
+      'Consolas',
+      'Monaco',
+      'Fira Code',
+      'Roboto Mono',
+    ],
+  },
+];
+
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
@@ -1304,6 +1350,7 @@ export function RichDocumentEditor({
 
   // Popover Toggles
   const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
+  const [fontSearchQuery, setFontSearchQuery] = useState('');
   const [sizeDropdownOpen, setSizeDropdownOpen] = useState(false);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [highlightPickerOpen, setHighlightPickerOpen] = useState(false);
@@ -5969,48 +6016,249 @@ export function RichDocumentEditor({
   };
 
   // Formatting Actions
-  const handleBold = () => execCmd('bold');
-  const handleItalic = () => execCmd('italic');
-  const handleUnderline = () => execCmd('underline');
-  const handleStrikethrough = () => execCmd('strikeThrough');
+  const handleBold = () => {
+    restoreSelection();
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+      execCmd('bold');
+    } else if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      const isCurrentlyBold = activeTableCellEl.style.fontWeight === 'bold' || activeTableCellEl.style.fontWeight === '700';
+      activeTableCellEl.style.fontWeight = isCurrentlyBold ? 'normal' : 'bold';
+      syncDomContent();
+    } else {
+      execCmd('bold');
+    }
+  };
+
+  const handleItalic = () => {
+    restoreSelection();
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+      execCmd('italic');
+    } else if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      const isCurrentlyItalic = activeTableCellEl.style.fontStyle === 'italic';
+      activeTableCellEl.style.fontStyle = isCurrentlyItalic ? 'normal' : 'italic';
+      syncDomContent();
+    } else {
+      execCmd('italic');
+    }
+  };
+
+  const handleUnderline = () => {
+    restoreSelection();
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+      execCmd('underline');
+    } else if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      const isCurrentlyUnderline = activeTableCellEl.style.textDecoration.includes('underline');
+      activeTableCellEl.style.textDecoration = isCurrentlyUnderline ? 'none' : 'underline';
+      syncDomContent();
+    } else {
+      execCmd('underline');
+    }
+  };
+
+  const handleStrikethrough = () => {
+    restoreSelection();
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+      execCmd('strikeThrough');
+    } else if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      const isCurrentlyStrike = activeTableCellEl.style.textDecoration.includes('line-through');
+      activeTableCellEl.style.textDecoration = isCurrentlyStrike ? 'none' : 'line-through';
+      syncDomContent();
+    } else {
+      execCmd('strikeThrough');
+    }
+  };
 
   const handleFontFamily = (font: string) => {
     setCurrentFont(font);
     setFontDropdownOpen(false);
-    execCmd('fontName', font);
+    restoreSelection();
+    try {
+      document.execCommand('styleWithCSS', false, 'true');
+      document.execCommand('fontName', false, font);
+    } catch {
+      // fallback
+    }
+
+    // Direct cell styling for table content
+    if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      activeTableCellEl.style.fontFamily = font;
+      activeTableCellEl.querySelectorAll('*').forEach((el) => {
+        (el as HTMLElement).style.fontFamily = font;
+      });
+    }
+
+    // Direct table styling for selected table block
+    const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
+    if (targetTable && editableRef.current?.contains(targetTable)) {
+      targetTable.style.fontFamily = font;
+      targetTable.querySelectorAll('td, th').forEach((c) => {
+        (c as HTMLElement).style.fontFamily = font;
+        c.querySelectorAll('*').forEach((child) => {
+          (child as HTMLElement).style.fontFamily = font;
+        });
+      });
+    }
+
+    // Direct block styling for active block
+    if (activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockType !== 'table') {
+      activeBlockEl.style.fontFamily = font;
+      activeBlockEl.querySelectorAll('*').forEach((el) => {
+        (el as HTMLElement).style.fontFamily = font;
+      });
+    }
+
+    // Document root default font
+    if (editableRef.current) {
+      editableRef.current.style.fontFamily = font;
+    }
+
+    syncDomContent();
+    if (activeBlockEl) {
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    }
+    showEditorToast(`Font changed to ${font}!`, true);
   };
 
   const handleFontSize = (sizePt: string, sizeLevel: string) => {
     setCurrentFontSize(sizePt);
     setSizeDropdownOpen(false);
-    execCmd('fontSize', sizeLevel);
+    restoreSelection();
+    try {
+      document.execCommand('styleWithCSS', false, 'true');
+      execCmd('fontSize', sizeLevel);
+    } catch {
+      // fallback
+    }
+
+    // Direct cell styling for table content
+    if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      activeTableCellEl.style.fontSize = sizePt;
+      activeTableCellEl.querySelectorAll('*').forEach((el) => {
+        (el as HTMLElement).style.fontSize = sizePt;
+      });
+    }
+
+    // Direct table styling for selected table
+    const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
+    if (targetTable && editableRef.current?.contains(targetTable)) {
+      targetTable.style.fontSize = sizePt;
+      targetTable.querySelectorAll('td, th').forEach((c) => {
+        (c as HTMLElement).style.fontSize = sizePt;
+      });
+    }
+
+    // Direct block styling for active block
+    if (activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockType !== 'table') {
+      activeBlockEl.style.fontSize = sizePt;
+      activeBlockEl.querySelectorAll('*').forEach((el) => {
+        (el as HTMLElement).style.fontSize = sizePt;
+      });
+    }
+
+    syncDomContent();
+    if (activeBlockEl) {
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    }
+    showEditorToast(`Font size set to ${sizePt}!`, true);
   };
 
   const handleTextColor = (color: string) => {
     setTextColor(color);
     setColorPickerOpen(false);
-    execCmd('foreColor', color);
+    restoreSelection();
+    try {
+      document.execCommand('styleWithCSS', false, 'true');
+      execCmd('foreColor', color);
+    } catch {
+      // fallback
+    }
+
+    if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      activeTableCellEl.style.color = color;
+      activeTableCellEl.querySelectorAll('*').forEach((el) => {
+        (el as HTMLElement).style.color = color;
+      });
+    }
+
+    const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
+    if (targetTable && editableRef.current?.contains(targetTable)) {
+      targetTable.style.color = color;
+      targetTable.querySelectorAll('td, th').forEach((c) => {
+        (c as HTMLElement).style.color = color;
+      });
+    }
+
+    if (activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockType !== 'table') {
+      activeBlockEl.style.color = color;
+    }
+
+    syncDomContent();
   };
 
   const handleHighlightColor = (color: string) => {
     setHighlightColor(color);
     setHighlightPickerOpen(false);
-    execCmd('hiliteColor', color);
+    restoreSelection();
+    const bgVal = color === 'transparent' ? '' : color;
+    try {
+      document.execCommand('styleWithCSS', false, 'true');
+      execCmd('hiliteColor', color);
+    } catch {
+      try {
+        execCmd('backColor', color);
+      } catch {
+        // fallback
+      }
+    }
+
+    if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      activeTableCellEl.style.backgroundColor = bgVal;
+    }
+
+    const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
+    if (targetTable && editableRef.current?.contains(targetTable)) {
+      targetTable.style.backgroundColor = bgVal;
+      targetTable.querySelectorAll('td, th').forEach((c) => {
+        (c as HTMLElement).style.backgroundColor = bgVal;
+      });
+    }
+
+    if (activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockType !== 'table') {
+      activeBlockEl.style.backgroundColor = bgVal;
+    }
+
+    syncDomContent();
   };
 
   const handleFormatBlock = (blockTag: string, label: string) => {
     setCurrentBlock(label);
     setBlockDropdownOpen(false);
     execCmd('formatBlock', `<${blockTag}>`);
+    if (activeBlockEl) {
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    }
   };
 
   const handleAlign = (align: 'left' | 'center' | 'right' | 'justify') => {
     setCurrentAlign(align);
     setAlignDropdownOpen(false);
+    restoreSelection();
     if (align === 'left') execCmd('justifyLeft');
     else if (align === 'center') execCmd('justifyCenter');
     else if (align === 'right') execCmd('justifyRight');
     else if (align === 'justify') execCmd('justifyFull');
+
+    if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
+      activeTableCellEl.style.textAlign = align;
+    }
+    if (activeBlockEl && editableRef.current?.contains(activeBlockEl)) {
+      activeBlockEl.style.textAlign = align;
+    }
+    syncDomContent();
   };
 
   const handleListNumbered = () => execCmd('insertOrderedList');
@@ -7710,7 +7958,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           UNIFIED SINGLE TOOLBAR: Complete Rich Document Controls in One Rule Bar
       ========================================================================= */}
-      <div className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex items-center gap-1 select-none text-foreground overflow-visible relative z-30">
+      <div className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex items-center gap-1 select-none text-foreground overflow-x-auto overflow-y-visible scrollbar-none relative z-30">
         {/* History: Undo, Redo */}
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
@@ -7749,8 +7997,11 @@ export function RichDocumentEditor({
         <div className="relative shrink-0">
           <button
             type="button"
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
               saveSelection();
+            }}
+            onClick={() => {
               setBlockDropdownOpen(!blockDropdownOpen);
               setAlignDropdownOpen(false);
               setFontDropdownOpen(false);
@@ -7758,9 +8009,10 @@ export function RichDocumentEditor({
               setColorPickerOpen(false);
               setHighlightPickerOpen(false);
             }}
-            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1.5 min-w-[95px] justify-between shadow-2xs cursor-pointer"
+            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1.5 w-[115px] justify-between shadow-2xs cursor-pointer shrink-0"
+            title={`Format: ${currentBlock}`}
           >
-            <span>{currentBlock}</span>
+            <span className="truncate">{currentBlock}</span>
             <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
           </button>
 
@@ -7777,6 +8029,7 @@ export function RichDocumentEditor({
                 <button
                   key={b.label}
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => handleFormatBlock(b.tag, b.label)}
                   className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer"
                 >
@@ -7788,12 +8041,15 @@ export function RichDocumentEditor({
           )}
         </div>
 
-        {/* Font Family Dropdown */}
+        {/* Font Family Dropdown with 27 Fonts & Categories */}
         <div className="relative shrink-0">
           <button
             type="button"
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
               saveSelection();
+            }}
+            onClick={() => {
               setFontDropdownOpen(!fontDropdownOpen);
               setSizeDropdownOpen(false);
               setColorPickerOpen(false);
@@ -7801,35 +8057,53 @@ export function RichDocumentEditor({
               setAlignDropdownOpen(false);
               setBlockDropdownOpen(false);
             }}
-            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1.5 min-w-[100px] justify-between shadow-2xs cursor-pointer"
+            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1.5 w-[130px] justify-between shadow-2xs cursor-pointer shrink-0"
+            title={`Font: ${currentFont}`}
           >
             <span className="truncate">{currentFont}</span>
             <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
           </button>
 
           {fontDropdownOpen && (
-            <div className="absolute top-full left-0 mt-1 w-44 bg-popover border border-border rounded-lg shadow-xl z-50 py-1 text-xs">
-              {[
-                'Segoe UI',
-                'Inter',
-                'Roboto',
-                'Arial',
-                'Times New Roman',
-                'Georgia',
-                'Courier New',
-                'Verdana',
-              ].map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => handleFontFamily(f)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer"
-                  style={{ fontFamily: f }}
-                >
-                  <span>{f}</span>
-                  {currentFont === f && <Check className="h-3 w-3 text-primary" />}
-                </button>
-              ))}
+            <div className="absolute top-full left-0 mt-1 w-56 max-h-80 overflow-y-auto bg-popover border border-border rounded-lg shadow-xl z-50 py-1.5 text-xs divide-y divide-border/40 scrollbar-thin">
+              {/* Quick Font Search Filter */}
+              <div className="px-2 py-1 sticky top-0 bg-popover z-10 border-b border-border/40 pb-1.5">
+                <input
+                  type="text"
+                  placeholder="Search 27 fonts..."
+                  value={fontSearchQuery}
+                  onChange={(e) => setFontSearchQuery(e.target.value)}
+                  className="w-full h-7 px-2 text-xs bg-muted/60 border border-border rounded outline-none focus:border-primary"
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </div>
+
+              {EDITOR_FONT_GROUPS.map((group) => {
+                const filtered = group.fonts.filter((f) =>
+                  f.toLowerCase().includes(fontSearchQuery.toLowerCase())
+                );
+                if (filtered.length === 0) return null;
+                return (
+                  <div key={group.category} className="py-1">
+                    <div className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground select-none">
+                      {group.category}
+                    </div>
+                    {filtered.map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleFontFamily(f)}
+                        className="w-full text-left px-2.5 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer transition-colors"
+                        style={{ fontFamily: f }}
+                      >
+                        <span className="text-xs truncate">{f}</span>
+                        {currentFont === f && <Check className="h-3 w-3 text-primary shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -7838,8 +8112,11 @@ export function RichDocumentEditor({
         <div className="relative shrink-0">
           <button
             type="button"
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
               saveSelection();
+            }}
+            onClick={() => {
               setSizeDropdownOpen(!sizeDropdownOpen);
               setFontDropdownOpen(false);
               setColorPickerOpen(false);
@@ -7847,7 +8124,8 @@ export function RichDocumentEditor({
               setAlignDropdownOpen(false);
               setBlockDropdownOpen(false);
             }}
-            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1 min-w-[65px] justify-between shadow-2xs cursor-pointer"
+            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1 w-[68px] justify-between shadow-2xs cursor-pointer shrink-0"
+            title={`Font Size: ${currentFontSize}`}
           >
             <span>{currentFontSize}</span>
             <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
@@ -7867,6 +8145,7 @@ export function RichDocumentEditor({
                 <button
                   key={s.label}
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => handleFontSize(s.label, s.val)}
                   className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer"
                 >
@@ -7884,6 +8163,7 @@ export function RichDocumentEditor({
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleBold}
             className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted font-bold text-xs transition-colors text-foreground cursor-pointer"
             title="Bold (Ctrl+B)"
@@ -7892,6 +8172,7 @@ export function RichDocumentEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleItalic}
             className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted italic text-xs transition-colors text-foreground cursor-pointer"
             title="Italic (Ctrl+I)"
@@ -7900,6 +8181,7 @@ export function RichDocumentEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleUnderline}
             className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted underline text-xs transition-colors text-foreground cursor-pointer"
             title="Underline (Ctrl+U)"
@@ -7908,6 +8190,7 @@ export function RichDocumentEditor({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleStrikethrough}
             className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted line-through text-xs transition-colors text-foreground cursor-pointer"
             title="Strikethrough"
@@ -7920,8 +8203,11 @@ export function RichDocumentEditor({
         <div className="relative shrink-0">
           <button
             type="button"
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
               saveSelection();
+            }}
+            onClick={() => {
               setColorPickerOpen(!colorPickerOpen);
               setHighlightPickerOpen(false);
               setFontDropdownOpen(false);
@@ -7958,6 +8244,7 @@ export function RichDocumentEditor({
                   <button
                     key={c}
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => handleTextColor(c)}
                     className="w-6 h-6 rounded border border-border shadow-2xs hover:scale-110 transition-transform cursor-pointer"
                     style={{ backgroundColor: c }}
@@ -7972,8 +8259,11 @@ export function RichDocumentEditor({
         <div className="relative shrink-0">
           <button
             type="button"
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
               saveSelection();
+            }}
+            onClick={() => {
               setHighlightPickerOpen(!highlightPickerOpen);
               setColorPickerOpen(false);
               setFontDropdownOpen(false);
@@ -7982,7 +8272,7 @@ export function RichDocumentEditor({
               setBlockDropdownOpen(false);
             }}
             className="h-7.5 px-1.5 rounded hover:bg-muted flex items-center gap-0.5 transition-colors border border-transparent hover:border-border/60 cursor-pointer"
-            title="Highlight Color"
+            title="Highlight / Background Color"
           >
             <div className="flex flex-col items-center">
               <PaintBucket className="h-3 w-3 text-foreground" />
@@ -8008,6 +8298,7 @@ export function RichDocumentEditor({
                   <button
                     key={c}
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => handleHighlightColor(c)}
                     className="w-6 h-6 rounded border border-border shadow-2xs hover:scale-110 transition-transform flex items-center justify-center text-[10px] cursor-pointer"
                     style={{ backgroundColor: c === 'transparent' ? '#fff' : c }}

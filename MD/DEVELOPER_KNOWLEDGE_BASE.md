@@ -1735,5 +1735,40 @@ Resolves the issue where copy-pasting values, spreadsheet cells, formatted text,
 
 ---
 
-*Document Version*: `1.9.5`  
+## 64. Table Content Font Application, 27 Expanded Fonts & Toolbar Shake Prevention
+
+### Overview
+Resolves table content font formatting failures, expands font family choices to 27 professional typography options across 3 categories, and eliminates toolbar shaking/jittering caused by variable button widths and selection blur.
+
+1. **Table Content & Cell Font Formatting Engine**:
+   - **Root Cause**: Selecting table text and clicking toolbar dropdown buttons triggered blur events that collapsed the selection before `execCmd` ran. Furthermore, legacy `execCommand('fontName')` produced `<font face>` tags that were overridden by table/cell CSS styles.
+   - **Direct Element & Cell Font Application**:
+     - `handleFontFamily`: Executes `styleWithCSS` to produce modern CSS inline spans. If an active cell (`activeTableCellEl`), table (`activeTableEl`), or block is selected, directly applies `style.fontFamily` to the cell, table, all `td/th` cells, and child elements.
+     - `handleFontSize`: Directly applies `style.fontSize` to table cells, tables, and active blocks in addition to text selection.
+     - `handleTextColor`: Directly applies `style.color` to table cells, tables, and active blocks.
+     - `handleHighlightColor`: Directly applies `style.backgroundColor` to table cells, tables, and active blocks.
+     - `handleBold`, `handleItalic`, `handleUnderline`, `handleStrikethrough`: Direct cell toggle support when selection is collapsed inside a table cell.
+
+2. **Expanded 27 Professional Fonts Library (`EDITOR_FONT_GROUPS`)**:
+   - Organized into 3 distinct categories with category section headers:
+     - **Modern Sans-Serif**: `Inter`, `Roboto`, `Segoe UI`, `Open Sans`, `Lato`, `Montserrat`, `Poppins`, `Arial`, `Helvetica`, `Trebuchet MS`, `Verdana`, `Tahoma`, `Century Gothic`, `system-ui`.
+     - **Professional Serif**: `Times New Roman`, `Georgia`, `Garamond`, `Playfair Display`, `Merriweather`, `Baskerville`, `Palatino`, `Cambria`.
+     - **Monospace & Numbers**: `Courier New`, `Consolas`, `Monaco`, `Fira Code`, `Roboto Mono`.
+   - Built-in sticky search filter input (`Search 27 fonts...`) allowing instant font filtering.
+   - Individual font options rendered with their respective `fontFamily` preview.
+
+3. **Toolbar Shake & Jitter Elimination**:
+   - **Fixed-Width Toolbar Dropdowns**:
+     - Replaced dynamic `min-w-[100px]` with fixed `w-[130px] shrink-0` on Font Family button with `truncate` text.
+     - Set fixed `w-[68px] shrink-0` on Font Size button.
+     - Set fixed `w-[115px] shrink-0` on Paragraph/Heading format button.
+     - Prevents toolbar width reflows when switching between short ("Arial") and long ("Times New Roman" / "Playfair Display") font names or headings, preventing page horizontal scrollbar oscillations.
+   - **Selection Preservation on Mousedown**:
+     - Added `onMouseDown={(e) => { e.preventDefault(); saveSelection(); }}` on dropdown triggers and `onMouseDown={(e) => e.preventDefault()}` on all dropdown option and styling buttons, preventing editor blur and selection loss.
+   - **Overflow Stabilization**:
+     - Added `overflow-x-auto overflow-y-visible scrollbar-none` to the single unified toolbar bar container.
+
+---
+
+*Document Version*: `1.9.6`  
 *Maintained by*: KanakkuPro Core Engineering Team
