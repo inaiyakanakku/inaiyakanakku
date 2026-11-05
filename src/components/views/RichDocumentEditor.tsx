@@ -5330,18 +5330,39 @@ export function RichDocumentEditor({
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    // 1. Image file paste (e.g. screenshot or image from clipboard)
-    if (e.clipboardData.files && e.clipboardData.files.length > 0) {
-      const file = e.clipboardData.files[0];
-      if (file.type.startsWith('image/')) {
-        e.preventDefault();
-        const target = e.target as HTMLElement;
-        const targetCell = target.closest('td, th') as HTMLTableCellElement | null;
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const dataUrl = event.target?.result as string;
-          if (!dataUrl) return;
-          if (targetCell && editableRef.current?.contains(targetCell)) {
+    // 0. Resolve if paste is occurring inside a table cell / column
+    const sel = window.getSelection();
+    const selNode = sel && sel.anchorNode
+      ? (sel.anchorNode instanceof HTMLElement ? sel.anchorNode : sel.anchorNode.parentElement)
+      : null;
+    const target = e.target as HTMLElement | null;
+
+    const isInTable = !!(
+      target?.closest('table') ||
+      selNode?.closest('table') ||
+      (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) ||
+      (activeTableEl && editableRef.current?.contains(activeTableEl))
+    );
+
+    const targetCell: HTMLTableCellElement | null = isInTable
+      ? ((target?.closest('td, th') as HTMLTableCellElement | null) ||
+         (selNode?.closest('td, th') as HTMLTableCellElement | null) ||
+         (activeTableCellEl && editableRef.current?.contains(activeTableCellEl) ? activeTableCellEl : null) ||
+         (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null) ||
+         (activeTableEl ? (activeTableEl.querySelector('td, th') as HTMLTableCellElement | null) : null))
+      : null;
+
+    // A. STRICT TABLE CELL CONTAINMENT: If pasting inside a table cell, keep ALL pasted values strictly inside the cell / columns
+    if (targetCell && editableRef.current?.contains(targetCell)) {
+      // A1. Image file paste inside table cell
+      if (e.clipboardData.files && e.clipboardData.files.length > 0) {
+        const file = e.clipboardData.files[0];
+        if (file.type.startsWith('image/')) {
+          e.preventDefault();
+          const reader = new FileReader();
+          reader.onload = (event) => {
+            const dataUrl = event.target?.result as string;
+            if (!dataUrl) return;
             const cellText = targetCell.textContent?.trim() || '';
             if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
               targetCell.innerHTML = '';
@@ -5353,7 +5374,201 @@ export function RichDocumentEditor({
             targetCell.appendChild(img);
             setSelectedImageEl(img);
             setImageOverlayRect(getRelativeRect(img));
-          } else if (editableRef.current) {
+            syncDomContent();
+            showEditorToast('Image pasted into table column!', true);
+          };
+          reader.readAsDataURL(file);
+          return;
+        }
+      }
+
+      // A2. HTML paste inside table cell
+      const pastedHtml = e.clipboardData.getData('text/html');
+      const pastedText = e.clipboardData.getData('text/plain');
+
+      if (pastedHtml) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(pastedHtml, 'text/html');
+        const copiedTable = doc.body.querySelector('table');
+
+        // If a table was copied (e.g. from Excel, Google Sheets, or another table)
+        if (copiedTable) {
+          e.preventDefault();
+          const copiedCells = Array.from(copiedTable.querySelectorAll('td, th'));
+          if (copiedCells.length <= 1) {
+            // Single cell copied: extract its content and put directly into targetCell
+            const sourceCell = copiedCells[0];
+            const cleanContent = sourceCell ? sourceCell.innerHTML : copiedTable.innerText;
+            const cellText = targetCell.textContent?.trim() || '';
+            if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+              targetCell.innerHTML = cleanContent;
+            } else if (sel && sel.rangeCount > 0 && targetCell.contains(sel.anchorNode)) {
+              const range = sel.getRangeAt(0);
+              range.deleteContents();
+              const div = document.createElement('div');
+              div.innerHTML = cleanContent;
+              const frag = document.createDocumentFragment();
+              while (div.firstChild) frag.appendChild(div.firstChild);
+              range.insertNode(frag);
+            } else {
+              targetCell.innerHTML = cleanContent;
+            }
+            syncDomContent();
+            showEditorToast('Value pasted into table column!', true);
+            return;
+          } else {
+            // Multi-cell table copied (spreadsheet / multi-column grid paste)
+            const currentTr = targetCell.closest('tr');
+            const currentTable = targetCell.closest('table');
+            if (currentTable && currentTr) {
+              const allRows = Array.from(currentTable.rows);
+              const startRowIdx = allRows.indexOf(currentTr);
+              const startCellIdx = Array.from(currentTr.cells).indexOf(targetCell);
+              const copiedRows = Array.from(copiedTable.rows);
+
+              copiedRows.forEach((cRow, rIdx) => {
+                const targetRow = allRows[startRowIdx + rIdx];
+                if (targetRow) {
+                  Array.from(cRow.cells).forEach((cCell, cIdx) => {
+                    const destCell = targetRow.cells[startCellIdx + cIdx];
+                    if (destCell) {
+                      destCell.innerHTML = cCell.innerHTML;
+                    }
+                  });
+                }
+              });
+              syncDomContent();
+              showEditorToast('Table values pasted into columns!', true);
+              return;
+            }
+          }
+        }
+
+        // If an image tag was copied in HTML
+        const copiedImg = doc.body.querySelector('img');
+        if (copiedImg && (!doc.body.innerText.trim() || doc.body.children.length === 1)) {
+          e.preventDefault();
+          const cellText = targetCell.textContent?.trim() || '';
+          if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+            targetCell.innerHTML = '';
+          }
+          const img = document.createElement('img');
+          img.src = copiedImg.src;
+          img.alt = copiedImg.alt || 'Table Image';
+          img.style.cssText = 'width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer; object-fit: contain;';
+          targetCell.appendChild(img);
+          setSelectedImageEl(img);
+          setImageOverlayRect(getRelativeRect(img));
+          syncDomContent();
+          showEditorToast('Image pasted into table column!', true);
+          return;
+        }
+
+        // Formatted text or block elements (headings, paragraphs, spans, merge fields)
+        // Strip block attributes to prevent nested block wrappers inside table cell
+        doc.body.querySelectorAll('[data-block]').forEach((el) => el.removeAttribute('data-block'));
+        let cleanHtml = doc.body.innerHTML;
+        if (doc.body.children.length === 1) {
+          const single = doc.body.firstElementChild as HTMLElement;
+          if (['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(single.tagName)) {
+            cleanHtml = single.innerHTML;
+          }
+        }
+
+        e.preventDefault();
+        const cellText = targetCell.textContent?.trim() || '';
+        if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+          targetCell.innerHTML = cleanHtml;
+        } else if (sel && sel.rangeCount > 0 && targetCell.contains(sel.anchorNode)) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          const div = document.createElement('div');
+          div.innerHTML = cleanHtml;
+          const frag = document.createDocumentFragment();
+          let node;
+          let lastNode;
+          while ((node = div.firstChild)) {
+            lastNode = frag.appendChild(node);
+          }
+          range.insertNode(frag);
+          if (lastNode) {
+            range.setStartAfter(lastNode);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        } else {
+          targetCell.innerHTML = cleanHtml;
+        }
+        syncDomContent();
+        showEditorToast('Value pasted into table column!', true);
+        return;
+      }
+
+      // Plain text paste into table cell
+      if (pastedText) {
+        e.preventDefault();
+        // Check for tab-separated values (TSV) from spreadsheet
+        if (pastedText.includes('\t') || (pastedText.includes('\n') && pastedText.trim().split('\n').length > 1)) {
+          const lines = pastedText.trim().split(/\r?\n/);
+          const currentTr = targetCell.closest('tr');
+          const currentTable = targetCell.closest('table');
+          if (currentTable && currentTr && (pastedText.includes('\t') || lines.length > 1)) {
+            const allRows = Array.from(currentTable.rows);
+            const startRowIdx = allRows.indexOf(currentTr);
+            const startCellIdx = Array.from(currentTr.cells).indexOf(targetCell);
+
+            lines.forEach((line, rIdx) => {
+              const destRow = allRows[startRowIdx + rIdx];
+              if (destRow) {
+                const colValues = line.split('\t');
+                colValues.forEach((val, cIdx) => {
+                  const destCell = destRow.cells[startCellIdx + cIdx];
+                  if (destCell) {
+                    destCell.textContent = val.trim();
+                  }
+                });
+              }
+            });
+            syncDomContent();
+            showEditorToast('Values pasted into table columns!', true);
+            return;
+          }
+        }
+
+        // Standard single plain text value
+        const cellText = targetCell.textContent?.trim() || '';
+        if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
+          targetCell.textContent = pastedText;
+        } else if (sel && sel.rangeCount > 0 && targetCell.contains(sel.anchorNode)) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          const textNode = document.createTextNode(pastedText);
+          range.insertNode(textNode);
+          range.setStartAfter(textNode);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        } else {
+          targetCell.textContent = pastedText;
+        }
+        syncDomContent();
+        showEditorToast('Value pasted into table column!', true);
+        return;
+      }
+    }
+
+    // B. ROOT / CANVAS LEVEL PASTING: When outside of tables
+    // 1. Image file paste on canvas
+    if (e.clipboardData.files && e.clipboardData.files.length > 0) {
+      const file = e.clipboardData.files[0];
+      if (file.type.startsWith('image/')) {
+        e.preventDefault();
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const dataUrl = event.target?.result as string;
+          if (!dataUrl) return;
+          if (editableRef.current) {
             const imgBlock = document.createElement('div');
             imgBlock.setAttribute('data-block', 'image');
             imgBlock.setAttribute('contenteditable', 'false');
@@ -5373,7 +5588,7 @@ export function RichDocumentEditor({
       }
     }
 
-    // 2. HTML paste (e.g. copied components, tables, headings, sections)
+    // 2. HTML paste on canvas (e.g. copied components, tables, headings, sections)
     const pastedHtml = e.clipboardData.getData('text/html');
     if (pastedHtml) {
       const parser = new DOMParser();

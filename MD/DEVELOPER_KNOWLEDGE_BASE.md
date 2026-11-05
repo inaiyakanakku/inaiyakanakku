@@ -1710,5 +1710,30 @@ Enhances table column and row dimension controls in [`RichDocumentEditor.tsx`](f
 
 ---
 
-*Document Version*: `1.9.4`  
+## 63. Strict Table Cell & Column Paste Containment Engine
+
+### Overview
+Resolves the issue where copy-pasting values, spreadsheet cells, formatted text, or images into a table column caused the content to paste outside the table beneath it.
+
+1. **Root Cause Analysis**:
+   - Canvas-level block separation logic was checking `if (hasTable || hasHeadings || hasBlocks)` during clipboard paste.
+   - When copying rich text, another table cell (which includes `<table>` in HTML clipboard data from Excel/Google Sheets), or elements with `data-block`, the paste handler traversed up the DOM tree from the cell's selection node until reaching `editableRef.current`, which resolved to the outer `<table>` element.
+   - It then called `targetEl.after(comp)`, inadvertently inserting the pasted elements outside and below the table.
+
+2. **Target Table Cell Detection & Priority Containment**:
+   - Accurately identifies when the user is focused or interacting inside a table cell (`td` or `th`) via `target.closest('td, th')`, `window.getSelection()?.anchorNode`, `activeTableCellEl`, or `activeTableCellRef.current`.
+   - If a table cell is resolved, executes strict table cell paste containment and returns early, preventing canvas block-splitting from executing.
+
+3. **Multi-Format Paste Handling Inside Columns**:
+   - **Spreadsheet / Multi-Cell Paste**: When copying cells from Excel, Google Sheets, or another table:
+     - Single cell copied: Extracts the content and sets/replaces it cleanly inside `targetCell`.
+     - Multi-cell range copied: Spreads across rows and columns starting from `targetCell`, preserving table grid alignment.
+   - **Tab-Separated Values (TSV)**: Parses tab and newline separated plain text to distribute values across adjacent columns and rows.
+   - **Single Values & Plain Text**: Clears default placeholder text (e.g. `Data 1,1`) and inserts plain text or inline HTML directly at the cursor or cell selection.
+   - **Images**: Automatically fits pasted images inside the cell (`max-width: 100%`, `height: auto`, `object-fit: contain`) without creating extra columns or splitting cells.
+   - **Formatted Text**: Strips top-level `data-block` attributes to ensure copied text or headings do not inject nested block wrappers into table cells.
+
+---
+
+*Document Version*: `1.9.5`  
 *Maintained by*: KanakkuPro Core Engineering Team
