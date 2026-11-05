@@ -23,6 +23,7 @@ import {
   PaintBucket,
   Highlighter,
   Table,
+  ChevronUp,
   ChevronDown,
   ChevronRight,
   ChevronLeft,
@@ -1056,6 +1057,10 @@ export function extractDropCandidateBlocks(root: HTMLElement): HTMLElement[] {
     // If child is a section/div/header/footer with multiple block children, also include them
     // so users can drop precisely in between paragraphs or elements inside sections
     if (['DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER'].includes(child.tagName)) {
+      if (typeof child.getAttribute === 'function' && (child.getAttribute('data-block') === 'line-items' || child.getAttribute('data-line-items') === 'true')) {
+        // Line items is an atomic component - keep as single block
+        continue;
+      }
       const subChildren = Array.from(child.children) as HTMLElement[];
       if (subChildren.length > 1) {
         for (const sub of subChildren) {
@@ -1147,8 +1152,8 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
   const tables = Array.from(root.querySelectorAll('table'));
 
   for (const table of tables) {
-    // Skip if table is inside another table cell (nested grid) or not inside root
-    if (table.closest('td, th') || !root.contains(table)) continue;
+    // Skip if table is inside another table cell (nested grid), inside line-items component, or not inside root
+    if (table.closest('td, th') || table.closest('[data-block="line-items"]') || table.getAttribute('data-line-items') === 'true' || !root.contains(table)) continue;
 
     // Check ancestors between table and root
     let parent = table.parentElement;
@@ -1526,6 +1531,9 @@ export function RichDocumentEditor({
 
   // Line Items Customizer State
   const [lineItemsModalOpen, setLineItemsModalOpen] = useState(false);
+  const [lineItemsDisplayMode, setLineItemsDisplayMode] = useState<'table' | 'without-table'>('table');
+  const [lineItemsGstMode, setLineItemsGstMode] = useState<'with-gst' | 'without-gst'>('with-gst');
+  const [lineItemsTotalsFormat, setLineItemsTotalsFormat] = useState<'standard-discount' | 'gst-breakdown'>('standard-discount');
   const [lineItemsColumns, setLineItemsColumns] = useState<LineItemColumnConfig[]>(DEFAULT_LINE_ITEM_COLUMNS);
   const [lineItemsShowDescription, setLineItemsShowDescription] = useState(true);
   const [lineItemsIncludeUom, setLineItemsIncludeUom] = useState(true);
@@ -1535,15 +1543,86 @@ export function RichDocumentEditor({
   const [lineItemsIncludeTotals, setLineItemsIncludeTotals] = useState(true);
   const [lineItemsIncludeWords, setLineItemsIncludeWords] = useState(true);
   const [lineItemsIncludeBank, setLineItemsIncludeBank] = useState(false);
-  const [lineItemsActivePreset, setLineItemsActivePreset] = useState<'gst' | 'simple' | 'detailed' | 'service' | 'custom'>('gst');
-  const editingLineItemTableElRef = useRef<HTMLTableElement | null>(null);
+  const [lineItemsActivePreset, setLineItemsActivePreset] = useState<'gst' | 'simple' | 'detailed' | 'service' | 'non-gst' | 'without-table' | 'custom'>('gst');
+  const editingLineItemTableElRef = useRef<HTMLElement | null>(null);
   const pendingLineItemDropRef = useRef<any>(null);
 
-  const applyLineItemPreset = (preset: 'gst' | 'simple' | 'detailed' | 'service') => {
+  const handleMoveLineItemColumn = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= lineItemsColumns.length) return;
+    setLineItemsColumns((prev) => {
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, moved);
+      return copy;
+    });
+    setLineItemsActivePreset('custom');
+  };
+
+  const openLineItemSettingsForElement = (el: HTMLElement | null) => {
+    editingLineItemTableElRef.current = el;
+    if (el) {
+      const layout = el.getAttribute('data-layout') || (el.tagName === 'TABLE' ? 'table' : 'without-table');
+      setLineItemsDisplayMode(layout === 'without-table' ? 'without-table' : 'table');
+
+      const gstModeAttr = el.getAttribute('data-gst-mode');
+      if (gstModeAttr === 'without-gst') {
+        setLineItemsGstMode('without-gst');
+        setLineItemsTotalsFormat('standard-discount');
+      } else if (gstModeAttr === 'with-gst') {
+        setLineItemsGstMode('with-gst');
+        setLineItemsTotalsFormat('gst-breakdown');
+      }
+
+      const totalsAttr = el.getAttribute('data-totals-format');
+      if (totalsAttr === 'standard-discount' || totalsAttr === 'gst-breakdown') {
+        setLineItemsTotalsFormat(totalsAttr);
+      }
+    }
+    setLineItemsModalOpen(true);
+  };
+
+  const applyLineItemPreset = (preset: 'gst' | 'simple' | 'detailed' | 'service' | 'non-gst' | 'without-table') => {
     setLineItemsActivePreset(preset);
-    setLineItemsColumns((prev) =>
-      prev.map((col) => {
-        if (preset === 'gst') {
+    if (preset === 'non-gst') {
+      setLineItemsGstMode('without-gst');
+      setLineItemsDisplayMode('table');
+      setLineItemsTotalsFormat('standard-discount');
+      setLineItemsColumns((prev) =>
+        prev.map((col) => {
+          const isNonGstCol = ['item_number', 'product_name', 'quantity', 'unit_price', 'discount', 'line_total'].includes(col.id);
+          let label = col.label;
+          if (col.id === 'product_name') label = 'Item Description';
+          if (col.id === 'unit_price') label = 'Rate (₹)';
+          if (col.id === 'discount') label = 'Discount';
+          if (col.id === 'line_total') label = 'Net total';
+          return { ...col, enabled: isNonGstCol, label };
+        })
+      );
+      return;
+    }
+    if (preset === 'without-table') {
+      setLineItemsDisplayMode('without-table');
+      setLineItemsGstMode('without-gst');
+      setLineItemsTotalsFormat('standard-discount');
+      setLineItemsColumns((prev) =>
+        prev.map((col) => {
+          const isCol = ['item_number', 'product_name', 'quantity', 'unit_price', 'discount', 'line_total'].includes(col.id);
+          let label = col.label;
+          if (col.id === 'product_name') label = 'Item Description';
+          if (col.id === 'unit_price') label = 'Rate (₹)';
+          if (col.id === 'discount') label = 'Discount';
+          if (col.id === 'line_total') label = 'Net total';
+          return { ...col, enabled: isCol, label };
+        })
+      );
+      return;
+    }
+    if (preset === 'gst') {
+      setLineItemsGstMode('with-gst');
+      setLineItemsDisplayMode('table');
+      setLineItemsTotalsFormat('gst-breakdown');
+      setLineItemsColumns((prev) =>
+        prev.map((col) => {
           const isGstCol = ['item_number', 'product_name', 'hsn_code', 'quantity', 'unit_price', 'tax_rate', 'line_total'].includes(col.id);
           let label = col.label;
           if (col.id === 'product_name') label = 'Item Description';
@@ -1551,15 +1630,38 @@ export function RichDocumentEditor({
           if (col.id === 'tax_rate') label = 'GST (%)';
           if (col.id === 'line_total') label = 'Total (₹)';
           return { ...col, enabled: isGstCol, label };
-        } else if (preset === 'simple') {
+        })
+      );
+      return;
+    }
+    if (preset === 'simple') {
+      setLineItemsGstMode('without-gst');
+      setLineItemsDisplayMode('table');
+      setLineItemsTotalsFormat('standard-discount');
+      setLineItemsColumns((prev) =>
+        prev.map((col) => {
           const isSimpleCol = ['item_number', 'product_name', 'quantity', 'line_total'].includes(col.id);
           let label = col.label;
           if (col.id === 'product_name') label = 'Item Description';
-          if (col.id === 'line_total') label = 'Amount (₹)';
+          if (col.id === 'line_total') label = 'Net total';
           return { ...col, enabled: isSimpleCol, label };
-        } else if (preset === 'detailed') {
-          return { ...col, enabled: true };
-        } else if (preset === 'service') {
+        })
+      );
+      return;
+    }
+    if (preset === 'detailed') {
+      setLineItemsGstMode('with-gst');
+      setLineItemsDisplayMode('table');
+      setLineItemsTotalsFormat('gst-breakdown');
+      setLineItemsColumns((prev) => prev.map((col) => ({ ...col, enabled: true })));
+      return;
+    }
+    if (preset === 'service') {
+      setLineItemsGstMode('with-gst');
+      setLineItemsDisplayMode('table');
+      setLineItemsTotalsFormat('gst-breakdown');
+      setLineItemsColumns((prev) =>
+        prev.map((col) => {
           const isServiceCol = ['item_number', 'product_name', 'hsn_code', 'unit_price', 'line_total'].includes(col.id);
           let label = col.label;
           if (col.id === 'product_name') label = 'Service Description';
@@ -1567,10 +1669,10 @@ export function RichDocumentEditor({
           if (col.id === 'unit_price') label = 'Fee (₹)';
           if (col.id === 'line_total') label = 'Total (₹)';
           return { ...col, enabled: isServiceCol, label };
-        }
-        return col;
-      })
-    );
+        })
+      );
+      return;
+    }
   };
 
   // Spacer Customization & Selection State
@@ -3205,7 +3307,10 @@ export function RichDocumentEditor({
     zebra: boolean = lineItemsZebra,
     includeTotals: boolean = lineItemsIncludeTotals,
     includeWords: boolean = lineItemsIncludeWords,
-    includeBank: boolean = lineItemsIncludeBank
+    includeBank: boolean = lineItemsIncludeBank,
+    displayMode: 'table' | 'without-table' = lineItemsDisplayMode,
+    gstMode: 'with-gst' | 'without-gst' = lineItemsGstMode,
+    totalsFormat: 'standard-discount' | 'gst-breakdown' = lineItemsTotalsFormat
   ): string => {
     const themeStyles: Record<string, { bg: string; color: string; border: string }> = {
       slate: { bg: '#f1f5f9', color: '#0f172a', border: '#cbd5e1' },
@@ -3221,79 +3326,164 @@ export function RichDocumentEditor({
     const activeCols = cols.filter((c) => c.enabled);
     if (activeCols.length === 0) return '';
 
-    const thCells = activeCols
-      .map(
-        (c) =>
-          `<th style="padding: ${padding}; border: 1px solid ${curTheme.border}; text-align: ${c.align}; font-weight: 600; width: ${c.width};">${c.label}</th>`
-      )
-      .join('');
+    let itemsContentHtml = '';
 
-    const tdCells = activeCols
-      .map((c) => {
-        let content = c.token;
-        if (c.id === 'product_name') {
-          content = showDesc
-            ? `<strong>\${lines.product_name}</strong><br/><small style="color: #64748b;">\${lines.description}</small>`
-            : `<strong>\${lines.product_name}</strong>`;
-        } else if (c.id === 'quantity') {
-          content = includeUom ? `\${lines.quantity} \${lines.uom}` : `\${lines.quantity}`;
-        } else if (c.id === 'unit_price') {
-          content = `₹\${lines.unit_price}`;
-        } else if (c.id === 'tax_rate') {
-          content = `\${lines.tax_rate}%`;
-        } else if (c.id === 'line_total') {
-          content = `<span style="font-weight: 600;">₹\${lines.line_total}</span>`;
-        } else if (c.id === 'tax_amount') {
-          content = `₹\${lines.tax_amount}`;
-        }
-        return `<td style="padding: ${padding}; border: 1px solid #e2e8f0; text-align: ${c.align};">${content}</td>`;
-      })
-      .join('');
-
-    let tableHtml = `
-<table data-block="table" data-line-items="true" style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: ${fontSize};">
-  <thead>
-    <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
-      ${thCells}
-    </tr>
-  </thead>
-  <tbody>
-    {{#lines}}
-    <tr style="background-color: #ffffff;">
-      ${tdCells}
-    </tr>
-    {{/lines}}
-  </tbody>
-</table>`;
-
-    if (includeTotals) {
-      const totalsHtml = `
-<div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; margin-bottom: 24px; font-size: 12px; gap: 20px;">
-  ${
-    includeBank
-      ? `<div style="flex: 1; max-width: 48%; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
-    <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
-    <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
-    <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
-    <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
-    <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
-  </div>`
-      : ''
-  }
-  <div style="width: ${includeBank ? '48%' : '320px'}; margin-left: auto;">
-    <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Subtotal (Taxable):</span><span style="font-weight: 600;">₹\${document.subtotal}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; border-bottom: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
-      <span>Grand Total:</span><span>₹\${document.grand_total}</span>
+    if (displayMode === 'without-table') {
+      // Modern itemized row/card list without <table>
+      const nonTitleCols = activeCols.filter((c) => c.id !== 'item_number' && c.id !== 'product_name');
+      itemsContentHtml = `
+  <!-- Header Bar -->
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background-color: ${curTheme.bg}; color: ${curTheme.color}; border: 1px solid ${curTheme.border}; border-radius: 8px 8px 0 0; font-weight: 600; font-size: ${fontSize};">
+    <div>Item &amp; Description</div>
+    <div style="display: flex; gap: 20px; align-items: center;">
+      ${nonTitleCols.map((c) => `<span style="min-width: 60px; text-align: ${c.align}; font-weight: 600;">${c.label}</span>`).join('')}
     </div>
-    ${includeWords ? `<p style="font-size: 11px; color: #64748b; margin: 6px 0 0;"><em>Amount in words: \${document.amount_in_words}</em></p>` : ''}
   </div>
-</div>`;
-      tableHtml += totalsHtml;
+
+  <!-- Repeating Items -->
+  <div style="border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; background-color: #ffffff; margin-bottom: 20px;">
+    {{#lines}}
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: ${padding}; border-bottom: 1px solid #f1f5f9; background-color: #ffffff;">
+      <div style="flex: 1; min-width: 0; padding-right: 16px;">
+        <div style="display: flex; align-items: baseline; gap: 8px;">
+          ${activeCols.some((c) => c.id === 'item_number') ? `<span style="display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700;">\${lines.item_number}</span>` : ''}
+          <strong style="color: #0f172a; font-size: ${fontSize};">\${lines.product_name}</strong>
+        </div>
+        ${showDesc ? `<div style="font-size: 11px; color: #64748b; margin-top: 3px; padding-left: ${activeCols.some((c) => c.id === 'item_number') ? '30px' : '0'};">\${lines.description}</div>` : ''}
+      </div>
+      <div style="display: flex; gap: 20px; align-items: center; shrink-0;">
+        ${nonTitleCols.map((c) => {
+          let val = c.token;
+          if (c.id === 'quantity') val = includeUom ? `\${lines.quantity} \${lines.uom}` : `\${lines.quantity}`;
+          else if (c.id === 'unit_price') val = `₹\${lines.unit_price}`;
+          else if (c.id === 'tax_rate') val = `\${lines.tax_rate}%`;
+          else if (c.id === 'discount') val = `\${lines.discount}`;
+          else if (c.id === 'tax_amount') val = `₹\${lines.tax_amount}`;
+          else if (c.id === 'hsn_code') val = `\${lines.hsn_code}`;
+          else if (c.id === 'line_total') val = `<span style="font-weight: 700; color: #0f172a;">₹\${lines.line_total}</span>`;
+          return `<span style="min-width: 60px; text-align: ${c.align}; font-size: ${fontSize}; color: #334155;">${val}</span>`;
+        }).join('')}
+      </div>
+    </div>
+    {{/lines}}
+  </div>`;
+    } else {
+      // Table Layout
+      const thCells = activeCols
+        .map(
+          (c) =>
+            `<th style="padding: ${padding}; border: 1px solid ${curTheme.border}; text-align: ${c.align}; font-weight: 600; width: ${c.width};">${c.label}</th>`
+        )
+        .join('');
+
+      const tdCells = activeCols
+        .map((c) => {
+          let content = c.token;
+          if (c.id === 'product_name') {
+            content = showDesc
+              ? `<strong>\${lines.product_name}</strong><br/><small style="color: #64748b;">\${lines.description}</small>`
+              : `<strong>\${lines.product_name}</strong>`;
+          } else if (c.id === 'quantity') {
+            content = includeUom ? `\${lines.quantity} \${lines.uom}` : `\${lines.quantity}`;
+          } else if (c.id === 'unit_price') {
+            content = `₹\${lines.unit_price}`;
+          } else if (c.id === 'tax_rate') {
+            content = `\${lines.tax_rate}%`;
+          } else if (c.id === 'line_total') {
+            content = `<span style="font-weight: 600;">₹\${lines.line_total}</span>`;
+          } else if (c.id === 'discount') {
+            content = `\${lines.discount}`;
+          } else if (c.id === 'tax_amount') {
+            content = `₹\${lines.tax_amount}`;
+          }
+          return `<td style="padding: ${padding}; border: 1px solid #e2e8f0; text-align: ${c.align};">${content}</td>`;
+        })
+        .join('');
+
+      itemsContentHtml = `
+  <table data-block="table" data-line-items="true" style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: ${fontSize};">
+    <thead>
+      <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
+        ${thCells}
+      </tr>
+    </thead>
+    <tbody>
+      {{#lines}}
+      <tr style="background-color: #ffffff;">
+        ${tdCells}
+      </tr>
+      {{/lines}}
+    </tbody>
+  </table>`;
     }
 
-    return tableHtml.trim();
+    let totalsHtml = '';
+    if (includeTotals) {
+      if (totalsFormat === 'standard-discount' || gstMode === 'without-gst') {
+        // Without GST format: Total -> Discount -> Net total
+        totalsHtml = `
+  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; margin-bottom: 24px; font-size: 12px; gap: 20px;">
+    ${
+      includeBank
+        ? `<div style="flex: 1; max-width: 48%; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
+      <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
+      <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
+      <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
+      <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
+      <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+    </div>`
+        : ''
+    }
+    <div style="width: ${includeBank ? '48%' : '320px'}; margin-left: auto;">
+      <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px; color: #334155;">
+        <span>Total:</span>
+        <span style="font-weight: 600;">₹\${document.subtotal}</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px; color: #334155;">
+        <span>Discount:</span>
+        <span style="font-weight: 600; color: #dc2626;">- ₹\${document.discount_total}</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; border-bottom: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
+        <span>Net total:</span>
+        <span>₹\${document.grand_total}</span>
+      </div>
+      ${includeWords ? `<p style="font-size: 11px; color: #64748b; margin: 6px 0 0;"><em>Amount in words: \${document.amount_in_words}</em></p>` : ''}
+    </div>
+  </div>`;
+      } else {
+        // With GST breakdown
+        totalsHtml = `
+  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; margin-bottom: 24px; font-size: 12px; gap: 20px;">
+    ${
+      includeBank
+        ? `<div style="flex: 1; max-width: 48%; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
+      <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
+      <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
+      <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
+      <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
+      <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+    </div>`
+        : ''
+    }
+    <div style="width: ${includeBank ? '48%' : '320px'}; margin-left: auto;">
+      <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Subtotal (Taxable):</span><span style="font-weight: 600;">₹\${document.subtotal}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Discount:</span><span style="color: #dc2626;">- ₹\${document.discount_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; border-bottom: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
+        <span>Net total:</span><span>₹\${document.grand_total}</span>
+      </div>
+      ${includeWords ? `<p style="font-size: 11px; color: #64748b; margin: 6px 0 0;"><em>Amount in words: \${document.amount_in_words}</em></p>` : ''}
+    </div>
+  </div>`;
+      }
+    }
+
+    return `
+<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" style="width: 100%; box-sizing: border-box; margin: 16px 0;">
+  ${itemsContentHtml}
+  ${totalsHtml}
+</div>`.trim();
   };
 
   // Line Items Save Handler (Supports in-place edit, canvas drop, and cursor insert)
@@ -3302,30 +3492,28 @@ export function RichDocumentEditor({
 
     const snippet = getLineItemsSnippet();
     if (!snippet) {
-      showEditorToast('Please enable at least one column for the line items table.', false);
+      showEditorToast('Please enable at least one column for the line items component.', false);
       return;
     }
 
-    // 1. In-place edit of existing line items table
+    // 1. In-place edit of existing line items component
     if (editingLineItemTableElRef.current && editableRef.current?.contains(editingLineItemTableElRef.current)) {
-      const oldTable = editingLineItemTableElRef.current;
+      const oldEl = editingLineItemTableElRef.current;
+      const nextTotals = oldEl.nextElementSibling?.getAttribute('data-block') === 'totals' ? oldEl.nextElementSibling : null;
+
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = snippet.trim();
-      const newTable = tempDiv.firstElementChild as HTMLElement;
+      const newEl = tempDiv.firstElementChild as HTMLElement;
 
-      if (newTable && oldTable.parentNode) {
-        oldTable.parentNode.replaceChild(newTable, oldTable);
-        let cursorTarget: HTMLElement = newTable;
-        while (tempDiv.firstElementChild) {
-          const nextEl = tempDiv.firstElementChild as HTMLElement;
-          cursorTarget.after(nextEl);
-          cursorTarget = nextEl;
-        }
+      if (newEl && oldEl.parentNode) {
+        oldEl.parentNode.replaceChild(newEl, oldEl);
+        if (nextTotals) nextTotals.remove();
+
         syncDomContent();
-        setActiveBlockEl(newTable);
-        setActiveBlockType('table');
-        setBlockOverlayRect(getRelativeRect(newTable));
-        showEditorToast('Line items table updated!', true);
+        setActiveBlockEl(newEl);
+        setActiveBlockType('line-items');
+        setBlockOverlayRect(getRelativeRect(newEl));
+        showEditorToast('Line items component updated!', true);
       }
       editingLineItemTableElRef.current = null;
       setLineItemsModalOpen(false);
@@ -3345,42 +3533,27 @@ export function RichDocumentEditor({
       const firstChild = wrapper.firstElementChild as HTMLElement;
       if (isEmptyPara) {
         targetEl.parentNode.replaceChild(firstChild, targetEl);
-        let cur = firstChild;
-        while (wrapper.firstElementChild) {
-          const next = wrapper.firstElementChild as HTMLElement;
-          cur.after(next);
-          cur = next;
-        }
       } else if (dropInfo.position === 'before') {
-        const nodes = Array.from(wrapper.children);
-        for (const node of nodes) {
-          targetEl.parentNode.insertBefore(node, targetEl);
-        }
+        targetEl.parentNode.insertBefore(firstChild, targetEl);
       } else {
-        let cur: HTMLElement = targetEl;
-        const nodes = Array.from(wrapper.children);
-        for (const node of nodes) {
-          cur.after(node);
-          cur = node as HTMLElement;
-        }
+        targetEl.after(firstChild);
       }
 
       pendingLineItemDropRef.current = null;
       syncDomContent();
       if (firstChild) {
         setActiveBlockEl(firstChild);
-        setActiveBlockType('table');
+        setActiveBlockType('line-items');
         setBlockOverlayRect(getRelativeRect(firstChild));
       }
-      showEditorToast('Line items table placed on canvas!', true);
-    } else {
-      insertHtmlAtCursor(snippet);
-      showEditorToast('Line items table inserted!', true);
+      setLineItemsModalOpen(false);
+      showEditorToast('Line items component inserted!', true);
+      return;
     }
 
-    editingLineItemTableElRef.current = null;
-    pendingLineItemDropRef.current = null;
+    insertHtmlAtCursor(snippet);
     setLineItemsModalOpen(false);
+    showEditorToast('Line items component inserted!', true);
   };
 
   // Spacer Settings Form Submission Handler
@@ -5934,6 +6107,43 @@ export function RichDocumentEditor({
       return;
     } else {
       setActiveButtonEl(null);
+    }
+
+    // 3.8 Check if clicked inside a Line Items component (table or without-table list)
+    const lineItemComponent = (target.closest('[data-line-items="true"], [data-block="line-items"]') as HTMLElement | null)
+      || (target.closest('table')?.getAttribute('data-line-items') === 'true' ? target.closest('table') : null)
+      || (target.closest('table')?.innerHTML.includes('lines.') ? target.closest('table') : null);
+
+    if (lineItemComponent && editableRef.current?.contains(lineItemComponent)) {
+      // Resolve to the outermost line items wrapper so it is selected as a single unified component!
+      const outerLineItems = lineItemComponent.closest('[data-block="line-items"]') as HTMLElement | null;
+      const singleComponentEl = (outerLineItems && editableRef.current?.contains(outerLineItems)) ? outerLineItems : lineItemComponent;
+
+      setActiveBlockEl(singleComponentEl);
+      setActiveBlockType('line-items');
+      setActiveButtonEl(null);
+      setActiveSpacerEl(null);
+      setSelectedImageEl(null);
+      setImageOverlayRect(null);
+
+      const tableInside = singleComponentEl.tagName === 'TABLE' ? (singleComponentEl as HTMLTableElement) : singleComponentEl.querySelector('table');
+      if (tableInside) {
+        setActiveTableEl(tableInside);
+        const cell = target.closest('td, th') as HTMLTableCellElement | null;
+        if (cell && tableInside.contains(cell)) {
+          setActiveTableCellEl(cell);
+          activeTableCellRef.current = cell;
+        }
+      } else {
+        setActiveTableEl(null);
+        setActiveTableCellEl(null);
+      }
+
+      updateElementSelectionAttrs(null, null, singleComponentEl);
+      syncBlockBorderState(singleComponentEl);
+      syncBackgroundStateFromElement(singleComponentEl);
+      saveSelection();
+      return;
     }
 
     // 4. Check if clicked inside a table
@@ -10266,8 +10476,8 @@ export function RichDocumentEditor({
                       {/* Component Type Badge & Line Items Shortcut */}
                       {(() => {
                         const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
-                        const isLineItems = !!(
-                          (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
+                        const isLineItems = activeBlockType === 'line-items' || !!(
+                          (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
                           (tableTarget && (tableTarget.getAttribute('data-line-items') === 'true' || (tableTarget.innerHTML || '').includes('lines.')))
                         );
                         return (
@@ -10280,8 +10490,7 @@ export function RichDocumentEditor({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  editingLineItemTableElRef.current = tableTarget;
-                                  setLineItemsModalOpen(true);
+                                  openLineItemSettingsForElement(activeBlockEl || tableTarget);
                                 }}
                                 title="Customize Line Items Columns & Styling"
                                 className="h-6 px-2 rounded bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-600 dark:text-blue-400 flex items-center gap-1 text-[11px] font-semibold cursor-pointer border border-blue-200 dark:border-blue-800"
@@ -10387,7 +10596,14 @@ export function RichDocumentEditor({
                       <button
                         type="button"
                         onClick={() => {
-                          if (activeBlockType === 'table') {
+                          const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
+                          const isLineItems = activeBlockType === 'line-items' || !!(
+                            (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
+                            (tableTarget && (tableTarget.getAttribute('data-line-items') === 'true' || (tableTarget.innerHTML || '').includes('lines.')))
+                          );
+                          if (isLineItems) {
+                            openLineItemSettingsForElement(activeBlockEl || tableTarget);
+                          } else if (activeBlockType === 'table') {
                             const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
                             if (t) openTableSettingsForElement(t);
                             else {
@@ -11079,17 +11295,17 @@ export function RichDocumentEditor({
       {lineItemsModalOpen && (
         <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 overflow-y-auto">
           <div
-            className="bg-card border border-border rounded-2xl shadow-2xl max-w-5xl w-full p-6 space-y-5 animate-in zoom-in-95 duration-150 text-foreground max-h-[92vh] flex flex-col"
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-5xl w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground max-h-[92vh] flex flex-col"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-border pb-3 shrink-0">
               <div className="space-y-0.5">
                 <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                   <Receipt className="h-5 w-5 text-blue-600" />
-                  {editingLineItemTableElRef.current ? 'Customize Line Items Table' : 'Add Customizable Line Items Table'}
+                  {editingLineItemTableElRef.current ? 'Customize Line Items Component' : 'Add Customizable Line Items Component'}
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Configure repeating item columns, rename header titles, select text alignment, theme styles, and summary totals.
+                  Configure layout (Table or Without Table), GST mode (Without GST / With GST), column reordering, and Totals format (Total, Discount, Net total).
                 </p>
               </div>
               <button
@@ -11105,12 +11321,135 @@ export function RichDocumentEditor({
               </button>
             </div>
 
+            {/* Layout & Mode Switchers Bar */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 shrink-0">
+              {/* Display Layout Switcher */}
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-muted/40 border border-border/60">
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5 ml-1 shrink-0">
+                  <Grid className="h-3.5 w-3.5 text-blue-600" />
+                  Layout:
+                </span>
+                <div className="flex items-center gap-1.5 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLineItemsDisplayMode('table');
+                      setLineItemsActivePreset('custom');
+                    }}
+                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      lineItemsDisplayMode === 'table'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-background hover:bg-muted border border-border text-foreground'
+                    }`}
+                  >
+                    <Table className="h-3.5 w-3.5" />
+                    Table Layout
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLineItemsDisplayMode('without-table');
+                      setLineItemsActivePreset('custom');
+                    }}
+                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      lineItemsDisplayMode === 'without-table'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-background hover:bg-muted border border-border text-foreground'
+                    }`}
+                  >
+                    <Rows className="h-3.5 w-3.5" />
+                    Without Table (Card Rows)
+                  </button>
+                </div>
+              </div>
+
+              {/* GST / Tax Mode Switcher */}
+              <div className="flex items-center gap-2 p-2 rounded-xl bg-muted/40 border border-border/60">
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5 ml-1 shrink-0">
+                  <Receipt className="h-3.5 w-3.5 text-blue-600" />
+                  Tax / GST:
+                </span>
+                <div className="flex items-center gap-1.5 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLineItemsGstMode('without-gst');
+                      setLineItemsTotalsFormat('standard-discount');
+                      setLineItemsColumns((prev) =>
+                        prev.map((c) => {
+                          if (['hsn_code', 'tax_rate', 'tax_amount'].includes(c.id)) {
+                            return { ...c, enabled: false };
+                          }
+                          return c;
+                        })
+                      );
+                      setLineItemsActivePreset('custom');
+                    }}
+                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      lineItemsGstMode === 'without-gst'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-background hover:bg-muted border border-border text-foreground'
+                    }`}
+                  >
+                    <Ban className="h-3.5 w-3.5" />
+                    Without GST
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLineItemsGstMode('with-gst');
+                      setLineItemsTotalsFormat('gst-breakdown');
+                      setLineItemsColumns((prev) =>
+                        prev.map((c) => {
+                          if (c.id === 'tax_rate' || c.id === 'hsn_code') {
+                            return { ...c, enabled: true };
+                          }
+                          return c;
+                        })
+                      );
+                      setLineItemsActivePreset('custom');
+                    }}
+                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      lineItemsGstMode === 'with-gst'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-background hover:bg-muted border border-border text-foreground'
+                    }`}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    With GST
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {/* Presets Bar */}
             <div className="flex items-center gap-2 p-2 rounded-xl bg-muted/40 border border-border/60 shrink-0 flex-wrap">
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5 ml-1">
                 <Sliders className="h-3.5 w-3.5 text-blue-600" />
                 Presets:
               </span>
+              <button
+                type="button"
+                onClick={() => applyLineItemPreset('non-gst')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  lineItemsActivePreset === 'non-gst'
+                    ? 'bg-emerald-600 text-white shadow-xs font-semibold'
+                    : 'bg-background hover:bg-muted border border-border text-foreground'
+                }`}
+              >
+                Without GST (Standard)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyLineItemPreset('without-table')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  lineItemsActivePreset === 'without-table'
+                    ? 'bg-blue-600 text-white shadow-xs font-semibold'
+                    : 'bg-background hover:bg-muted border border-border text-foreground'
+                }`}
+              >
+                Without Table (Cards)
+              </button>
               <button
                 type="button"
                 onClick={() => applyLineItemPreset('gst')}
@@ -11161,15 +11500,15 @@ export function RichDocumentEditor({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto pr-1 flex-1">
               {/* Left Column: Column Settings & Styling (7 Cols) */}
               <div className="lg:col-span-7 space-y-4">
-                {/* Column Chooser & Rename Table */}
+                {/* Column Chooser, Reordering & Rename Table */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                       <Table className="h-3.5 w-3.5 text-blue-600" />
-                      Columns &amp; Headers Customization
+                      Reorder Columns &amp; Header Titles
                     </label>
                     <span className="text-[11px] text-muted-foreground">
-                      {lineItemsColumns.filter(c => c.enabled).length} of {lineItemsColumns.length} active
+                      {lineItemsColumns.filter(c => c.enabled).length} of {lineItemsColumns.length} active (Drag or use ↑ ↓ to reorder)
                     </span>
                   </div>
 
@@ -11177,10 +11516,54 @@ export function RichDocumentEditor({
                     {lineItemsColumns.map((col, idx) => (
                       <div
                         key={col.id}
-                        className={`p-2.5 flex items-center gap-3 transition-colors ${
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('text/plain', idx.toString());
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const fromIdx = parseInt(e.dataTransfer.getData('text/plain'), 10);
+                          if (!isNaN(fromIdx) && fromIdx !== idx) {
+                            handleMoveLineItemColumn(fromIdx, idx);
+                          }
+                        }}
+                        className={`p-2 flex items-center gap-2.5 transition-colors ${
                           col.enabled ? 'bg-card' : 'bg-muted/20 opacity-60'
                         }`}
                       >
+                        {/* Drag Handle & Reorder Arrows */}
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <span
+                            className="cursor-grab active:cursor-grabbing p-1 text-muted-foreground/60 hover:text-foreground"
+                            title="Drag to reorder column"
+                          >
+                            <GripVertical className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="flex flex-col">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveLineItemColumn(idx, idx - 1)}
+                              className="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-20 cursor-pointer disabled:cursor-not-allowed"
+                              title="Move column up"
+                            >
+                              <ChevronUp className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === lineItemsColumns.length - 1}
+                              onClick={() => handleMoveLineItemColumn(idx, idx + 1)}
+                              className="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-20 cursor-pointer disabled:cursor-not-allowed"
+                              title="Move column down"
+                            >
+                              <ChevronDown className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+
                         {/* Enabled Checkbox */}
                         <input
                           type="checkbox"
@@ -11275,92 +11658,128 @@ export function RichDocumentEditor({
                   </div>
                 </div>
 
-                {/* Theme & Styling */}
-                <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3">
-                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <Palette className="h-3.5 w-3.5 text-blue-600" />
-                    Theme &amp; Appearance
-                  </label>
+                {/* Theme & Styling (For Table layout) */}
+                {lineItemsDisplayMode === 'table' && (
+                  <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <Palette className="h-3.5 w-3.5 text-blue-600" />
+                      Table Theme &amp; Appearance
+                    </label>
 
-                  {/* Header Theme Swatches */}
-                  <div className="space-y-1.5">
-                    <span className="text-xs text-muted-foreground font-medium">Header Theme:</span>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { id: 'slate', name: 'Slate Light', bg: '#f1f5f9', border: '#cbd5e1', text: '#0f172a' },
-                        { id: 'navy', name: 'Executive Navy', bg: '#1e3a8a', border: '#172554', text: '#ffffff' },
-                        { id: 'blue', name: 'Brand Blue', bg: '#2563eb', border: '#1d4ed8', text: '#ffffff' },
-                        { id: 'emerald', name: 'Forest Emerald', bg: '#065f46', border: '#047857', text: '#ffffff' },
-                        { id: 'dark', name: 'Obsidian Dark', bg: '#0f172a', border: '#020617', text: '#ffffff' },
-                        { id: 'minimal', name: 'Clean Minimal', bg: '#ffffff', border: '#e2e8f0', text: '#0f172a' },
-                      ].map((th) => (
-                        <button
-                          key={th.id}
-                          type="button"
-                          onClick={() => setLineItemsHeaderTheme(th.id as any)}
-                          className={`p-2 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
-                            lineItemsHeaderTheme === th.id
-                              ? 'border-blue-600 ring-2 ring-blue-500/20 bg-card shadow-xs'
-                              : 'border-border hover:bg-muted/50 bg-card'
-                          }`}
+                    {/* Header Theme Swatches */}
+                    <div className="space-y-1.5">
+                      <span className="text-xs text-muted-foreground font-medium">Header Theme:</span>
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          { id: 'slate', name: 'Slate Light', bg: '#f1f5f9', border: '#cbd5e1', text: '#0f172a' },
+                          { id: 'navy', name: 'Executive Navy', bg: '#1e3a8a', border: '#172554', text: '#ffffff' },
+                          { id: 'blue', name: 'Brand Blue', bg: '#2563eb', border: '#1d4ed8', text: '#ffffff' },
+                          { id: 'emerald', name: 'Forest Emerald', bg: '#065f46', border: '#047857', text: '#ffffff' },
+                          { id: 'dark', name: 'Obsidian Dark', bg: '#0f172a', border: '#020617', text: '#ffffff' },
+                          { id: 'minimal', name: 'Clean Minimal', bg: '#ffffff', border: '#e2e8f0', text: '#0f172a' },
+                        ].map((th) => (
+                          <button
+                            key={th.id}
+                            type="button"
+                            onClick={() => setLineItemsHeaderTheme(th.id as any)}
+                            className={`p-2 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
+                              lineItemsHeaderTheme === th.id
+                                ? 'border-blue-600 ring-2 ring-blue-500/20 bg-card shadow-xs'
+                                : 'border-border hover:bg-muted/50 bg-card'
+                            }`}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full border border-black/10 shrink-0"
+                              style={{ backgroundColor: th.bg }}
+                            />
+                            <span className="text-xs font-medium text-foreground truncate">{th.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Density & Zebra */}
+                    <div className="grid grid-cols-2 gap-3 pt-1">
+                      <div className="space-y-1">
+                        <label className="text-xs text-muted-foreground font-medium">Row Spacing</label>
+                        <select
+                          value={lineItemsDensity}
+                          onChange={(e) => setLineItemsDensity(e.target.value as any)}
+                          className="w-full h-8 px-2 text-xs rounded-lg border border-border bg-background cursor-pointer"
                         >
-                          <span
-                            className="w-4 h-4 rounded-full border border-black/10 shrink-0"
-                            style={{ backgroundColor: th.bg }}
+                          <option value="compact">Compact (6px padding)</option>
+                          <option value="normal">Normal (8px padding)</option>
+                          <option value="relaxed">Spacious (12px padding)</option>
+                        </select>
+                      </div>
+                      <div className="flex items-center pt-5">
+                        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={lineItemsZebra}
+                            onChange={(e) => setLineItemsZebra(e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                           />
-                          <span className="text-xs font-medium text-foreground truncate">{th.name}</span>
-                        </button>
-                      ))}
+                          <span>Zebra striped rows</span>
+                        </label>
+                      </div>
                     </div>
                   </div>
-
-                  {/* Density & Zebra */}
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <div className="space-y-1">
-                      <label className="text-xs text-muted-foreground font-medium">Row Spacing</label>
-                      <select
-                        value={lineItemsDensity}
-                        onChange={(e) => setLineItemsDensity(e.target.value as any)}
-                        className="w-full h-8 px-2 text-xs rounded-lg border border-border bg-background cursor-pointer"
-                      >
-                        <option value="compact">Compact (6px padding)</option>
-                        <option value="normal">Normal (8px padding)</option>
-                        <option value="relaxed">Spacious (12px padding)</option>
-                      </select>
-                    </div>
-                    <div className="flex items-center pt-5">
-                      <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={lineItemsZebra}
-                          onChange={(e) => setLineItemsZebra(e.target.checked)}
-                          className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <span>Zebra striped rows</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
+                )}
 
                 {/* Summary & Totals Block */}
-                <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-2">
-                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <Receipt className="h-3.5 w-3.5 text-blue-600" />
-                    Summary &amp; Totals Section
-                  </label>
-                  <div className="space-y-1.5">
-                    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                      <Receipt className="h-3.5 w-3.5 text-blue-600" />
+                      Summary &amp; Totals Section
+                    </label>
+                    <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer font-medium">
                       <input
                         type="checkbox"
                         checked={lineItemsIncludeTotals}
                         onChange={(e) => setLineItemsIncludeTotals(e.target.checked)}
                         className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                       />
-                      <span>Include Subtotal, GST (CGST/SGST) &amp; Grand Total</span>
+                      <span>Include Totals</span>
                     </label>
-                    {lineItemsIncludeTotals && (
-                      <>
-                        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer pl-5">
+                  </div>
+
+                  {lineItemsIncludeTotals && (
+                    <div className="space-y-2.5 pt-1 border-t border-border/60">
+                      {/* Format Selector: Total -> Discount -> Net total VS GST breakdown */}
+                      <div className="space-y-1">
+                        <span className="text-xs font-semibold text-muted-foreground">Totals Breakdown Format:</span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setLineItemsTotalsFormat('standard-discount')}
+                            className={`p-2 rounded-lg border text-left text-xs transition-all cursor-pointer ${
+                              lineItemsTotalsFormat === 'standard-discount'
+                                ? 'border-emerald-600 ring-2 ring-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-950/20 font-semibold text-foreground'
+                                : 'border-border hover:bg-muted/50 bg-card text-muted-foreground'
+                            }`}
+                          >
+                            <div className="font-bold text-[11px] text-emerald-700 dark:text-emerald-300">Total &rarr; Discount &rarr; Net total</div>
+                            <div className="text-[10px] text-muted-foreground mt-0.5">Recommended for non-GST &amp; clean invoices</div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLineItemsTotalsFormat('gst-breakdown')}
+                            className={`p-2 rounded-lg border text-left text-xs transition-all cursor-pointer ${
+                              lineItemsTotalsFormat === 'gst-breakdown'
+                                ? 'border-blue-600 ring-2 ring-blue-500/20 bg-blue-50/50 dark:bg-blue-950/20 font-semibold text-foreground'
+                                : 'border-border hover:bg-muted/50 bg-card text-muted-foreground'
+                            }`}
+                          >
+                            <div className="font-bold text-[11px] text-blue-700 dark:text-blue-300">Subtotal &rarr; GST &rarr; Grand Total</div>
+                            <div className="text-[10px] text-muted-foreground mt-0.5">Standard for GST &amp; tax compliance</div>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 pt-1">
+                        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                           <input
                             type="checkbox"
                             checked={lineItemsIncludeWords}
@@ -11369,7 +11788,7 @@ export function RichDocumentEditor({
                           />
                           <span>Include Total Amount in Words (<code className="text-[10px] font-mono">{'${document.amount_in_words}'}</code>)</span>
                         </label>
-                        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer pl-5">
+                        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
                           <input
                             type="checkbox"
                             checked={lineItemsIncludeBank}
@@ -11378,9 +11797,9 @@ export function RichDocumentEditor({
                           />
                           <span>Include Bank Details Box alongside Totals</span>
                         </label>
-                      </>
-                    )}
-                  </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -11392,12 +11811,12 @@ export function RichDocumentEditor({
                     Live Interactive Preview
                   </label>
                   <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full">
-                    Real-time
+                    {lineItemsDisplayMode === 'table' ? 'Table Mode' : 'Card Rows Mode'}
                   </span>
                 </div>
 
                 <div className="flex-1 border border-border rounded-xl bg-white dark:bg-slate-950 p-4 shadow-sm overflow-x-auto space-y-3">
-                  {/* Render Preview Table */}
+                  {/* Render Preview Content */}
                   {(() => {
                     const themeStyles: Record<string, { bg: string; color: string; border: string }> = {
                       slate: { bg: '#f1f5f9', color: '#0f172a', border: '#cbd5e1' },
@@ -11415,94 +11834,138 @@ export function RichDocumentEditor({
                     if (activeCols.length === 0) {
                       return (
                         <div className="h-48 flex items-center justify-center text-xs text-muted-foreground italic">
-                          Enable at least one column on the left to preview table.
+                          Enable at least one column on the left to preview items.
                         </div>
                       );
                     }
 
                     return (
                       <div className="space-y-4">
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize }}>
-                          <thead>
-                            <tr style={{ backgroundColor: curTheme.bg, color: curTheme.color }}>
-                              {activeCols.map(c => (
-                                <th
-                                  key={c.id}
-                                  style={{
-                                    padding,
-                                    border: `1px solid ${curTheme.border}`,
-                                    textAlign: c.align,
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  {c.label}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {/* Row 1 */}
-                            <tr style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>
-                              {activeCols.map(c => (
-                                <td
-                                  key={c.id}
-                                  style={{
-                                    padding,
-                                    border: '1px solid #e2e8f0',
-                                    textAlign: c.align,
-                                  }}
-                                >
-                                  {c.id === 'item_number' && '1'}
-                                  {c.id === 'product_name' && (
-                                    <div>
-                                      <span className="font-semibold">Organic Millet Flakes 500g</span>
-                                      {lineItemsShowDescription && (
-                                        <div className="text-[10px] text-slate-500">Vacuum sealed pouch</div>
-                                      )}
-                                    </div>
+                        {lineItemsDisplayMode === 'without-table' ? (
+                          /* Without Table Preview: Modern Itemized Card Rows */
+                          <div className="space-y-2 text-slate-800">
+                            {/* Card Item 1 */}
+                            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs space-y-1.5 shadow-xs">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="font-bold text-slate-900">Organic Millet Flakes 500g</div>
+                                  {lineItemsShowDescription && (
+                                    <div className="text-[11px] text-slate-500">Vacuum sealed pouch</div>
                                   )}
-                                  {c.id === 'hsn_code' && '19041090'}
-                                  {c.id === 'quantity' && (lineItemsIncludeUom ? '10 PKT' : '10')}
-                                  {c.id === 'unit_price' && '₹80.00'}
-                                  {c.id === 'discount' && '5%'}
-                                  {c.id === 'tax_rate' && '5%'}
-                                  {c.id === 'tax_amount' && '₹40.00'}
-                                  {c.id === 'line_total' && <span className="font-semibold">₹840.00</span>}
-                                </td>
-                              ))}
-                            </tr>
-                            {/* Row 2 */}
-                            <tr style={{ backgroundColor: lineItemsZebra ? '#f8fafc' : '#ffffff', color: '#1e293b' }}>
-                              {activeCols.map(c => (
-                                <td
-                                  key={c.id}
-                                  style={{
-                                    padding,
-                                    border: '1px solid #e2e8f0',
-                                    textAlign: c.align,
-                                  }}
-                                >
-                                  {c.id === 'item_number' && '2'}
-                                  {c.id === 'product_name' && (
-                                    <div>
-                                      <span className="font-semibold">Ragi Murukku Crisps 200g</span>
-                                      {lineItemsShowDescription && (
-                                        <div className="text-[10px] text-slate-500">Traditional roasted snack</div>
-                                      )}
-                                    </div>
+                                  <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                                    HSN: 19041090 &bull; Qty: {lineItemsIncludeUom ? '10 PKT' : '10'} &times; ₹80.00
+                                  </div>
+                                </div>
+                                <div className="text-right">
+                                  <div className="font-bold text-sm text-slate-900">₹760.00</div>
+                                  <div className="text-[10px] text-emerald-600 font-semibold">Disc: 5% (₹40)</div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Card Item 2 */}
+                            <div className="p-3 rounded-lg border border-slate-200 bg-white text-xs space-y-1.5 shadow-xs">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="font-bold text-slate-900">Ragi Murukku Crisps 200g</div>
+                                  {lineItemsShowDescription && (
+                                    <div className="text-[11px] text-slate-500">Traditional roasted snack</div>
                                   )}
-                                  {c.id === 'hsn_code' && '19059040'}
-                                  {c.id === 'quantity' && (lineItemsIncludeUom ? '5 PKT' : '5')}
-                                  {c.id === 'unit_price' && '₹60.00'}
-                                  {c.id === 'discount' && '0%'}
-                                  {c.id === 'tax_rate' && '5%'}
-                                  {c.id === 'tax_amount' && '₹15.00'}
-                                  {c.id === 'line_total' && <span className="font-semibold">₹315.00</span>}
-                                </td>
-                              ))}
-                            </tr>
-                          </tbody>
-                        </table>
+                                  <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                                    HSN: 19059040 &bull; Qty: {lineItemsIncludeUom ? '5 PKT' : '5'} &times; ₹60.00
+                                  </div>
+                                </div>
+                                <div className="text-right">
+                                  <div className="font-bold text-sm text-slate-900">₹285.00</div>
+                                  <div className="text-[10px] text-emerald-600 font-semibold">Disc: 5% (₹15)</div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          /* Table Layout Preview */
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize }}>
+                            <thead>
+                              <tr style={{ backgroundColor: curTheme.bg, color: curTheme.color }}>
+                                {activeCols.map(c => (
+                                  <th
+                                    key={c.id}
+                                    style={{
+                                      padding,
+                                      border: `1px solid ${curTheme.border}`,
+                                      textAlign: c.align,
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    {c.label}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {/* Row 1 */}
+                              <tr style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>
+                                {activeCols.map(c => (
+                                  <td
+                                    key={c.id}
+                                    style={{
+                                      padding,
+                                      border: '1px solid #e2e8f0',
+                                      textAlign: c.align,
+                                    }}
+                                  >
+                                    {c.id === 'item_number' && '1'}
+                                    {c.id === 'product_name' && (
+                                      <div>
+                                        <span className="font-semibold">Organic Millet Flakes 500g</span>
+                                        {lineItemsShowDescription && (
+                                          <div className="text-[10px] text-slate-500">Vacuum sealed pouch</div>
+                                        )}
+                                      </div>
+                                    )}
+                                    {c.id === 'hsn_code' && '19041090'}
+                                    {c.id === 'quantity' && (lineItemsIncludeUom ? '10 PKT' : '10')}
+                                    {c.id === 'unit_price' && '₹80.00'}
+                                    {c.id === 'discount' && '5%'}
+                                    {c.id === 'tax_rate' && '5%'}
+                                    {c.id === 'tax_amount' && '₹40.00'}
+                                    {c.id === 'line_total' && <span className="font-semibold">₹760.00</span>}
+                                  </td>
+                                ))}
+                              </tr>
+                              {/* Row 2 */}
+                              <tr style={{ backgroundColor: lineItemsZebra ? '#f8fafc' : '#ffffff', color: '#1e293b' }}>
+                                {activeCols.map(c => (
+                                  <td
+                                    key={c.id}
+                                    style={{
+                                      padding,
+                                      border: '1px solid #e2e8f0',
+                                      textAlign: c.align,
+                                    }}
+                                  >
+                                    {c.id === 'item_number' && '2'}
+                                    {c.id === 'product_name' && (
+                                      <div>
+                                        <span className="font-semibold">Ragi Murukku Crisps 200g</span>
+                                        {lineItemsShowDescription && (
+                                          <div className="text-[10px] text-slate-500">Traditional roasted snack</div>
+                                        )}
+                                      </div>
+                                    )}
+                                    {c.id === 'hsn_code' && '19059040'}
+                                    {c.id === 'quantity' && (lineItemsIncludeUom ? '5 PKT' : '5')}
+                                    {c.id === 'unit_price' && '₹60.00'}
+                                    {c.id === 'discount' && '5%'}
+                                    {c.id === 'tax_rate' && '5%'}
+                                    {c.id === 'tax_amount' && '₹15.00'}
+                                    {c.id === 'line_total' && <span className="font-semibold">₹285.00</span>}
+                                  </td>
+                                ))}
+                              </tr>
+                            </tbody>
+                          </table>
+                        )}
 
                         {/* Totals Preview */}
                         {lineItemsIncludeTotals && (
@@ -11515,32 +11978,60 @@ export function RichDocumentEditor({
                                 <div><strong>IFSC:</strong> HDFC0001234</div>
                               </div>
                             )}
-                            <div className="space-y-1 text-xs text-slate-700 max-w-[220px] ml-auto">
-                              <div className="flex justify-between">
-                                <span className="text-slate-500">Subtotal:</span>
-                                <span className="font-semibold">₹1,100.00</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-500">CGST (2.5%):</span>
-                                <span>₹27.50</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-500">SGST (2.5%):</span>
-                                <span>₹27.50</span>
-                              </div>
-                              <div
-                                className="flex justify-between pt-1.5 pb-1 border-y-2 font-bold text-sm text-slate-900"
-                                style={{ borderColor: curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg }}
-                              >
-                                <span>Total:</span>
-                                <span>₹1,155.00</span>
-                              </div>
-                              {lineItemsIncludeWords && (
-                                <div className="text-[10px] text-slate-500 italic pt-0.5">
-                                  One Thousand One Hundred Fifty-Five Rupees Only
+
+                            {/* Format 1: Total -> Discount -> Net total */}
+                            {lineItemsTotalsFormat === 'standard-discount' ? (
+                              <div className="space-y-1 text-xs text-slate-700 max-w-[220px] ml-auto">
+                                <div className="flex justify-between">
+                                  <span className="text-slate-500 font-medium">Total:</span>
+                                  <span className="font-semibold">₹1,100.00</span>
                                 </div>
-                              )}
-                            </div>
+                                <div className="flex justify-between text-emerald-600">
+                                  <span className="font-medium">Discount:</span>
+                                  <span className="font-semibold">- ₹55.00</span>
+                                </div>
+                                <div
+                                  className="flex justify-between pt-1.5 pb-1 border-y-2 font-bold text-sm text-slate-900"
+                                  style={{ borderColor: curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg }}
+                                >
+                                  <span>Net total:</span>
+                                  <span className="text-emerald-700 font-extrabold">₹1,045.00</span>
+                                </div>
+                                {lineItemsIncludeWords && (
+                                  <div className="text-[10px] text-slate-500 italic pt-0.5">
+                                    One Thousand Forty-Five Rupees Only
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              /* Format 2: Subtotal -> CGST -> SGST -> Total */
+                              <div className="space-y-1 text-xs text-slate-700 max-w-[220px] ml-auto">
+                                <div className="flex justify-between">
+                                  <span className="text-slate-500 font-medium">Subtotal:</span>
+                                  <span className="font-semibold">₹1,100.00</span>
+                                </div>
+                                <div className="flex justify-between text-slate-600">
+                                  <span className="text-slate-500">CGST (2.5%):</span>
+                                  <span>₹27.50</span>
+                                </div>
+                                <div className="flex justify-between text-slate-600">
+                                  <span className="text-slate-500">SGST (2.5%):</span>
+                                  <span>₹27.50</span>
+                                </div>
+                                <div
+                                  className="flex justify-between pt-1.5 pb-1 border-y-2 font-bold text-sm text-slate-900"
+                                  style={{ borderColor: curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg }}
+                                >
+                                  <span>Total:</span>
+                                  <span className="font-extrabold">₹1,155.00</span>
+                                </div>
+                                {lineItemsIncludeWords && (
+                                  <div className="text-[10px] text-slate-500 italic pt-0.5">
+                                    One Thousand One Hundred Fifty-Five Rupees Only
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -11572,7 +12063,7 @@ export function RichDocumentEditor({
                 className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 cursor-pointer flex items-center gap-1.5"
               >
                 <Check className="h-3.5 w-3.5" />
-                {editingLineItemTableElRef.current ? 'Update Line Items Table' : 'Insert Line Items Table'}
+                {editingLineItemTableElRef.current ? 'Update Line Items Component' : 'Insert Line Items Component'}
               </Button>
             </div>
           </div>

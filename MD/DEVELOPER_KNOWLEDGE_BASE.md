@@ -1818,5 +1818,42 @@ Addresses two critical interaction capabilities in the WYSIWYG Template Editor:
 
 ---
 
-*Document Version*: `1.9.8`  
+## 67. Line Items Reordering, Table/Without-Table Layout, Without-GST Mode & Atomic Component Selection
+
+### Overview
+Provides an advanced line items component customizer with column re-ordering, table vs. card rows (without-table) layout options, non-GST mode with `Total → Discount → Net total` summary breakdown, and atomic single-component canvas selection.
+
+### 1. Column Reordering Engine
+- **Move Up & Move Down Controls**: Each column row in the Line Items Customization modal includes Chevron Up (`ChevronUp`) and Chevron Down (`ChevronDown`) buttons (`handleMoveLineItemColumn(idx, idx - 1)` / `handleMoveLineItemColumn(idx, idx + 1)`).
+- **Drag-and-Drop Handles**: Includes `GripVertical` drag handles with HTML5 drag events (`onDragStart`, `onDragOver`, `onDrop`) for fluid column reordering.
+- Reordering columns immediately reorders both the visual preview and the generated HTML snippet.
+
+### 2. Table Layout vs. Without Table (Card Rows)
+- **Table Layout**: Generates a standard `<table>` with custom header themes (Slate, Navy, Blue, Emerald, Dark, Minimal), zebra striping, row spacing (Compact, Normal, Spacious), and column alignment.
+- **Without Table**: Generates modern itemized card rows or clean flex lists (without `<table>` tags), displaying item name, description, unit price, quantity with UOM, discount percentage, and net total.
+- Controlled via `lineItemsDisplayMode` (`'table' | 'without-table'`).
+
+### 3. Without-GST Mode & Exact Summary Totals Format
+- **Without GST Switcher**: One-click toggle between `With GST` and `Without GST`. When `Without GST` is selected, GST columns (`hsn_code`, `tax_rate`, `tax_amount`) are omitted.
+- **Totals Breakdown Format**:
+  - Standard / Non-GST format:
+    - `Total: ₹${document.subtotal}`
+    - `Discount: - ₹${document.discount_total}`
+    - `Net total: ₹${document.grand_total}`
+  - GST Breakdown format:
+    - `Subtotal: ₹${document.subtotal}`
+    - `CGST: ₹${document.cgst_amount}`
+    - `SGST: ₹${document.sgst_amount}`
+    - `Total: ₹${document.grand_total}`
+- Optional checkboxes for **Total Amount in Words** (`${document.amount_in_words}`) and **Bank Details Box**.
+
+### 4. Atomic Single-Component Canvas Selection
+- Wraps line items and summary totals in a unified block: `<div data-block="line-items" data-line-items="true" data-layout="..." data-gst-mode="..." data-totals-format="...">`.
+- Clicking any cell, row, or totals element inside the line items component selects the entire block as a single unified unit (`activeBlockType = 'line-items'`).
+- Floating overlay features a `LINE ITEMS` badge, a `Customize` button (`Receipt` icon), and a Settings gear that opens `openLineItemSettingsForElement(el)` to edit properties in-place.
+- Updating or replacing the line items component preserves its position on the canvas and prevents fragmentation.
+
+---
+
+*Document Version*: `1.9.9`  
 *Maintained by*: KanakkuPro Core Engineering Team
