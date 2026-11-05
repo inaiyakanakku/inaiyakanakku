@@ -1694,11 +1694,16 @@ export function RichDocumentEditor({
 
   // Text Component Customization Modal State
   const [textModalOpen, setTextModalOpen] = useState(false);
+  const [textBodyContent, setTextBodyContent] = useState('');
   const [textHasHeading, setTextHasHeading] = useState(false);
-  const [textHeadingTitle, setTextHeadingTitle] = useState('Heading Title');
+  const [textHeadingTitle, setTextHeadingTitle] = useState('');
   const [textHeadingLevel, setTextHeadingLevel] = useState<'h1' | 'h2' | 'h3'>('h2');
   const [textAlignment, setTextAlignment] = useState<'left' | 'center' | 'right' | 'justify'>('left');
   const [textFontSize, setTextFontSize] = useState<number>(13);
+  const [textFontWeight, setTextFontWeight] = useState<'normal' | 'bold'>('normal');
+  const [textColorVal, setTextColorVal] = useState('#1e293b');
+  const [textTransformVal, setTextTransformVal] = useState<'none' | 'uppercase' | 'lowercase' | 'capitalize'>('none');
+  const editingTextElRef = useRef<HTMLElement | null>(null);
   const isDroppingRef = useRef(false);
 
   // Action Toast Notification State (with Undo support)
@@ -6600,41 +6605,89 @@ export function RichDocumentEditor({
   };
 
   // Text Settings Handlers (Inspects element, reads existing heading, alignment, and typography)
+  // Text Settings Handlers (Inspects element, reads existing heading, alignment, and typography)
   const openTextSettingsForElement = (el: HTMLElement) => {
+    editingTextElRef.current = el;
+
     const isHeadingTag = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(el.tagName);
-    const heading = isHeadingTag ? el : el.querySelector('h1, h2, h3, h4, h5, h6');
+    const heading = (isHeadingTag ? el : el.querySelector('h1, h2, h3, h4, h5, h6')) as HTMLElement | null;
     if (heading) {
       setTextHasHeading(true);
-      setTextHeadingTitle(heading.textContent?.trim() || 'Heading Title');
+      setTextHeadingTitle(heading.textContent?.trim() || '');
       const tag = heading.tagName.toLowerCase();
       setTextHeadingLevel(tag === 'h1' || tag === 'h3' ? tag : 'h2');
     } else {
       setTextHasHeading(false);
-      setTextHeadingTitle('Heading Title');
+      setTextHeadingTitle('');
       setTextHeadingLevel('h2');
     }
 
-    const p = (['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(el.tagName) ? el : null) || el.querySelector('p') || el;
+    // Extract body text
+    let bodyText = '';
+    if (isHeadingTag) {
+      bodyText = el.textContent?.trim() || '';
+    } else {
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((h) => h.remove());
+      bodyText = clone.textContent?.trim() || '';
+    }
+    setTextBodyContent(bodyText);
+
+    // Alignment
+    const p = (['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'DIV', 'SPAN'].includes(el.tagName) ? el : null) || el.querySelector('p, div, span') || el;
     let align: 'left' | 'center' | 'right' | 'justify' = 'left';
-    if (p.style?.textAlign) {
+    if (el.style?.textAlign) {
+      align = el.style.textAlign as any;
+    } else if (p.style?.textAlign) {
       align = p.style.textAlign as any;
     } else if (typeof window !== 'undefined') {
       try {
-        align = (window.getComputedStyle(p).textAlign as any) || 'left';
+        align = (window.getComputedStyle(el).textAlign as any) || 'left';
       } catch {}
     }
     setTextAlignment(['left', 'center', 'right', 'justify'].includes(align) ? align : 'left');
 
-    const fs = parseInt(p.style?.fontSize || '13', 10);
-    setTextFontSize(isNaN(fs) ? (isHeadingTag ? 22 : 13) : fs);
+    // Font Size
+    let fs = 0;
+    if (isHeadingTag && heading?.style?.fontSize) {
+      fs = parseInt(heading.style.fontSize, 10);
+    } else if (p.style?.fontSize) {
+      fs = parseInt(p.style.fontSize, 10);
+    } else if (el.style?.fontSize) {
+      fs = parseInt(el.style.fontSize, 10);
+    } else if (typeof window !== 'undefined') {
+      try {
+        const computed = window.getComputedStyle(isHeadingTag && heading ? heading : p).fontSize;
+        fs = parseInt(computed, 10);
+      } catch {}
+    }
+    if (!fs || isNaN(fs)) {
+      fs = isHeadingTag ? (heading?.tagName === 'H1' ? 24 : 20) : 13;
+    }
+    setTextFontSize(fs);
+
+    // Font Weight
+    const fw = el.style?.fontWeight || p.style?.fontWeight || (isHeadingTag ? 'bold' : 'normal');
+    setTextFontWeight(fw === 'bold' || fw === '700' || fw === '800' || fw === '600' ? 'bold' : 'normal');
+
+    // Text Color
+    const col = el.style?.color || p.style?.color || (typeof window !== 'undefined' ? window.getComputedStyle(el).color : '#1e293b');
+    setTextColorVal(rgbToHex(col) || '#1e293b');
+
+    // Text Transform
+    const tt = el.style?.textTransform || p.style?.textTransform || 'none';
+    setTextTransformVal(['none', 'uppercase', 'lowercase', 'capitalize'].includes(tt) ? (tt as any) : 'none');
+
     setTextModalOpen(true);
   };
 
   const handleSaveTextSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeBlockEl) return;
-
-    const block = activeBlockEl;
+    const block = editingTextElRef.current || activeBlockEl;
+    if (!block || !editableRef.current?.contains(block)) {
+      setTextModalOpen(false);
+      return;
+    }
 
     // Direct Heading Element Update
     if (['H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(block.tagName)) {
@@ -6648,16 +6701,24 @@ export function RichDocumentEditor({
         block.replaceWith(targetHeading);
         setActiveBlockEl(targetHeading);
         setActiveBlockType(textHeadingLevel);
+        editingTextElRef.current = targetHeading;
       }
       targetHeading.style.textAlign = textAlignment;
       targetHeading.style.fontSize = `${textFontSize}px`;
-      if (textHeadingTitle) {
-        targetHeading.textContent = textHeadingTitle;
+      targetHeading.style.fontWeight = textFontWeight === 'bold' ? '700' : '400';
+      targetHeading.style.color = textColorVal;
+      targetHeading.style.textTransform = textTransformVal;
+      targetHeading.style.lineHeight = '1.3';
+
+      const newText = textBodyContent.trim() || textHeadingTitle.trim();
+      if (newText) {
+        targetHeading.textContent = newText;
       }
+
       syncDomContent();
       setTextModalOpen(false);
       setBlockOverlayRect(getRelativeRect(targetHeading));
-      showEditorToast('Heading format updated!', true);
+      showEditorToast('Heading properties updated!', true);
       return;
     }
 
@@ -6665,7 +6726,12 @@ export function RichDocumentEditor({
     block.style.maxWidth = '100%';
     block.style.boxSizing = 'border-box';
     block.style.textAlign = textAlignment;
+    block.style.fontSize = `${textFontSize}px`;
+    block.style.fontWeight = textFontWeight === 'bold' ? '700' : '400';
+    block.style.color = textColorVal;
+    block.style.textTransform = textTransformVal;
 
+    // Heading inside block
     let existingHeading = block.querySelector('h1, h2, h3, h4, h5, h6');
     if (textHasHeading) {
       const headingTag = textHeadingLevel;
@@ -6682,27 +6748,60 @@ export function RichDocumentEditor({
         headingEl = document.createElement(headingTag);
         block.prepend(headingEl);
       }
-      headingEl.textContent = textHeadingTitle || 'Heading Title';
-      const hFs = headingTag === 'h1' ? '22px' : headingTag === 'h2' ? '18px' : '15px';
-      headingEl.style.cssText = `font-size: ${hFs}; font-weight: 700; color: #0f172a; margin: 0 0 6px 0; text-align: ${textAlignment};`;
+      headingEl.textContent = textHeadingTitle.trim() || 'Heading Title';
+      const hFs = Math.max(textFontSize, headingTag === 'h1' ? 22 : headingTag === 'h2' ? 18 : 15);
+      headingEl.style.cssText = `font-size: ${hFs}px; font-weight: 700; color: ${textColorVal}; margin: 0 0 6px 0; text-align: ${textAlignment}; text-transform: ${textTransformVal};`;
     } else if (existingHeading) {
       existingHeading.remove();
     }
 
-    const p = block.querySelector('p');
+    // Body Paragraph / Text update
+    const p = (['P'].includes(block.tagName) ? block : null) || block.querySelector('p');
     if (p) {
       p.style.textAlign = textAlignment;
       p.style.fontSize = `${textFontSize}px`;
+      p.style.fontWeight = textFontWeight === 'bold' ? '700' : '400';
+      p.style.color = textColorVal;
+      p.style.textTransform = textTransformVal;
       p.style.lineHeight = '1.6';
       p.style.width = '100%';
       p.style.maxWidth = '100%';
       p.style.boxSizing = 'border-box';
+      if (textBodyContent.trim()) {
+        p.textContent = textBodyContent;
+      }
+    } else {
+      // Container without <p> tag
+      if (textBodyContent.trim()) {
+        if (textHasHeading) {
+          let contentEl = block.querySelector('div:not([data-block]), span, p');
+          if (!contentEl) {
+            contentEl = document.createElement('div');
+            block.appendChild(contentEl);
+          }
+          contentEl.textContent = textBodyContent;
+          (contentEl as HTMLElement).style.fontSize = `${textFontSize}px`;
+          (contentEl as HTMLElement).style.color = textColorVal;
+          (contentEl as HTMLElement).style.fontWeight = textFontWeight === 'bold' ? '700' : '400';
+          (contentEl as HTMLElement).style.textAlign = textAlignment;
+        } else {
+          block.textContent = textBodyContent;
+        }
+      }
     }
+
+    // Also cascade font-size and color to any inner spans or text elements so existing inline style overrides don't block the change
+    block.querySelectorAll('span, div:not([data-block])').forEach((c) => {
+      const el = c as HTMLElement;
+      el.style.fontSize = `${textFontSize}px`;
+      el.style.color = textColorVal;
+      if (textFontWeight === 'bold') el.style.fontWeight = '700';
+    });
 
     syncDomContent();
     setTextModalOpen(false);
     setBlockOverlayRect(getRelativeRect(block));
-    showEditorToast('Text settings updated!', true);
+    showEditorToast('Text properties updated!', true);
   };
 
   // 1. Comprehensive "Set a Table" Handler (Handles both Create New & In-Place Editing)
@@ -12567,16 +12666,22 @@ export function RichDocumentEditor({
           Text Block Settings Modal (Toggle Heading, Typography, Alignment)
       ========================================================================= */}
       {textModalOpen && (
-        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 overflow-y-auto">
           <form
             onSubmit={handleSaveTextSettings}
-            className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground"
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground max-h-[92vh] flex flex-col"
           >
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h3 className="font-bold text-base text-foreground flex items-center gap-2">
-                <Type className="h-5 w-5 text-blue-600" />
-                Text Block Settings
-              </h3>
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-border pb-3 shrink-0">
+              <div className="space-y-0.5">
+                <h3 className="font-bold text-base text-foreground flex items-center gap-2">
+                  <Type className="h-5 w-5 text-blue-600" />
+                  Text &amp; Typography Properties
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Edit text content, paragraph font size, typography weights, color, alignment, and headings.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setTextModalOpen(false)}
@@ -12586,116 +12691,253 @@ export function RichDocumentEditor({
               </button>
             </div>
 
-            {/* Heading Option (Controlled here, default: no heading) */}
-            <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-3">
-              <label className="flex items-center gap-2.5 text-xs font-semibold cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={textHasHeading}
-                  onChange={(e) => setTextHasHeading(e.target.checked)}
-                  className="rounded border-input text-blue-600 focus:ring-blue-500 h-4 w-4"
+            <div className="space-y-4 overflow-y-auto pr-1 flex-1">
+              {/* Text Content Input */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
+                  <span>{textHasHeading ? 'Body / Paragraph Content' : 'Text Content'}</span>
+                  <span className="text-[10px] text-muted-foreground font-mono">Plain text or HTML</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={textBodyContent}
+                  onChange={(e) => setTextBodyContent(e.target.value)}
+                  placeholder="Enter your text content here..."
+                  className="w-full p-2.5 text-xs rounded-lg border border-input bg-background font-medium focus:outline-none focus:ring-1 focus:ring-blue-500 resize-y"
                 />
-                <span>Include Heading Title</span>
-              </label>
+              </div>
 
-              {textHasHeading && (
-                <div className="space-y-3 pt-2 border-t border-border/60 animate-in fade-in-50 duration-100">
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['h1', 'h2', 'h3'] as const).map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => setTextHeadingLevel(lvl)}
-                        className={`h-7.5 rounded text-xs font-semibold uppercase border cursor-pointer transition-colors ${
-                          textHeadingLevel === lvl
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                            : 'border-border bg-background hover:bg-muted text-foreground'
-                        }`}
-                      >
-                        {lvl.toUpperCase()} {lvl === 'h1' ? '(22px)' : lvl === 'h2' ? '(18px)' : '(15px)'}
-                      </button>
-                    ))}
+              {/* Heading Option (Controlled here, default: no heading) */}
+              <div className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-3">
+                <label className="flex items-center gap-2.5 text-xs font-semibold cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={textHasHeading}
+                    onChange={(e) => setTextHasHeading(e.target.checked)}
+                    className="rounded border-input text-blue-600 focus:ring-blue-500 h-4 w-4"
+                  />
+                  <span>Include Heading Title</span>
+                </label>
+
+                {textHasHeading && (
+                  <div className="space-y-3 pt-2 border-t border-border/60 animate-in fade-in-50 duration-100">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['h1', 'h2', 'h3'] as const).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setTextHeadingLevel(lvl)}
+                          className={`h-7.5 rounded text-xs font-semibold uppercase border cursor-pointer transition-colors ${
+                            textHeadingLevel === lvl
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'border-border bg-background hover:bg-muted text-foreground'
+                          }`}
+                        >
+                          {lvl.toUpperCase()} {lvl === 'h1' ? '(24px)' : lvl === 'h2' ? '(20px)' : '(16px)'}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">Heading Text</label>
+                      <Input
+                        type="text"
+                        value={textHeadingTitle}
+                        onChange={(e) => setTextHeadingTitle(e.target.value)}
+                        placeholder="Heading Title"
+                        className="h-8.5 text-xs"
+                      />
+                    </div>
                   </div>
+                )}
+              </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Heading Text</label>
+              {/* Font Size with Direct Number Input & Extended Chips */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-muted-foreground">Font Size (px)</label>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      min={8}
+                      max={96}
+                      value={textFontSize}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        if (!isNaN(val)) setTextFontSize(Math.min(96, Math.max(8, val)));
+                      }}
+                      className="w-16 h-7 text-xs font-mono font-bold text-center text-blue-600"
+                    />
+                    <span className="text-xs text-muted-foreground font-mono">px</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  {[10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 48].map((px) => (
+                    <button
+                      key={px}
+                      type="button"
+                      onClick={() => setTextFontSize(px)}
+                      className={`px-2 py-1 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
+                        textFontSize === px
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'border-border bg-background hover:bg-muted text-foreground'
+                      }`}
+                    >
+                      {px}px
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Styling: Weight, Color, Transform */}
+              <div className="grid grid-cols-2 gap-3">
+                {/* Font Weight */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-muted-foreground">Weight</label>
+                  <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-muted/30 h-8.5">
+                    <button
+                      type="button"
+                      onClick={() => setTextFontWeight('normal')}
+                      className={`flex-1 h-7 rounded text-xs font-medium cursor-pointer transition-colors ${
+                        textFontWeight === 'normal'
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 font-bold shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Regular
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTextFontWeight('bold')}
+                      className={`flex-1 h-7 rounded text-xs font-bold cursor-pointer transition-colors ${
+                        textFontWeight === 'bold'
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 font-bold shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Bold
+                    </button>
+                  </div>
+                </div>
+
+                {/* Text Color */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-muted-foreground">Text Color</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={textColorVal}
+                      onChange={(e) => setTextColorVal(e.target.value)}
+                      className="h-8.5 w-9 rounded-lg border border-border cursor-pointer p-0.5 bg-background shrink-0"
+                    />
                     <Input
                       type="text"
-                      value={textHeadingTitle}
-                      onChange={(e) => setTextHeadingTitle(e.target.value)}
-                      placeholder="Heading Title"
-                      className="h-8.5 text-xs"
+                      value={textColorVal}
+                      onChange={(e) => setTextColorVal(e.target.value)}
+                      className="h-8.5 text-xs font-mono"
+                      placeholder="#1e293b"
                     />
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
 
-            {/* Alignment */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-muted-foreground">Text Alignment</label>
-              <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-muted/30 h-9">
-                {(['left', 'center', 'right', 'justify'] as const).map((align) => (
-                  <button
-                    key={align}
-                    type="button"
-                    onClick={() => setTextAlignment(align)}
-                    className={`flex-1 h-7.5 rounded text-xs font-medium capitalize cursor-pointer transition-colors ${
-                      textAlignment === align
-                        ? 'bg-white dark:bg-slate-800 text-blue-600 font-bold shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
+              {/* Text Alignment */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Text Alignment</label>
+                <div className="flex items-center gap-1 border border-border rounded-lg p-0.5 bg-muted/30 h-9">
+                  {(['left', 'center', 'right', 'justify'] as const).map((align) => (
+                    <button
+                      key={align}
+                      type="button"
+                      onClick={() => setTextAlignment(align)}
+                      className={`flex-1 h-7.5 rounded text-xs font-medium capitalize cursor-pointer transition-colors ${
+                        textAlignment === align
+                          ? 'bg-white dark:bg-slate-800 text-blue-600 font-bold shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {align}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Text Transform */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-muted-foreground">Case / Transform</label>
+                <div className="grid grid-cols-4 gap-1">
+                  {[
+                    { id: 'none', label: 'None' },
+                    { id: 'uppercase', label: 'UPPER' },
+                    { id: 'lowercase', label: 'lower' },
+                    { id: 'capitalize', label: 'Title' },
+                  ].map((tt) => (
+                    <button
+                      key={tt.id}
+                      type="button"
+                      onClick={() => setTextTransformVal(tt.id as any)}
+                      className={`h-7 rounded text-xs font-medium border cursor-pointer transition-colors ${
+                        textTransformVal === tt.id
+                          ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-xs'
+                          : 'border-border bg-background hover:bg-muted text-foreground'
+                      }`}
+                    >
+                      {tt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Live Preview */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">Live Preview</span>
+                <div className="p-3 rounded-xl border border-border bg-slate-50 dark:bg-slate-900 shadow-2xs">
+                  {textHasHeading && (
+                    <div
+                      style={{
+                        fontSize: `${Math.max(textFontSize, textHeadingLevel === 'h1' ? 24 : textHeadingLevel === 'h2' ? 20 : 16)}px`,
+                        fontWeight: '700',
+                        color: textColorVal,
+                        textAlign: textAlignment,
+                        textTransform: textTransformVal,
+                        marginBottom: '6px',
+                      }}
+                    >
+                      {textHeadingTitle || 'Heading Title'}
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      fontSize: `${textFontSize}px`,
+                      fontWeight: textFontWeight === 'bold' ? '700' : '400',
+                      color: textColorVal,
+                      textAlign: textAlignment,
+                      textTransform: textTransformVal,
+                      lineHeight: 1.5,
+                    }}
                   >
-                    {align}
-                  </button>
-                ))}
+                    {textBodyContent || 'Preview text showing typography, font size, weight, and alignment...'}
+                  </div>
+                </div>
               </div>
             </div>
 
-            {/* Font Size */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-muted-foreground">Paragraph Font Size</label>
-                <span className="text-xs font-mono font-bold text-blue-600">{textFontSize}px</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {[11, 12, 13, 14, 16, 18].map((px) => (
-                  <button
-                    key={px}
-                    type="button"
-                    onClick={() => setTextFontSize(px)}
-                    className={`flex-1 h-7.5 rounded text-xs font-semibold border cursor-pointer transition-colors ${
-                      textFontSize === px
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'border-border bg-background hover:bg-muted text-foreground'
-                    }`}
-                  >
-                    {px}px
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Layout / Width info */}
-            <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 text-xs">
-              <span className="text-muted-foreground">Layout Width:</span>
-              <span className="font-semibold text-blue-700 dark:text-blue-300">Entire Row (100% max available space)</span>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+            {/* Modal Actions */}
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border shrink-0">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setTextModalOpen(false)}
-                className="h-8 text-xs"
+                className="h-8 text-xs cursor-pointer"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 size="sm"
-                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4"
+                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 cursor-pointer"
               >
                 Apply Changes
               </Button>

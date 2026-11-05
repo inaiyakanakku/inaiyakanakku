@@ -1882,5 +1882,27 @@ Resolves the issue where toolbar option popups (Font Family, Font Size, Heading/
 
 ---
 
-*Document Version*: `2.0.0`  
+## 69. Text & Font Size Resolution in Component Property Modal
+
+### Overview
+Resolves issues where editing text content and changing font sizes in the Text Component Property modal failed to apply to canvas paragraphs, headings, and container elements.
+
+### 1. Root Cause Analysis
+- **Missing Body Text Field**: The Text Block Settings modal only exposed a "Heading Text" field when "Include Heading Title" was checked. Plain paragraphs, notes, descriptions, and address text components had no text input field in the property modal.
+- **Selector Target Mismatch**: In `handleSaveTextSettings`, the code attempted `block.querySelector('p')`. When `block` itself was a `<p>` element or a text `<div>` with direct text content, `querySelector('p')` returned `null`, causing font size and typography assignments to be bypassed entirely.
+- **Hardcoded Heading Sizes**: When heading options were applied, the font size was hardcoded to `22px / 18px / 15px`, overriding user-selected font size values.
+- **Limited Preset Range**: Font size chips were restricted to 11–18px without direct number inputs, preventing users from selecting larger font sizes (20–48px) for titles and headings.
+
+### 2. Implementation & Fix
+- **Dedicated Text Content Field**: Added a multi-line text input (`textBodyContent`) allowing users to view and edit body/paragraph content directly in the property modal.
+- **Comprehensive Font Size Controller**:
+  - Added a direct number input (`min={8} max={96}`) plus quick preset chips: `[10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 36, 48]` px.
+- **Universal DOM Application**:
+  - Enhanced `handleSaveTextSettings` to handle direct headings (`H1–H6`), `<p>` tags, container `<div>`s, and child `<span>` elements.
+  - Cascades font size, color, weight, and alignment down to all text descendants to eliminate inline style override conflicts.
+- **Typography Enhancements**: Added font weight toggles (Regular vs. Bold), text transform options (None, UPPER, lower, Title), text color selection, and real-time live preview within the modal.
+
+---
+
+*Document Version*: `2.0.1`  
 *Maintained by*: KanakkuPro Core Engineering Team
