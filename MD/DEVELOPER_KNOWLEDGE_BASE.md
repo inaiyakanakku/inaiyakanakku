@@ -1686,5 +1686,29 @@ Introduces a first-class, fully customizable **Line Items Table** system for inv
 
 ---
 
-*Document Version*: `1.9.3`  
+## 62. Interactive Table Column & Row Height Resizing Engine
+
+### Overview
+Enhances table column and row dimension controls in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) to ensure column heights expand synchronously with table expansion and allow direct drag-to-resize adjustments:
+
+1. **Synchronous Table & Column Height Expansion (`handleStartBlockResize`)**:
+   - Fixed the issue where expanding the table via bottom (`s`) or corner (`se`, `sw`) resize handles failed to adjust the internal column cell heights.
+   - Now automatically propagates the expanded table height across all rows (`r.style.height = `${rowHeight}px``) and cells (`c.style.height`, `c.style.minHeight`), allowing images and content in table columns to occupy the expanded height.
+   - Prevents table height from being prematurely collapsed back to `height: auto` on pointer release.
+
+2. **Interactive Horizontal Row & Column Height Resize Splitters (`handleTableRowResizeStart`)**:
+   - Added horizontal draggable splitter handles between and along the bottom edge of every row.
+   - Features real-time visual feedback with `<MoveVertical className="h-3.5 w-3.5" />` badges and `cursor: row-resize`.
+   - Dragging adjusts individual row heights and cell minimum heights in real-time while updating total table height.
+
+3. **Floating Toolbar Quick Height Adjusters**:
+   - Added `+H` (+20px) and `-H` (-20px) buttons in the table's contextual action toolbar for 1-click column height expansion without manual dragging.
+
+4. **Table Settings Modal Dimension Controls (`tableModalOpen`)**:
+   - Added a dedicated **Row / Column Height (px)** numeric input (20px to 600px) with quick-select dimension pills (`32px`, `48px`, `72px`, `100px`).
+   - Automatically initializes with the current row/cell height on edit and applies uniform column height across all table cells upon save.
+
+---
+
+*Document Version*: `1.9.4`  
 *Maintained by*: KanakkuPro Core Engineering Team

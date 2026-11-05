@@ -51,6 +51,7 @@ import {
   ShoppingBag,
   Columns,
   MoveHorizontal,
+  MoveVertical,
   FileSpreadsheet,
   HelpCircle,
   Scissors,
@@ -1339,6 +1340,8 @@ export function RichDocumentEditor({
   const [tableHeaderBg, setTableHeaderBg] = useState('#f1f5f9');
   const [tableHeaderColor, setTableHeaderColor] = useState('#0f172a');
   const [activeResizingColIndex, setActiveResizingColIndex] = useState<number | null>(null);
+  const [activeResizingRowIndex, setActiveResizingRowIndex] = useState<number | null>(null);
+  const [tableRowHeight, setTableRowHeight] = useState<number | ''>(40);
 
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [imageModalMode, setImageModalMode] = useState<'insert' | 'edit'>('insert');
@@ -2523,6 +2526,106 @@ export function RichDocumentEditor({
     window.addEventListener('pointerup', handlePointerUp);
   };
 
+  // Interactive horizontal row height & column height resize handle
+  const handleTableRowResizeStart = (e: React.PointerEvent, table: HTMLTableElement, rowIndex: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const directRows = Array.from(table.rows);
+    if (directRows.length === 0) return;
+    const targetRow = directRows[rowIndex];
+    if (!targetRow) return;
+
+    const startY = e.clientY;
+    const startRowHeight = targetRow.getBoundingClientRect().height;
+
+    setActiveResizingRowIndex(rowIndex);
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+
+    const handlePointerMove = (moveEvt: PointerEvent) => {
+      const deltaY = moveEvt.clientY - startY;
+      const minHeightPx = 20;
+      const newHeight = Math.max(minHeightPx, Math.round(startRowHeight + deltaY));
+
+      // Set height on the row and all cells inside this row so the column height expands
+      targetRow.style.height = `${newHeight}px`;
+      Array.from(targetRow.cells).forEach((c) => {
+        c.style.height = `${newHeight}px`;
+        c.style.minHeight = `${newHeight}px`;
+        c.style.boxSizing = 'border-box';
+      });
+
+      // Sum all rows to update total table height
+      const totalHeight = directRows.reduce((acc, r, idx) => {
+        const h = idx === rowIndex ? newHeight : (r.offsetHeight || parseFloat(r.style.height) || 40);
+        return acc + h;
+      }, 0);
+      table.style.setProperty('height', `${totalHeight}px`, 'important');
+      table.style.minHeight = `${totalHeight}px`;
+
+      const freshRect = getRelativeRect(table);
+      setTableOverlayRect(freshRect);
+      setBlockOverlayRect(freshRect);
+    };
+
+    const handlePointerUp = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setActiveResizingRowIndex(null);
+      syncDomContent();
+      const freshRect = getRelativeRect(table);
+      setTableOverlayRect(freshRect);
+      setBlockOverlayRect(freshRect);
+      showEditorToast(`Row ${rowIndex + 1} / Column height adjusted!`, true);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+  };
+
+  // Quick Column / Row Height Adjuster (+ / - px)
+  const handleAdjustTableRowHeight = (delta: number) => {
+    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl;
+    if (!table) return;
+    const rows = Array.from(table.rows);
+    if (rows.length === 0) return;
+
+    const targetRow = (activeTableCellEl?.closest('tr') as HTMLTableRowElement | null) || rows[0];
+    const curHeight = targetRow.offsetHeight || parseFloat(targetRow.style.height) || 40;
+    const newHeight = Math.max(20, curHeight + delta);
+
+    if (activeTableCellEl && activeTableCellEl.closest('table') === table) {
+      targetRow.style.height = `${newHeight}px`;
+      Array.from(targetRow.cells).forEach((c) => {
+        c.style.height = `${newHeight}px`;
+        c.style.minHeight = `${newHeight}px`;
+        c.style.boxSizing = 'border-box';
+      });
+    } else {
+      rows.forEach((r) => {
+        r.style.height = `${newHeight}px`;
+        Array.from(r.cells).forEach((c) => {
+          c.style.height = `${newHeight}px`;
+          c.style.minHeight = `${newHeight}px`;
+          c.style.boxSizing = 'border-box';
+        });
+      });
+    }
+
+    const totalHeight = rows.reduce((acc, r) => acc + (r.offsetHeight || newHeight), 0);
+    table.style.setProperty('height', `${totalHeight}px`, 'important');
+    table.style.minHeight = `${totalHeight}px`;
+
+    syncDomContent();
+    const freshRect = getRelativeRect(table);
+    setTableOverlayRect(freshRect);
+    setBlockOverlayRect(freshRect);
+    showEditorToast(`Column height adjusted to ${newHeight}px!`, true);
+  };
+
   const handleAddTableRow = (position: 'below' | 'above' = 'below') => {
     const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
@@ -2687,6 +2790,11 @@ export function RichDocumentEditor({
     const maxCols = directRows.length > 0 ? Math.max(...directRows.map((r) => r.cells.length), 1) : 1;
     setTableRows(rowCount);
     setTableCols(maxCols);
+
+    const firstRow = directRows[0];
+    const sampleCell = firstRow?.cells[0];
+    const existingRowHeight = sampleCell?.style.height ? parseInt(sampleCell.style.height, 10) : (firstRow?.offsetHeight || 40);
+    setTableRowHeight(existingRowHeight || 40);
 
     const styleWidth = tableEl.style.width || tableEl.getAttribute('width') || '100%';
     if (styleWidth.endsWith('%')) {
@@ -4327,8 +4435,31 @@ export function RichDocumentEditor({
           parentRow.style.alignItems = 'flex-start';
         }
         const newHeight = Math.max(20, startHeight + deltaY);
-        if (activeBlockEl.tagName === 'TABLE') {
-          activeBlockEl.style.setProperty('height', `${newHeight}px`, 'important');
+
+        const tableTarget =
+          (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.querySelector('table') as HTMLTableElement | null)) ||
+          (activeTableEl && editableRef.current?.contains(activeTableEl) ? activeTableEl : null);
+
+        if (tableTarget) {
+          tableTarget.style.setProperty('height', `${newHeight}px`, 'important');
+          tableTarget.style.minHeight = `${newHeight}px`;
+
+          const rows = Array.from(tableTarget.rows);
+          if (rows.length > 0) {
+            const rowHeight = Math.max(20, Math.floor(newHeight / rows.length));
+            rows.forEach((r) => {
+              r.style.height = `${rowHeight}px`;
+              Array.from(r.cells).forEach((c) => {
+                c.style.height = `${rowHeight}px`;
+                c.style.minHeight = `${rowHeight}px`;
+                c.style.boxSizing = 'border-box';
+              });
+            });
+          }
+          if (activeBlockEl !== tableTarget) {
+            activeBlockEl.style.minHeight = `${newHeight}px`;
+            activeBlockEl.style.height = 'auto';
+          }
         } else if (deltaY < 0) {
           // Shrinking upwards to eliminate empty vertical space
           activeBlockEl.style.minHeight = '0px';
@@ -4355,8 +4486,9 @@ export function RichDocumentEditor({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
 
-      // If user dragged up to shrink, cleanly collapse to content height
-      if ((handle === 's' || handle === 'se' || handle === 'sw') && lastDeltaY < 0) {
+      // If user dragged up to shrink, cleanly collapse to content height (except for tables where height is explicit)
+      const isTableBlock = activeBlockEl.tagName === 'TABLE' || activeBlockEl.querySelector('table') !== null;
+      if (!isTableBlock && (handle === 's' || handle === 'se' || handle === 'sw') && lastDeltaY < 0) {
         if (activeBlockEl.offsetHeight <= activeBlockEl.scrollHeight + 10) {
           activeBlockEl.style.height = 'auto';
           activeBlockEl.style.minHeight = '';
@@ -5925,6 +6057,21 @@ export function RichDocumentEditor({
         tbody.lastElementChild?.remove();
       }
 
+      if (tableRowHeight && typeof tableRowHeight === 'number') {
+        const totalRows = Array.from(table.rows);
+        totalRows.forEach((r) => {
+          r.style.height = `${tableRowHeight}px`;
+          Array.from(r.cells).forEach((c) => {
+            (c as HTMLElement).style.height = `${tableRowHeight}px`;
+            (c as HTMLElement).style.minHeight = `${tableRowHeight}px`;
+            (c as HTMLElement).style.boxSizing = 'border-box';
+          });
+        });
+        const totalH = tableRowHeight * totalRows.length;
+        table.style.setProperty('height', `${totalH}px`, 'important');
+        table.style.minHeight = `${totalH}px`;
+      }
+
       syncDomContent();
       setTableModalOpen(false);
       setBlockOverlayRect(getRelativeRect(table));
@@ -5934,12 +6081,13 @@ export function RichDocumentEditor({
 
     // Insert mode: build new table HTML
     const needHeaderRow = tableHeaderMode === 'top' || tableHeaderMode === 'both';
+    const rowHeightCss = tableRowHeight && typeof tableRowHeight === 'number' ? `height: ${tableRowHeight}px; min-height: ${tableRowHeight}px; box-sizing: border-box;` : '';
     let tableHtml = `<table data-block="table" style="width: ${widthStr}; table-layout: fixed; border-collapse: collapse; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
 
     if (needHeaderRow) {
       tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
       for (let c = 0; c < cols; c++) {
-        tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss}">&nbsp;</th>\n`;
+        tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
       }
       tableHtml += `    </tr>\n  </thead>\n`;
     }
@@ -5949,14 +6097,14 @@ export function RichDocumentEditor({
     for (let r = 0; r < bodyRowCount; r++) {
       const isAlt = tableApplyAltRows && r % 2 === 1;
       const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
-      tableHtml += `    <tr style="background-color: ${rowBg};">\n`;
+      tableHtml += `    <tr style="background-color: ${rowBg}; ${rowHeightCss}">\n`;
       for (let c = 0; c < cols; c++) {
         const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
         const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
         if (isLeftHeader) {
-          tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss}">&nbsp;</th>\n`;
+          tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
         } else {
-          tableHtml += `      <td style="padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss}">&nbsp;</td>\n`;
+          tableHtml += `      <td style="padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</td>\n`;
         }
       }
       tableHtml += `    </tr>\n`;
@@ -9396,6 +9544,61 @@ export function RichDocumentEditor({
                           </div>
                         );
                       })}
+
+                      {/* Interactive Row / Column Height Resize Handles (Horizontal Splitters between and at bottom of rows) */}
+                      {directRows.map((row, rIdx) => {
+                        const rRect = getRelativeRect(row);
+                        if (!rRect) return null;
+                        const handleY = rRect.top + rRect.height - effectiveRect.top;
+                        const isResizingThis = activeResizingRowIndex === rIdx;
+                        return (
+                          <div
+                            key={`row-resize-${rIdx}`}
+                            className={`absolute z-50 group cursor-row-resize pointer-events-auto select-none transition-opacity ${
+                              activeResizingRowIndex !== null && !isResizingThis ? 'pointer-events-none opacity-30' : ''
+                            }`}
+                            style={{
+                              left: `${effectiveRect.left - 24}px`,
+                              top: `${effectiveRect.top + handleY - 8}px`,
+                              width: `${effectiveRect.width + 24}px`,
+                              height: '16px',
+                            }}
+                            title={`Drag to resize Row ${rIdx + 1} & Column height`}
+                            onPointerDown={(e) => handleTableRowResizeStart(e, tableEl, rIdx)}
+                          >
+                            {/* Horizontal splitter line */}
+                            <div
+                              className={`h-[2px] w-full my-auto transition-colors ${
+                                isResizingThis
+                                  ? 'bg-blue-600 shadow-sm'
+                                  : 'bg-transparent group-hover:bg-blue-500 group-active:bg-blue-600'
+                              }`}
+                            />
+
+                            {/* Left Floating Expand Badge with MoveVertical icon */}
+                            <div
+                              className={`absolute top-1/2 -translate-y-1/2 -left-3 w-5.5 h-5.5 rounded-md bg-blue-600 text-white shadow-md border border-white dark:border-slate-800 transition-all flex items-center justify-center pointer-events-none z-50 ${
+                                isResizingThis
+                                  ? 'opacity-100 scale-105 ring-2 ring-blue-300'
+                                  : 'opacity-0 group-hover:opacity-100 group-active:opacity-100 scale-90 group-hover:scale-100'
+                              }`}
+                            >
+                              <MoveVertical className="h-3 w-3 text-white stroke-[2.5]" />
+                            </div>
+
+                            {/* Center Floating Expand Badge along the horizontal row border */}
+                            <div
+                              className={`absolute top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-blue-600 text-white shadow-lg border-2 border-white dark:border-slate-800 transition-all flex items-center justify-center pointer-events-none z-50 ${
+                                isResizingThis
+                                  ? 'opacity-100 scale-110 ring-2 ring-blue-300'
+                                  : 'opacity-0 group-hover:opacity-100 group-active:opacity-100 scale-90 group-hover:scale-100'
+                              }`}
+                            >
+                              <MoveVertical className="h-3.5 w-3.5 text-white stroke-[2.5]" />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })()}
@@ -9478,18 +9681,38 @@ export function RichDocumentEditor({
 
                       {/* Contextual Layout/Drawer Shortcut & Table Tools */}
                       {activeBlockType === 'table' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
-                            if (t) openTableSettingsForElement(t);
-                            else setSidebarView('table');
-                          }}
-                          title="Table Properties"
-                          className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
-                        >
-                          <Table className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustTableRowHeight(20)}
+                            title="Increase Column / Row Height (+20px)"
+                            className="h-6 px-1.5 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center gap-0.5 text-[10px] font-semibold cursor-pointer border border-blue-200/60 dark:border-blue-900/40"
+                          >
+                            <ArrowUpToLine className="h-3 w-3 rotate-180" />
+                            <span>+H</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustTableRowHeight(-20)}
+                            title="Decrease Column / Row Height (-20px)"
+                            className="h-6 px-1.5 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center gap-0.5 text-[10px] font-semibold cursor-pointer border border-blue-200/60 dark:border-blue-900/40"
+                          >
+                            <FoldVertical className="h-3 w-3" />
+                            <span>-H</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
+                              if (t) openTableSettingsForElement(t);
+                              else setSidebarView('table');
+                            }}
+                            title="Table Properties"
+                            className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
+                          >
+                            <Table className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       )}
                       {activeBlockType === 'columns' && (
                         <button
@@ -10022,6 +10245,48 @@ export function RichDocumentEditor({
                       }`}
                     >
                       {align}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Row / Column Height Control */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
+                <span>Row / Column Height (px)</span>
+                <span className="text-[10px] text-muted-foreground">Sets minimum vertical height of table cells</span>
+              </label>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="number"
+                  min={20}
+                  max={600}
+                  value={tableRowHeight}
+                  placeholder="e.g. 40"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '') setTableRowHeight('');
+                    else {
+                      const num = parseInt(val, 10);
+                      setTableRowHeight(isNaN(num) ? '' : Math.min(600, Math.max(15, num)));
+                    }
+                  }}
+                  className="h-9 text-xs flex-1"
+                />
+                <div className="flex items-center gap-1">
+                  {[32, 48, 72, 100].map((h) => (
+                    <button
+                      key={h}
+                      type="button"
+                      onClick={() => setTableRowHeight(h)}
+                      className={`px-2 py-1.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        tableRowHeight === h
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'border-border bg-background hover:bg-muted text-foreground'
+                      }`}
+                    >
+                      {h}px
                     </button>
                   ))}
                 </div>
