@@ -664,17 +664,58 @@ export function TemplateBuilderView({
       const url = editorData.id ? `/api/v1/templates/${editorData.id}` : '/api/v1/templates';
       const method = editorData.id ? 'PATCH' : 'POST';
 
+      const resolvedModule = (editorData.module_api_name || galleryModule || selectedTemplate?.module_api_name || 'invoices').trim();
+      const resolvedName = (editorData.name || activeNewTemplateName || 'Untitled Template').trim();
+
+      const payload = {
+        name: resolvedName,
+        description: editorData.description || '',
+        moduleApiName: resolvedModule,
+        module_api_name: resolvedModule,
+        documentPurpose: editorData.document_purpose || 'INVOICE',
+        document_purpose: editorData.document_purpose || 'INVOICE',
+        outputFormat: editorData.output_format || 'PDF',
+        output_format: editorData.output_format || 'PDF',
+        pageSize: editorData.page_size || 'A4',
+        page_size: editorData.page_size || 'A4',
+        orientation: editorData.orientation || 'PORTRAIT',
+        isDefault: Boolean(editorData.is_default),
+        is_default: Boolean(editorData.is_default),
+        contentHtml: editorData.content_html || '<p></p>',
+        content_html: editorData.content_html || '<p></p>',
+        contentCss: editorData.content_css || '',
+        content_css: editorData.content_css || '',
+        changeSummary: editorData.change_summary || (editorData.id ? 'Template version updated' : 'Initial template version creation'),
+        change_summary: editorData.change_summary || (editorData.id ? 'Template version updated' : 'Initial template version creation'),
+      };
+
       const res = await fetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(editorData),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to save template');
+
+      if (data.data?.id) {
+        setEditorData((prev) => ({
+          ...prev,
+          id: data.data.id,
+          name: data.data.name || resolvedName,
+          module_api_name: data.data.module_api_name || resolvedModule,
+        }));
+        setSelectedTemplate(data.data);
+        setInitialEditorSnapshot(JSON.stringify({
+          ...editorData,
+          id: data.data.id,
+          name: data.data.name || resolvedName,
+          module_api_name: data.data.module_api_name || resolvedModule,
+        }));
+      }
 
       const msg = editorData.id ? 'Template version updated successfully.' : 'New template created successfully.';
       setSuccessMessage(msg);

@@ -150,6 +150,41 @@ describe('Customized Template Page, Module-Wise Listing & Categorized Merge Fiel
     expect(dupRes.body.data.description).toBe(
       'Updated statement description with customer ledger details'
     );
+
+    // Verify POST /api/v1/templates accepts snake_case properties from editorData
+    const snakeRes = await request(app, 'POST', '/api/v1/templates', {
+      body: {
+        name: 'Snake Case Editor Template',
+        description: 'Created with snake_case fields from editorData',
+        module_api_name: 'invoices',
+        document_purpose: 'INVOICE',
+        output_format: 'PDF',
+        page_size: 'A4',
+        orientation: 'PORTRAIT',
+        is_default: false,
+        content_html: '<div><h1>Tax Invoice</h1><p>Test content</p></div>',
+        content_css: 'body { color: #333; }',
+      },
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+
+    expect(snakeRes.status).toBe(201);
+    expect(snakeRes.body.data.name).toBe('Snake Case Editor Template');
+    expect(snakeRes.body.data.module_api_name).toBe('invoices');
+    expect(snakeRes.body.data.content_html).toBe('<div><h1>Tax Invoice</h1><p>Test content</p></div>');
+
+    // Verify PATCH accepts snake_case properties
+    const patchSnakeRes = await request(app, 'PATCH', `/api/v1/templates/${snakeRes.body.data.id}`, {
+      body: {
+        content_html: '<div><h1>Tax Invoice Updated</h1></div>',
+        page_size: 'A5',
+      },
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+
+    expect(patchSnakeRes.status).toBe(200);
+    expect(patchSnakeRes.body.data.content_html).toBe('<div><h1>Tax Invoice Updated</h1></div>');
+    expect(patchSnakeRes.body.data.page_size).toBe('A5');
   });
 
   it('3. Merge Fields for Invoices: Returns Given Module, Related Module, and Global details', async () => {

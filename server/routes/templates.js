@@ -161,22 +161,21 @@ export function createTemplatesRouter(db, authenticate) {
     try {
       const companyId = req.company.id;
       const userId = req.user.id;
-      const {
-        name,
-        description = '',
-        moduleApiName,
-        documentPurpose = 'INVOICE',
-        outputFormat = 'PDF',
-        pageSize = 'A4',
-        orientation = 'PORTRAIT',
-        locale = 'en-IN',
-        isDefault = false,
-        contentHtml,
-        contentCss = '',
-        headerHtml = '',
-        footerHtml = '',
-        sampleData = {},
-      } = req.body;
+      const name = req.body.name;
+      const description = req.body.description !== undefined ? req.body.description : (req.body.desc || '');
+      const moduleApiName = (req.body.moduleApiName || req.body.module_api_name || '').trim();
+      const documentPurpose = req.body.documentPurpose || req.body.document_purpose || 'INVOICE';
+      const outputFormat = req.body.outputFormat || req.body.output_format || 'PDF';
+      const pageSize = req.body.pageSize || req.body.page_size || 'A4';
+      const orientation = req.body.orientation || 'PORTRAIT';
+      const locale = req.body.locale || 'en-IN';
+      const isDefault = req.body.isDefault !== undefined ? req.body.isDefault : (req.body.is_default !== undefined ? req.body.is_default : false);
+      const contentHtml = req.body.contentHtml !== undefined ? req.body.contentHtml : req.body.content_html;
+      const contentCss = req.body.contentCss !== undefined ? req.body.contentCss : (req.body.content_css || '');
+      const headerHtml = req.body.headerHtml !== undefined ? req.body.headerHtml : (req.body.header_html || '');
+      const footerHtml = req.body.footerHtml !== undefined ? req.body.footerHtml : (req.body.footer_html || '');
+      const sampleData = req.body.sampleData || req.body.sample_data || {};
+      const changeSummary = req.body.changeSummary || req.body.change_summary || 'Initial template version creation';
 
       if (!name || !name.trim()) {
         return res.status(400).json({
@@ -184,13 +183,14 @@ export function createTemplatesRouter(db, authenticate) {
         });
       }
 
-      if (!moduleApiName || !moduleApiName.trim()) {
+      if (!moduleApiName) {
         return res.status(400).json({
           error: { code: 'VALIDATION_FAILED', message: 'Target module API name is required.' },
         });
       }
 
-      if (!contentHtml || !contentHtml.trim()) {
+      const resolvedContentHtml = contentHtml !== undefined ? contentHtml : '';
+      if (!resolvedContentHtml || !resolvedContentHtml.trim()) {
         return res.status(400).json({
           error: { code: 'VALIDATION_FAILED', message: 'Template HTML content cannot be empty.' },
         });
@@ -211,7 +211,7 @@ export function createTemplatesRouter(db, authenticate) {
       if (isDefault) {
         await db.query(
           `UPDATE document_templates SET is_default = false WHERE company_id = $1 AND module_api_name = $2`,
-          [companyId, moduleApiName.trim()]
+          [companyId, moduleApiName]
         );
       }
 
@@ -228,14 +228,14 @@ export function createTemplatesRouter(db, authenticate) {
           companyId,
           name.trim(),
           description?.trim() || '',
-          moduleApiName.trim(),
+          moduleApiName,
           documentPurpose,
           outputFormat,
           pageSize,
           orientation,
           locale,
-          isDefault,
-          contentHtml,
+          Boolean(isDefault),
+          resolvedContentHtml,
           contentCss,
           headerHtml,
           footerHtml,
@@ -251,8 +251,8 @@ export function createTemplatesRouter(db, authenticate) {
         `INSERT INTO document_template_versions (
            company_id, template_id, version_number, content_html, content_css,
            header_html, footer_html, change_summary, created_by
-         ) VALUES ($1, $2, 1, $3, $4, $5, $6, 'Initial template version creation', $7)`,
-        [companyId, template.id, contentHtml, contentCss, headerHtml, footerHtml, userId]
+         ) VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8)`,
+        [companyId, template.id, resolvedContentHtml, contentCss, headerHtml, footerHtml, changeSummary, userId]
       );
 
       return res.status(201).json({ data: template });
@@ -279,23 +279,22 @@ export function createTemplatesRouter(db, authenticate) {
       }
       const cur = curRes.rows[0];
 
-      const {
-        name,
-        description,
-        documentPurpose,
-        outputFormat,
-        pageSize,
-        orientation,
-        locale,
-        isDefault,
-        isActive,
-        contentHtml,
-        contentCss,
-        headerHtml,
-        footerHtml,
-        sampleData,
-        changeSummary = 'Template update',
-      } = req.body;
+      const name = req.body.name;
+      const description = req.body.description !== undefined ? req.body.description : req.body.desc;
+      const moduleApiName = req.body.moduleApiName || req.body.module_api_name;
+      const documentPurpose = req.body.documentPurpose !== undefined ? req.body.documentPurpose : req.body.document_purpose;
+      const outputFormat = req.body.outputFormat !== undefined ? req.body.outputFormat : req.body.output_format;
+      const pageSize = req.body.pageSize !== undefined ? req.body.pageSize : req.body.page_size;
+      const orientation = req.body.orientation;
+      const locale = req.body.locale;
+      const isDefault = req.body.isDefault !== undefined ? req.body.isDefault : req.body.is_default;
+      const isActive = req.body.isActive !== undefined ? req.body.isActive : req.body.is_active;
+      const contentHtml = req.body.contentHtml !== undefined ? req.body.contentHtml : req.body.content_html;
+      const contentCss = req.body.contentCss !== undefined ? req.body.contentCss : req.body.content_css;
+      const headerHtml = req.body.headerHtml !== undefined ? req.body.headerHtml : req.body.header_html;
+      const footerHtml = req.body.footerHtml !== undefined ? req.body.footerHtml : req.body.footer_html;
+      const sampleData = req.body.sampleData !== undefined ? req.body.sampleData : req.body.sample_data;
+      const changeSummary = req.body.changeSummary || req.body.change_summary || 'Template update';
 
       if (name && name.trim() !== cur.name) {
         const dupCheck = await db.query(
@@ -320,7 +319,7 @@ export function createTemplatesRouter(db, authenticate) {
       if (isDefault) {
         await db.query(
           `UPDATE document_templates SET is_default = false WHERE company_id = $1 AND module_api_name = $2`,
-          [companyId, cur.module_api_name]
+          [companyId, moduleApiName || cur.module_api_name]
         );
       }
 
@@ -328,37 +327,39 @@ export function createTemplatesRouter(db, authenticate) {
         `UPDATE document_templates
          SET name = COALESCE($1, name),
              description = COALESCE($2, description),
-             document_purpose = COALESCE($3, document_purpose),
-             output_format = COALESCE($4, output_format),
-             page_size = COALESCE($5, page_size),
-             orientation = COALESCE($6, orientation),
-             locale = COALESCE($7, locale),
-             is_default = COALESCE($8, is_default),
-             is_active = COALESCE($9, is_active),
-             content_html = COALESCE($10, content_html),
-             content_css = COALESCE($11, content_css),
-             header_html = COALESCE($12, header_html),
-             footer_html = COALESCE($13, footer_html),
-             sample_data = COALESCE($14, sample_data),
-             version = $15,
-             updated_by = $16,
+             module_api_name = COALESCE($3, module_api_name),
+             document_purpose = COALESCE($4, document_purpose),
+             output_format = COALESCE($5, output_format),
+             page_size = COALESCE($6, page_size),
+             orientation = COALESCE($7, orientation),
+             locale = COALESCE($8, locale),
+             is_default = COALESCE($9, is_default),
+             is_active = COALESCE($10, is_active),
+             content_html = COALESCE($11, content_html),
+             content_css = COALESCE($12, content_css),
+             header_html = COALESCE($13, header_html),
+             footer_html = COALESCE($14, footer_html),
+             sample_data = COALESCE($15, sample_data),
+             version = $16,
+             updated_by = $17,
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $17 AND company_id = $18
+         WHERE id = $18 AND company_id = $19
          RETURNING *`,
         [
-          name?.trim(),
-          description !== undefined ? description?.trim() : null,
-          documentPurpose,
-          outputFormat,
-          pageSize,
-          orientation,
-          locale,
-          isDefault,
-          isActive,
-          contentHtml,
-          contentCss,
-          headerHtml,
-          footerHtml,
+          name ? name.trim() : null,
+          description !== undefined ? (description ? description.trim() : '') : null,
+          moduleApiName ? moduleApiName.trim() : null,
+          documentPurpose !== undefined ? documentPurpose : null,
+          outputFormat !== undefined ? outputFormat : null,
+          pageSize !== undefined ? pageSize : null,
+          orientation !== undefined ? orientation : null,
+          locale !== undefined ? locale : null,
+          isDefault !== undefined ? Boolean(isDefault) : null,
+          isActive !== undefined ? Boolean(isActive) : null,
+          contentHtml !== undefined ? contentHtml : null,
+          contentCss !== undefined ? contentCss : null,
+          headerHtml !== undefined ? headerHtml : null,
+          footerHtml !== undefined ? footerHtml : null,
           sampleData ? JSON.stringify(sampleData) : null,
           nextVersion,
           userId,

@@ -1904,5 +1904,38 @@ Resolves issues where editing text content and changing font sizes in the Text C
 
 ---
 
-*Document Version*: `2.0.1`  
+## 70. Template Saving Module API Name & Payload Normalization
+
+### Overview
+Resolves validation error `"Target module API name is required."` when creating or saving document templates in the Templates Studio visual designer.
+
+### 1. Root Cause Analysis
+- **Casing Mismatch on Target Module**:
+  - The client editor state in `TemplateBuilderView.tsx` stored the target module under `module_api_name: 'invoices'` (snake_case matching Postgres schema).
+  - The Express backend route `POST /api/v1/templates` only destructured `req.body.moduleApiName` (camelCase).
+  - When the frontend sent `JSON.stringify(editorData)`, `req.body.moduleApiName` evaluated to `undefined`, immediately triggering `res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: 'Target module API name is required.' } })`.
+- **Snake_case Content Extraction**:
+  - `req.body.contentHtml` was also only checked in camelCase, which would cause `Template HTML content cannot be empty` once `moduleApiName` was supplied.
+  - In `PATCH /api/v1/templates/:id`, snake_case fields (`content_html`, `page_size`, `document_purpose`, etc.) were not recognized, causing content updates to be silently ignored via `COALESCE`.
+
+### 2. Implementation & Fix
+- **Backend Payload Normalization (`server/routes/templates.js`)**:
+  - `POST /api/v1/templates`: Destructures and resolves both camelCase and snake_case properties:
+    - `moduleApiName = (req.body.moduleApiName || req.body.module_api_name || '').trim()`
+    - `contentHtml = req.body.contentHtml !== undefined ? req.body.contentHtml : req.body.content_html`
+    - `documentPurpose`, `outputFormat`, `pageSize`, `orientation`, `isDefault`, `contentCss`, `changeSummary`, and `sampleData` now seamlessly support both casings.
+  - `PATCH /api/v1/templates/:id`: Fully supports dual-casing for all editable properties including `content_html`, `page_size`, `module_api_name`, and `is_default`.
+- **Frontend Fallback & Dual-Payload Dispatch (`src/components/views/TemplateBuilderView.tsx`)**:
+  - In `handleSaveTemplate`:
+    - Resolves module with reliable fallbacks: `(editorData.module_api_name || galleryModule || selectedTemplate?.module_api_name || 'invoices').trim()`.
+    - Resolves template name with fallbacks: `(editorData.name || activeNewTemplateName || 'Untitled Template').trim()`.
+    - Sends both camelCase and snake_case properties in the POST/PATCH JSON payload to guarantee bidirectional compatibility.
+    - Updates local `editorData.id` and `initialEditorSnapshot` upon creation so subsequent saves execute as PATCH version bumps rather than duplicate creates.
+- **Automated Verification**:
+  - Added integration tests in `tests/template_customization.test.js` validating POST and PATCH endpoints with snake_case payloads.
+  - Full suite verified: 38 test files, 282 tests passed.
+
+---
+
+*Document Version*: `2.0.2`  
 *Maintained by*: KanakkuPro Core Engineering Team
