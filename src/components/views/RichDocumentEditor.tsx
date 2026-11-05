@@ -1143,57 +1143,59 @@ export const EDITOR_FONT_GROUPS = [
  */
 export function separateEmbeddedTables(root: HTMLElement): boolean {
   let modified = false;
+  if (!root) return modified;
   const tables = Array.from(root.querySelectorAll('table'));
 
   for (const table of tables) {
     // Skip if table is inside another table cell (nested grid) or not inside root
     if (table.closest('td, th') || !root.contains(table)) continue;
 
-    // Find the topmost container of the table below root
-    let container: HTMLElement | null = table;
-    while (container && container.parentElement && container.parentElement !== root) {
-      if (container.parentElement.hasAttribute('data-block') && container.parentElement.getAttribute('data-block') === 'columns') {
-        break;
-      }
-      container = container.parentElement;
-    }
+    // Check ancestors between table and root
+    let parent = table.parentElement;
+    while (parent && parent !== root) {
+      // If inside a column of a multi-column flex row, stop at that column
+      const isCol = parent.getAttribute('data-block') === 'columns' || parent.getAttribute('data-col') === 'true';
 
-    if (!container || container === table) {
-      if (!table.hasAttribute('data-block')) {
+      // Check if parent has non-table siblings or content (e.g. "INVOICE" heading, title text, logo)
+      const clone = parent.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('table').forEach((t) => t.remove());
+      const hasOtherContent = !!clone.textContent?.trim() || clone.querySelectorAll('img, button, input, svg').length > 0;
+
+      if (hasOtherContent) {
+        // parent contains table AND other content (e.g. "INVOICE" heading).
+        // Move table out of parent to be an immediate sibling right after parent!
+        parent.after(table);
         table.setAttribute('data-block', 'table');
+        table.style.tableLayout = 'fixed';
+        table.style.width = table.style.width || '100%';
+
+        // Ensure parent is marked as an independent text block
+        if (!parent.hasAttribute('data-block')) {
+          const headingTag = parent.querySelector('h1, h2, h3, h4, h5, h6')?.tagName.toLowerCase();
+          parent.setAttribute('data-block', headingTag || 'text');
+        }
+        modified = true;
+        break;
+      } else if (parent.children.length === 1 && parent.firstElementChild === table && parent.parentElement && parent.parentElement !== root && !isCol) {
+        // Redundant empty wrapper around table - unwrap it
+        const grandParent = parent.parentElement;
+        parent.replaceWith(table);
+        table.setAttribute('data-block', 'table');
+        table.style.tableLayout = 'fixed';
+        table.style.width = table.style.width || '100%';
+        modified = true;
+        parent = grandParent;
+        continue;
       }
-      continue;
+
+      if (isCol) break;
+      parent = parent.parentElement;
     }
 
-    // `container` contains `table` AND is a direct child of `root` (or flex column).
-    // Let's check if `container` has other content (like "INVOICE" heading or text).
-    const clone = container.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll('table').forEach((t) => t.remove());
-    const hasOtherContent = !!clone.textContent?.trim() || clone.querySelectorAll('img, button, input').length > 0;
-
-    if (!hasOtherContent) {
-      // Container had ONLY the table (maybe with empty whitespace/wrappers).
-      // Unwrap the table out of the container so the table is directly at the root!
-      container.replaceWith(table);
+    if (!table.hasAttribute('data-block')) {
       table.setAttribute('data-block', 'table');
       table.style.tableLayout = 'fixed';
       table.style.width = table.style.width || '100%';
-      modified = true;
-    } else {
-      // Container has "INVOICE" or other text/headings alongside the table!
-      // Move table to be a sibling directly after container.
-      container.after(table);
-      table.setAttribute('data-block', 'table');
-      table.style.tableLayout = 'fixed';
-      table.style.width = table.style.width || '100%';
-
-      // Ensure container is a clean text/heading block
-      if (!container.hasAttribute('data-block')) {
-        const heading = container.querySelector('h1, h2, h3, h4, h5, h6');
-        container.setAttribute('data-block', heading ? heading.tagName.toLowerCase() : 'text');
-      }
-
-      modified = true;
     }
   }
 
@@ -3665,16 +3667,15 @@ export function RichDocumentEditor({
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      if (!target.closest('.relative')) {
-        setFontDropdownOpen(false);
-        setSizeDropdownOpen(false);
-        setColorPickerOpen(false);
-        setHighlightPickerOpen(false);
-        setBlockDropdownOpen(false);
-        setAlignDropdownOpen(false);
-        setMarginDropdownOpen(false);
-        setRowAddDropdownOpen(false);
-      }
+      if (!target.closest('[data-toolbar-dropdown="block"]')) setBlockDropdownOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="font"]')) setFontDropdownOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="size"]')) setSizeDropdownOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="color"]')) setColorPickerOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="highlight"]')) setHighlightPickerOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="align"]')) setAlignDropdownOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="margin"]')) setMarginDropdownOpen(false);
+      if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
+
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
         setFloatingWidthDropdownOpen(false);
         setFloatingAlignDropdownOpen(false);
@@ -3682,7 +3683,7 @@ export function RichDocumentEditor({
         setFloatingImageAlignOpen(false);
         setFloatingImageLayoutOpen(false);
       }
-      if (!target.closest('#inline-hash-mention-popup') && inlineMention.active) {
+      if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
       }
       if (!target.closest('[data-table-toolbar="true"]') && !target.closest('table') && !editableRef.current?.contains(target)) {
@@ -6030,22 +6031,23 @@ export function RichDocumentEditor({
       }
     }
 
-    // 6. Check if clicked an individual heading or text component directly
-    const textHeading = target.closest('h1, h2, h3, h4, h5, h6, p, blockquote') as HTMLElement | null;
+    // 6. Check if clicked an individual heading, title, or text component directly
+    const textHeading = target.closest('h1, h2, h3, h4, h5, h6, p, blockquote, [data-block="text"], [data-block="heading"], [data-block="title"], [data-block^="h"], .bar-center, .invoice-title, .header-top-bar') as HTMLElement | null;
     if (textHeading && editableRef.current?.contains(textHeading) && !textHeading.closest('td, th')) {
-      if (textHeading.parentElement && textHeading.parentElement.querySelector('table') && textHeading.parentElement !== editableRef.current) {
+      if (editableRef.current) {
         separateEmbeddedTables(editableRef.current);
       }
       const parentWrapper = textHeading.parentElement;
-      const dedicatedWrapper = (parentWrapper && parentWrapper.getAttribute('data-block') === 'text' && parentWrapper.children.length === 1)
+      const dedicatedWrapper = (parentWrapper && parentWrapper.getAttribute('data-block') === 'text' && parentWrapper.children.length === 1 && !parentWrapper.querySelector('table'))
         ? parentWrapper
         : textHeading;
 
       setActiveBlockEl(dedicatedWrapper);
-      setActiveBlockType(textHeading.tagName.toLowerCase());
+      setActiveBlockType(textHeading.tagName ? textHeading.tagName.toLowerCase() : 'text');
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
       setActiveTableEl(null);
+      setActiveTableCellEl(null);
       setSelectedImageEl(null);
       setImageOverlayRect(null);
       updateElementSelectionAttrs(null, null, dedicatedWrapper);
@@ -6061,9 +6063,11 @@ export function RichDocumentEditor({
       // If block contains a table and user clicked outside the table (e.g. on "INVOICE"), separate the table immediately!
       if (block.querySelector('table') && !target.closest('table')) {
         separateEmbeddedTables(editableRef.current);
-        const innerHeading = target.closest('h1, h2, h3, h4, h5, h6, p, [data-block="text"]') as HTMLElement | null;
+        const innerHeading = target.closest('h1, h2, h3, h4, h5, h6, p, [data-block="text"], [data-block^="h"], .bar-center, .invoice-title') as HTMLElement | null;
         if (innerHeading && editableRef.current?.contains(innerHeading)) {
           block = innerHeading;
+        } else if (target !== block && editableRef.current?.contains(target) && target.tagName !== 'TABLE') {
+          block = target;
         }
       }
 
@@ -6072,6 +6076,7 @@ export function RichDocumentEditor({
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
       setActiveTableEl(null);
+      setActiveTableCellEl(null);
       setSelectedImageEl(null);
       setImageOverlayRect(null);
       updateElementSelectionAttrs(null, null, block);
@@ -6080,9 +6085,27 @@ export function RichDocumentEditor({
       saveSelection();
       return;
     } else if (editableRef.current) {
+      // If target has a table sibling or parent contains table and target is not in table:
+      if (!target.closest('table') && (target.parentElement?.querySelector('table') || target.querySelector('table'))) {
+        separateEmbeddedTables(editableRef.current);
+        if (target !== editableRef.current && target.tagName !== 'TABLE') {
+          setActiveBlockEl(target);
+          setActiveBlockType(target.getAttribute('data-block') || target.tagName.toLowerCase());
+          updateElementSelectionAttrs(null, null, target);
+          syncBlockBorderState(target);
+          syncBackgroundStateFromElement(target);
+          saveSelection();
+          return;
+        }
+      }
+
       const candidates = extractDropCandidateBlocks(editableRef.current);
       const hit = [...candidates].reverse().find((c) => c.contains(target) && c !== editableRef.current && c.tagName !== 'TABLE' && c.tagName !== 'IMG');
       if (hit) {
+        // If hit wraps both text and a table, split them so hit is just the text component!
+        if (hit.querySelector('table') && !target.closest('table')) {
+          separateEmbeddedTables(editableRef.current);
+        }
         setActiveBlockEl(hit);
         setActiveBlockType(hit.getAttribute('data-block') || hit.tagName.toLowerCase());
         updateElementSelectionAttrs(null, null, hit);
@@ -8079,7 +8102,7 @@ export function RichDocumentEditor({
         <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
 
         {/* Paragraph / Heading Format Dropdown */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0" data-toolbar-dropdown="block">
           <button
             type="button"
             onMouseDown={(e) => {
@@ -8127,7 +8150,7 @@ export function RichDocumentEditor({
         </div>
 
         {/* Font Family Dropdown with 27 Fonts & Categories */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0" data-toolbar-dropdown="font">
           <button
             type="button"
             onMouseDown={(e) => {
@@ -8194,7 +8217,7 @@ export function RichDocumentEditor({
         </div>
 
         {/* Font Size Dropdown */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0" data-toolbar-dropdown="size">
           <button
             type="button"
             onMouseDown={(e) => {
@@ -8285,7 +8308,7 @@ export function RichDocumentEditor({
         </div>
 
         {/* Text Color Picker */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0" data-toolbar-dropdown="color">
           <button
             type="button"
             onMouseDown={(e) => {
@@ -8341,7 +8364,7 @@ export function RichDocumentEditor({
         </div>
 
         {/* Highlight / Background Color Picker */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0" data-toolbar-dropdown="highlight">
           <button
             type="button"
             onMouseDown={(e) => {
@@ -8428,7 +8451,7 @@ export function RichDocumentEditor({
         <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
 
         {/* Alignment Dropdown */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0" data-toolbar-dropdown="align">
           <button
             type="button"
             onClick={() => {
@@ -8609,7 +8632,7 @@ export function RichDocumentEditor({
           </button>
 
           {/* Document Margin Customization */}
-          <div className="relative shrink-0">
+          <div className="relative shrink-0" data-toolbar-dropdown="margin">
             <button
               type="button"
               onClick={() => {
@@ -8787,6 +8810,7 @@ export function RichDocumentEditor({
 
                 <button
                   type="button"
+                  data-toolbar-button="merge-token"
                   onClick={triggerHashMention}
                   className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-xs mt-2 cursor-pointer shadow-2xs"
                   title="Insert Merge Field (#)"
@@ -10597,7 +10621,7 @@ export function RichDocumentEditor({
           )}
 
           {/* Top Module Dropdown Selector matching UI & Reference */}
-          <div className="p-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 rounded-t-xl relative z-20">
+          <div className="p-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 rounded-t-xl relative z-20" data-mention-module-dropdown="true">
             <button
               type="button"
               onClick={() => setIsMentionModuleOpen((prev) => !prev)}

@@ -1795,5 +1795,28 @@ Resolves the issue where clicking the "INVOICE" heading selected the entire pare
 
 ---
 
-*Document Version*: `1.9.7`  
+## 66. Menubar Dropdown Outside-Click Dismissal & Deep Embedded Table Component Isolation
+
+### Overview
+Addresses two critical interaction capabilities in the WYSIWYG Template Editor:
+1. Outside-click dismissal for menubar / toolbar dropdowns and autocomplete popovers.
+2. Complete multi-level separation of "INVOICE" headings from header tables to allow independent component selection, styling, and background theming.
+
+### 1. Menubar & Toolbar Dropdown Outside-Click Dismissal
+- **Problem**: Previously, `handleOutsideClick` evaluated `!target.closest('.relative')`. Because Tailwind's utility class `.relative` is applied across the entire canvas paper container, sidebar cards, and toolbars, clicking anywhere on the document failed to close open toolbar popovers (Paragraph Format, Font Family, Font Size, Text Color, Highlight Color, Alignment, Document Margin, Mention Module selector).
+- **Solution**:
+  - Attached explicit semantic data attributes to all toolbar dropdown wrappers: `data-toolbar-dropdown="block"`, `data-toolbar-dropdown="font"`, `data-toolbar-dropdown="size"`, `data-toolbar-dropdown="color"`, `data-toolbar-dropdown="highlight"`, `data-toolbar-dropdown="align"`, `data-toolbar-dropdown="margin"`, and `data-mention-module-dropdown="true"`.
+  - In `handleOutsideClick`, each popover state is closed when a click falls outside its specific `[data-toolbar-dropdown="..."]` container (`if (!target.closest('[data-toolbar-dropdown="font"]')) setFontDropdownOpen(false)`).
+  - Clicking inside dropdown search boxes, color palettes, or format buttons keeps the popover active, while clicking anywhere on the canvas or background instantly dismisses all open menubar tool dropdowns.
+
+### 2. Multi-Level Embedded Table Separation & Independent Heading Selection
+- **Problem**: When user templates or pasted snippets had intermediate wrapper boxes containing both the "INVOICE" title bar and the header table, single-level ancestry checks failed to split the intermediate box, causing the entire container (both "INVOICE" and the table) to be selected with a single dashed bounding box.
+- **Solution**:
+  - Enhanced `separateEmbeddedTables` to inspect every ancestor between `table` and the canvas root. If any ancestor contains non-table content (headings, text, brand logos), the `table` is extracted via `parent.after(table)` and assigned `data-block="table"`, while the ancestor retains strictly the heading component (`data-block="text"` or heading level).
+  - Redundant single-child table wrapper divs are automatically unwrapped (`parent.replaceWith(table)`).
+  - In `handleCanvasClick`, text headings, titles (`.bar-center`, `.invoice-title`, `.header-top-bar`), and text elements outside tables are isolated directly. Selecting "INVOICE" highlights only the title block, displaying the Move handle, Text format settings (`T`), and Block Theme & Background Fill button (`PaintBucket`) for independent theming.
+
+---
+
+*Document Version*: `1.9.8`  
 *Maintained by*: KanakkuPro Core Engineering Team
