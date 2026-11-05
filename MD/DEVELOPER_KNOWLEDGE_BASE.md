@@ -1645,5 +1645,46 @@ Transforms the `#` merge field mention popup in [`RichDocumentEditor.tsx`](file:
 
 ---
 
-*Document Version*: `1.9.2`  
+## 61. Customizable Line Items Table Component & Studio Modal Engine
+
+### Overview
+Introduces a first-class, fully customizable **Line Items Table** system for invoice and document templates in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+
+1. **Sidebar Integration (1-Click & Drag-and-Drop)**:
+   - Added a dedicated `LINE ITEMS` component tile in the visual sidebar (`All Components` 2-column grid and mini-bar) powered by the `Receipt` icon.
+   - Supports both click-to-configure/insert and drag-and-drop directly onto any canvas drop position.
+
+2. **Comprehensive Line Items Customizer Modal (`lineItemsModalOpen`)**:
+   - **Quick Presets**:
+     - *Standard GST (7 cols)*: `#`, `Item Description`, `HSN/SAC`, `Qty`, `Rate (₹)`, `GST (%)`, `Total (₹)`.
+     - *Simple (4 cols)*: `#`, `Item Description`, `Qty`, `Amount (₹)`.
+     - *Detailed Breakdown (9 cols)*: `#`, `Item Description`, `HSN/SAC`, `Qty`, `Rate (₹)`, `Discount`, `GST (%)`, `Tax Amt (₹)`, `Total (₹)`.
+     - *Service Invoice (5 cols)*: `#`, `Service Description`, `SAC Code`, `Fee (₹)`, `Total (₹)`.
+   - **Columns & Headers Customization**:
+     - Checkbox toggle for each column on/off.
+     - Real-time editable text input for column header names (e.g. rename "Item Description" to "Products" or "Particulars", "Qty" to "Quantity", "Rate (₹)" to "Price ($)").
+     - Alignment switcher per column (`Left`, `Center`, `Right`).
+     - Token identifier badge showing underlying repeating variable (e.g. `${lines.item_number}`, `${lines.product_name}`).
+   - **Item Details Options**:
+     - Option to include item description subtext (`${lines.description}`) beneath the product title.
+     - Option to append Unit of Measure (UOM) (`${lines.uom}`) to the quantity value.
+   - **Styling & Theme Engine**:
+     - 6 Color Swatch Themes: `Slate Light` (`#f1f5f9`), `Executive Navy` (`#1e3a8a`), `Brand Blue` (`#2563eb`), `Forest Emerald` (`#065f46`), `Obsidian Dark` (`#0f172a`), and `Clean Minimal` (`transparent`).
+     - Density spacing switcher: `Compact` (6px padding), `Normal` (8px padding), `Spacious` (12px padding).
+     - Zebra striping toggle for alternating row background shades (`#f8fafc`).
+   - **Summary & Totals Options**:
+     - Toggle Subtotal (Taxable), CGST, SGST, and Grand Total rows.
+     - Toggle Amount in Words (`${document.amount_in_words}`).
+     - Toggle Bank Details payment box (`${company.bank_name}`, `${company.bank_account_no}`, `${company.bank_ifsc}`, `${company.bank_branch}`).
+   - **Live Interactive Real-Time Preview**:
+     - Embedded preview canvas updating instantaneously as columns, labels, alignment, themes, or totals toggles are modified.
+
+3. **In-Place Canvas Editing & Floating Action Bar**:
+   - Canvas blocks detect `data-line-items="true"` or `${lines.*}` tags.
+   - Floating action toolbar displays a `LINE ITEMS` component badge and a dedicated `Customize` button (`Receipt` icon) to re-open the customizer for any selected line items table and update it in-place.
+   - Integrated with Pre-Built Sections modal (`ITEMS_TABLE`).
+
+---
+
+*Document Version*: `1.9.3`  
 *Maintained by*: KanakkuPro Core Engineering Team
