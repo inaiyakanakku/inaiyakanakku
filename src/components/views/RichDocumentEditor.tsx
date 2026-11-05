@@ -8276,7 +8276,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           UNIFIED SINGLE TOOLBAR: Complete Rich Document Controls in One Rule Bar
       ========================================================================= */}
-      <div className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex items-center gap-1 select-none text-foreground overflow-x-auto overflow-y-visible scrollbar-none relative z-30">
+      <div className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center gap-1 select-none text-foreground overflow-visible relative z-40 shadow-xs">
         {/* History: Undo, Redo */}
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
@@ -8970,7 +8970,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           EDITOR WORKSPACE: "All Components" Sidebar + Responsive Paper Surface
       ========================================================================= */}
-      <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
+      <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden relative z-10">
         {/* Left Sidebar: All Components (Matching Reference & Video) */}
         {showAllComponentsSidebar && (
           <aside
@@ -9578,7 +9578,7 @@ export function RichDocumentEditor({
         )}
 
         {/* Center: Responsive Paper Canvas */}
-        <div className="flex-1 min-h-0 min-w-0 overflow-auto p-2 sm:p-4 bg-slate-100/70 dark:bg-muted/20 relative">
+        <div className="flex-1 min-h-0 min-w-0 overflow-auto p-2 sm:p-4 bg-slate-100/70 dark:bg-muted/20 relative z-10">
           <div className="min-w-full w-fit flex flex-col items-center py-2">
             {/* Hidden file input for image placeholder uploads */}
             <input
@@ -9745,7 +9745,7 @@ export function RichDocumentEditor({
                 {selectedImageEl && imageOverlayRect && (
                   <div
                     data-image-overlay="true"
-                    className="absolute pointer-events-none z-30 border-2 border-blue-500 rounded-xs select-none"
+                    className="absolute pointer-events-none z-40 border-2 border-blue-500 rounded-xs select-none"
                     style={{
                       top: `${imageOverlayRect.top}px`,
                       left: `${imageOverlayRect.left}px`,
@@ -10432,7 +10432,7 @@ export function RichDocumentEditor({
                 {activeBlockEl && blockOverlayRect && !selectedImageEl && (
                   <div
                     data-block-resize-overlay="true"
-                    className="absolute pointer-events-none z-30 select-none border-2 border-blue-500 rounded-xs"
+                    className="absolute pointer-events-none z-40 select-none border-2 border-blue-500 rounded-xs"
                     style={{
                       top: `${blockOverlayRect.top - 2}px`,
                       left: `${blockOverlayRect.left - 2}px`,

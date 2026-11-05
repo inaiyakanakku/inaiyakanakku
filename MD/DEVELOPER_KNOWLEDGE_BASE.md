@@ -1855,5 +1855,32 @@ Provides an advanced line items component customizer with column re-ordering, ta
 
 ---
 
-*Document Version*: `1.9.9`  
+## 68. Toolbar Popover Layering & Stacking Context Elevation (Dropdown Popups On Top)
+
+### Overview
+Resolves the issue where toolbar option popups (Font Family, Font Size, Heading/Paragraph Style, Text Color, Highlight Color, Alignment, Document Margin) were rendering behind the canvas paper, table handles, and overlay elements ("going back side instead of top").
+
+### 1. Root Cause Analysis
+- **CSS Specification Rule on Mixed Overflow**:
+  - The toolbar container previously had `overflow-x-auto overflow-y-visible`.
+  - By W3C CSS Overflow Specification, when one axis is set to `auto` or `scroll`, the browser automatically computes `overflow-y` to `auto` or `hidden`.
+  - Consequently, whenever any dropdown menu with `position: absolute; top: 100%` opened, it was either clipped to the 38px height of the toolbar or trapped in a vertical overflow box.
+- **Stacking Context Inversion**:
+  - The toolbar container had `relative z-30`.
+  - The workspace container below it had unconstrained stacking, allowing canvas elements (e.g., table column resize splitters with `z-50`, drop target indicators with `z-40`, and floating overlay action bars with `z-40`) to create stacking contexts higher than `z-30`.
+  - Because child elements cannot escape their parent's stacking context, dropdown popups with `z-50` inside `z-30` were visually subordinate to canvas elements, causing popovers to render underneath ("back side of") the canvas paper and tables.
+
+### 2. Implementation & Fix
+- **Toolbar Container Elevation (`z-40` & `overflow-visible`)**:
+  - Changed the toolbar container to `relative z-40 overflow-visible flex-wrap sm:flex-nowrap shadow-xs`.
+  - `overflow-visible` guarantees that all dropdown menus, color palettes, and margin sliders project freely without vertical clipping.
+- **Workspace Stacking Subordination (`relative z-10`)**:
+  - Assigned `relative z-10` to the editor workspace container (`flex-1 min-h-0 min-w-0 flex overflow-hidden`) and the canvas paper scroll container.
+  - Because the toolbar's stacking context (`z-40`) is strictly higher than the workspace's stacking context (`z-10`), every toolbar dropdown popup is guaranteed to render **on top of** the canvas paper, table splitters, headings, and all document components.
+- **Canvas Overlay Normalization**:
+  - Updated `data-image-overlay` and `data-block-resize-overlay` to `z-40` within the canvas context so interactive resize handles and action buttons layer cleanly above content while remaining below the main toolbar.
+
+---
+
+*Document Version*: `2.0.0`  
 *Maintained by*: KanakkuPro Core Engineering Team
