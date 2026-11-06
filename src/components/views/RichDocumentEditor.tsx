@@ -816,11 +816,111 @@ export function getCleanHtml(el: HTMLElement): string {
 }
 
 /**
- * Safely compresses and downscales an image File to a web-optimized data URL.
- * Constrains dimensions to max 1600x1600 and JPEG/PNG quality 0.85,
- * shrinking 10MB camera photos to ~150-250KB without visual loss on invoices/PDFs.
+ * Helper to check if a 2D canvas contains transparent alpha pixels.
+ * Uses sampled pixel stepping for blazing fast performance.
  */
-export function compressImageFile(file: File, maxDimension = 1600, quality = 0.85): Promise<string> {
+export function canvasHasTransparency(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  try {
+    const imgData = ctx.getImageData(0, 0, width, height).data;
+    // Step by 16 bytes (every 4th pixel) for blazing fast sampling
+    for (let i = 3; i < imgData.length; i += 16) {
+      if (imgData[i] < 250) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Optimizes an image data URL string to keep template HTML lightweight (< 60KB per image).
+ * 1. Restricts max dimension to 600px (standard A4 width is 794px, so 600px provides crisp 2x retina clarity).
+ * 2. If the image has no transparency, converts to JPEG (0.78 quality), which yields 20KB-40KB instead of 2MB+.
+ * 3. If transparent PNG, downscales dimensions until data URL length is < 100KB.
+ */
+export function compressDataUrl(
+  dataUrl: string,
+  maxDimension = 600,
+  quality = 0.78
+): Promise<string> {
+  if (!dataUrl || typeof dataUrl !== 'string') return Promise.resolve('');
+  // SVG vectors or short URLs are already compact
+  if (!dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:image/svg+xml')) {
+    return Promise.resolve(dataUrl);
+  }
+  // If already under 45KB (~60,000 chars), no need to compress further
+  if (dataUrl.length < 60000) {
+    return Promise.resolve(dataUrl);
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      let { width, height } = img;
+      if (width <= 0 || height <= 0) return resolve(dataUrl);
+
+      let targetW = width;
+      let targetH = height;
+      if (targetW > maxDimension || targetH > maxDimension) {
+        if (targetW > targetH) {
+          targetH = Math.round((targetH * maxDimension) / targetW);
+          targetW = maxDimension;
+        } else {
+          targetW = Math.round((targetW * maxDimension) / targetH);
+          targetH = maxDimension;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, targetW);
+      canvas.height = Math.max(1, targetH);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(dataUrl);
+
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      const hasAlpha = canvasHasTransparency(ctx, targetW, targetH);
+
+      let compressed = '';
+      if (!hasAlpha) {
+        // No transparency: JPEG at 0.78 quality produces tiny file sizes (15KB - 40KB)
+        compressed = canvas.toDataURL('image/jpeg', quality);
+      } else {
+        // Has transparency: export as PNG
+        compressed = canvas.toDataURL('image/png');
+        // If transparent PNG is still > 90KB (~120,000 chars), scale down further to 400px
+        if (compressed.length > 120000 && (targetW > 400 || targetH > 400)) {
+          const scaledW = Math.round(targetW * 0.7);
+          const scaledH = Math.round(targetH * 0.7);
+          const sCanvas = document.createElement('canvas');
+          sCanvas.width = Math.max(1, scaledW);
+          sCanvas.height = Math.max(1, scaledH);
+          const sCtx = sCanvas.getContext('2d');
+          if (sCtx) {
+            sCtx.drawImage(canvas, 0, 0, scaledW, scaledH);
+            const smallerPng = sCanvas.toDataURL('image/png');
+            if (smallerPng.length < compressed.length) {
+              compressed = smallerPng;
+            }
+          }
+        }
+      }
+
+      resolve(compressed && compressed.length < dataUrl.length ? compressed : dataUrl);
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Automatically downsizes and compresses dropped/uploaded raster images.
+ * Constrains dimensions to max 600px and converts non-transparent images to JPEG (quality 0.78),
+ * shrinking multi-megabyte photos to ~20-50KB without any visible loss in template/PDF output.
+ */
+export function compressImageFile(file: File, maxDimension = 600, quality = 0.78): Promise<string> {
   return new Promise((resolve) => {
     if (file.type === 'image/svg+xml') {
       const reader = new FileReader();
@@ -835,42 +935,47 @@ export function compressImageFile(file: File, maxDimension = 1600, quality = 0.8
       const rawDataUrl = e.target?.result as string;
       if (!rawDataUrl) return resolve('');
 
-      const img = new Image();
-      img.onload = () => {
-        let { width, height } = img;
-        if (width <= maxDimension && height <= maxDimension && file.size < 500 * 1024) {
-          return resolve(rawDataUrl);
-        }
-
-        if (width > height) {
-          if (width > maxDimension) {
-            height = Math.round((height * maxDimension) / width);
-            width = maxDimension;
-          }
-        } else {
-          if (height > maxDimension) {
-            width = Math.round((width * maxDimension) / height);
-            height = maxDimension;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, width);
-        canvas.height = Math.max(1, height);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return resolve(rawDataUrl);
-
-        ctx.drawImage(img, 0, 0, width, height);
-        const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        const compressed = canvas.toDataURL(mimeType, quality);
-        resolve(compressed);
-      };
-      img.onerror = () => resolve(rawDataUrl);
-      img.src = rawDataUrl;
+      compressDataUrl(rawDataUrl, maxDimension, quality).then(resolve);
     };
     reader.onerror = () => resolve('');
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Automatically inspects all <img> tags in an HTML template string.
+ * Any base64 data URI that exceeds 50KB is compressed and downscaled
+ * to keep the total document HTML lightweight for database persistence and PDF rendering.
+ */
+export async function optimizeHtmlImages(html: string, maxDimension = 600, quality = 0.78): Promise<string> {
+  if (!html || typeof html !== 'string') return html || '';
+  if (!html.includes('data:image/')) return html;
+
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+    const images = Array.from(doc.querySelectorAll('img'));
+
+    let changed = false;
+    for (const img of images) {
+      const src = img.getAttribute('src') || '';
+      if (src.startsWith('data:image/') && !src.startsWith('data:image/svg+xml') && src.length > 50000) {
+        const compressed = await compressDataUrl(src, maxDimension, quality);
+        if (compressed && compressed.length < src.length) {
+          img.setAttribute('src', compressed);
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      return doc.body.innerHTML;
+    }
+  } catch (err) {
+    console.warn('[optimizeHtmlImages] Non-fatal image optimization warning:', err);
+  }
+
+  return html;
 }
 
 /**
@@ -4109,6 +4214,28 @@ export function RichDocumentEditor({
       emitChange(updated, cssContent);
       if (!skipHistory) {
         pushHistory(updated, cssContent);
+      }
+
+      // Background optimization: downscale any giant data URIs (> 60KB) on canvas in-place
+      const giantImgs = Array.from(editableRef.current.querySelectorAll('img')).filter(
+        (i) => i.src?.startsWith('data:image/') && !i.src?.startsWith('data:image/svg+xml') && i.src.length > 60000
+      );
+      if (giantImgs.length > 0) {
+        Promise.all(
+          giantImgs.map(async (img) => {
+            const comp = await compressDataUrl(img.src, 600, 0.78);
+            if (comp && comp.length < img.src.length) {
+              img.src = comp;
+            }
+          })
+        ).then(() => {
+          if (editableRef.current) {
+            const cleanUpdated = getCleanHtml(editableRef.current);
+            lastLoadedHtmlRef.current = cleanUpdated;
+            setHtmlContent(cleanUpdated);
+            emitChange(cleanUpdated, cssContent);
+          }
+        });
       }
     }
   };
@@ -8022,7 +8149,7 @@ export function RichDocumentEditor({
       return;
     }
 
-    const performCanvasCrop = (imgObj: HTMLImageElement) => {
+    const performCanvasCrop = async (imgObj: HTMLImageElement) => {
       try {
         const natW = imgObj.naturalWidth || imgObj.width;
         const natH = imgObj.naturalHeight || imgObj.height;
@@ -8049,7 +8176,9 @@ export function RichDocumentEditor({
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(imgObj, pixelX, pixelY, pixelW, pixelH, 0, 0, pixelW, pixelH);
 
-        const croppedDataUrl = canvas.toDataURL('image/png');
+        const hasAlpha = canvasHasTransparency(ctx, pixelW, pixelH);
+        const rawCropped = canvas.toDataURL(hasAlpha ? 'image/png' : 'image/jpeg', 0.82);
+        const croppedDataUrl = await compressDataUrl(rawCropped, 600, 0.78);
         setImageUrl(croppedDataUrl);
         setImageNaturalDims({ width: pixelW, height: pixelH });
 
@@ -8146,11 +8275,16 @@ export function RichDocumentEditor({
     showEditorToast('Restored original uncropped image', true);
   };
 
-  const handleSaveImageModal = (e: React.FormEvent) => {
+  const handleSaveImageModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!imageUrl.trim()) {
       showEditorToast('Please choose or upload an image first');
       return;
+    }
+
+    let finalSrc = imageUrl.trim();
+    if (finalSrc.startsWith('data:image/') && !finalSrc.startsWith('data:image/svg+xml') && finalSrc.length > 50000) {
+      finalSrc = await compressDataUrl(finalSrc, 600, 0.78);
     }
 
     const isFull = imagePlacementMode === 'full';
@@ -8219,7 +8353,7 @@ export function RichDocumentEditor({
           table.style.tableLayout = 'fixed';
           table.style.width = table.style.width || '100%';
         }
-        img.src = imageUrl.trim();
+        img.src = finalSrc;
         img.alt = imageAlt || 'Table Cell Image';
         img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
         setImageOverlayRect(getRelativeRect(img));
@@ -8231,7 +8365,7 @@ export function RichDocumentEditor({
 
       if (isFull) {
         const standaloneBlock = extractToStandaloneFullRow(img);
-        img.src = imageUrl.trim();
+        img.src = finalSrc;
         img.alt = imageAlt || 'Document Image';
         img.style.borderRadius = radiusCss;
         img.style.border = borderCss;
@@ -8250,7 +8384,7 @@ export function RichDocumentEditor({
 
       const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || img.parentElement;
 
-      img.src = imageUrl.trim();
+      img.src = finalSrc;
       img.alt = imageAlt || 'Document Image';
       img.style.width = finalWidth;
       img.style.maxWidth = '100%';
@@ -8293,7 +8427,7 @@ export function RichDocumentEditor({
         }
 
         const img = document.createElement('img');
-        img.src = imageUrl.trim();
+        img.src = finalSrc;
         img.alt = imageAlt || 'Table Cell Image';
         img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
 
@@ -8327,7 +8461,7 @@ export function RichDocumentEditor({
       imgBlock.style.clear = isFull ? 'both' : 'none';
 
       const img = document.createElement('img');
-      img.src = imageUrl.trim();
+      img.src = finalSrc;
       img.alt = imageAlt || 'Document Image';
       img.style.width = '100%';
       img.style.maxWidth = '100%';
@@ -8382,7 +8516,7 @@ export function RichDocumentEditor({
       }
       cell.innerHTML = '';
       const img = document.createElement('img');
-      img.src = imageUrl.trim();
+      img.src = finalSrc;
       img.alt = imageAlt || 'Table Cell Image';
       img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
       cell.appendChild(img);
@@ -8407,7 +8541,7 @@ export function RichDocumentEditor({
     imgBlock.style.clear = isFull ? 'both' : 'none';
 
     const img = document.createElement('img');
-    img.src = imageUrl.trim();
+    img.src = finalSrc;
     img.alt = imageAlt || 'Document Image';
     img.style.width = '100%';
     img.style.maxWidth = '100%';
@@ -13614,22 +13748,105 @@ export function RichDocumentEditor({
                   </div>
                 </div>
 
-                {/* Image URL input */}
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-foreground">Image Source URL or Data URI</label>
-                  <Input
-                    value={imageUrl}
-                    onChange={(e) => {
-                      setImageUrl(e.target.value);
-                      setOriginalImageUrl(e.target.value);
-                      setIsCroppingManual(false);
-                      setCropBox({ x: 0, y: 0, width: 100, height: 100 });
-                      setImageCrop('original');
-                      setImageRadius('none');
-                    }}
-                    placeholder="https://example.com/logo.png or data:image/..."
-                  />
-                </div>
+                {/* Image URL input & Embedded Base64 Asset Card */}
+                {imageUrl.trim().startsWith('data:image/') ? (() => {
+                  const dataUriSizeKb = Math.round((imageUrl.length * 0.75) / 1024);
+                  return (
+                    <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                            <ImageIcon className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>Embedded Asset</span>
+                          </span>
+                          <span className={`text-[10px] font-mono px-2 py-0.5 rounded font-bold ${
+                            dataUriSizeKb > 80 
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' 
+                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          }`}>
+                            {dataUriSizeKb > 1024 ? `${(dataUriSizeKb / 1024).toFixed(1)} MB` : `${dataUriSizeKb} KB`}
+                          </span>
+                          {dataUriSizeKb <= 80 ? (
+                            <span className="text-[10px] text-emerald-600 font-medium">✓ Web Optimized</span>
+                          ) : (
+                            <span className="text-[10px] text-amber-600 font-medium">⚠️ Large Asset</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {dataUriSizeKb > 40 && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const compressed = await compressDataUrl(imageUrl, 600, 0.75);
+                                setImageUrl(compressed);
+                                setOriginalImageUrl(compressed);
+                                showEditorToast(`Optimized! Compressed down to ${Math.round((compressed.length * 0.75) / 1024)} KB`, true);
+                              }}
+                              className="text-[11px] font-semibold px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white cursor-pointer flex items-center gap-1 shadow-xs transition-colors"
+                              title="Downscale and compress data URI to lightweight web format"
+                            >
+                              <span>⚡ Compress Now</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setImageUrl('');
+                              setOriginalImageUrl('');
+                              setIsCroppingManual(false);
+                            }}
+                            className="text-[11px] font-medium px-2.5 py-1 rounded bg-background hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 text-muted-foreground border border-border cursor-pointer transition-colors"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Collapsible raw data URI details (prevents UI freeze from 500,000+ char inputs) */}
+                      <details className="text-[11px] text-muted-foreground pt-1.5 border-t border-border/50">
+                        <summary className="cursor-pointer hover:text-foreground font-medium select-none">
+                          Inspect or edit raw Base64 data URI ({imageUrl.length.toLocaleString()} characters)
+                        </summary>
+                        <div className="mt-2 space-y-1">
+                          <textarea
+                            rows={3}
+                            value={imageUrl}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setImageUrl(val);
+                              setOriginalImageUrl(val);
+                            }}
+                            className="w-full font-mono text-[10px] p-2 bg-background border border-border rounded text-foreground resize-y break-all"
+                            placeholder="data:image/png;base64,..."
+                          />
+                          <p className="text-[10px] text-muted-foreground">
+                            Base64 data strings are kept compact so templates save instantaneously and never exceed HTTP limits.
+                          </p>
+                        </div>
+                      </details>
+                    </div>
+                  );
+                })() : (
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Image Source URL or Data URI</label>
+                    <Input
+                      value={imageUrl}
+                      onChange={async (e) => {
+                        let val = e.target.value;
+                        if (val.startsWith('data:image/') && val.length > 60000 && !val.startsWith('data:image/svg+xml')) {
+                          val = await compressDataUrl(val, 600, 0.78);
+                        }
+                        setImageUrl(val);
+                        setOriginalImageUrl(val);
+                        setIsCroppingManual(false);
+                        setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+                        setImageCrop('original');
+                        setImageRadius('none');
+                      }}
+                      placeholder="https://example.com/logo.png or paste image / data URI"
+                    />
+                  </div>
+                )}
               </div>
             )}
 

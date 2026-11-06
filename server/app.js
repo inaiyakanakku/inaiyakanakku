@@ -42,6 +42,19 @@ export function createApp(db) {
   app.use(express.json({ limit: '100mb' }));
   app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 
+  // Handle body parser errors immediately as structured JSON
+  app.use((err, req, res, next) => {
+    if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+      return res.status(413).json({
+        error: {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: 'The request payload is too large. Embedded images must be compressed before saving.',
+        },
+      });
+    }
+    next(err);
+  });
+
   // Correlation ID & Request tracking
   app.use((req, res, next) => {
     req.id = req.headers['x-request-id'] || crypto.randomUUID();

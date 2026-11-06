@@ -26,7 +26,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { RichDocumentEditor } from './RichDocumentEditor';
+import { RichDocumentEditor, optimizeHtmlImages } from './RichDocumentEditor';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import {
   TEMPLATE_GALLERY_PRESETS,
@@ -229,6 +229,18 @@ interface TemplateBuilderViewProps {
   onDirtyChange?: (isDirty: boolean) => void;
   hideInnerBackButton?: boolean;
   initialTemplateId?: string;
+}
+
+async function parseJsonSafely(res: Response, fallbackErrMsg = 'Request failed'): Promise<any> {
+  const text = await res.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    if (res.status === 413 || text.toLowerCase().includes('entity too large')) {
+      throw new Error('Template payload too large (HTTP 413). Embedded images were automatically optimized; please try saving again.');
+    }
+    throw new Error(text && text.length < 150 ? text : `${fallbackErrMsg} (HTTP ${res.status})`);
+  }
 }
 
 export function TemplateBuilderView({
@@ -456,7 +468,7 @@ export function TemplateBuilderView({
         const res = await fetch(`/api/v1/templates/${tmpl.id}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const json = await res.json();
+        const json = await parseJsonSafely(res, 'Failed to load template');
         if (json.data) {
           html = json.data.content_html || '';
           css = json.data.content_css || '';
@@ -510,7 +522,7 @@ export function TemplateBuilderView({
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await parseJsonSafely(res, 'Failed to delete template');
       if (!res.ok) throw new Error(data.error?.message || 'Failed to delete template');
       notifySuccess('Template deleted successfully.');
       loadTemplates();
@@ -530,7 +542,7 @@ export function TemplateBuilderView({
       const res = await fetch(`/api/v1/templates?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await parseJsonSafely(res, 'Failed to load templates');
       if (!res.ok) throw new Error(data.error?.message || 'Failed to load templates');
       setTemplates(data.data || []);
     } catch (err: any) {
@@ -546,7 +558,7 @@ export function TemplateBuilderView({
       const res = await fetch(`/api/v1/templates/${id}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await parseJsonSafely(res, 'Failed to load template');
       if (res.ok && data.data) {
         setSelectedTemplate(data.data);
         const initial = {
@@ -619,7 +631,7 @@ export function TemplateBuilderView({
       const res = await fetch(`/api/v1/templates/merge-fields/${modName}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await parseJsonSafely(res, 'Failed to load merge fields');
       if (res.ok && data.data?.groups) {
         setMergeGroups(data.data.groups);
       }
@@ -646,7 +658,7 @@ export function TemplateBuilderView({
         },
         body: JSON.stringify({}),
       });
-      const data = await res.json();
+      const data = await parseJsonSafely(res, 'Failed to generate preview');
       if (res.ok && data.data?.rendered_html) {
         setPreviewHtml(data.data.rendered_html);
       }
@@ -667,6 +679,10 @@ export function TemplateBuilderView({
       const resolvedModule = (editorData.module_api_name || galleryModule || selectedTemplate?.module_api_name || 'invoices').trim();
       const resolvedName = (editorData.name || activeNewTemplateName || 'Untitled Template').trim();
 
+      // Optimize embedded images before persistence to ensure lightweight HTML (< 100KB)
+      const rawHtml = editorData.content_html || '<p></p>';
+      const sanitizedHtml = await optimizeHtmlImages(rawHtml, 600, 0.78);
+
       const payload = {
         name: resolvedName,
         description: editorData.description || '',
@@ -681,8 +697,8 @@ export function TemplateBuilderView({
         orientation: editorData.orientation || 'PORTRAIT',
         isDefault: Boolean(editorData.is_default),
         is_default: Boolean(editorData.is_default),
-        contentHtml: editorData.content_html || '<p></p>',
-        content_html: editorData.content_html || '<p></p>',
+        contentHtml: sanitizedHtml,
+        content_html: sanitizedHtml,
         contentCss: editorData.content_css || '',
         content_css: editorData.content_css || '',
         changeSummary: editorData.change_summary || (editorData.id ? 'Template version updated' : 'Initial template version creation'),
@@ -698,16 +714,7 @@ export function TemplateBuilderView({
         body: JSON.stringify(payload),
       });
 
-      let data: any = {};
-      const resText = await res.text();
-      try {
-        data = resText ? JSON.parse(resText) : {};
-      } catch {
-        if (res.status === 413 || resText.toLowerCase().includes('entity too large')) {
-          throw new Error('Template content/images are too large. Image downscaling has been applied.');
-        }
-        throw new Error(resText && resText.length < 200 ? resText : `Server returned status ${res.status}`);
-      }
+      const data = await parseJsonSafely(res, 'Failed to save template');
       if (!res.ok) throw new Error(data.error?.message || data.message || `Failed to save template (${res.status})`);
 
       if (data.data?.id) {
@@ -749,7 +756,7 @@ export function TemplateBuilderView({
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await parseJsonSafely(res, 'Failed to duplicate template');
       if (!res.ok) throw new Error(data.error?.message || 'Failed to duplicate template');
       notifySuccess('Template duplicated successfully.');
       loadTemplates();
