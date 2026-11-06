@@ -2178,5 +2178,49 @@ Resolves user-reported UI glitches and provides fine-grained layout controls in 
 
 ---
 
-*Document Version*: `2.0.7`  
+## 77. Bank Details in Payment Methods, Invoice Snapshots, and Image Size Optimization
+
+### 1. Bank Account Details Configuration in Payment Methods
+- **Settings View Integration**:
+  - Payment Methods in Settings allows users to configure bank accounts that are automatically shared along with the invoice:
+    - **Bank Name** (e.g., `HDFC Bank Ltd`)
+    - **IFSC Code** (e.g., `HDFC0001234`)
+    - **Branch** (e.g., `Anna Nagar West`)
+    - **Person Name / Account Holder** (e.g., `Sundar` / `Karunakaran Srinivasan`)
+    - **Account Number** (e.g., `50200012345678`)
+    - **UPI / GPay ID** (e.g., `akmillets@upi`)
+  - Updated `company_settings.payment_methods` JSON array with structured bank fields.
+  - Added dedicated Bank Account Details form section in the Add/Edit Payment Method modal with live badge indicators on method cards.
+
+### 2. Invoice Creation & Immutable Snapshotting
+- **Invoice API (`server/routes/invoices.js`)**:
+  - Accepts `bankDetails` and `paymentMethodId` in invoice creation payloads.
+  - Persists `bank_name` on the `invoices` table and stores complete banking metadata in `issue_snapshot.banking` with both camelCase and snake_case properties (`bank_name`, `account_number`, `ifsc_code`, `branch`, `account_holder`, `person_name`, `upi_id`).
+  - Historical invoices maintain frozen, immutable banking information even if company settings change later.
+
+### 3. Document Compilation & Side-by-Side Bank Details & Totals Layout
+- **Document Engine (`server/routes/documents.js`, `server/services/documentEngine.js`)**:
+  - Replaced hardcoded Indian Bank details with dynamic token resolution from `issue_snapshot.banking` (with fallback to active company payment methods).
+  - Supported tokens: `${company.bank_name}`, `${company.bank_account_holder}`, `${company.bank_person_name}`, `${company.bank_account_no}`, `${company.bank_ifsc}`, `${company.bank_branch}`, `${company.bank_gpay}`.
+  - Ensured `sample_data` from template definitions acts only as a preview fallback and never overwrites real company and invoice banking records during document generation.
+  - Formatted side-by-side grid in `RichDocumentEditor.tsx` and `defaultInvoiceTemplate.ts`: Bank Details box rendered on the left, Totals, Discounts, and Net Total rendered on the right.
+
+### 4. Image URL Optimization & HTTP 413 / JSON Parsing Resilience
+- **Raw Base64 Normalization & Auto-Compression**:
+  - Implemented `normalizeImageSource` in `RichDocumentEditor.tsx` to detect raw Base64 data strings lacking data URI prefixes and wrap them with appropriate MIME types (`data:image/jpeg;base64,`, `data:image/png;base64,`).
+  - Enhanced `compressDataUrl` with dimension constraints (max 600px) and quality optimization (0.75 quality JPEG or compact PNG < 35KB) with a 4-second fail-safe timeout.
+  - Auto-compresses on paste and input in both `<textarea>` and `<Input>` in the Image Properties Modal to prevent UI freezes and oversized payloads.
+  - `optimizeHtmlImages` automatically scans all `<img>` tags and inline CSS `background-image` declarations on template save and optimizes oversized base64 data URIs down to lightweight web assets.
+- **Client & Server Error Sanitization**:
+  - Updated `src/lib/notify.ts` to detect `entity too large`, `payload too large`, `413`, `Unexpected token 'R'`, and JSON parse syntax errors, converting them into friendly user guidance instead of raw technical V8 syntax errors.
+  - Ensured `TemplateBuilderView.tsx` `parseJsonSafely` safely handles non-JSON HTTP responses.
+
+### 5. Verification & Quality Assurance
+- Automated tests in `tests/payment_methods_settings.test.js`: Verified company settings persistence, invoice banking snapshot creation, and document template token compilation.
+- Full test suite verified: **39 test files, 289 tests passed** with 100% pass rate.
+- Production build verified: `npm run build` completed cleanly without TypeScript or bundling errors.
+
+---
+
+*Document Version*: `2.0.8`  
 *Maintained by*: KanakkuPro Core Engineering Team

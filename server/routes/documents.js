@@ -201,9 +201,46 @@ export function createDocumentsRouter(db, authenticate) {
         }
       }
 
-      // 5. Build complete data context
+      // 4c. Load company payment methods to resolve configured bank details
+      let companyPaymentMethods = [];
+      try {
+        const settRes = await db.query(
+          `SELECT setting_value FROM company_settings WHERE company_id = $1 AND setting_key = 'payment_methods' LIMIT 1;`,
+          [companyId]
+        );
+        if (settRes.rows[0]) {
+          let pmVal = settRes.rows[0].setting_value;
+          if (typeof pmVal === 'string') {
+            try { pmVal = JSON.parse(pmVal); } catch (_) {}
+          }
+          if (Array.isArray(pmVal)) companyPaymentMethods = pmVal;
+        }
+      } catch (e) {
+        console.warn('[DocumentsRoute] Error querying company payment methods:', e.message);
+      }
+
+      // Resolve bank account details for document context
+      const invBanking = dbInvoice?.issue_snapshot?.banking || {};
+      const activeBankMethod =
+        companyPaymentMethods.find((m) => m.id === invBanking.paymentMethodId) ||
+        companyPaymentMethods.find((m) => m.type === 'BANK' && (m.name === dbInvoice?.payment_mode || m.name === invBanking.paymentMode)) ||
+        companyPaymentMethods.find((m) => m.type === 'BANK' && m.is_default) ||
+        companyPaymentMethods.find((m) => m.type === 'BANK' && m.enabled !== false) ||
+        companyPaymentMethods.find((m) => m.type === 'BANK') ||
+        {};
+
+      const resolvedBankName = invBanking.bankName || dbInvoice?.bank_name || activeBankMethod.bank_name || activeBankMethod.name || 'HDFC Bank';
+      const resolvedAccountHolder = invBanking.accountHolder || activeBankMethod.account_holder || 'Karunakaran Srinivasan';
+      const resolvedAccountNo = invBanking.accountNumber || activeBankMethod.account_number || '50200012345678';
+      const resolvedIfsc = invBanking.ifsc || activeBankMethod.ifsc_code || 'HDFC0001234';
+      const resolvedBranch = invBanking.branch || activeBankMethod.branch || 'Anna Nagar';
+      const resolvedGpay = invBanking.upiId || activeBankMethod.upi_id || '9841788855';
+
+      // 5. Build complete data context (sample_data acts as fallback only)
       const fullContext = {
+        ...(template.sample_data || {}),
         company: {
+          ...((template.sample_data && template.sample_data.company) || {}),
           legal_name: companyProfile.legal_name || 'AK ENTERPRISES',
           display_name: companyProfile.display_name || 'AK ENTERPRISES',
           logo_url: companyProfile.logo_file_id || '',
@@ -216,14 +253,20 @@ export function createDocumentsRouter(db, authenticate) {
           contact_phone: companyProfile.contact_phone || '+91 9841788855',
           contact_email: companyProfile.contact_email || 'akmilletsnacks@gmail.com',
           website: companyProfile.website || 'https://akmillets.com',
-          bank_name: 'Indian Bank',
-          bank_account_holder: 'Karunakaran Srinivasan',
-          bank_account_no: '788368647',
-          bank_ifsc: 'IDIB000R053',
-          bank_branch: 'RAJAKILPAKKAM',
-          bank_gpay: '9841788855',
+          bank_name: resolvedBankName,
+          bank_account_holder: resolvedAccountHolder,
+          bank_person_name: resolvedAccountHolder,
+          bank_account_name: resolvedAccountHolder,
+          bank_account_no: resolvedAccountNo,
+          bank_account_number: resolvedAccountNo,
+          bank_ifsc: resolvedIfsc,
+          bank_ifsc_code: resolvedIfsc,
+          bank_branch: resolvedBranch,
+          bank_branch_name: resolvedBranch,
+          bank_gpay: resolvedGpay,
         },
         customers: {
+          ...((template.sample_data && template.sample_data.customers) || {}),
           customer_name: dbInvoice?.customer_display_name || dbInvoice?.customer_name || 'Swayam Organic',
           address: dbInvoice?.billing_address || 'Bhavani Amman Koil St, MGR Nagar, Pallikaranai, Medavakkam\nChennai, TAMIL NADU, 600100',
           phone: dbInvoice?.customer_phone || '8973645044',
@@ -240,6 +283,7 @@ export function createDocumentsRouter(db, authenticate) {
           signed_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
         },
         document: {
+          ...((template.sample_data && template.sample_data.document) || {}),
           document_number: documentNumber.trim(),
           issue_date: dbInvoice?.issue_date ? new Date(dbInvoice.issue_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           due_date: dbInvoice?.due_date ? new Date(dbInvoice.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
@@ -249,7 +293,6 @@ export function createDocumentsRouter(db, authenticate) {
           grand_total: dbInvoice?.grand_total || '0.00',
           amount_in_words: '',
         },
-        ...(template.sample_data || {}),
         ...(dbItems.length > 0 ? {
           lines: dbItems.map((it, idx) => ({
             item_number: idx + 1,

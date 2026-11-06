@@ -236,10 +236,15 @@ async function parseJsonSafely(res: Response, fallbackErrMsg = 'Request failed')
   try {
     return text ? JSON.parse(text) : {};
   } catch {
-    if (res.status === 413 || text.toLowerCase().includes('entity too large')) {
+    if (
+      res.status === 413 ||
+      text.toLowerCase().includes('entity too large') ||
+      text.toLowerCase().includes('payload too large')
+    ) {
       throw new Error('Template payload too large (HTTP 413). Embedded images were automatically optimized; please try saving again.');
     }
-    throw new Error(text && text.length < 150 ? text : `${fallbackErrMsg} (HTTP ${res.status})`);
+    const isHtml = text.trim().startsWith('<') || text.toLowerCase().includes('<!doctype');
+    throw new Error(!isHtml && text && text.length < 150 ? text.trim() : `${fallbackErrMsg} (HTTP ${res.status})`);
   }
 }
 

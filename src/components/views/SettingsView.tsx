@@ -72,12 +72,31 @@ export interface PaymentMethodSetting {
   enabled: boolean;
   is_default: boolean;
   details?: string;
+  bank_name?: string;
+  account_number?: string;
+  ifsc_code?: string;
+  branch?: string;
+  account_holder?: string;
+  upi_id?: string;
 }
 
 export const DEFAULT_PAYMENT_METHODS: PaymentMethodSetting[] = [
-  { id: 'bank', name: 'Bank', type: 'BANK', enabled: true, is_default: true, details: 'Direct bank transfer / NEFT / RTGS' },
+  {
+    id: 'bank',
+    name: 'Bank',
+    type: 'BANK',
+    enabled: true,
+    is_default: true,
+    details: 'Direct bank transfer / NEFT / RTGS',
+    bank_name: 'HDFC Bank',
+    account_number: '50200012345678',
+    ifsc_code: 'HDFC0001234',
+    branch: 'Anna Nagar',
+    account_holder: 'Karunakaran Srinivasan',
+    upi_id: '9841788855@upi',
+  },
   { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
-  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment' },
+  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '9841788855@upi' },
 ];
 
 export interface SettingsViewProps {
@@ -472,6 +491,12 @@ export function SettingsView({
   const [pmFormName, setPmFormName] = useState('');
   const [pmFormType, setPmFormType] = useState<PaymentMethodSetting['type']>('BANK');
   const [pmFormDetails, setPmFormDetails] = useState('');
+  const [pmFormBankName, setPmFormBankName] = useState('');
+  const [pmFormAccountNumber, setPmFormAccountNumber] = useState('');
+  const [pmFormIfscCode, setPmFormIfscCode] = useState('');
+  const [pmFormBranch, setPmFormBranch] = useState('');
+  const [pmFormAccountHolder, setPmFormAccountHolder] = useState('');
+  const [pmFormUpiId, setPmFormUpiId] = useState('');
   const [pmFormEnabled, setPmFormEnabled] = useState(true);
   const [pmFormIsDefault, setPmFormIsDefault] = useState(false);
   const [pmFormError, setPmFormError] = useState<string | null>(null);
@@ -597,6 +622,12 @@ export function SettingsView({
     setPmFormName('');
     setPmFormType('BANK');
     setPmFormDetails('');
+    setPmFormBankName('');
+    setPmFormAccountNumber('');
+    setPmFormIfscCode('');
+    setPmFormBranch('');
+    setPmFormAccountHolder('');
+    setPmFormUpiId('');
     setPmFormEnabled(true);
     setPmFormIsDefault(paymentMethods.length === 0);
     setPmFormError(null);
@@ -608,6 +639,12 @@ export function SettingsView({
     setPmFormName(pm.name);
     setPmFormType(pm.type);
     setPmFormDetails(pm.details || '');
+    setPmFormBankName(pm.bank_name || '');
+    setPmFormAccountNumber(pm.account_number || '');
+    setPmFormIfscCode(pm.ifsc_code || '');
+    setPmFormBranch(pm.branch || '');
+    setPmFormAccountHolder(pm.account_holder || '');
+    setPmFormUpiId(pm.upi_id || '');
     setPmFormEnabled(pm.enabled);
     setPmFormIsDefault(pm.is_default);
     setPmFormError(null);
@@ -629,6 +666,13 @@ export function SettingsView({
       return;
     }
 
+    const newBankName = pmFormBankName.trim();
+    const newAccountNumber = pmFormAccountNumber.trim();
+    const newIfscCode = pmFormIfscCode.trim().toUpperCase();
+    const newBranch = pmFormBranch.trim();
+    const newAccountHolder = pmFormAccountHolder.trim();
+    const newUpiId = pmFormUpiId.trim();
+
     let updated: PaymentMethodSetting[];
     if (editingPaymentMethod) {
       updated = paymentMethods.map((m) => {
@@ -638,6 +682,12 @@ export function SettingsView({
             name: trimmed,
             type: pmFormType,
             details: pmFormDetails.trim(),
+            bank_name: newBankName,
+            account_number: newAccountNumber,
+            ifsc_code: newIfscCode,
+            branch: newBranch,
+            account_holder: newAccountHolder,
+            upi_id: newUpiId,
             enabled: pmFormIsDefault ? true : pmFormEnabled,
             is_default: pmFormIsDefault,
           };
@@ -650,6 +700,12 @@ export function SettingsView({
         name: trimmed,
         type: pmFormType,
         details: pmFormDetails.trim(),
+        bank_name: newBankName,
+        account_number: newAccountNumber,
+        ifsc_code: newIfscCode,
+        branch: newBranch,
+        account_holder: newAccountHolder,
+        upi_id: newUpiId,
         enabled: pmFormIsDefault ? true : pmFormEnabled,
         is_default: pmFormIsDefault,
       };
@@ -665,7 +721,12 @@ export function SettingsView({
     setIsPaymentMethodModalOpen(false);
   };
 
-  const handleAddPresetMethod = (name: string, type: PaymentMethodSetting['type'], details: string) => {
+  const handleAddPresetMethod = (
+    name: string,
+    type: PaymentMethodSetting['type'],
+    details: string,
+    extra?: Partial<PaymentMethodSetting>
+  ) => {
     const existing = paymentMethods.find((m) => m.name.toLowerCase() === name.toLowerCase());
     if (existing) {
       showToast(`"${name}" is already in payment methods.`);
@@ -678,6 +739,7 @@ export function SettingsView({
       details,
       enabled: true,
       is_default: paymentMethods.length === 0,
+      ...(extra || {}),
     };
     const updated = [...paymentMethods, newMethod];
     setPaymentMethods(updated);
@@ -2935,6 +2997,51 @@ export function SettingsView({
                                 <p className="text-xs text-muted-foreground leading-relaxed">
                                   {method.details || 'No additional settlement details.'}
                                 </p>
+
+                                {(method.bank_name || method.account_number || method.ifsc_code || method.account_holder || method.branch) ? (
+                                  <div className="mt-2 p-2.5 rounded-lg bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/70 dark:border-blue-900/50 text-xs grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-1">
+                                    {method.bank_name && (
+                                      <div>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Bank:</span>
+                                        <span className="font-semibold text-foreground">{method.bank_name}</span>
+                                      </div>
+                                    )}
+                                    {method.account_number && (
+                                      <div>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Account No:</span>
+                                        <span className="font-mono font-medium text-foreground">{method.account_number}</span>
+                                      </div>
+                                    )}
+                                    {method.ifsc_code && (
+                                      <div>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">IFSC Code:</span>
+                                        <span className="font-mono font-bold text-foreground">{method.ifsc_code}</span>
+                                      </div>
+                                    )}
+                                    {method.branch && (
+                                      <div>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Branch:</span>
+                                        <span className="text-foreground">{method.branch}</span>
+                                      </div>
+                                    )}
+                                    {method.account_holder && (
+                                      <div>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Person / Holder:</span>
+                                        <span className="font-medium text-foreground">{method.account_holder}</span>
+                                      </div>
+                                    )}
+                                    {method.upi_id && (
+                                      <div>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">UPI / GPay ID:</span>
+                                        <span className="font-mono text-purple-600 dark:text-purple-400 font-semibold">{method.upi_id}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : method.type === 'BANK' ? (
+                                  <div className="mt-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                                    ⚠️ No bank details configured yet. Click Edit to add Bank name, IFSC, Branch, and Person name.
+                                  </div>
+                                ) : null}
                               </div>
                             </div>
 
@@ -3000,7 +3107,7 @@ export function SettingsView({
               {/* Add / Edit Payment Method Modal */}
               {isPaymentMethodModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs p-4">
-                  <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-float space-y-4">
+                  <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-float space-y-4">
                     <div className="flex items-center justify-between border-b border-border/50 pb-3">
                       <div className="flex items-center gap-2">
                         <CreditCard className="h-4 w-4 text-primary" />
@@ -3061,6 +3168,131 @@ export function SettingsView({
                         </select>
                       </div>
 
+                      {/* Bank Account Details (Shared Along with Invoice) */}
+                      {(pmFormType === 'BANK' || pmFormType === 'OTHER') && (
+                        <div className="p-3.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/20 space-y-3">
+                          <div className="flex items-center gap-2">
+                            <Building2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                            <span className="text-xs font-bold text-foreground">
+                              Bank Account Details (Shared Along with Invoice)
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground leading-relaxed">
+                            These details will be shared and printed on the invoice bank details section for customer payment transfers.
+                          </p>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                Bank Name <span className="text-muted-foreground font-normal">(e.g. HDFC bank)</span>
+                              </label>
+                              <Input
+                                value={pmFormBankName}
+                                onChange={(e) => setPmFormBankName(e.target.value)}
+                                placeholder="e.g. HDFC Bank"
+                                className="h-8 text-xs bg-background"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                Account Number
+                              </label>
+                              <Input
+                                value={pmFormAccountNumber}
+                                onChange={(e) => setPmFormAccountNumber(e.target.value)}
+                                placeholder="e.g. 50200012345678"
+                                className="h-8 text-xs font-mono bg-background"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                IFSC Code
+                              </label>
+                              <Input
+                                value={pmFormIfscCode}
+                                onChange={(e) => setPmFormIfscCode(e.target.value.toUpperCase())}
+                                placeholder="e.g. HDFC0001234"
+                                className="h-8 text-xs font-mono uppercase font-semibold bg-background"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                Branch Name
+                              </label>
+                              <Input
+                                value={pmFormBranch}
+                                onChange={(e) => setPmFormBranch(e.target.value)}
+                                placeholder="e.g. Anna Nagar Branch"
+                                className="h-8 text-xs bg-background"
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                Person Name / Account Holder
+                              </label>
+                              <Input
+                                value={pmFormAccountHolder}
+                                onChange={(e) => setPmFormAccountHolder(e.target.value)}
+                                placeholder="e.g. Sundar (or Karunakaran Srinivasan)"
+                                className="h-8 text-xs bg-background"
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                Linked UPI / GPay ID (Optional)
+                              </label>
+                              <Input
+                                value={pmFormUpiId}
+                                onChange={(e) => setPmFormUpiId(e.target.value)}
+                                placeholder="e.g. 9841788855@upi or 9841788855"
+                                className="h-8 text-xs font-mono bg-background"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* UPI Transfer Details */}
+                      {pmFormType === 'UPI' && (
+                        <div className="p-3.5 rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/50 dark:bg-purple-950/20 space-y-3">
+                          <div className="flex items-center gap-2">
+                            <QrCode className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+                            <span className="text-xs font-bold text-foreground">
+                              UPI Transfer Details
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                UPI ID / VPA
+                              </label>
+                              <Input
+                                value={pmFormUpiId}
+                                onChange={(e) => setPmFormUpiId(e.target.value)}
+                                placeholder="e.g. akmillet@okhdfcbank"
+                                className="h-8 text-xs font-mono bg-background"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                Person / Payee Name
+                              </label>
+                              <Input
+                                value={pmFormAccountHolder}
+                                onChange={(e) => setPmFormAccountHolder(e.target.value)}
+                                placeholder="e.g. Sundar"
+                                className="h-8 text-xs bg-background"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       <div>
                         <label className="text-xs font-medium text-foreground block mb-1">
                           Payment Details / Instructions (Optional)
@@ -3068,7 +3300,7 @@ export function SettingsView({
                         <textarea
                           value={pmFormDetails}
                           onChange={(e) => setPmFormDetails(e.target.value)}
-                          placeholder="e.g. Account No: 502000..., IFSC: HDFC0001234, or UPI ID: akmillet@upi"
+                          placeholder="e.g. Direct NEFT / RTGS transfer or counter payment terms"
                           rows={2}
                           className="w-full px-2.5 py-1.5 rounded-md border border-border bg-muted/40 text-xs font-medium focus:bg-background focus:outline-none resize-none"
                         />

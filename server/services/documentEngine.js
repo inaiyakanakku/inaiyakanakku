@@ -83,11 +83,12 @@ export async function getMergeFieldsForModule(db, companyId, moduleApiName) {
     { token: '${company.contact_phone}', label: 'Support Phone', example: '+91 98421 54321' },
     { token: '${company.contact_email}', label: 'Official Email', example: 'billing@akmillets.com' },
     { token: '${company.website}', label: 'Official Website', example: 'https://akmillets.com' },
-    { token: '${company.bank_name}', label: 'Bank Name', example: 'Indian Bank' },
+    { token: '${company.bank_name}', label: 'Bank Name', example: 'HDFC Bank' },
     { token: '${company.bank_account_holder}', label: 'Bank Account Holder', example: 'Karunakaran Srinivasan' },
-    { token: '${company.bank_account_no}', label: 'Bank Account Number', example: '788368647' },
-    { token: '${company.bank_ifsc}', label: 'Bank IFSC Code', example: 'IDIB000R053' },
-    { token: '${company.bank_branch}', label: 'Bank Branch', example: 'RAJAKILPAKKAM' },
+    { token: '${company.bank_person_name}', label: 'Person Name / Account Holder', example: 'Sundar' },
+    { token: '${company.bank_account_no}', label: 'Bank Account Number', example: '50200012345678' },
+    { token: '${company.bank_ifsc}', label: 'Bank IFSC Code', example: 'HDFC0001234' },
+    { token: '${company.bank_branch}', label: 'Bank Branch', example: 'Anna Nagar' },
     { token: '${company.bank_gpay}', label: 'Gpay Number', example: '9841788855' },
   ];
 
@@ -524,12 +525,16 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     ctx.document.amount_in_words = numberToWords(ctx.document.grand_total);
   }
 
-  // Company bank defaults
-  if (!ctx.company.bank_name) ctx.company.bank_name = 'Indian Bank';
-  if (!ctx.company.bank_account_holder) ctx.company.bank_account_holder = 'Karunakaran Srinivasan';
-  if (!ctx.company.bank_account_no) ctx.company.bank_account_no = '788368647';
-  if (!ctx.company.bank_ifsc) ctx.company.bank_ifsc = 'IDIB000R053';
-  if (!ctx.company.bank_branch) ctx.company.bank_branch = 'RAJAKILPAKKAM';
+  // Company bank defaults & aliases
+  if (!ctx.company.bank_name) ctx.company.bank_name = 'HDFC Bank';
+  if (!ctx.company.bank_account_holder) ctx.company.bank_account_holder = ctx.company.bank_person_name || 'Karunakaran Srinivasan';
+  if (!ctx.company.bank_person_name) ctx.company.bank_person_name = ctx.company.bank_account_holder;
+  if (!ctx.company.bank_account_no) ctx.company.bank_account_no = ctx.company.bank_account_number || '50200012345678';
+  if (!ctx.company.bank_account_number) ctx.company.bank_account_number = ctx.company.bank_account_no;
+  if (!ctx.company.bank_ifsc) ctx.company.bank_ifsc = ctx.company.bank_ifsc_code || 'HDFC0001234';
+  if (!ctx.company.bank_ifsc_code) ctx.company.bank_ifsc_code = ctx.company.bank_ifsc;
+  if (!ctx.company.bank_branch) ctx.company.bank_branch = ctx.company.bank_branch_name || 'Anna Nagar';
+  if (!ctx.company.bank_branch_name) ctx.company.bank_branch_name = ctx.company.bank_branch;
   if (!ctx.company.bank_gpay) ctx.company.bank_gpay = '9841788855';
 
   // 1. Process repeating blocks: {{#lines}} ... {{/lines}}

@@ -25,9 +25,19 @@ export function sanitizeErrorMessage(rawMessage: string, rawDesc?: string): { me
 
   const trimmed = rawMessage.trim();
 
+  // Specifically detect payload/413 size limits or Request Entity Too Large
+  if (/entity too large|payload too large|413|Unexpected token 'R'|Request En/i.test(trimmed)) {
+    return {
+      message: 'Template Content Too Large',
+      description:
+        rawDesc ||
+        'The template content or embedded images exceeded size limits. Large images have been automatically compressed. Please try saving again.',
+    };
+  }
+
   // Pattern matching raw internal errors, stack dumps, or technical strings
   const isTechnicalError =
-    /TypeError|ReferenceError|SyntaxError|Unhandled|Babel|failed to fetch|networkerror|cannot read propert|is not a function|internal server error|500|502|503|504|econnrefused|pglite|postgres|duplicate key|violates foreign key|constraint|token < in JSON|JSON.parse/i.test(
+    /TypeError|ReferenceError|SyntaxError|Unhandled|Babel|failed to fetch|networkerror|cannot read propert|is not a function|internal server error|500|502|503|504|econnrefused|pglite|postgres|duplicate key|violates foreign key|constraint|token < in JSON|JSON\.parse|is not valid JSON|Unexpected token/i.test(
       trimmed
     );
 

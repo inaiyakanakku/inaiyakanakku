@@ -989,26 +989,38 @@ export function InvoicePreviewModal({
                     </div>
                     <div className="pt-2 border-t border-slate-200">
                       <div className="font-bold text-slate-900 mb-1">Bank Details:</div>
-                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-slate-700">
-                        <div>
-                          <span className="font-semibold">Bank:</span> Indian Bank
-                        </div>
-                        <div>
-                          <span className="font-semibold">Account #:</span> 788368647
-                        </div>
-                        <div>
-                          <span className="font-semibold">Account Holder:</span> Karunakaran Srinivasan
-                        </div>
-                        <div>
-                          <span className="font-semibold">IFSC Code:</span> IDIB000R053
-                        </div>
-                        <div>
-                          <span className="font-semibold">Branch:</span> RAJAKILPAKKAM
-                        </div>
-                        <div>
-                          <span className="font-semibold">Gpay:</span> 9841788855
-                        </div>
-                      </div>
+                      {(() => {
+                        const invBanking = invoice?.issue_snapshot?.banking || {};
+                        const bName = invBanking.bankName || invoice?.bank_name || 'HDFC Bank';
+                        const aNo = invBanking.accountNumber || '50200012345678';
+                        const aHolder = invBanking.accountHolder || 'Karunakaran Srinivasan';
+                        const ifsc = invBanking.ifsc || 'HDFC0001234';
+                        const branch = invBanking.branch || 'Anna Nagar';
+                        const gpay = invBanking.upiId || '9841788855';
+
+                        return (
+                          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-slate-700">
+                            <div>
+                              <span className="font-semibold">Bank:</span> {bName}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Account #:</span> {aNo}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Account Holder:</span> {aHolder}
+                            </div>
+                            <div>
+                              <span className="font-semibold">IFSC Code:</span> {ifsc}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Branch:</span> {branch}
+                            </div>
+                            <div>
+                              <span className="font-semibold">Gpay / UPI:</span> {gpay}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

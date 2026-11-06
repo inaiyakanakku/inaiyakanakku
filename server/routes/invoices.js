@@ -121,6 +121,8 @@ export function createInvoicesRouter(db, authenticate) {
         customHeaders = {},
         bankAccountId = null,
         bankName = '',
+        bankDetails = null,
+        paymentMethodId = null,
         paymentMode = 'UPI',
         signatureId = null,
         signatureName = '',
@@ -200,6 +202,8 @@ export function createInvoicesRouter(db, authenticate) {
       
       let status = requestedStatus || (paid >= total && total > 0 ? 'PAID' : paid > 0 ? 'PARTIALLY_PAID' : 'ISSUED');
 
+      const effectiveBankName = bankDetails?.bankName || bankDetails?.bank_name || bankName || '';
+
       // 3. Generate Immutable Issue Snapshot
       let issueSnapshot = null;
       if (status === 'ISSUED' || status === 'PAID' || status === 'PARTIALLY_PAID') {
@@ -240,8 +244,21 @@ export function createInvoicesRouter(db, authenticate) {
           },
           banking: {
             accountId: bankAccountId,
-            bankName,
+            bankName: effectiveBankName,
+            bank_name: effectiveBankName,
+            accountNumber: bankDetails?.accountNumber || bankDetails?.account_number || '',
+            account_number: bankDetails?.accountNumber || bankDetails?.account_number || '',
+            ifsc: bankDetails?.ifsc || bankDetails?.ifsc_code || '',
+            ifsc_code: bankDetails?.ifsc || bankDetails?.ifsc_code || '',
+            branch: bankDetails?.branch || '',
+            accountHolder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
+            account_holder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
+            personName: bankDetails?.personName || bankDetails?.person_name || bankDetails?.accountHolder || bankDetails?.account_holder || '',
+            person_name: bankDetails?.personName || bankDetails?.person_name || bankDetails?.accountHolder || bankDetails?.account_holder || '',
+            upiId: bankDetails?.upiId || bankDetails?.upi_id || '',
+            upi_id: bankDetails?.upiId || bankDetails?.upi_id || '',
             paymentMode,
+            paymentMethodId,
           },
         };
       }
@@ -286,7 +303,7 @@ export function createInvoicesRouter(db, authenticate) {
           JSON.stringify(calcResult.items || []),
           JSON.stringify(customHeaders || {}),
           bankAccountId,
-          bankName,
+          effectiveBankName,
           paymentMode,
           signatureId,
           signatureName,

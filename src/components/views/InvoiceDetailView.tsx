@@ -60,6 +60,8 @@ export interface InvoiceDetail {
   terms_conditions?: string;
   payment_method?: string;
   payment_mode?: string;
+  bank_name?: string;
+  issue_snapshot?: any;
   cancellation_reason?: string;
   cancelled_at?: string;
   created_at: string;
@@ -1015,7 +1017,17 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 <div className="flex justify-between items-end pt-6 border-t border-slate-200">
                   <div className="text-[11px] text-slate-500 max-w-sm">
                     <strong>Terms &amp; Bank Details:</strong>
-                    <div>HDFC Bank A/C: 50200088991122 &bull; IFSC: HDFC0001234</div>
+                    <div>
+                      {(() => {
+                        const b = (invoice as any)?.issue_snapshot?.banking || {};
+                        const bName = b.bankName || invoice.bank_name || 'HDFC Bank';
+                        const aNo = b.accountNumber ? `A/C: ${b.accountNumber}` : 'A/C: 50200012345678';
+                        const ifsc = b.ifsc ? `• IFSC: ${b.ifsc}` : '• IFSC: HDFC0001234';
+                        const br = b.branch ? `(${b.branch})` : '';
+                        const holder = b.accountHolder ? `• Payee: ${b.accountHolder}` : '';
+                        return `${bName} ${br} ${aNo} ${ifsc} ${holder}`.trim();
+                      })()}
+                    </div>
                     <div>Goods once sold cannot be returned without formal RMA.</div>
                   </div>
                   <div className="text-right">

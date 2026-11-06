@@ -9,6 +9,7 @@ import {
   ChevronDown,
   X,
   Building,
+  Building2,
   User,
   CreditCard,
   FileText,
@@ -64,12 +65,31 @@ export interface PaymentMethodOption {
   enabled: boolean;
   is_default: boolean;
   details?: string;
+  bank_name?: string;
+  account_number?: string;
+  ifsc_code?: string;
+  branch?: string;
+  account_holder?: string;
+  upi_id?: string;
 }
 
 const DEFAULT_PAYMENT_METHODS: PaymentMethodOption[] = [
-  { id: 'bank', name: 'Bank', type: 'BANK', enabled: true, is_default: true, details: 'Direct bank transfer / NEFT / RTGS' },
+  {
+    id: 'bank',
+    name: 'Bank',
+    type: 'BANK',
+    enabled: true,
+    is_default: true,
+    details: 'Direct bank transfer / NEFT / RTGS',
+    bank_name: 'HDFC Bank',
+    account_number: '50200012345678',
+    ifsc_code: 'HDFC0001234',
+    branch: 'Anna Nagar',
+    account_holder: 'Karunakaran Srinivasan',
+    upi_id: '9841788855@upi',
+  },
   { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
-  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment' },
+  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '9841788855@upi' },
 ];
 
 interface CreateInvoiceViewProps {
@@ -1161,7 +1181,16 @@ export function CreateInvoiceView({
       })),
       customHeaders: { ...customHeaders, ...(salesPerson ? { 'Sales Person': salesPerson } : {}) },
       bankAccountId: activePaymentMethod?.type === 'BANK' ? (selectedBankId || null) : null,
-      bankName: activePaymentMethod?.type === 'BANK' && activeBank ? activeBank.account_name : (activePaymentMethod?.name || ''),
+      bankName: activePaymentMethod?.type === 'BANK' && activeBank ? activeBank.account_name : (activePaymentMethod?.bank_name || activePaymentMethod?.name || ''),
+      paymentMethodId: activePaymentMethod?.id || null,
+      bankDetails: (activePaymentMethod?.type === 'BANK' || activePaymentMethod?.bank_name) ? {
+        bankName: activePaymentMethod.bank_name || activeBank?.account_name || activePaymentMethod.name,
+        accountNumber: activePaymentMethod.account_number || '',
+        ifsc: activePaymentMethod.ifsc_code || '',
+        branch: activePaymentMethod.branch || '',
+        accountHolder: activePaymentMethod.account_holder || '',
+        upiId: activePaymentMethod.upi_id || '',
+      } : null,
       paymentMode: paymentMode || activePaymentMethod?.name || 'Bank',
       signatureId: selectedSignatureId || null,
       signatureName: activeSig ? activeSig.signer_name : '',
@@ -2100,6 +2129,36 @@ export function CreateInvoiceView({
               {activePaymentMethod?.details && (
                 <div className="text-[11px] text-muted-foreground bg-muted/30 p-2 rounded border border-border/50">
                   {activePaymentMethod.details}
+                </div>
+              )}
+
+              {/* Configured Bank Details (Shared along with invoice) */}
+              {(activePaymentMethod?.bank_name || activePaymentMethod?.ifsc_code || activePaymentMethod?.account_number || activePaymentMethod?.branch || activePaymentMethod?.account_holder) && (
+                <div className="p-2.5 rounded-lg border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/20 text-xs space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-bold text-[11px] text-blue-900 dark:text-blue-200">
+                    <Building2 className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>Bank Details Shared on Invoice:</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] text-slate-700 dark:text-slate-300">
+                    {activePaymentMethod.bank_name && (
+                      <div><span className="font-semibold text-slate-500">Bank:</span> {activePaymentMethod.bank_name}</div>
+                    )}
+                    {activePaymentMethod.account_number && (
+                      <div><span className="font-semibold text-slate-500">A/C No:</span> {activePaymentMethod.account_number}</div>
+                    )}
+                    {activePaymentMethod.ifsc_code && (
+                      <div><span className="font-semibold text-slate-500">IFSC:</span> <span className="font-mono font-bold text-foreground">{activePaymentMethod.ifsc_code}</span></div>
+                    )}
+                    {activePaymentMethod.branch && (
+                      <div><span className="font-semibold text-slate-500">Branch:</span> {activePaymentMethod.branch}</div>
+                    )}
+                    {activePaymentMethod.account_holder && (
+                      <div className="col-span-2"><span className="font-semibold text-slate-500">Person / Holder:</span> {activePaymentMethod.account_holder}</div>
+                    )}
+                    {activePaymentMethod.upi_id && (
+                      <div className="col-span-2"><span className="font-semibold text-slate-500">UPI / GPay:</span> {activePaymentMethod.upi_id}</div>
+                    )}
+                  </div>
                 </div>
               )}
 

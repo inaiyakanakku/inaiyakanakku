@@ -61,7 +61,7 @@ describe('Payment Methods Configuration & Invoice Creation', () => {
   });
 
   describe('Company Settings API - Payment Methods', () => {
-    it('returns standard default payment methods (Bank, Cash pay, UPI) on initial GET', async () => {
+    it('returns standard default payment methods (Bank, Cash pay, UPI) with configured bank details on initial GET', async () => {
       const getRes = await request(app, 'GET', `/api/v1/companies/${companyId}/settings`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -74,15 +74,33 @@ describe('Payment Methods Configuration & Invoice Creation', () => {
       expect(methods.map((m) => m.name)).toEqual(['Bank', 'Cash pay', 'UPI']);
       expect(methods[0].type).toBe('BANK');
       expect(methods[0].is_default).toBe(true);
+      expect(methods[0].bank_name).toBe('HDFC Bank');
+      expect(methods[0].account_number).toBe('50200012345678');
+      expect(methods[0].ifsc_code).toBe('HDFC0001234');
+      expect(methods[0].branch).toBe('Anna Nagar');
+      expect(methods[0].account_holder).toBe('Karunakaran Srinivasan');
       expect(methods[1].type).toBe('CASH');
       expect(methods[2].type).toBe('UPI');
     });
 
-    it('saves custom payment methods via PUT /api/v1/companies/:id/settings', async () => {
+    it('saves custom payment methods with bank account details (HDFC bank, IFSC code, Branch, Person name) via PUT /api/v1/companies/:id/settings', async () => {
       const updatedMethods = [
-        { id: 'bank', name: 'Bank Transfer', type: 'BANK', enabled: true, is_default: false, details: 'HDFC Current A/C' },
-        { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: true, details: 'Cash on counter' },
-        { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'akmillet@okhdfcbank' },
+        {
+          id: 'bank-hdfc',
+          name: 'HDFC Bank Transfer',
+          type: 'BANK',
+          enabled: true,
+          is_default: true,
+          details: 'Direct NEFT/RTGS to our current account',
+          bank_name: 'HDFC Bank',
+          account_number: '50200088991122',
+          ifsc_code: 'HDFC0001234',
+          branch: 'Anna Nagar West',
+          account_holder: 'Sundar',
+          upi_id: 'sundar@okhdfcbank',
+        },
+        { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter' },
+        { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'akmillet@okhdfcbank', upi_id: 'akmillet@okhdfcbank' },
         { id: 'card-1', name: 'Credit Card', type: 'CARD', enabled: true, is_default: false, details: 'PineLabs POS' },
       ];
 
@@ -93,8 +111,14 @@ describe('Payment Methods Configuration & Invoice Creation', () => {
 
       expect(putRes.status).toBe(200);
       expect(putRes.body.data.payment_methods).toHaveLength(4);
-      expect(putRes.body.data.payment_methods.find((m) => m.name === 'Credit Card')).toBeDefined();
-      expect(putRes.body.data.payment_methods.find((m) => m.name === 'Cash pay')?.is_default).toBe(true);
+      const hdfcMethod = putRes.body.data.payment_methods.find((m) => m.name === 'HDFC Bank Transfer');
+      expect(hdfcMethod).toBeDefined();
+      expect(hdfcMethod.bank_name).toBe('HDFC Bank');
+      expect(hdfcMethod.ifsc_code).toBe('HDFC0001234');
+      expect(hdfcMethod.branch).toBe('Anna Nagar West');
+      expect(hdfcMethod.account_holder).toBe('Sundar');
+      expect(hdfcMethod.account_number).toBe('50200088991122');
+      expect(hdfcMethod.is_default).toBe(true);
 
       // Verify persistence via GET
       const getRes = await request(app, 'GET', `/api/v1/companies/${companyId}/settings`, {
@@ -103,7 +127,11 @@ describe('Payment Methods Configuration & Invoice Creation', () => {
 
       expect(getRes.status).toBe(200);
       expect(getRes.body.data.payment_methods).toHaveLength(4);
-      expect(getRes.body.data.payment_methods[3].name).toBe('Credit Card');
+      const persistedHdfc = getRes.body.data.payment_methods[0];
+      expect(persistedHdfc.bank_name).toBe('HDFC Bank');
+      expect(persistedHdfc.ifsc_code).toBe('HDFC0001234');
+      expect(persistedHdfc.branch).toBe('Anna Nagar West');
+      expect(persistedHdfc.account_holder).toBe('Sundar');
     });
 
     it('saves toggled and updated methods via PATCH /api/v1/companies/:id/settings', async () => {
@@ -224,6 +252,77 @@ describe('Payment Methods Configuration & Invoice Creation', () => {
       expect(createRes.body.data.payment_mode).toBe('UPI');
       expect(Number(createRes.body.data.amount_paid)).toBe(0);
       expect(Number(createRes.body.data.balance_due)).toBe(158);
+    });
+
+    it('snapshots bank account details in invoice issue_snapshot and compiles them into documents', async () => {
+      const createRes = await request(app, 'POST', '/api/v1/invoices', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          customerName: 'Sundar Store',
+          placeOfSupply: '33-Tamil Nadu',
+          paymentMode: 'Bank',
+          paymentMethodId: 'bank-hdfc',
+          bankDetails: {
+            bankName: 'HDFC Bank Ltd',
+            accountNumber: '50200012345678',
+            ifsc: 'HDFC0001234',
+            branch: 'Anna Nagar West',
+            accountHolder: 'Sundar',
+            upiId: 'sundar@hdfc',
+          },
+          items: [
+            {
+              productName: 'Organic Millet Flakes 500g',
+              quantity: 10,
+              unitPrice: 80,
+              discountPercent: 5,
+              taxPercent: 5,
+            },
+          ],
+        },
+      });
+
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.data.bank_name).toBe('HDFC Bank Ltd');
+
+      // Verify the frozen issue_snapshot contains banking details
+      const invId = createRes.body.data.id;
+      const getRes = await request(app, 'GET', `/api/v1/invoices/${invId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      expect(getRes.status).toBe(200);
+      const banking = getRes.body.data.issue_snapshot?.banking;
+      expect(banking).toBeDefined();
+      expect(banking.bank_name).toBe('HDFC Bank Ltd');
+      expect(banking.account_number).toBe('50200012345678');
+      expect(banking.ifsc_code).toBe('HDFC0001234');
+      expect(banking.branch).toBe('Anna Nagar West');
+      expect(banking.account_holder).toBe('Sundar');
+
+      // Verify document generation compiles these banking details
+      const docRes = await request(app, 'POST', '/api/v1/documents/generate', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          documentNumber: createRes.body.data.invoice_number,
+          recordId: invId,
+          moduleApiName: 'invoices',
+          outputFormat: 'HTML',
+        },
+      });
+
+      expect(docRes.status).toBe(201);
+      expect(docRes.body.data.id).toBeDefined();
+
+      const previewRes = await request(app, 'GET', `/api/v1/documents/${docRes.body.data.id}/preview-html`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      expect(previewRes.status).toBe(200);
+      const renderedHtml = typeof previewRes.body === 'string' ? previewRes.body : JSON.stringify(previewRes.body);
+      expect(renderedHtml).toContain('HDFC Bank Ltd');
+      expect(renderedHtml).toContain('50200012345678');
+      expect(renderedHtml).toContain('HDFC0001234');
     });
   });
 });

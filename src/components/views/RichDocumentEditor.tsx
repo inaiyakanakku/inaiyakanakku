@@ -229,11 +229,12 @@ export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
       { token: '${company.contact_phone}', field: 'contact_phone', label: 'Support Phone', example: '+91 98421 54321' },
       { token: '${company.contact_email}', field: 'contact_email', label: 'Official Billing Email', example: 'billing@akmillets.com' },
       { token: '${company.website}', field: 'website', label: 'Website', example: 'https://akmillets.com' },
-      { token: '${company.bank_name}', field: 'bank_name', label: 'Bank Name', example: 'Indian Bank' },
+      { token: '${company.bank_name}', field: 'bank_name', label: 'Bank Name', example: 'HDFC Bank' },
       { token: '${company.bank_account_holder}', field: 'bank_account_holder', label: 'Bank Account Holder', example: 'Karunakaran Srinivasan' },
-      { token: '${company.bank_account_no}', field: 'bank_account_no', label: 'Bank Account Number', example: '788368647' },
-      { token: '${company.bank_ifsc}', field: 'bank_ifsc', label: 'Bank IFSC Code', example: 'IDIB000R053' },
-      { token: '${company.bank_branch}', field: 'bank_branch', label: 'Bank Branch', example: 'RAJAKILPAKKAM' },
+      { token: '${company.bank_person_name}', field: 'bank_person_name', label: 'Person Name / Account Holder', example: 'Sundar' },
+      { token: '${company.bank_account_no}', field: 'bank_account_no', label: 'Bank Account Number', example: '50200012345678' },
+      { token: '${company.bank_ifsc}', field: 'bank_ifsc', label: 'Bank IFSC Code', example: 'HDFC0001234' },
+      { token: '${company.bank_branch}', field: 'bank_branch', label: 'Bank Branch', example: 'Anna Nagar' },
       { token: '${company.bank_gpay}', field: 'bank_gpay', label: 'GPay Number', example: '9841788855' },
     ],
   },
@@ -835,32 +836,88 @@ export function canvasHasTransparency(ctx: CanvasRenderingContext2D, width: numb
 }
 
 /**
+ * Detects whether an image string is raw Base64 without data URI prefix,
+ * and normalizes it to a proper browser-decodable data URI.
+ */
+export function normalizeImageSource(src: string): string {
+  if (!src || typeof src !== 'string') return '';
+  const trimmed = src.trim();
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('data:')
+  ) {
+    return trimmed;
+  }
+  // Raw base64 payload detection
+  if (trimmed.startsWith('/9j/')) {
+    return `data:image/jpeg;base64,${trimmed}`;
+  }
+  if (trimmed.startsWith('iVBORw0KGgo') || trimmed.startsWith('iVBOR')) {
+    return `data:image/png;base64,${trimmed}`;
+  }
+  if (trimmed.startsWith('R0lGOD')) {
+    return `data:image/gif;base64,${trimmed}`;
+  }
+  if (trimmed.startsWith('UklGR')) {
+    return `data:image/webp;base64,${trimmed}`;
+  }
+  if (trimmed.startsWith('PHN2Zy') || trimmed.includes('<svg')) {
+    return `data:image/svg+xml;base64,${trimmed}`;
+  }
+  // Generic raw Base64 fallback (alphanumeric string > 60 chars)
+  if (/^[A-Za-z0-9+/=]+$/.test(trimmed.slice(0, 80)) && trimmed.length > 50) {
+    return `data:image/png;base64,${trimmed}`;
+  }
+  return trimmed;
+}
+
+/**
  * Optimizes an image data URL string to keep template HTML lightweight (< 60KB per image).
  * 1. Restricts max dimension to 600px (standard A4 width is 794px, so 600px provides crisp 2x retina clarity).
- * 2. If the image has no transparency, converts to JPEG (0.78 quality), which yields 20KB-40KB instead of 2MB+.
- * 3. If transparent PNG, downscales dimensions until data URL length is < 100KB.
+ * 2. If the image has no transparency, converts to JPEG (0.75 quality), which yields 20KB-40KB instead of 2MB+.
+ * 3. If transparent PNG, downscales dimensions until data URL length is < 80KB.
  */
 export function compressDataUrl(
   dataUrl: string,
   maxDimension = 600,
-  quality = 0.78
+  quality = 0.75
 ): Promise<string> {
   if (!dataUrl || typeof dataUrl !== 'string') return Promise.resolve('');
-  // SVG vectors or short URLs are already compact
-  if (!dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:image/svg+xml')) {
-    return Promise.resolve(dataUrl);
+  const normalized = normalizeImageSource(dataUrl);
+
+  // SVG vectors or external URLs are already compact
+  if (!normalized.startsWith('data:image/') || normalized.startsWith('data:image/svg+xml')) {
+    return Promise.resolve(normalized);
   }
-  // If already under 45KB (~60,000 chars), no need to compress further
-  if (dataUrl.length < 60000) {
-    return Promise.resolve(dataUrl);
+  // If already under 35KB (~45,000 chars), no need to compress further
+  if (normalized.length < 45000) {
+    return Promise.resolve(normalized);
   }
 
   return new Promise((resolve) => {
+    let settled = false;
+    const timeoutId = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(normalized);
+      }
+    }, 4000);
+
+    const done = (val: string) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timeoutId);
+        resolve(val);
+      }
+    };
+
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       let { width, height } = img;
-      if (width <= 0 || height <= 0) return resolve(dataUrl);
+      if (width <= 0 || height <= 0) return done(normalized);
 
       let targetW = width;
       let targetH = height;
@@ -878,20 +935,20 @@ export function compressDataUrl(
       canvas.width = Math.max(1, targetW);
       canvas.height = Math.max(1, targetH);
       const ctx = canvas.getContext('2d');
-      if (!ctx) return resolve(dataUrl);
+      if (!ctx) return done(normalized);
 
       ctx.drawImage(img, 0, 0, targetW, targetH);
       const hasAlpha = canvasHasTransparency(ctx, targetW, targetH);
 
       let compressed = '';
       if (!hasAlpha) {
-        // No transparency: JPEG at 0.78 quality produces tiny file sizes (15KB - 40KB)
+        // No transparency: JPEG at 0.75 quality produces tiny file sizes (15KB - 35KB)
         compressed = canvas.toDataURL('image/jpeg', quality);
       } else {
         // Has transparency: export as PNG
         compressed = canvas.toDataURL('image/png');
-        // If transparent PNG is still > 90KB (~120,000 chars), scale down further to 400px
-        if (compressed.length > 120000 && (targetW > 400 || targetH > 400)) {
+        // If transparent PNG is still > 80KB (~100,000 chars), scale down further to 400px
+        if (compressed.length > 100000 && (targetW > 400 || targetH > 400)) {
           const scaledW = Math.round(targetW * 0.7);
           const scaledH = Math.round(targetH * 0.7);
           const sCanvas = document.createElement('canvas');
@@ -908,19 +965,19 @@ export function compressDataUrl(
         }
       }
 
-      resolve(compressed && compressed.length < dataUrl.length ? compressed : dataUrl);
+      done(compressed && compressed.length < normalized.length ? compressed : normalized);
     };
-    img.onerror = () => resolve(dataUrl);
-    img.src = dataUrl;
+    img.onerror = () => done(normalized);
+    img.src = normalized;
   });
 }
 
 /**
  * Automatically downsizes and compresses dropped/uploaded raster images.
- * Constrains dimensions to max 600px and converts non-transparent images to JPEG (quality 0.78),
- * shrinking multi-megabyte photos to ~20-50KB without any visible loss in template/PDF output.
+ * Constrains dimensions to max 600px and converts non-transparent images to JPEG (quality 0.75),
+ * shrinking multi-megabyte photos to ~20-40KB without any visible loss in template/PDF output.
  */
-export function compressImageFile(file: File, maxDimension = 600, quality = 0.78): Promise<string> {
+export function compressImageFile(file: File, maxDimension = 600, quality = 0.75): Promise<string> {
   return new Promise((resolve) => {
     if (file.type === 'image/svg+xml') {
       const reader = new FileReader();
@@ -943,13 +1000,13 @@ export function compressImageFile(file: File, maxDimension = 600, quality = 0.78
 }
 
 /**
- * Automatically inspects all <img> tags in an HTML template string.
- * Any base64 data URI that exceeds 50KB is compressed and downscaled
+ * Automatically inspects all <img> tags and background-image declarations in an HTML template string.
+ * Any base64 data URI that exceeds 35KB is compressed and downscaled
  * to keep the total document HTML lightweight for database persistence and PDF rendering.
  */
-export async function optimizeHtmlImages(html: string, maxDimension = 600, quality = 0.78): Promise<string> {
+export async function optimizeHtmlImages(html: string, maxDimension = 600, quality = 0.75): Promise<string> {
   if (!html || typeof html !== 'string') return html || '';
-  if (!html.includes('data:image/')) return html;
+  if (!html.includes('data:image/') && !html.includes('base64')) return html;
 
   try {
     const parser = new DOMParser();
@@ -958,11 +1015,31 @@ export async function optimizeHtmlImages(html: string, maxDimension = 600, quali
 
     let changed = false;
     for (const img of images) {
-      const src = img.getAttribute('src') || '';
-      if (src.startsWith('data:image/') && !src.startsWith('data:image/svg+xml') && src.length > 50000) {
+      let src = (img.getAttribute('src') || '').trim();
+      const normalized = normalizeImageSource(src);
+      if (normalized !== src) {
+        src = normalized;
+        img.setAttribute('src', src);
+        changed = true;
+      }
+      if (src.startsWith('data:image/') && !src.startsWith('data:image/svg+xml') && src.length > 35000) {
         const compressed = await compressDataUrl(src, maxDimension, quality);
         if (compressed && compressed.length < src.length) {
           img.setAttribute('src', compressed);
+          changed = true;
+        }
+      }
+    }
+
+    // Also inspect any element with inline background-image data URI
+    const bgElements = Array.from(doc.querySelectorAll('[style*="data:image/"]')) as HTMLElement[];
+    for (const el of bgElements) {
+      const style = el.getAttribute('style') || '';
+      const match = style.match(/url\(['"]?(data:image\/[^'")]+)['"]?\)/);
+      if (match && match[1] && match[1].length > 40000 && !match[1].startsWith('data:image/svg+xml')) {
+        const compressed = await compressDataUrl(match[1], maxDimension, quality);
+        if (compressed && compressed.length < match[1].length) {
+          el.setAttribute('style', style.replace(match[1], compressed));
           changed = true;
         }
       }
@@ -3672,6 +3749,7 @@ export function RichDocumentEditor({
       <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
       <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
       <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+      <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
     </div>`
         : ''
     }
@@ -3703,6 +3781,7 @@ export function RichDocumentEditor({
       <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
       <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
       <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+      <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
     </div>`
         : ''
     }
@@ -8465,9 +8544,9 @@ export function RichDocumentEditor({
       return;
     }
 
-    let finalSrc = imageUrl.trim();
-    if (finalSrc.startsWith('data:image/') && !finalSrc.startsWith('data:image/svg+xml') && finalSrc.length > 50000) {
-      finalSrc = await compressDataUrl(finalSrc, 600, 0.78);
+    let finalSrc = normalizeImageSource(imageUrl.trim());
+    if (finalSrc.startsWith('data:image/') && !finalSrc.startsWith('data:image/svg+xml') && finalSrc.length > 30000) {
+      finalSrc = await compressDataUrl(finalSrc, 600, 0.75);
     }
 
     const isFull = imagePlacementMode === 'full';
@@ -8867,6 +8946,7 @@ export function RichDocumentEditor({
     <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
     <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
     <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+    <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
   </div>
   <div style="flex: 0 0 48%; width: 48%; max-width: 48%; box-sizing: border-box; margin-left: auto;">
     <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Taxable Value:</span><span>₹\${document.subtotal}</span></div>
@@ -14260,8 +14340,11 @@ export function RichDocumentEditor({
                           <textarea
                             rows={3}
                             value={imageUrl}
-                            onChange={(e) => {
-                              const val = e.target.value;
+                            onChange={async (e) => {
+                              let val = normalizeImageSource(e.target.value.trim());
+                              if (val.startsWith('data:image/') && val.length > 30000 && !val.startsWith('data:image/svg+xml')) {
+                                val = await compressDataUrl(val, 600, 0.75);
+                              }
                               setImageUrl(val);
                               setOriginalImageUrl(val);
                             }}
@@ -14269,7 +14352,7 @@ export function RichDocumentEditor({
                             placeholder="data:image/png;base64,..."
                           />
                           <p className="text-[10px] text-muted-foreground">
-                            Base64 data strings are kept compact so templates save instantaneously and never exceed HTTP limits.
+                            Base64 data strings are automatically compressed to lightweight format so templates save instantaneously and never exceed HTTP limits.
                           </p>
                         </div>
                       </details>
@@ -14281,9 +14364,9 @@ export function RichDocumentEditor({
                     <Input
                       value={imageUrl}
                       onChange={async (e) => {
-                        let val = e.target.value;
-                        if (val.startsWith('data:image/') && val.length > 60000 && !val.startsWith('data:image/svg+xml')) {
-                          val = await compressDataUrl(val, 600, 0.78);
+                        let val = normalizeImageSource(e.target.value.trim());
+                        if (val.startsWith('data:image/') && val.length > 30000 && !val.startsWith('data:image/svg+xml')) {
+                          val = await compressDataUrl(val, 600, 0.75);
                         }
                         setImageUrl(val);
                         setOriginalImageUrl(val);
