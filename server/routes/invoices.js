@@ -313,6 +313,23 @@ export function createInvoicesRouter(db, authenticate) {
           );
           const payNum = parseInt(payCountRes.rows[0].count) + 1;
           const paymentNumber = `PAY-${new Date().getFullYear()}-${String(payNum).padStart(4, '0')}`;
+          
+          let normalizedPaymentMethod = 'UPI';
+          const modeUpper = String(paymentMode || '').toUpperCase().trim();
+          if (modeUpper === 'BANK' || modeUpper.includes('BANK') || modeUpper.includes('NEFT') || modeUpper.includes('IMPS') || modeUpper.includes('RTGS')) {
+            normalizedPaymentMethod = 'BANK_TRANSFER';
+          } else if (modeUpper === 'CASH' || modeUpper.includes('CASH')) {
+            normalizedPaymentMethod = 'CASH';
+          } else if (modeUpper === 'UPI' || modeUpper.includes('UPI') || modeUpper.includes('QR')) {
+            normalizedPaymentMethod = 'UPI';
+          } else if (modeUpper === 'CARD' || modeUpper.includes('CARD')) {
+            normalizedPaymentMethod = 'CARD';
+          } else if (modeUpper === 'CHEQUE' || modeUpper.includes('CHEQUE')) {
+            normalizedPaymentMethod = 'CHEQUE';
+          } else {
+            normalizedPaymentMethod = 'OTHER';
+          }
+
           await db.query(
             `INSERT INTO payments (
               company_id, payment_number, customer_id, customer_name, invoice_id, invoice_number,
@@ -326,9 +343,9 @@ export function createInvoicesRouter(db, authenticate) {
               createdInvoice.id,
               invoiceNumber,
               paid,
-              paymentMode || 'UPI',
+              normalizedPaymentMethod,
               `INV-PAY-${invoiceNumber}`,
-              `Collected for Invoice ${invoiceNumber}`,
+              `Collected for Invoice ${invoiceNumber} via ${paymentMode || normalizedPaymentMethod}`,
             ]
           );
         } catch (payErr) {

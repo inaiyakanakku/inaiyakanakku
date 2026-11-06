@@ -803,6 +803,12 @@ export function createCompaniesRouter(db, authenticate) {
     }
   });
 
+  const DEFAULT_PAYMENT_METHODS = [
+    { id: 'bank', name: 'Bank', type: 'BANK', enabled: true, is_default: true, details: 'Direct bank transfer / NEFT / RTGS' },
+    { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
+    { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment' },
+  ];
+
   // 15. GET /api/v1/companies/:companyId/settings (Company Settings & Billing Preferences)
   router.get('/:companyId/settings', authenticate, ensureCompanyAccess, async (req, res) => {
     try {
@@ -812,17 +818,21 @@ export function createCompaniesRouter(db, authenticate) {
       );
       const settings = {
         default_customer_mode: 'EMPTY',
+        payment_methods: DEFAULT_PAYMENT_METHODS,
       };
       result.rows.forEach((r) => {
         let val = r.setting_value;
         if (typeof val === 'string') {
           try { val = JSON.parse(val); } catch (_) {}
         }
-        if (val && typeof val === 'object' && val.value !== undefined) {
+        if (val && typeof val === 'object' && !Array.isArray(val) && val.value !== undefined) {
           val = val.value;
         }
         settings[r.setting_key] = val;
       });
+      if (!Array.isArray(settings.payment_methods) || settings.payment_methods.length === 0) {
+        settings.payment_methods = DEFAULT_PAYMENT_METHODS;
+      }
       return res.status(200).json({ data: settings });
     } catch (err) {
       console.error('[CompaniesRoute] Get settings error:', err);
@@ -839,6 +849,8 @@ export function createCompaniesRouter(db, authenticate) {
       invoiceFilenameFormula,
       invoice_filename_date_format,
       invoiceFilenameDateFormat,
+      payment_methods,
+      paymentMethods,
     } = req.body || {};
     const mode = (default_customer_mode || defaultCustomerMode || '').toUpperCase();
 
@@ -881,21 +893,38 @@ export function createCompaniesRouter(db, authenticate) {
         );
       }
 
+      const payMethodsVal = payment_methods !== undefined ? payment_methods : paymentMethods;
+      if (payMethodsVal !== undefined && Array.isArray(payMethodsVal)) {
+        await db.query(
+          `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+           VALUES ($1, 'payment_methods', $2, 'JSON', now())
+           ON CONFLICT (company_id, setting_key)
+           DO UPDATE SET setting_value = $2, updated_at = now();`,
+          [req.params.companyId, JSON.stringify(payMethodsVal)]
+        );
+      }
+
       const updatedResult = await db.query(
         `SELECT setting_key, setting_value FROM company_settings WHERE company_id = $1;`,
         [req.params.companyId]
       );
-      const settings = { default_customer_mode: mode || 'EMPTY' };
+      const settings = {
+        default_customer_mode: mode || 'EMPTY',
+        payment_methods: DEFAULT_PAYMENT_METHODS,
+      };
       updatedResult.rows.forEach((r) => {
         let val = r.setting_value;
         if (typeof val === 'string') {
           try { val = JSON.parse(val); } catch (_) {}
         }
-        if (val && typeof val === 'object' && val.value !== undefined) {
+        if (val && typeof val === 'object' && !Array.isArray(val) && val.value !== undefined) {
           val = val.value;
         }
         settings[r.setting_key] = val;
       });
+      if (!Array.isArray(settings.payment_methods) || settings.payment_methods.length === 0) {
+        settings.payment_methods = DEFAULT_PAYMENT_METHODS;
+      }
 
       return res.status(200).json({ success: true, data: settings, message: 'Settings updated successfully.' });
     } catch (err) {

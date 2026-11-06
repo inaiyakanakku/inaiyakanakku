@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   ArrowLeft,
   Search,
@@ -56,6 +56,21 @@ export interface InvoiceItem {
   stock?: number;
   total: number;
 }
+
+export interface PaymentMethodOption {
+  id: string;
+  name: string;
+  type: 'BANK' | 'CASH' | 'UPI' | 'CARD' | 'CHEQUE' | 'OTHER';
+  enabled: boolean;
+  is_default: boolean;
+  details?: string;
+}
+
+const DEFAULT_PAYMENT_METHODS: PaymentMethodOption[] = [
+  { id: 'bank', name: 'Bank', type: 'BANK', enabled: true, is_default: true, details: 'Direct bank transfer / NEFT / RTGS' },
+  { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
+  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment' },
+];
 
 interface CreateInvoiceViewProps {
   token: string;
@@ -161,11 +176,13 @@ export function CreateInvoiceView({
   const [tcsApplicable, setTcsApplicable] = useState(false);
 
   // Banking & Settlement
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>(DEFAULT_PAYMENT_METHODS);
+  const [selectedPaymentMethodId, setSelectedPaymentMethodId] = useState<string>('bank');
   const [selectedBankId, setSelectedBankId] = useState<string>('');
   const [markFullyPaid, setMarkFullyPaid] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState<number | ''>(0);
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [paymentMode, setPaymentMode] = useState('UPI');
+  const [paymentMode, setPaymentMode] = useState('Bank');
   const [paymentNotes, setPaymentNotes] = useState('');
 
   // Signatures
@@ -429,6 +446,26 @@ export function CreateInvoiceView({
           }
         } catch (uErr) {
           console.warn('Failed to load company users for sales person selection:', uErr);
+        }
+
+        // Fetch company payment methods from settings
+        try {
+          const settingsRes = await fetch(`/api/v1/companies/${companyId}/settings`, { headers });
+          if (settingsRes.ok) {
+            const sData = await settingsRes.json();
+            const loadedMethods = sData.data?.payment_methods;
+            if (Array.isArray(loadedMethods) && loadedMethods.length > 0) {
+              setPaymentMethods(loadedMethods);
+              const active = loadedMethods.filter((m: any) => m.enabled !== false);
+              const def = active.find((m: any) => m.is_default) || active[0] || loadedMethods[0];
+              if (def) {
+                setSelectedPaymentMethodId(def.id);
+                setPaymentMode(def.name);
+              }
+            }
+          }
+        } catch (sErr) {
+          console.warn('Failed to load company payment methods in CreateInvoiceView:', sErr);
         }
       } catch (err) {
         console.error('Error fetching invoice master data:', err);
@@ -1034,6 +1071,22 @@ export function CreateInvoiceView({
     }
   };
 
+  const activePaymentMethod = useMemo(() => {
+    return (
+      paymentMethods.find((m) => m.id === selectedPaymentMethodId) ||
+      paymentMethods.find((m) => m.name.toLowerCase() === paymentMode.toLowerCase()) ||
+      paymentMethods[0]
+    );
+  }, [paymentMethods, selectedPaymentMethodId, paymentMode]);
+
+  const handleSelectPaymentMethod = (id: string) => {
+    setSelectedPaymentMethodId(id);
+    const found = paymentMethods.find((m) => m.id === id);
+    if (found) {
+      setPaymentMode(found.name);
+    }
+  };
+
   // Save the entire Invoice
   const handleSaveInvoice = async () => {
     const errs: Record<string, string> = {};
@@ -1107,9 +1160,9 @@ export function CreateInvoiceView({
         discountPercent: Math.min(100, Math.max(0, Number(it.discountPercent) || 0)),
       })),
       customHeaders: { ...customHeaders, ...(salesPerson ? { 'Sales Person': salesPerson } : {}) },
-      bankAccountId: selectedBankId || null,
-      bankName: activeBank ? activeBank.account_name : '',
-      paymentMode,
+      bankAccountId: activePaymentMethod?.type === 'BANK' ? (selectedBankId || null) : null,
+      bankName: activePaymentMethod?.type === 'BANK' && activeBank ? activeBank.account_name : (activePaymentMethod?.name || ''),
+      paymentMode: paymentMode || activePaymentMethod?.name || 'Bank',
       signatureId: selectedSignatureId || null,
       signatureName: activeSig ? activeSig.signer_name : '',
       signatureImageUrl: activeSig ? activeSig.signature_image_url : '',
@@ -2018,24 +2071,57 @@ export function CreateInvoiceView({
               </div>
             </div>
 
-            {/* Bank Account Selection */}
-            <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-1.5">
+            {/* Payment Method Selection */}
+            <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-foreground flex items-center gap-1.5">
-                  <Building className="h-3.5 w-3.5 text-blue-600" /> Deposit Bank Account
+                  <CreditCard className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> Payment Method
                 </span>
+                {activePaymentMethod && (
+                  <Badge tone="primary" size="sm" className="text-[10px] font-mono">
+                    {activePaymentMethod.type}
+                  </Badge>
+                )}
               </div>
               <select
-                value={selectedBankId}
-                onChange={(e) => setSelectedBankId(e.target.value)}
+                value={selectedPaymentMethodId}
+                onChange={(e) => handleSelectPaymentMethod(e.target.value)}
                 className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs font-medium focus:bg-white focus:outline-none"
               >
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.account_name} &bull; {acc.account_code}
-                  </option>
-                ))}
+                {paymentMethods
+                  .filter((m) => m.enabled !== false)
+                  .map((method) => (
+                    <option key={method.id} value={method.id}>
+                      {method.name} {method.is_default ? '★ (Default)' : ''}
+                    </option>
+                  ))}
               </select>
+
+              {activePaymentMethod?.details && (
+                <div className="text-[11px] text-muted-foreground bg-muted/30 p-2 rounded border border-border/50">
+                  {activePaymentMethod.details}
+                </div>
+              )}
+
+              {/* Show Deposit Bank Account selector when Payment Method type is BANK */}
+              {activePaymentMethod?.type === 'BANK' && accounts.length > 0 && (
+                <div className="pt-2 border-t border-border/50 space-y-1">
+                  <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide block">
+                    Deposit Bank Account
+                  </label>
+                  <select
+                    value={selectedBankId}
+                    onChange={(e) => setSelectedBankId(e.target.value)}
+                    className="w-full h-7 px-2 rounded border border-border bg-muted/40 text-xs font-medium"
+                  >
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.account_name} &bull; {acc.account_code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* Add Payment Box */}
@@ -2095,10 +2181,16 @@ export function CreateInvoiceView({
                     onChange={(e) => setPaymentMode(e.target.value)}
                     className="w-full h-7 px-2 rounded border border-border bg-muted/40 text-xs font-medium"
                   >
-                    <option value="UPI">UPI / QR Code</option>
-                    <option value="CASH">Cash on Hand</option>
-                    <option value="BANK_TRANSFER">Bank IMPS / NEFT</option>
-                    <option value="CARD">Credit / Debit Card</option>
+                    {paymentMethods
+                      .filter((m) => m.enabled !== false)
+                      .map((m) => (
+                        <option key={m.id} value={m.name}>
+                          {m.name}
+                        </option>
+                      ))}
+                    {!paymentMethods.some((m) => m.name.toLowerCase() === paymentMode.toLowerCase()) && (
+                      <option value={paymentMode}>{paymentMode}</option>
+                    )}
                   </select>
                 </div>
               </div>

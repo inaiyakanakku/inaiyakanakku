@@ -59,6 +59,7 @@ export interface InvoiceDetail {
   notes?: string;
   terms_conditions?: string;
   payment_method?: string;
+  payment_mode?: string;
   cancellation_reason?: string;
   cancelled_at?: string;
   created_at: string;
@@ -709,8 +710,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 </div>
                 <div>
                   <span className="text-muted-foreground">Payment Mode</span>
-                  <div className="font-semibold text-foreground mt-0.5 capitalize">
-                    {invoice.payment_method || 'Bank Transfer / NEFT'}
+                  <div className="font-semibold text-foreground mt-0.5">
+                    {invoice.payment_mode || invoice.payment_method || 'Bank Transfer / NEFT'}
                   </div>
                 </div>
                 <div>
@@ -1072,7 +1073,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     <tr className="hover:bg-muted/20">
                       <td className="py-2.5 px-3 font-mono font-semibold text-primary">REC-2026-0089</td>
                       <td className="py-2.5 px-3">{new Date(invoice.issue_date).toLocaleDateString('en-IN')}</td>
-                      <td className="py-2.5 px-3 capitalize">{invoice.payment_method || 'UPI / NEFT'}</td>
+                      <td className="py-2.5 px-3 font-medium">{invoice.payment_mode || invoice.payment_method || 'UPI / NEFT'}</td>
                       <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600">
                         ₹{Number(invoice.amount_paid).toFixed(2)}
                       </td>

@@ -2018,5 +2018,61 @@ Addresses user feedback where payment/bank details and totals were stacking vert
 
 ---
 
-*Document Version*: `2.0.4`  
+## 73. Configurable Payment Methods in Settings & Dynamic Invoice Creation Integration
+
+### Overview
+Fulfills user request: *"Need a settings to add payment methods in settings that should be listed in the invoice creation page to chose, Bank, Cash pay, UPI"*. Provides end-to-end configuration, management, persistence, and dynamic invoice selection for payment methods.
+
+### 1. Architectural Highlights & Backend Persistence
+- **Company Settings API (`server/routes/companies.js`)**:
+  - `GET /api/v1/companies/:companyId/settings`: Returns `payment_methods` array. Defaults automatically to:
+    - **Bank** (Type: `BANK`, `enabled: true`, `is_default: true`, Details: *"Direct bank transfer / NEFT / RTGS"*)
+    - **Cash pay** (Type: `CASH`, `enabled: true`, `is_default: false`, Details: *"Cash on counter / delivery"*)
+    - **UPI** (Type: `UPI`, `enabled: true`, `is_default: false`, Details: *"Instant UPI / QR Code payment"*)
+  - `PUT / PATCH /api/v1/companies/:companyId/settings`: Accepts `payment_methods` array and persists it into the `company_settings` table under `setting_key = 'payment_methods'` (`value_type = 'JSON'`).
+- **Postgres Payments Ledger Normalization (`server/routes/invoices.js`)**:
+  - In `invoices` table, `payment_mode` stores the exact configured name (e.g., `'Bank'`, `'Cash pay'`, `'UPI'`, or custom names like `'PhonePe'`).
+  - When an invoice is created with upfront settlement (`amountPaid > 0`), the auto-recorded payment in the `payments` table normalizes the payment mode to conform with the database check constraint `CHECK (payment_method IN ('CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'CHEQUE', 'OTHER'))`:
+    - `BANK` / `NEFT` / `RTGS` / `IMPS` -> `BANK_TRANSFER`
+    - `CASH` -> `CASH`
+    - `UPI` / `QR` -> `UPI`
+    - `CARD` -> `CARD`
+    - `CHEQUE` -> `CHEQUE`
+    - Others -> `OTHER`
+  - Friendly display name is preserved in `payments.notes`.
+
+### 2. Settings Management UI (`src/components/views/SettingsView.tsx`)
+- **Navigation**: Added `payment_methods` to `ALL_IMPLEMENTED_GROUPS` under General Settings with the `CreditCard` icon and multi-token search keywords.
+- **Fixed Header**: Pinned header with action buttons (`+ Add Method`, `Save Methods`, dirty state tracking, and unsaved changes alert).
+- **Interactive Management**:
+  - **Quick Add Presets**: One-click chip buttons to add common methods (`+ Bank`, `+ Cash pay`, `+ UPI`, `+ Card`, `+ Cheque`).
+  - **Payment Method Cards**: Visual cards displaying classification icon (`Building2`, `Banknote`, `QrCode`, `CreditCard`, `FileCheck`, `Coins`), name, status badges (`DEFAULT`, `ACTIVE` / `DISABLED`, `Type`), and settlement instructions.
+  - **Quick Controls**:
+    - *Set Default*: Star button to assign the primary pre-selected method on new invoices.
+    - *Enable / Disable*: Direct pill switch toggling visibility on the invoice creation page.
+    - *Edit*: Opens modal to modify name, standard classification type, instructions/details, and default flags.
+    - *Delete*: Safe deletion with confirmation (guarded against deleting the last remaining method).
+    - *Reset Defaults*: Restores canonical `Bank`, `Cash pay`, `UPI` configuration.
+
+### 3. Invoice Creation Page Integration (`src/components/views/CreateInvoiceView.tsx`)
+- **Dynamic Master Data Fetching**: On view mount, fetches active payment methods from `GET /api/v1/companies/:companyId/settings`.
+- **Dedicated Payment Method Selector**:
+  - Replaces isolated deposit bank dropdown with an integrated Payment Method card.
+  - Filters to only `enabled` payment methods.
+  - Pre-selects the method flagged with `is_default: true` (or first active method).
+  - Displays method details / account notes dynamically beneath the selector.
+  - Contextual sub-controls: If the selected method is a `BANK` type, displays the linked Deposit Bank Account selector.
+- **Add Payment Box Synchronization**:
+  - Payment Mode dropdown in the Add Payment settlement box dynamically populates from the configured enabled payment methods, keeping invoice payment terms and payment settlement in complete sync.
+- **Invoice Submission Payload**:
+  - Sends authoritative `paymentMode: activePaymentMethod.name`, `bankAccountId: (activePaymentMethod.type === 'BANK' ? selectedBankId : null)`.
+
+### 4. Automated Testing
+- Added comprehensive unit and integration test suite: `tests/payment_methods_settings.test.js`.
+- Verified default payment method retrieval, updates via PUT/PATCH, and invoice creation with upfront payment for both Cash pay and Bank methods.
+- Verified total test suite pass rate: **39 test files, 288 tests passed cleanly**.
+
+---
+
+*Document Version*: `2.0.5`  
 *Maintained by*: KanakkuPro Core Engineering Team

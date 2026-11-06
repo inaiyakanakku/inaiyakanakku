@@ -44,6 +44,14 @@ import {
   Eye,
   Blend,
   FileSignature,
+  CreditCard,
+  Banknote,
+  QrCode,
+  Coins,
+  FileCheck,
+  Plus,
+  Edit2,
+  Star,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -56,6 +64,21 @@ import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
+
+export interface PaymentMethodSetting {
+  id: string;
+  name: string;
+  type: 'BANK' | 'CASH' | 'UPI' | 'CARD' | 'CHEQUE' | 'OTHER';
+  enabled: boolean;
+  is_default: boolean;
+  details?: string;
+}
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethodSetting[] = [
+  { id: 'bank', name: 'Bank', type: 'BANK', enabled: true, is_default: true, details: 'Direct bank transfer / NEFT / RTGS' },
+  { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
+  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment' },
+];
 
 export interface SettingsViewProps {
   permissions?: string[];
@@ -432,6 +455,233 @@ export function SettingsView({
     } catch (err: any) {
       showToast(err.message, true);
     }
+  };
+
+  // Payment Methods Settings State
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodSetting[]>(DEFAULT_PAYMENT_METHODS);
+  const [initialPaymentMethodsSnapshot, setInitialPaymentMethodsSnapshot] = useState<string>(
+    JSON.stringify(DEFAULT_PAYMENT_METHODS)
+  );
+  const [loadingPaymentMethods, setLoadingPaymentMethods] = useState(false);
+  const [savingPaymentMethods, setSavingPaymentMethods] = useState(false);
+  const [paymentMethodsSavedNotice, setPaymentMethodsSavedNotice] = useState(false);
+
+  // Modal State for Add / Edit Payment Method
+  const [editingPaymentMethod, setEditingPaymentMethod] = useState<PaymentMethodSetting | null>(null);
+  const [isPaymentMethodModalOpen, setIsPaymentMethodModalOpen] = useState(false);
+  const [pmFormName, setPmFormName] = useState('');
+  const [pmFormType, setPmFormType] = useState<PaymentMethodSetting['type']>('BANK');
+  const [pmFormDetails, setPmFormDetails] = useState('');
+  const [pmFormEnabled, setPmFormEnabled] = useState(true);
+  const [pmFormIsDefault, setPmFormIsDefault] = useState(false);
+  const [pmFormError, setPmFormError] = useState<string | null>(null);
+
+  const isPaymentMethodsDirty = useMemo(() => {
+    return JSON.stringify(paymentMethods) !== initialPaymentMethodsSnapshot;
+  }, [paymentMethods, initialPaymentMethodsSnapshot]);
+
+  const loadPaymentMethods = async () => {
+    if (!activeCompany?.id) return;
+    setLoadingPaymentMethods(true);
+    try {
+      const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const methods = json.data?.payment_methods;
+        if (Array.isArray(methods) && methods.length > 0) {
+          setPaymentMethods(methods);
+          setInitialPaymentMethodsSnapshot(JSON.stringify(methods));
+        } else {
+          setPaymentMethods(DEFAULT_PAYMENT_METHODS);
+          setInitialPaymentMethodsSnapshot(JSON.stringify(DEFAULT_PAYMENT_METHODS));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load payment methods:', err);
+    } finally {
+      setLoadingPaymentMethods(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeCompany?.id) {
+      loadPaymentMethods();
+    }
+  }, [activeCompany?.id, token]);
+
+  const handleSavePaymentMethods = async (methodsToSave?: PaymentMethodSetting[]) => {
+    if (!activeCompany?.id) return;
+    const target = methodsToSave || paymentMethods;
+    setSavingPaymentMethods(true);
+    setPaymentMethodsSavedNotice(false);
+    try {
+      const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ payment_methods: target }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const saved = json.data?.payment_methods || target;
+        setPaymentMethods(saved);
+        setInitialPaymentMethodsSnapshot(JSON.stringify(saved));
+        setPaymentMethodsSavedNotice(true);
+        showToast('Payment methods saved successfully!');
+        setTimeout(() => setPaymentMethodsSavedNotice(false), 4000);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error?.message || 'Failed to save payment methods', true);
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Error saving payment methods', true);
+    } finally {
+      setSavingPaymentMethods(false);
+    }
+  };
+
+  const handleTogglePaymentMethodEnabled = (id: string) => {
+    setPaymentMethods((prev) => {
+      const updated = prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m));
+      handleSavePaymentMethods(updated);
+      return updated;
+    });
+  };
+
+  const handleSetDefaultPaymentMethod = (id: string) => {
+    setPaymentMethods((prev) => {
+      const updated = prev.map((m) => ({
+        ...m,
+        is_default: m.id === id,
+        enabled: m.id === id ? true : m.enabled,
+      }));
+      handleSavePaymentMethods(updated);
+      return updated;
+    });
+  };
+
+  const handleDeletePaymentMethod = (id: string) => {
+    if (paymentMethods.length <= 1) {
+      showToast('At least one payment method is required.', true);
+      return;
+    }
+    const target = paymentMethods.find((m) => m.id === id);
+    if (!window.confirm(`Are you sure you want to delete "${target?.name || 'this payment method'}"?`)) {
+      return;
+    }
+    setPaymentMethods((prev) => {
+      let updated = prev.filter((m) => m.id !== id);
+      if (target?.is_default && updated.length > 0) {
+        updated = updated.map((m, idx) => (idx === 0 ? { ...m, is_default: true, enabled: true } : m));
+      }
+      handleSavePaymentMethods(updated);
+      return updated;
+    });
+    showToast('Payment method removed.');
+  };
+
+  const handleResetDefaultPaymentMethods = () => {
+    if (!window.confirm('Reset payment methods to standard defaults (Bank, Cash pay, UPI)?')) {
+      return;
+    }
+    setPaymentMethods(DEFAULT_PAYMENT_METHODS);
+    handleSavePaymentMethods(DEFAULT_PAYMENT_METHODS);
+  };
+
+  const openAddPaymentMethodModal = () => {
+    setEditingPaymentMethod(null);
+    setPmFormName('');
+    setPmFormType('BANK');
+    setPmFormDetails('');
+    setPmFormEnabled(true);
+    setPmFormIsDefault(paymentMethods.length === 0);
+    setPmFormError(null);
+    setIsPaymentMethodModalOpen(true);
+  };
+
+  const openEditPaymentMethodModal = (pm: PaymentMethodSetting) => {
+    setEditingPaymentMethod(pm);
+    setPmFormName(pm.name);
+    setPmFormType(pm.type);
+    setPmFormDetails(pm.details || '');
+    setPmFormEnabled(pm.enabled);
+    setPmFormIsDefault(pm.is_default);
+    setPmFormError(null);
+    setIsPaymentMethodModalOpen(true);
+  };
+
+  const handleSavePaymentMethodModalForm = () => {
+    const trimmed = pmFormName.trim();
+    if (!trimmed) {
+      setPmFormError('Payment method name is required.');
+      return;
+    }
+
+    const isDuplicate = paymentMethods.some(
+      (m) => m.name.toLowerCase() === trimmed.toLowerCase() && m.id !== editingPaymentMethod?.id
+    );
+    if (isDuplicate) {
+      setPmFormError('A payment method with this name already exists.');
+      return;
+    }
+
+    let updated: PaymentMethodSetting[];
+    if (editingPaymentMethod) {
+      updated = paymentMethods.map((m) => {
+        if (m.id === editingPaymentMethod.id) {
+          return {
+            ...m,
+            name: trimmed,
+            type: pmFormType,
+            details: pmFormDetails.trim(),
+            enabled: pmFormIsDefault ? true : pmFormEnabled,
+            is_default: pmFormIsDefault,
+          };
+        }
+        return pmFormIsDefault ? { ...m, is_default: false } : m;
+      });
+    } else {
+      const newMethod: PaymentMethodSetting = {
+        id: `pm-${Date.now()}`,
+        name: trimmed,
+        type: pmFormType,
+        details: pmFormDetails.trim(),
+        enabled: pmFormIsDefault ? true : pmFormEnabled,
+        is_default: pmFormIsDefault,
+      };
+      if (pmFormIsDefault) {
+        updated = paymentMethods.map((m) => ({ ...m, is_default: false })).concat(newMethod);
+      } else {
+        updated = [...paymentMethods, newMethod];
+      }
+    }
+
+    setPaymentMethods(updated);
+    handleSavePaymentMethods(updated);
+    setIsPaymentMethodModalOpen(false);
+  };
+
+  const handleAddPresetMethod = (name: string, type: PaymentMethodSetting['type'], details: string) => {
+    const existing = paymentMethods.find((m) => m.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      showToast(`"${name}" is already in payment methods.`);
+      return;
+    }
+    const newMethod: PaymentMethodSetting = {
+      id: `pm-${Date.now()}`,
+      name,
+      type,
+      details,
+      enabled: true,
+      is_default: paymentMethods.length === 0,
+    };
+    const updated = [...paymentMethods, newMethod];
+    setPaymentMethods(updated);
+    handleSavePaymentMethods(updated);
   };
 
   const contentContainerRef = React.useRef<HTMLDivElement>(null);
@@ -901,6 +1151,12 @@ export function SettingsView({
           keywords: 'preferences default customer cashier counter pos login preselect',
         },
         {
+          id: 'payment_methods',
+          label: 'Payment Methods',
+          icon: CreditCard,
+          keywords: 'payment methods bank cash pay upi netbanking cheque card modes pos settlement billing invoice terms',
+        },
+        {
           id: 'sequences',
           label: 'Document Sequences',
           icon: Hash,
@@ -1168,6 +1424,57 @@ export function SettingsView({
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>Save Preferences</span>
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'payment_methods':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
+                    <CreditCard className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Payment Methods</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
+                    Settlement &amp; Invoicing
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Configure accepted payment modes (Bank, Cash pay, UPI, etc.) selectable on the invoice creation page.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {isPaymentMethodsDirty && (
+                  <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
+                    Unsaved changes
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={openAddPaymentMethodModal}
+                  className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Method</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handleSavePaymentMethods()}
+                  loading={savingPaymentMethods}
+                  disabled={savingPaymentMethods || !isPaymentMethodsDirty}
+                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>Save Methods</span>
                 </Button>
               </div>
             </div>
@@ -2439,6 +2746,382 @@ export function SettingsView({
                   </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* TAB: PAYMENT METHODS */}
+          {currentSection === 'payment_methods' && (
+            <div className="space-y-6 animate-in fade-in duration-200">
+              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                <div className="bg-muted/50 border-b border-border px-4 py-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <h3 className="text-xs font-semibold text-foreground uppercase tracking-wide">
+                      Invoice &amp; Settlement Payment Methods
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge tone="primary" size="sm">
+                      {paymentMethods.filter((m) => m.enabled).length} Active / {paymentMethods.length} Total
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
+                      Configure accepted payment methods (such as Bank, Cash pay, and UPI). These methods are dynamically listed as options on the Invoice Creation page, enabling operators to choose the customer payment mode and deposit details.
+                    </p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleResetDefaultPaymentMethods}
+                        className="h-8 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                        <span>Reset Defaults</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={openAddPaymentMethodModal}
+                        className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Add Payment Method</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Preset Quick Chips */}
+                  <div className="pt-2 border-t border-border/40">
+                    <span className="text-[11px] font-medium text-muted-foreground block mb-2">
+                      Quick Add Common Methods:
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAddPresetMethod('Bank', 'BANK', 'Direct bank account transfer / NEFT / RTGS / IMPS')
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/70 hover:border-border hover:bg-muted/40 text-xs font-medium text-foreground transition-all cursor-pointer"
+                      >
+                        <Building2 className="h-3.5 w-3.5 text-blue-600" />
+                        <span>+ Bank</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAddPresetMethod('Cash pay', 'CASH', 'Cash on delivery / counter payment')
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/70 hover:border-border hover:bg-muted/40 text-xs font-medium text-foreground transition-all cursor-pointer"
+                      >
+                        <Banknote className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>+ Cash pay</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAddPresetMethod('UPI', 'UPI', 'Instant UPI / QR Code scan payment')
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/70 hover:border-border hover:bg-muted/40 text-xs font-medium text-foreground transition-all cursor-pointer"
+                      >
+                        <QrCode className="h-3.5 w-3.5 text-purple-600" />
+                        <span>+ UPI</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAddPresetMethod('Credit / Debit Card', 'CARD', 'POS terminal card swipe / tap payment')
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/70 hover:border-border hover:bg-muted/40 text-xs font-medium text-foreground transition-all cursor-pointer"
+                      >
+                        <CreditCard className="h-3.5 w-3.5 text-amber-600" />
+                        <span>+ Card</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAddPresetMethod('Cheque', 'CHEQUE', 'Account payee cheque settlement')
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/70 hover:border-border hover:bg-muted/40 text-xs font-medium text-foreground transition-all cursor-pointer"
+                      >
+                        <FileCheck className="h-3.5 w-3.5 text-indigo-600" />
+                        <span>+ Cheque</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {paymentMethodsSavedNotice && (
+                    <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <span>Payment methods successfully saved and updated across invoice creation!</span>
+                    </div>
+                  )}
+
+                  {/* Payment Methods List */}
+                  <div className="space-y-3 pt-1">
+                    {loadingPaymentMethods ? (
+                      <div className="py-8 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+                        <RefreshCw className="h-4 w-4 animate-spin text-primary" />
+                        <span>Loading payment methods...</span>
+                      </div>
+                    ) : paymentMethods.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
+                        No payment methods configured yet. Click "Reset Defaults" or "+ Add Payment Method" to start.
+                      </div>
+                    ) : (
+                      paymentMethods.map((method) => {
+                        const isDefault = Boolean(method.is_default);
+                        const isEnabled = Boolean(method.enabled);
+
+                        return (
+                          <div
+                            key={method.id}
+                            className={`p-4 rounded-xl border transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
+                              isDefault
+                                ? 'border-primary/50 bg-primary/5 shadow-xs ring-1 ring-primary/20'
+                                : isEnabled
+                                ? 'border-border/70 bg-card hover:border-border hover:bg-muted/20'
+                                : 'border-border/40 bg-muted/30 opacity-70'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <div
+                                className={`p-2.5 rounded-xl shrink-0 mt-0.5 ${
+                                  method.type === 'BANK'
+                                    ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                                    : method.type === 'CASH'
+                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                    : method.type === 'UPI'
+                                    ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400'
+                                    : method.type === 'CARD'
+                                    ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                                    : method.type === 'CHEQUE'
+                                    ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+                                    : 'bg-slate-500/10 text-slate-600 dark:text-slate-400'
+                                }`}
+                              >
+                                {method.type === 'BANK' && <Building2 className="h-5 w-5" />}
+                                {method.type === 'CASH' && <Banknote className="h-5 w-5" />}
+                                {method.type === 'UPI' && <QrCode className="h-5 w-5" />}
+                                {method.type === 'CARD' && <CreditCard className="h-5 w-5" />}
+                                {method.type === 'CHEQUE' && <FileCheck className="h-5 w-5" />}
+                                {method.type === 'OTHER' && <Coins className="h-5 w-5" />}
+                              </div>
+
+                              <div className="space-y-1 min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-bold text-sm text-foreground">{method.name}</span>
+                                  {isDefault && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                      <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
+                                      Default on Invoice
+                                    </span>
+                                  )}
+                                  <Badge
+                                    tone={isEnabled ? 'primary' : 'outline'}
+                                    size="sm"
+                                    className="text-[10px] font-mono"
+                                  >
+                                    {isEnabled ? 'ACTIVE' : 'DISABLED'}
+                                  </Badge>
+                                  <span className="text-[10px] px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-semibold">
+                                    Type: {method.type}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-muted-foreground leading-relaxed">
+                                  {method.details || 'No additional settlement details.'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isDefault ? 'primary' : 'outline'}
+                                onClick={() => handleSetDefaultPaymentMethod(method.id)}
+                                className={`h-8 px-2.5 text-xs font-semibold gap-1.5 cursor-pointer ${
+                                  isDefault
+                                    ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                                    : 'text-muted-foreground hover:text-amber-600'
+                                }`}
+                              >
+                                <Star className={`h-3.5 w-3.5 ${isDefault ? 'fill-current' : ''}`} />
+                                <span>{isDefault ? 'Default' : 'Set Default'}</span>
+                              </Button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePaymentMethodEnabled(method.id)}
+                                className={`px-2.5 py-1 text-xs rounded-lg font-semibold border transition-all cursor-pointer ${
+                                  isEnabled
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                                    : 'bg-muted/50 text-muted-foreground border-border'
+                                }`}
+                              >
+                                {isEnabled ? 'Enabled' : 'Disabled'}
+                              </button>
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openEditPaymentMethodModal(method)}
+                                className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                                title="Edit Method"
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleDeletePaymentMethod(method.id)}
+                                disabled={paymentMethods.length <= 1}
+                                className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer disabled:opacity-40"
+                                title={paymentMethods.length <= 1 ? 'At least one payment method required' : 'Delete Method'}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Add / Edit Payment Method Modal */}
+              {isPaymentMethodModalOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs p-4">
+                  <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-float space-y-4">
+                    <div className="flex items-center justify-between border-b border-border/50 pb-3">
+                      <div className="flex items-center gap-2">
+                        <CreditCard className="h-4 w-4 text-primary" />
+                        <h3 className="font-semibold text-sm text-foreground">
+                          {editingPaymentMethod ? 'Edit Payment Method' : 'Add Payment Method'}
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsPaymentMethodModalOpen(false)}
+                        className="text-muted-foreground hover:text-foreground text-xs p-1"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    {pmFormError && (
+                      <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+                        {pmFormError}
+                      </div>
+                    )}
+
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">
+                          Payment Method Name <span className="text-red-500">*</span>
+                        </label>
+                        <Input
+                          value={pmFormName}
+                          onChange={(e) => {
+                            setPmFormName(e.target.value);
+                            setPmFormError(null);
+                          }}
+                          placeholder="e.g. Bank, Cash pay, UPI, Card, Google Pay"
+                          className="h-8 text-xs"
+                          autoFocus
+                        />
+                        <span className="text-[10px] text-muted-foreground mt-0.5 block">
+                          This name appears in the dropdown when creating an invoice.
+                        </span>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">
+                          Standard Classification Type
+                        </label>
+                        <select
+                          value={pmFormType}
+                          onChange={(e) => setPmFormType(e.target.value as any)}
+                          className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/40 text-xs font-medium focus:bg-background focus:outline-none"
+                        >
+                          <option value="BANK">Bank Transfer (NEFT / RTGS / IMPS)</option>
+                          <option value="CASH">Cash on Hand / Counter</option>
+                          <option value="UPI">UPI / QR Code Transfer</option>
+                          <option value="CARD">Credit / Debit Card</option>
+                          <option value="CHEQUE">Cheque / Demand Draft</option>
+                          <option value="OTHER">Other / Custom</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">
+                          Payment Details / Instructions (Optional)
+                        </label>
+                        <textarea
+                          value={pmFormDetails}
+                          onChange={(e) => setPmFormDetails(e.target.value)}
+                          placeholder="e.g. Account No: 502000..., IFSC: HDFC0001234, or UPI ID: akmillet@upi"
+                          rows={2}
+                          className="w-full px-2.5 py-1.5 rounded-md border border-border bg-muted/40 text-xs font-medium focus:bg-background focus:outline-none resize-none"
+                        />
+                        <span className="text-[10px] text-muted-foreground mt-0.5 block">
+                          Shown as reference guidance in invoice payment details.
+                        </span>
+                      </div>
+
+                      <div className="pt-2 border-t border-border/50 space-y-2">
+                        <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={pmFormEnabled}
+                            onChange={(e) => setPmFormEnabled(e.target.checked)}
+                            className="rounded border-border text-primary focus:ring-primary h-3.5 w-3.5"
+                          />
+                          <span>Enabled for Invoice Creation</span>
+                        </label>
+
+                        <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-foreground">
+                          <input
+                            type="checkbox"
+                            checked={pmFormIsDefault}
+                            onChange={(e) => setPmFormIsDefault(e.target.checked)}
+                            className="rounded border-border text-primary focus:ring-primary h-3.5 w-3.5"
+                          />
+                          <span>Set as Default Payment Method on new invoices</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/50">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setIsPaymentMethodModalOpen(false)}
+                        className="h-8 text-xs font-medium"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleSavePaymentMethodModalForm}
+                        className="btn-save h-8 text-xs font-semibold"
+                      >
+                        Save Method
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
