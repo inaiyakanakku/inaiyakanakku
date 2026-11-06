@@ -1584,6 +1584,23 @@ export function RichDocumentEditor({
   padding: 0 !important;
 }
 
+/* Block-level horizontal alignment via data-block-align attribute */
+[data-canvas-root] > [data-block-align="left"] {
+  align-self: flex-start !important;
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+[data-canvas-root] > [data-block-align="center"] {
+  align-self: center !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+[data-canvas-root] > [data-block-align="right"] {
+  align-self: flex-end !important;
+  margin-left: auto !important;
+  margin-right: 0 !important;
+}
+
 /* Prevent top-margin of first child from stacking with page padding (creates excessive top margin) */
 [data-canvas-root] > [data-block]:first-child,
 [data-canvas-root] > *:first-child {
@@ -1615,8 +1632,6 @@ export function RichDocumentEditor({
   max-width: 100% !important;
   width: 100% !important;
   box-sizing: border-box !important;
-  margin-left: 0 !important;
-  margin-right: 0 !important;
 }
 [data-canvas-paper] [data-block="columns"] > div,
 [data-canvas-paper] [data-block="image-text"] > div {
@@ -5257,6 +5272,7 @@ export function RichDocumentEditor({
         target.style.width = '100%';
         target.style.maxWidth = '100%';
       }
+      target.setAttribute('data-block-align', 'left');
       if (parentCol) parentCol.style.alignItems = 'flex-start';
     } else if (align === 'center') {
       target.style.marginLeft = 'auto';
@@ -5269,6 +5285,7 @@ export function RichDocumentEditor({
         target.style.width = `${natural}px`;
         target.style.maxWidth = '100%';
       }
+      target.setAttribute('data-block-align', 'center');
       if (parentCol) parentCol.style.alignItems = 'center';
     } else if (align === 'right') {
       target.style.marginLeft = 'auto';
@@ -5281,6 +5298,7 @@ export function RichDocumentEditor({
         target.style.width = `${natural}px`;
         target.style.maxWidth = '100%';
       }
+      target.setAttribute('data-block-align', 'right');
       if (parentCol) parentCol.style.alignItems = 'flex-end';
     }
 
