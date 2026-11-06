@@ -1366,6 +1366,23 @@ export function RichDocumentEditor({
 [data-canvas-paper] [data-block="image-text"] > div:not([style*="max-width"]) {
   max-width: 100%;
 }
+[data-canvas-paper] [data-block="totals"] {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: flex-start !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  gap: 16px !important;
+}
+[data-canvas-paper] [data-block="totals"] > div:first-child:not(:last-child) {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  max-width: 50% !important;
+  box-sizing: border-box !important;
+}
+[data-canvas-paper] [data-block="totals"] > div:last-child {
+  box-sizing: border-box !important;
+}
 [data-canvas-paper] [data-block="image-placeholder"] {
   display: inline-block;
   width: 90px;
@@ -1635,6 +1652,22 @@ export function RichDocumentEditor({
       if (totalsAttr === 'standard-discount' || totalsAttr === 'gst-breakdown') {
         setLineItemsTotalsFormat(totalsAttr);
       }
+
+      const hasBank = !!(
+        el.innerHTML.includes('bank_name') ||
+        el.innerHTML.includes('Bank Details') ||
+        el.nextElementSibling?.innerHTML.includes('bank_name') ||
+        el.nextElementSibling?.innerHTML.includes('Bank Details')
+      );
+      setLineItemsIncludeBank(hasBank);
+
+      const hasTotals = !!(
+        el.querySelector('[data-block="totals"]') ||
+        el.innerHTML.includes('Net total') ||
+        el.innerHTML.includes('grand_total') ||
+        el.nextElementSibling?.getAttribute('data-block') === 'totals'
+      );
+      setLineItemsIncludeTotals(hasTotals);
     }
     setLineItemsModalOpen(true);
   };
@@ -3497,10 +3530,10 @@ export function RichDocumentEditor({
       if (totalsFormat === 'standard-discount' || gstMode === 'without-gst') {
         // Without GST format: Total -> Discount -> Net total
         totalsHtml = `
-  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; margin-bottom: 24px; font-size: 12px; gap: 20px;">
+  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: 16px; margin-bottom: 24px; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
     ${
       includeBank
-        ? `<div style="flex: 1; max-width: 48%; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
+        ? `<div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
       <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
       <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
       <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
@@ -3509,7 +3542,7 @@ export function RichDocumentEditor({
     </div>`
         : ''
     }
-    <div style="width: ${includeBank ? '48%' : '320px'}; margin-left: auto;">
+    <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
       <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px; color: #334155;">
         <span>Total:</span>
         <span style="font-weight: 600;">₹\${document.subtotal}</span>
@@ -3528,10 +3561,10 @@ export function RichDocumentEditor({
       } else {
         // With GST breakdown
         totalsHtml = `
-  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; margin-bottom: 24px; font-size: 12px; gap: 20px;">
+  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: 16px; margin-bottom: 24px; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
     ${
       includeBank
-        ? `<div style="flex: 1; max-width: 48%; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
+        ? `<div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
       <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
       <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
       <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
@@ -3540,7 +3573,7 @@ export function RichDocumentEditor({
     </div>`
         : ''
     }
-    <div style="width: ${includeBank ? '48%' : '320px'}; margin-left: auto;">
+    <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
       <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Subtotal (Taxable):</span><span style="font-weight: 600;">₹\${document.subtotal}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
@@ -8486,15 +8519,15 @@ export function RichDocumentEditor({
       sectionHtml = getLineItemsSnippet();
     } else if (sectionType === 'TOTALS_BLOCK') {
       sectionHtml = `
-<div style="display: flex; justify-content: space-between; margin-bottom: 24px;">
-  <div style="width: 48%; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
-    <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a;">Bank Details for Payment:</h4>
+<div data-block="totals" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+  <div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
+    <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
     <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
     <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
     <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
     <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
   </div>
-  <div style="width: 46%;">
+  <div style="flex: 0 0 48%; width: 48%; max-width: 48%; box-sizing: border-box; margin-left: auto;">
     <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Taxable Value:</span><span>₹\${document.subtotal}</span></div>
     <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
     <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
@@ -12449,12 +12482,12 @@ export function RichDocumentEditor({
                           </table>
                         )}
 
-                        {/* Totals Preview */}
+                        {/* Totals & Bank Details Row Preview */}
                         {lineItemsIncludeTotals && (
-                          <div className="space-y-2 pt-2 border-t border-slate-100">
+                          <div className={`pt-3 border-t border-slate-200 ${lineItemsIncludeBank ? 'flex justify-between items-start gap-4' : 'flex justify-end'}`}>
                             {lineItemsIncludeBank && (
-                              <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/50 text-[11px] space-y-0.5 text-slate-700">
-                                <span className="font-bold text-[10px] uppercase text-slate-500 block">Bank Details:</span>
+                              <div className="flex-1 max-w-[48%] p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] space-y-0.5 text-slate-700 shadow-2xs">
+                                <span className="font-bold text-[10px] uppercase text-slate-500 tracking-wider block">Bank Details:</span>
                                 <div><strong>Bank:</strong> HDFC Bank Ltd</div>
                                 <div><strong>A/C:</strong> 50200012345678</div>
                                 <div><strong>IFSC:</strong> HDFC0001234</div>
@@ -12463,7 +12496,7 @@ export function RichDocumentEditor({
 
                             {/* Format 1: Total -> Discount -> Net total */}
                             {lineItemsTotalsFormat === 'standard-discount' ? (
-                              <div className="space-y-1 text-xs text-slate-700 max-w-[220px] ml-auto">
+                              <div className={`space-y-1 text-xs text-slate-700 ${lineItemsIncludeBank ? 'w-[48%] shrink-0' : 'max-w-[220px] ml-auto'}`}>
                                 <div className="flex justify-between">
                                   <span className="text-slate-500 font-medium">Total:</span>
                                   <span className="font-semibold">₹1,100.00</span>
@@ -12487,7 +12520,7 @@ export function RichDocumentEditor({
                               </div>
                             ) : (
                               /* Format 2: Subtotal -> CGST -> SGST -> Total */
-                              <div className="space-y-1 text-xs text-slate-700 max-w-[220px] ml-auto">
+                              <div className={`space-y-1 text-xs text-slate-700 ${lineItemsIncludeBank ? 'w-[48%] shrink-0' : 'max-w-[220px] ml-auto'}`}>
                                 <div className="flex justify-between">
                                   <span className="text-slate-500 font-medium">Subtotal:</span>
                                   <span className="font-semibold">₹1,100.00</span>

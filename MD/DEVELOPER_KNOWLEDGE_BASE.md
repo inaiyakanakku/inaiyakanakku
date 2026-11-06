@@ -1989,5 +1989,34 @@ Addresses 7 key UI glitches and functional requirements in the Template Studio v
 
 ---
 
-*Document Version*: `2.0.3`  
+## 72. Payment Details & Totals Side-by-Side Flex Layout Alignment
+
+### Overview
+Addresses user feedback where payment/bank details and totals were stacking vertically one after another instead of aligning side-by-side (payment details on the left, total calculations on the right).
+
+### 1. Root Cause Analysis
+- **Line Items Customizer Modal Preview**:
+  - In `RichDocumentEditor.tsx`, the Totals & Bank Preview container was rendered with `space-y-2 pt-2 border-t border-slate-100`.
+  - Because `space-y-2` enforces vertical block stacking, the Bank Details card occupied 100% width at the top, and the Totals breakdown (Total, Discount, Net total) was placed underneath it.
+- **Canvas / Generated Snippet CSS Wrap**:
+  - In `getLineItemsSnippet()` and `TOTALS_BLOCK`, the container `<div data-block="totals">` lacked `align-items: flex-start`, `box-sizing: border-box`, and `width: 100%`.
+  - The Bank Details column had `padding: 14px; border: 1px solid` without `box-sizing: border-box` and without `min-width: 0; flex: 1 1 0%`. Due to standard HTML `content-box` sizing, the total width (`48% + 30px padding/border + 20px gap + 48%`) exceeded 100%, causing the right-hand totals block to wrap onto a second line beneath the bank details.
+
+### 2. Implementation & Fix
+- **Modal Preview Layout**:
+  - Updated the preview container in `RichDocumentEditor.tsx` to `flex justify-between items-start gap-4` whenever `lineItemsIncludeBank` is active.
+  - Formatted the Bank Details card with `flex-1 max-w-[48%]` on the left.
+  - Constrained the Totals column to `w-[48%] shrink-0` on the right.
+- **HTML Snippet Generation (`getLineItemsSnippet` & `TOTALS_BLOCK`)**:
+  - `data-block="totals"`: Enforced `display: flex; justify-content: space-between; align-items: flex-start; width: 100%; box-sizing: border-box; gap: 20px;`.
+  - Left Column (Bank Details): Configured with `flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box;`.
+  - Right Column (Totals): Configured with `flex: 0 0 48%; width: 48%; max-width: 48%; box-sizing: border-box; margin-left: auto;`.
+- **Canvas Scoped CSS Reinforcement**:
+  - In `scopedCss`, added rules for `[data-canvas-paper] [data-block="totals"]` ensuring that both live canvas edits and loaded templates always render payment details on the left and totals on the right without wrapping.
+- **State Restoration**:
+  - Enhanced `openLineItemSettingsForElement` to detect existing bank details (`lineItemsIncludeBank`) and totals (`lineItemsIncludeTotals`) when editing existing template elements.
+
+---
+
+*Document Version*: `2.0.4`  
 *Maintained by*: KanakkuPro Core Engineering Team
