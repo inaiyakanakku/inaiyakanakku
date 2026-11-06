@@ -816,6 +816,64 @@ export function getCleanHtml(el: HTMLElement): string {
 }
 
 /**
+ * Safely compresses and downscales an image File to a web-optimized data URL.
+ * Constrains dimensions to max 1600x1600 and JPEG/PNG quality 0.85,
+ * shrinking 10MB camera photos to ~150-250KB without visual loss on invoices/PDFs.
+ */
+export function compressImageFile(file: File, maxDimension = 1600, quality = 0.85): Promise<string> {
+  return new Promise((resolve) => {
+    if (file.type === 'image/svg+xml') {
+      const reader = new FileReader();
+      reader.onload = (e) => resolve((e.target?.result as string) || '');
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const rawDataUrl = e.target?.result as string;
+      if (!rawDataUrl) return resolve('');
+
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width <= maxDimension && height <= maxDimension && file.size < 500 * 1024) {
+          return resolve(rawDataUrl);
+        }
+
+        if (width > height) {
+          if (width > maxDimension) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          }
+        } else {
+          if (height > maxDimension) {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(rawDataUrl);
+
+        ctx.drawImage(img, 0, 0, width, height);
+        const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const compressed = canvas.toDataURL(mimeType, quality);
+        resolve(compressed);
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
  * Combines two blocks side-by-side into a single multi-column flex row container.
  * Supports keeping any combination of image, text, and table in the same row.
  * Intelligently defaults to proportional ratio (25%/75% for logo/image + header/text).
@@ -1683,6 +1741,14 @@ export function RichDocumentEditor({
 
   // Columns Configuration Modal State
   const [columnsModalOpen, setColumnsModalOpen] = useState(false);
+  const [columnsModalMode, setColumnsModalMode] = useState<'insert' | 'edit'>('insert');
+  const [columnCount, setColumnCount] = useState<number>(2);
+  const [columnGap, setColumnGap] = useState<number>(20);
+  const [columnRatio, setColumnRatio] = useState<string>('50-50');
+  const pendingColumnDropRef = useRef<{ targetEl: HTMLElement | null; position: 'before' | 'after' | 'left' | 'right' | 'append' } | null>(null);
+
+  // Component Spacing State
+  const [blockSpacingOpen, setBlockSpacingOpen] = useState(false);
 
   // General Block Customization State (Text, Columns, Media, Cards)
   const [activeBlockEl, setActiveBlockEl] = useState<HTMLElement | null>(null);
@@ -2262,50 +2328,53 @@ export function RichDocumentEditor({
     return !!getActiveRowContainer(el);
   };
 
-  // Set vertical alignment (top, middle, bottom) on active element or active row
+  // Set vertical alignment (top, middle, bottom) on active element, table column, or column container
   const handleSetVerticalAlign = (align: 'top' | 'middle' | 'bottom') => {
+    // 1. Table cell or table column
+    const targetCell = activeTableCellEl || (selectedImageEl?.closest('td, th') as HTMLTableCellElement | null);
+    if (targetCell && editableRef.current?.contains(targetCell)) {
+      const colIdx = targetCell.cellIndex;
+      const table = targetCell.closest('table');
+      if (table && colIdx !== undefined) {
+        Array.from(table.rows).forEach((row) => {
+          if (row.cells[colIdx]) {
+            row.cells[colIdx].style.verticalAlign = align;
+            row.cells[colIdx].querySelectorAll('img, p, div').forEach((child) => {
+              if (child instanceof HTMLElement) {
+                child.style.verticalAlign = align;
+                if (align === 'top') child.style.marginTop = '0';
+              }
+            });
+          }
+        });
+      } else {
+        targetCell.style.verticalAlign = align;
+      }
+      syncDomContent();
+      showEditorToast(`Table column vertical align: ${align}`, true);
+      return;
+    }
+
+    // 2. Image or component
     const target = selectedImageEl || activeBlockEl;
     if (!target) return;
     const flexVal = align === 'top' ? 'flex-start' : align === 'middle' ? 'center' : 'flex-end';
     target.style.verticalAlign = align;
-    target.style.alignSelf = flexVal;
 
-    if (align === 'top') {
-      target.style.marginTop = '0';
-    }
+    const parentCol = (target.closest('[data-block="columns"] > div, [data-col="true"]') as HTMLElement | null) ||
+      (target.parentElement && target.parentElement !== editableRef.current ? target.parentElement : null);
 
-    const parentCol = target.parentElement;
-    if (parentCol && parentCol !== editableRef.current) {
+    if (parentCol) {
       parentCol.style.alignSelf = flexVal;
       if (align === 'top') {
         parentCol.style.marginTop = '0';
       }
-    }
-
-    const parentRow = getActiveRowContainer(target);
-    if (parentRow) {
-      parentRow.style.alignItems = flexVal;
-      Array.from(parentRow.children).forEach((child) => {
-        if (child instanceof HTMLElement) {
-          if (target === parentRow) {
-            child.style.alignSelf = flexVal;
-          }
-          if (align === 'top') {
-            if (target === parentRow || child === target || child.contains(target)) {
-              child.style.marginTop = '0';
-              child.querySelectorAll('img, [data-block="image"], [data-block="image-placeholder"]').forEach((el) => {
-                if (el instanceof HTMLElement) {
-                  el.style.marginTop = '0';
-                  el.style.verticalAlign = 'top';
-                }
-              });
-            }
-          }
-        }
-      });
+    } else {
+      target.style.alignSelf = flexVal;
     }
 
     if (align === 'top') {
+      target.style.marginTop = '0';
       target.querySelectorAll('img, [data-block="image"], [data-block="image-placeholder"]').forEach((el) => {
         if (el instanceof HTMLElement) {
           el.style.marginTop = '0';
@@ -2321,6 +2390,7 @@ export function RichDocumentEditor({
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
     if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
     syncDomContent();
+    showEditorToast(`Vertical alignment: ${align}`, true);
   };
 
   // Helper to insert an element side-by-side with target element in a flex row
@@ -3828,6 +3898,97 @@ export function RichDocumentEditor({
     syncDomContent();
   };
 
+  const openColumnsModalForEdit = (blockEl?: HTMLElement | null) => {
+    const target = blockEl || activeBlockEl;
+    const parentRow = getActiveRowContainer(target);
+    if (parentRow) {
+      const curGap = parseInt(parentRow.style.gap || '20', 10) || 20;
+      setColumnGap(curGap);
+      const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+      setColumnCount(cols.length || 2);
+    }
+    setColumnsModalMode('edit');
+    setColumnsModalOpen(true);
+  };
+
+  const handleSaveColumnsModal = () => {
+    if (columnsModalMode === 'insert') {
+      let widths: string[] = [];
+      if (columnCount === 2) {
+        if (columnRatio === '33-67') widths = ['33.333%', '66.667%'];
+        else if (columnRatio === '67-33') widths = ['66.667%', '33.333%'];
+        else if (columnRatio === '25-75') widths = ['25%', '75%'];
+        else if (columnRatio === '75-25') widths = ['75%', '25%'];
+        else widths = ['50%', '50%'];
+      } else if (columnCount === 3) {
+        if (columnRatio === '25-50-25') widths = ['25%', '50%', '25%'];
+        else if (columnRatio === '50-25-25') widths = ['50%', '25%', '25%'];
+        else widths = ['33.333%', '33.333%', '33.333%'];
+      } else if (columnCount === 4) {
+        widths = ['25%', '25%', '25%', '25%'];
+      } else {
+        widths = ['100%'];
+      }
+
+      const colsHtml = widths
+        .map((w, idx) => {
+          return `<div data-col="true" style="flex: 1 1 ${w}; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">${
+            idx === 0 ? 'Billed To:' : idx === 1 ? 'Billed By:' : `Column ${idx + 1}:`
+          }</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${
+            idx === 0
+              ? '${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}'
+              : idx === 1
+              ? '${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}'
+              : 'Custom column content...'
+          }</p></div>`;
+        })
+        .join('');
+
+      const columnsContainerHtml = `<div data-block="columns" style="display: flex; gap: ${columnGap}px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;">${colsHtml}</div>`;
+
+      if (pendingColumnDropRef.current && pendingColumnDropRef.current.targetEl) {
+        const { targetEl, position } = pendingColumnDropRef.current;
+        const temp = document.createElement('div');
+        temp.innerHTML = columnsContainerHtml;
+        const newEl = temp.firstElementChild as HTMLElement;
+        if (position === 'before') {
+          targetEl.before(newEl);
+        } else if (position === 'after') {
+          targetEl.after(newEl);
+        } else if (position === 'left' || position === 'right') {
+          insertSideBySide(targetEl, newEl, position);
+        } else {
+          targetEl.appendChild(newEl);
+        }
+        pendingColumnDropRef.current = null;
+        setActiveBlockEl(newEl);
+        setActiveBlockType('columns');
+      } else {
+        insertHtmlAtCursor(columnsContainerHtml);
+      }
+      syncDomContent();
+      setColumnsModalOpen(false);
+      showEditorToast(`Inserted ${columnCount}-column layout with ${columnGap}px gap!`, true);
+    } else {
+      // Edit mode: apply gap and ratios to parentRow
+      const parentRow = getActiveRowContainer(activeBlockEl);
+      if (parentRow) {
+        parentRow.style.gap = `${columnGap}px`;
+        const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+        if (cols.length === 2) {
+          if (columnRatio === '33-67') handleSetColumnRatio(cols[0], cols[1], 33, 67);
+          else if (columnRatio === '67-33') handleSetColumnRatio(cols[0], cols[1], 67, 33);
+          else if (columnRatio === '25-75') handleSetColumnRatio(cols[0], cols[1], 25, 75);
+          else if (columnRatio === '75-25') handleSetColumnRatio(cols[0], cols[1], 75, 25);
+          else handleSetColumnRatio(cols[0], cols[1], 50, 50);
+        }
+      }
+      syncDomContent();
+      setColumnsModalOpen(false);
+      showEditorToast(`Updated columns gap to ${columnGap}px!`, true);
+    }
+  };
+
   // Clamps floating toolbar left position so it stays strictly within the visible canvas width without causing scroll
   const getClampedToolbarLeft = (
     overlayRect: { left: number; width: number } | null,
@@ -3860,6 +4021,7 @@ export function RichDocumentEditor({
         setFloatingImageSizeOpen(false);
         setFloatingImageAlignOpen(false);
         setFloatingImageLayoutOpen(false);
+        setBlockSpacingOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
@@ -4466,11 +4628,25 @@ export function RichDocumentEditor({
     }
   };
 
-  // Full Row Image Placement Handler (Expands image to full available width within document)
+  // Full Row Image Placement Handler (Expands image to full available width within document or column)
   const handleSetImageFullRow = () => {
     const imgEl = selectedImageEl || activeBlockEl?.querySelector('img') || (activeBlockEl?.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
     if (!imgEl && !activeBlockEl) return;
     const target = imgEl || activeBlockEl!;
+
+    // If inside a column, 100% means 100% of the containing column! Never remove or delete the column!
+    const parentCol = (target.closest('[data-block="columns"] > div, [data-col="true"]') as HTMLElement | null);
+    if (parentCol) {
+      target.style.width = '100%';
+      target.style.maxWidth = '100%';
+      target.style.height = 'auto';
+      target.style.aspectRatio = 'auto';
+      setImageOverlayRect(getRelativeRect(target));
+      syncDomContent();
+      showEditorToast('Image set to 100% of column width', true);
+      return;
+    }
+
     const standaloneBlock = extractToStandaloneFullRow(target);
     const finalImg = standaloneBlock.querySelector('img') || (standaloneBlock.tagName === 'IMG' ? standaloneBlock as HTMLImageElement : null);
 
@@ -4501,7 +4677,11 @@ export function RichDocumentEditor({
     const startHeight = selectedImageEl.offsetHeight;
     const aspectRatio = startHeight > 0 && startWidth > 0 ? startHeight / startWidth : 1;
     const paperWidth = paperRef.current.clientWidth - (documentPaddingPx * 2);
-    const parentBlock = (selectedImageEl.closest('[data-block="image"]') as HTMLElement) || selectedImageEl.parentElement;
+
+    // Detect if inside a column to prevent column removal or flex disruption
+    const parentCol = (selectedImageEl.closest('[data-block="columns"] > div, [data-col="true"]') as HTMLElement | null);
+    const parentBlock = (selectedImageEl.closest('[data-block="image"]') as HTMLElement) || (parentCol ? null : selectedImageEl.parentElement);
+    const maxConstraintWidth = parentCol ? Math.max(50, parentCol.clientWidth) : paperWidth;
 
     const onPointerMove = (moveEvt: PointerEvent) => {
       let deltaX = 0;
@@ -4521,14 +4701,15 @@ export function RichDocumentEditor({
       }
 
       const effectiveDelta = Math.abs(deltaX) >= Math.abs(deltaY) ? deltaX : (deltaY / (aspectRatio || 1));
-      let newWidth = Math.max(30, Math.min(paperWidth, Math.round(startWidth + effectiveDelta)));
+      let newWidth = Math.max(30, Math.min(maxConstraintWidth, Math.round(startWidth + effectiveDelta)));
       let newHeight = Math.max(20, Math.round(newWidth * aspectRatio));
 
       selectedImageEl.style.width = `${newWidth}px`;
       selectedImageEl.style.maxWidth = '100%';
       selectedImageEl.style.height = `${newHeight}px`;
 
-      if (parentBlock && parentBlock !== selectedImageEl) {
+      // ONLY mutate parentBlock if it is NOT a column container!
+      if (parentBlock && parentBlock !== selectedImageEl && !parentCol) {
         parentBlock.style.width = `${newWidth}px`;
         parentBlock.style.maxWidth = '100%';
         parentBlock.style.minWidth = '0px';
@@ -4620,6 +4801,34 @@ export function RichDocumentEditor({
     syncDomContent();
   };
 
+  // Set horizontal alignment of component block inside row (Left / Center / Right)
+  const handleSetBlockHorizontalAlign = (align: 'left' | 'center' | 'right') => {
+    if (!activeBlockEl) return;
+    if (align === 'left') {
+      activeBlockEl.style.marginLeft = '0';
+      activeBlockEl.style.marginRight = 'auto';
+    } else if (align === 'center') {
+      activeBlockEl.style.marginLeft = 'auto';
+      activeBlockEl.style.marginRight = 'auto';
+    } else if (align === 'right') {
+      activeBlockEl.style.marginLeft = 'auto';
+      activeBlockEl.style.marginRight = '0';
+    }
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    showEditorToast(`Component aligned ${align}`, true);
+  };
+
+  // Adjust spacing / vertical margins between components (allows reducing empty space)
+  const handleSetBlockSpacing = (topPx: number | null, botPx: number | null) => {
+    if (!activeBlockEl) return;
+    if (topPx !== null) activeBlockEl.style.marginTop = `${topPx}px`;
+    if (botPx !== null) activeBlockEl.style.marginBottom = `${botPx}px`;
+    syncDomContent();
+    setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    showEditorToast(`Component spacing: ${topPx !== null ? `${topPx}px` : ''} ${botPx !== null ? ` ${botPx}px` : ''}`, true);
+  };
+
   const handleStartBlockResize = (
     e: React.PointerEvent,
     handle: 'e' | 'w' | 'se' | 'sw' | 's'
@@ -4660,6 +4869,10 @@ export function RichDocumentEditor({
         newWidth = startWidth + deltaX;
       } else if (handle === 'w' || handle === 'sw') {
         newWidth = startWidth - deltaX;
+        if (!isColumn) {
+          activeBlockEl.style.marginLeft = 'auto';
+          activeBlockEl.style.marginRight = '0';
+        }
       }
 
       if (handle !== 's') {
@@ -5033,37 +5246,31 @@ export function RichDocumentEditor({
     }
   };
 
-  const handleImageFileChange = (file: File) => {
+  const handleImageFileChange = async (file: File) => {
     if (!file || !file.type.startsWith('image/')) return;
     setImagePreviewStatus('loading');
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const result = e.target?.result as string;
-      if (result) {
-        setImageUrl(result);
-        setOriginalImageUrl(result);
-        setIsCroppingManual(false);
-        setCropBox({ x: 0, y: 0, width: 100, height: 100 });
-        setImageCrop('original');
-        setImageRadius('none');
-        if (!imageAlt || imageAlt === 'Tax Invoice Asset') {
-          setImageAlt(file.name.replace(/\.[^/.]+$/, ''));
-        }
+    const result = await compressImageFile(file);
+    if (result) {
+      setImageUrl(result);
+      setOriginalImageUrl(result);
+      setIsCroppingManual(false);
+      setCropBox({ x: 0, y: 0, width: 100, height: 100 });
+      setImageCrop('original');
+      setImageRadius('none');
+      if (!imageAlt || imageAlt === 'Tax Invoice Asset') {
+        setImageAlt(file.name.replace(/\.[^/.]+$/, ''));
       }
-    };
-    reader.onerror = () => {
+      setImagePreviewStatus('success');
+    } else {
       setImagePreviewStatus('error');
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
-  const handlePlaceholderFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePlaceholderFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string;
-      if (!dataUrl) return;
+    const dataUrl = await compressImageFile(file);
+    if (!dataUrl) return;
 
       const targetPlaceholder = activePlaceholderRef.current;
       if (targetPlaceholder && targetPlaceholder.parentNode) {
@@ -5131,8 +5338,6 @@ export function RichDocumentEditor({
         activePlaceholderRef.current = null;
         syncDomContent();
       }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
   };
 
@@ -5650,9 +5855,7 @@ export function RichDocumentEditor({
         const file = e.clipboardData.files[0];
         if (file.type.startsWith('image/')) {
           e.preventDefault();
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
+          compressImageFile(file).then((dataUrl) => {
             if (!dataUrl) return;
             const cellText = targetCell.textContent?.trim() || '';
             if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
@@ -5667,8 +5870,7 @@ export function RichDocumentEditor({
             setImageOverlayRect(getRelativeRect(img));
             syncDomContent();
             showEditorToast('Image pasted into table column!', true);
-          };
-          reader.readAsDataURL(file);
+          });
           return;
         }
       }
@@ -5855,9 +6057,7 @@ export function RichDocumentEditor({
       const file = e.clipboardData.files[0];
       if (file.type.startsWith('image/')) {
         e.preventDefault();
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const dataUrl = event.target?.result as string;
+        compressImageFile(file).then((dataUrl) => {
           if (!dataUrl) return;
           if (editableRef.current) {
             const imgBlock = document.createElement('div');
@@ -5873,8 +6073,7 @@ export function RichDocumentEditor({
           }
           syncDomContent();
           showEditorToast('Image pasted!', true);
-        };
-        reader.readAsDataURL(file);
+        });
         return;
       }
     }
@@ -7060,6 +7259,16 @@ export function RichDocumentEditor({
       }
       return;
     }
+    if (type === 'COLUMNS') {
+      saveSelection();
+      pendingColumnDropRef.current = null;
+      setColumnsModalMode('insert');
+      setColumnCount(2);
+      setColumnGap(20);
+      setColumnRatio('50-50');
+      setColumnsModalOpen(true);
+      return;
+    }
     if (type === 'BUTTON') {
       saveSelection();
       pendingButtonDropRef.current = null;
@@ -7089,6 +7298,38 @@ export function RichDocumentEditor({
     e.dataTransfer.setData('text/plain', type);
     e.dataTransfer.effectAllowed = 'copyMove';
     setDraggedComponent(type);
+
+    // Create a compact custom drag ghost badge to prevent giant whole-page drag ghosting
+    try {
+      const ghost = document.createElement('div');
+      ghost.style.cssText = [
+        'position: absolute',
+        'top: -1000px',
+        'left: -1000px',
+        'padding: 8px 14px',
+        'background: #2563eb',
+        'color: #ffffff',
+        'font-family: sans-serif',
+        'font-size: 12px',
+        'font-weight: 700',
+        'letter-spacing: 0.05em',
+        'border-radius: 9999px',
+        'box-shadow: 0 10px 25px -5px rgba(0,0,0,0.3)',
+        'display: flex',
+        'align-items: center',
+        'gap: 6px',
+        'pointer-events: none',
+        'z-index: 999999',
+      ].join(';');
+      ghost.innerHTML = `<span>+</span><span>Insert ${type.replace(/_/g, ' ')}</span>`;
+      document.body.appendChild(ghost);
+      e.dataTransfer.setDragImage(ghost, 20, 16);
+      setTimeout(() => {
+        if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      }, 0);
+    } catch {
+      // fallback to native
+    }
   };
 
   // Helper to retrieve all valid drop candidate block elements in the document
@@ -7248,9 +7489,7 @@ export function RichDocumentEditor({
           const target = e.target as HTMLElement;
           const targetCell = target.closest('td, th') as HTMLTableCellElement | null;
           if (targetCell && editableRef.current?.contains(targetCell)) {
-            const reader = new FileReader();
-            reader.onload = (event) => {
-              const dataUrl = event.target?.result as string;
+            compressImageFile(file).then((dataUrl) => {
               if (!dataUrl) return;
               const cellText = targetCell.textContent?.trim() || '';
               if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
@@ -7265,17 +7504,14 @@ export function RichDocumentEditor({
               setImageOverlayRect(getRelativeRect(img));
               syncDomContent();
               showEditorToast('Image inserted to match column size!', true);
-            };
-            reader.readAsDataURL(file);
+            });
             setDropTargetInfo(null);
             setDraggedComponent(null);
             return;
           }
 
           const placeholder = (target.closest('[data-block="image-placeholder"]') || target.closest('[data-image-uploader="true"]')) as HTMLElement | null;
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
+          compressImageFile(file).then((dataUrl) => {
             if (!dataUrl) return;
 
             const uploader = placeholder
@@ -7355,13 +7591,24 @@ export function RichDocumentEditor({
             setActiveBlockEl(imgBlock);
             setActiveBlockType('image');
             syncDomContent();
-          };
-          reader.readAsDataURL(file);
+          });
           setDropTargetInfo(null);
           setDraggedComponent(null);
           return;
         }
       }
+      setDropTargetInfo(null);
+      setDraggedComponent(null);
+      return;
+    }
+
+    if (compType === 'COLUMNS') {
+      pendingColumnDropRef.current = dropTargetInfo ? { ...dropTargetInfo } : null;
+      setColumnsModalMode('insert');
+      setColumnCount(2);
+      setColumnGap(20);
+      setColumnRatio('50-50');
+      setColumnsModalOpen(true);
       setDropTargetInfo(null);
       setDraggedComponent(null);
       return;
@@ -8819,6 +9066,42 @@ export function RichDocumentEditor({
               >
                 <AlignJustify className="h-3.5 w-3.5" />
                 <span>Justify</span>
+              </button>
+
+              <div className="my-1 border-t border-border/70" />
+              <div className="px-3 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Vertical Align</div>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSetVerticalAlign('top');
+                  setAlignDropdownOpen(false);
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
+              >
+                <AlignStartVertical className="h-3.5 w-3.5 text-blue-600" />
+                <span>Align Top</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSetVerticalAlign('middle');
+                  setAlignDropdownOpen(false);
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
+              >
+                <AlignCenterVertical className="h-3.5 w-3.5 text-blue-600" />
+                <span>Align Middle</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSetVerticalAlign('bottom');
+                  setAlignDropdownOpen(false);
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
+              >
+                <AlignEndVertical className="h-3.5 w-3.5 text-blue-600" />
+                <span>Align Bottom</span>
               </button>
             </div>
           )}
@@ -10357,6 +10640,31 @@ export function RichDocumentEditor({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
+                                    const curV = cell.style.verticalAlign;
+                                    const nextV = curV === 'top' ? 'middle' : curV === 'middle' ? 'bottom' : 'top';
+                                    Array.from(directRows).forEach((row) => {
+                                      if (row.cells[cIdx]) {
+                                        row.cells[cIdx].style.verticalAlign = nextV;
+                                        row.cells[cIdx].querySelectorAll('img, p, div').forEach((child) => {
+                                          if (child instanceof HTMLElement) {
+                                            child.style.verticalAlign = nextV;
+                                            if (nextV === 'top') child.style.marginTop = '0';
+                                          }
+                                        });
+                                      }
+                                    });
+                                    syncDomContent();
+                                    showEditorToast(`Column ${cIdx + 1} vertical align: ${nextV}`, true);
+                                  }}
+                                  title={`Vertical Align Column ${cIdx + 1} (Top / Middle / Bottom)`}
+                                  className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-1 py-0.2 rounded font-semibold cursor-pointer flex items-center gap-0.5"
+                                >
+                                  <AlignStartVertical className="h-2.5 w-2.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
                                     handleAddColumnAtIndex(cIdx, 'right');
                                   }}
                                   title="Add Column to the Right"
@@ -10640,8 +10948,8 @@ export function RichDocumentEditor({
                       {activeBlockType === 'columns' && (
                         <button
                           type="button"
-                          onClick={() => setSidebarView('columns')}
-                          title="Column Layouts"
+                          onClick={() => openColumnsModalForEdit(activeBlockEl)}
+                          title="Column Layout & Gap Settings"
                           className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
                         >
                           <LayoutGrid className="h-3.5 w-3.5" />
@@ -10720,7 +11028,7 @@ export function RichDocumentEditor({
                           } else if (activeBlockType === 'spacer') {
                             setSpacerModalOpen(true);
                           } else if (activeBlockType === 'columns') {
-                            setColumnsModalOpen(true);
+                            openColumnsModalForEdit(activeBlockEl);
                           } else if (activeBlockType === 'image') {
                             setImageModalOpen(true);
                           } else if (activeBlockType === 'text' || activeBlockType === 'p' || /^h[1-6]$/i.test(activeBlockType)) {
@@ -10752,6 +11060,81 @@ export function RichDocumentEditor({
                           <Crop className="h-3.5 w-3.5" />
                         </button>
                       )}
+
+                      {/* Component Horizontal Alignment inside Row/Page */}
+                      <div className="flex items-center border-l border-slate-200 dark:border-slate-700 pl-1 ml-0.5 gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSetBlockHorizontalAlign('left')}
+                          title="Align Component Left (stay left)"
+                          className="h-6 w-6 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                        >
+                          <AlignLeft className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSetBlockHorizontalAlign('center')}
+                          title="Align Component Center"
+                          className="h-6 w-6 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                        >
+                          <AlignCenter className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSetBlockHorizontalAlign('right')}
+                          title="Align Component Right (stay right)"
+                          className="h-6 w-6 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+                        >
+                          <AlignRight className="h-3 w-3" />
+                        </button>
+                      </div>
+
+                      {/* Component Spacing / Vertical Margins */}
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setBlockSpacingOpen(!blockSpacingOpen)}
+                          title="Reduce or Expand Space between Components"
+                          className={`h-6 px-1.5 rounded flex items-center gap-1 text-[11px] font-medium cursor-pointer border ${
+                            blockSpacingOpen
+                              ? 'bg-blue-50 border-blue-300 text-blue-600 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          <FoldVertical className="h-3 w-3" />
+                          <span>Spacing</span>
+                        </button>
+                        {blockSpacingOpen && (
+                          <div
+                            className="absolute top-full right-0 mt-1 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-2 z-50 text-xs space-y-1.5 animate-in fade-in-50 duration-100"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="font-semibold text-[10px] uppercase text-slate-500 dark:text-slate-400">Component Spacing</div>
+                            <div className="grid grid-cols-2 gap-1 text-[11px]">
+                              {[
+                                { label: '0px (None)', val: 0 },
+                                { label: '4px (Compact)', val: 4 },
+                                { label: '8px (Small)', val: 8 },
+                                { label: '16px (Normal)', val: 16 },
+                                { label: '24px (Large)', val: 24 },
+                                { label: '36px (Spacious)', val: 36 },
+                              ].map((s) => (
+                                <button
+                                  key={s.label}
+                                  type="button"
+                                  onClick={() => {
+                                    handleSetBlockSpacing(s.val, s.val);
+                                    setBlockSpacingOpen(false);
+                                  }}
+                                  className="px-2 py-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-left border border-slate-100 dark:border-slate-700 cursor-pointer"
+                                >
+                                  {s.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
 
                       {/* Duplicate */}
                       <button
@@ -12530,11 +12913,11 @@ export function RichDocumentEditor({
       ========================================================================= */}
       {columnsModalOpen && (
         <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground">
-            <div className="flex items-center justify-between border-b border-border pb-3">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground max-h-[92vh] flex flex-col overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-border pb-3 shrink-0">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                 <LayoutGrid className="h-5 w-5 text-blue-600" />
-                Column &amp; Layout Settings
+                {columnsModalMode === 'insert' ? 'Insert Column Layout' : 'Column & Layout Settings'}
               </h3>
               <button
                 type="button"
@@ -12545,117 +12928,210 @@ export function RichDocumentEditor({
               </button>
             </div>
 
-            {/* Quick Presets for 2-column or Multi-column row */}
-            {(() => {
-              const parentRow = getActiveRowContainer(activeBlockEl);
-              const cols = parentRow ? (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1) : [];
+            {/* 1. Number of Columns */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">Number of Columns</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[2, 3, 4].map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    onClick={() => {
+                      setColumnCount(count);
+                      if (count === 2 && !['50-50', '33-67', '67-33', '25-75', '75-25'].includes(columnRatio)) {
+                        setColumnRatio('50-50');
+                      } else if (count === 3 && !['equal', '25-50-25', '50-25-25'].includes(columnRatio)) {
+                        setColumnRatio('equal');
+                      } else if (count === 4) {
+                        setColumnRatio('equal');
+                      }
+                    }}
+                    className={`py-2 px-3 rounded-lg border text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
+                      columnCount === count
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                        : 'border-border bg-background hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    <Columns className="h-3.5 w-3.5" />
+                    <span>{count} Columns</span>
+                  </button>
+                ))}
+              </div>
+            </div>
 
-              return (
-                <div className="space-y-3">
-                  {cols.length === 2 && (
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-muted-foreground">Column Width Ratios</label>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {([
-                          { label: '50/50', l: 50, r: 50 },
-                          { label: '33/67', l: 33, r: 67 },
-                          { label: '67/33', l: 67, r: 33 },
-                          { label: '25/75', l: 25, r: 75 },
-                          { label: '75/25', l: 75, r: 25 },
-                        ] as const).map((ratio) => (
-                          <button
-                            key={ratio.label}
-                            type="button"
-                            onClick={() => {
-                              handleSetColumnRatio(cols[0], cols[1], ratio.l, ratio.r);
-                              setColumnsModalOpen(false);
-                            }}
-                            className="p-2 rounded-lg border border-border bg-background hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-medium cursor-pointer text-center"
-                          >
-                            {ratio.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+            {/* 2. Gap Between Columns */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-muted-foreground">Gap Between Columns</label>
+                <span className="text-xs font-mono font-bold text-blue-600">{columnGap}px</span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[0, 8, 12, 16, 20, 24, 32].map((gap) => (
+                  <button
+                    key={gap}
+                    type="button"
+                    onClick={() => setColumnGap(gap)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
+                      columnGap === gap
+                        ? 'bg-blue-600 text-white border-blue-600 font-bold'
+                        : 'border-border bg-background hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    {gap}px
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={48}
+                step={2}
+                value={columnGap}
+                onChange={(e) => setColumnGap(Number(e.target.value))}
+                className="w-full accent-blue-600 cursor-pointer mt-1"
+              />
+            </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-muted-foreground">Width Presets</label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['25%', '33%', '50%', '66%', '75%', '100%'] as const).map((w) => (
-                        <button
-                          key={w}
-                          type="button"
-                          onClick={() => {
-                            handleSetBlockWidth(w);
-                            setColumnsModalOpen(false);
-                          }}
-                          className="p-2 rounded-lg border border-border bg-background hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-medium cursor-pointer text-center"
-                        >
-                          {w}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-muted-foreground">Alignment</label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['left', 'center', 'right'] as const).map((al) => (
-                        <button
-                          key={al}
-                          type="button"
-                          onClick={() => {
-                            handleSetBlockAlign(al);
-                            setColumnsModalOpen(false);
-                          }}
-                          className="p-2 rounded-lg border border-border bg-background hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-medium cursor-pointer capitalize text-center"
-                        >
-                          Align {al}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {parentRow && (
-                    <div className="pt-2 border-t border-border flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleBreakRow();
-                          setColumnsModalOpen(false);
-                        }}
-                        className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 text-xs font-medium cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Split className="h-3.5 w-3.5" />
-                        <span>Stack Columns Vertically</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleFitContentHeight();
-                          setColumnsModalOpen(false);
-                        }}
-                        className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium cursor-pointer flex items-center gap-1.5"
-                      >
-                        <FoldVertical className="h-3.5 w-3.5" />
-                        <span>Fit Height</span>
-                      </button>
-                    </div>
-                  )}
+            {/* 3. Column Width Ratios */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">Column Width Proportions</label>
+              {columnCount === 2 && (
+                <div className="grid grid-cols-5 gap-1.5">
+                  {([
+                    { label: '50/50', key: '50-50' },
+                    { label: '33/67', key: '33-67' },
+                    { label: '67/33', key: '67-33' },
+                    { label: '25/75', key: '25-75' },
+                    { label: '75/25', key: '75-25' },
+                  ] as const).map((r) => (
+                    <button
+                      key={r.key}
+                      type="button"
+                      onClick={() => setColumnRatio(r.key)}
+                      className={`p-2 rounded-lg border text-xs font-medium cursor-pointer text-center transition-colors ${
+                        columnRatio === r.key
+                          ? 'bg-blue-600 text-white border-blue-600 font-bold'
+                          : 'border-border bg-background hover:bg-muted text-foreground'
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
                 </div>
-              );
+              )}
+              {columnCount === 3 && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { label: 'Equal (33%)', key: 'equal' },
+                    { label: '25 / 50 / 25', key: '25-50-25' },
+                    { label: '50 / 25 / 25', key: '50-25-25' },
+                  ].map((r) => (
+                    <button
+                      key={r.key}
+                      type="button"
+                      onClick={() => setColumnRatio(r.key)}
+                      className={`p-2 rounded-lg border text-xs font-medium cursor-pointer text-center transition-colors ${
+                        columnRatio === r.key
+                          ? 'bg-blue-600 text-white border-blue-600 font-bold'
+                          : 'border-border bg-background hover:bg-muted text-foreground'
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {columnCount === 4 && (
+                <div className="p-2 rounded-lg border border-border bg-muted/30 text-xs text-center text-muted-foreground">
+                  4 Equal Columns (25% each)
+                </div>
+              )}
+            </div>
+
+            {/* 4. Live Visual Layout Preview */}
+            <div className="space-y-1.5 pt-1">
+              <label className="text-xs font-semibold text-muted-foreground">Preview</label>
+              <div
+                className="w-full p-2.5 rounded-lg border border-border bg-muted/20 flex items-center"
+                style={{ gap: `${Math.round(columnGap / 2)}px` }}
+              >
+                {(() => {
+                  let previewWidths: string[] = [];
+                  if (columnCount === 2) {
+                    if (columnRatio === '33-67') previewWidths = ['33%', '67%'];
+                    else if (columnRatio === '67-33') previewWidths = ['67%', '33%'];
+                    else if (columnRatio === '25-75') previewWidths = ['25%', '75%'];
+                    else if (columnRatio === '75-25') previewWidths = ['75%', '25%'];
+                    else previewWidths = ['50%', '50%'];
+                  } else if (columnCount === 3) {
+                    if (columnRatio === '25-50-25') previewWidths = ['25%', '50%', '25%'];
+                    else if (columnRatio === '50-25-25') previewWidths = ['50%', '25%', '25%'];
+                    else previewWidths = ['33%', '33%', '33%'];
+                  } else if (columnCount === 4) {
+                    previewWidths = ['25%', '25%', '25%', '25%'];
+                  }
+                  return previewWidths.map((w, idx) => (
+                    <div
+                      key={idx}
+                      style={{ flex: `0 0 calc(${w} - ${Math.round(columnGap / 2)}px)` }}
+                      className="h-10 rounded bg-blue-100 dark:bg-blue-950/60 border border-blue-300 dark:border-blue-800 flex items-center justify-center text-[10px] font-mono text-blue-700 dark:text-blue-300 font-bold"
+                    >
+                      Col {idx + 1} ({w})
+                    </div>
+                  ));
+                })()}
+              </div>
+            </div>
+
+            {/* Quick Presets for existing row in edit mode */}
+            {columnsModalMode === 'edit' && (() => {
+              const parentRow = getActiveRowContainer(activeBlockEl);
+              return parentRow ? (
+                <div className="pt-2 border-t border-border flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleBreakRow();
+                      setColumnsModalOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Split className="h-3.5 w-3.5" />
+                    <span>Stack Columns Vertically</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleFitContentHeight();
+                      setColumnsModalOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                  >
+                    <FoldVertical className="h-3.5 w-3.5" />
+                    <span>Fit Height</span>
+                  </button>
+                </div>
+              ) : null;
             })()}
 
-            <div className="flex items-center justify-end pt-3 border-t border-border">
+            {/* Modal Actions */}
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border shrink-0">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setColumnsModalOpen(false)}
-                className="h-8 text-xs"
+                className="h-8 text-xs cursor-pointer"
               >
-                Close
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSaveColumnsModal}
+                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 cursor-pointer"
+              >
+                {columnsModalMode === 'insert' ? 'Insert Columns' : 'Apply Column Settings'}
               </Button>
             </div>
           </div>

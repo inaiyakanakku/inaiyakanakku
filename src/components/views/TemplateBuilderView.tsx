@@ -698,8 +698,17 @@ export function TemplateBuilderView({
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to save template');
+      let data: any = {};
+      const resText = await res.text();
+      try {
+        data = resText ? JSON.parse(resText) : {};
+      } catch {
+        if (res.status === 413 || resText.toLowerCase().includes('entity too large')) {
+          throw new Error('Template content/images are too large. Image downscaling has been applied.');
+        }
+        throw new Error(resText && resText.length < 200 ? resText : `Server returned status ${res.status}`);
+      }
+      if (!res.ok) throw new Error(data.error?.message || data.message || `Failed to save template (${res.status})`);
 
       if (data.data?.id) {
         setEditorData((prev) => ({

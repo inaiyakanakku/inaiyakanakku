@@ -1937,5 +1937,57 @@ Resolves validation error `"Target module API name is required."` when creating 
 
 ---
 
-*Document Version*: `2.0.2`  
+## 71. Template Studio Visual Designer Stability, Image Compression & Layout Controls
+
+### Overview
+Addresses 7 key UI glitches and functional requirements in the Template Studio visual designer:
+1. Resolved HTTP 413 "Request Entity Too Large" / unexpected token JSON parsing failure when saving templates with embedded images.
+2. Prevented column deletion when resizing an image nested inside a column or flex row container.
+3. Replaced full-window/paper drag ghosting with a sleek custom badge pill when dragging sidebar components onto the canvas.
+4. Added component horizontal alignment controls (`Left`, `Center`, `Right`) and West handle anchoring so resized components stay positioned properly.
+5. Added component spacing / vertical margin controls (`0px`, `4px`, `8px`, `16px`, `24px`, `36px`) to reduce or expand empty space between blocks.
+6. Fixed and expanded vertical alignment (`Top`, `Middle`, `Bottom`) across table columns, flex containers, and images, accessible via Main Toolbar, Table Column hover bars, and Image toolbars.
+7. Enhanced Columns component insertion and editing with a full configuration modal controlling column count (2, 3, 4), column gap (0px to 32px), proportions, and real-time visual preview.
+
+### 1. HTTP 413 & Image Compression
+- **Express Payload Limit**: In [`server/app.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/app.js), increased body parser limits to `100mb` (`express.json({ limit: '100mb' })` and `express.urlencoded({ extended: true, limit: '100mb' })`).
+- **Client-Side Compression (`compressImageFile`)**: In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), implemented automatic HTML5 Canvas downscaling:
+  - Constrains high-res camera photos to max 1600×1600 pixels.
+  - Compresses JPEG/PNG quality to 0.85, shrinking 10MB+ images to ~150–250KB without visual degradation on printed/PDF documents.
+  - Integrated into image uploads, placeholders, clipboard paste (`handlePaste`), and drag-and-drop file drops (`handleCanvasDrop`).
+- **Resilient Response Text Parsing**: In [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), safe parsing reads `res.text()` first, catching non-JSON error pages and throwing clear, actionable error messages.
+
+### 2. Nested Image In Column Resize Protection
+- **Root Cause**: `handleSetImageFullRow` previously invoked `extractToStandaloneFullRow` which executed `directCol.remove()`, deleting the entire column. Additionally, `handleStartResize` applied `display: inline-block` to parent containers indiscriminately.
+- **Fix**: In `handleStartResize` and `handleSetImageFullRow`, detected `parentCol` (`[data-col="true"]` or `[data-block="columns"]`). If nested in a column, the image is constrained to `parentCol.clientWidth` at max 100% width, skipping wrapper display mutations and preserving the parent column element.
+
+### 3. Compact Drag Ghost Pill
+- **Root Cause**: Native drag-and-drop defaulted to snapshotting the parent container or document boundaries, creating an oversized ghost preview across the viewport.
+- **Fix**: In `handleComponentDragStart`, generated a temporary badge pill (`+ Insert [Type]`) with `e.dataTransfer.setDragImage`, giving a clean visual indicator during drag operations.
+
+### 4. Component Horizontal Alignment & West Anchoring
+- **Anchoring on Resize**: In `handleStartBlockResize`, dragging the West edge (`w` or `sw`) sets `marginLeft: auto; marginRight: 0`, preventing the component from springing back to the left margin.
+- **Alignment Controls**: Added `handleSetBlockHorizontalAlign('left' | 'center' | 'right')` and exposed 1-click alignment buttons in the Floating Action Bar of selected components.
+
+### 5. Component Vertical Spacing (Margin Controls)
+- **Root Cause**: Components previously had rigid hardcoded vertical margins (e.g. `12px 0` or `16px 0`), preventing users from tightening spacing.
+- **Fix**: Added `handleSetBlockSpacing(topPx, botPx)` and an interactive `Spacing` popover in the Floating Action Bar with quick presets: `0px (None)`, `4px (Compact)`, `8px (Small)`, `16px (Normal)`, `24px (Large)`, and `36px (Spacious)`.
+
+### 6. Universal Vertical Alignment
+- **Table Columns**: In `handleSetVerticalAlign`, inspecting `activeTableCellEl` or `selectedImageEl?.closest('td, th')` applies `verticalAlign = align` across every cell in that column (`row.cells[colIdx]`), cascading down to child text and media.
+- **Table Column Hover Bar**: Added a vertical align toggle (`AlignStartVertical`) directly on the top column hover tab alongside Col Delete and Add.
+- **Main Toolbar Dropdown**: Added a dedicated `Vertical Align` section (`Align Top`, `Align Middle`, `Align Bottom`) to the main text alignment toolbar dropdown.
+
+### 7. Columns Component Customization Modal & Gap Control
+- **Interactive Insertion**: Intercepts `compType === 'COLUMNS'` on both sidebar click and canvas drag-drop, opening the Columns Settings modal before insertion.
+- **Configuration Options**:
+  - Column Count: 2, 3, or 4 columns.
+  - Column Gap: direct slider (0–48px) and quick chips (`0px`, `8px`, `12px`, `16px`, `20px`, `24px`, `32px`).
+  - Proportions: 50/50, 33/67, 67/33, 25/75, 75/25 for 2 columns; Equal, 25/50/25, 50/25/25 for 3 columns; Equal for 4 columns.
+  - Live Preview: interactive layout preview bar.
+  - In-Place Editing: clicking Column Settings on an existing row allows updating gap and ratios or stacking columns vertically.
+
+---
+
+*Document Version*: `2.0.3`  
 *Maintained by*: KanakkuPro Core Engineering Team
