@@ -1662,6 +1662,7 @@ export function RichDocumentEditor({
   const [imageHeightVal, setImageHeightVal] = useState<number | 'auto'>('auto');
   const [imageLockAspectRatio, setImageLockAspectRatio] = useState(true);
   const [imageAlignment, setImageAlignment] = useState<'left' | 'center' | 'right'>('center');
+  const [imageVerticalAlignment, setImageVerticalAlignment] = useState<'top' | 'middle' | 'bottom'>('top');
   const [imageDisplay, setImageDisplay] = useState<'block' | 'inline'>('block');
   const [imageRadius, setImageRadius] = useState<'none' | 'rounded' | 'circle' | 'card'>('none');
   const [imageBorder, setImageBorder] = useState<'none' | 'thin' | 'shadow'>('none');
@@ -1907,6 +1908,9 @@ export function RichDocumentEditor({
   const [textFontWeight, setTextFontWeight] = useState<'normal' | 'bold'>('normal');
   const [textColorVal, setTextColorVal] = useState('#1e293b');
   const [textTransformVal, setTextTransformVal] = useState<'none' | 'uppercase' | 'lowercase' | 'capitalize'>('none');
+  const [textBlockWidth, setTextBlockWidth] = useState<string>('100%');
+  const [textBlockAlign, setTextBlockAlign] = useState<'left' | 'center' | 'right'>('left');
+  const [toolbarSpacingDropdownOpen, setToolbarSpacingDropdownOpen] = useState(false);
   const editingTextElRef = useRef<HTMLElement | null>(null);
   const isDroppingRef = useRef(false);
 
@@ -2476,53 +2480,77 @@ export function RichDocumentEditor({
       if (table && colIdx !== undefined) {
         Array.from(table.rows).forEach((row) => {
           if (row.cells[colIdx]) {
-            row.cells[colIdx].style.verticalAlign = align;
-            row.cells[colIdx].querySelectorAll('img, p, div').forEach((child) => {
+            const c = row.cells[colIdx];
+            c.style.verticalAlign = align;
+            c.setAttribute('valign', align);
+            c.querySelectorAll('img, p, div, span').forEach((child) => {
               if (child instanceof HTMLElement) {
                 child.style.verticalAlign = align;
-                if (align === 'top') child.style.marginTop = '0';
+                if (align === 'top') {
+                  child.style.marginTop = '0';
+                } else if (align === 'middle') {
+                  child.style.marginTop = 'auto';
+                  child.style.marginBottom = 'auto';
+                } else if (align === 'bottom') {
+                  child.style.marginTop = 'auto';
+                  child.style.marginBottom = '0';
+                }
               }
             });
           }
         });
       } else {
         targetCell.style.verticalAlign = align;
+        targetCell.setAttribute('valign', align);
       }
       syncDomContent();
       showEditorToast(`Table column vertical align: ${align}`, true);
       return;
     }
 
-    // 2. Image or component
+    // 2. Image, column content, or block
     const target = selectedImageEl || activeBlockEl;
     if (!target) return;
     const flexVal = align === 'top' ? 'flex-start' : align === 'middle' ? 'center' : 'flex-end';
     target.style.verticalAlign = align;
 
-    const parentCol = (target.closest('[data-block="columns"] > div, [data-col="true"]') as HTMLElement | null) ||
+    const parentCol = (target.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null) ||
       (target.parentElement && target.parentElement !== editableRef.current ? target.parentElement : null);
 
     if (parentCol) {
+      parentCol.style.display = 'flex';
+      parentCol.style.flexDirection = 'column';
+      parentCol.style.justifyContent = flexVal;
       parentCol.style.alignSelf = flexVal;
       if (align === 'top') {
         parentCol.style.marginTop = '0';
+        target.style.marginTop = '0';
+        target.style.marginBottom = 'auto';
+      } else if (align === 'middle') {
+        parentCol.style.marginTop = 'auto';
+        parentCol.style.marginBottom = 'auto';
+        target.style.marginTop = 'auto';
+        target.style.marginBottom = 'auto';
+      } else if (align === 'bottom') {
+        parentCol.style.marginTop = 'auto';
+        parentCol.style.marginBottom = '0';
+        target.style.marginTop = 'auto';
+        target.style.marginBottom = '0';
       }
     } else {
       target.style.alignSelf = flexVal;
+      if (align === 'top') {
+        target.style.marginTop = '0';
+      } else if (align === 'middle') {
+        target.style.marginTop = 'auto';
+        target.style.marginBottom = 'auto';
+      } else if (align === 'bottom') {
+        target.style.marginBottom = '0';
+      }
     }
 
-    if (align === 'top') {
-      target.style.marginTop = '0';
-      target.querySelectorAll('img, [data-block="image"], [data-block="image-placeholder"]').forEach((el) => {
-        if (el instanceof HTMLElement) {
-          el.style.marginTop = '0';
-          el.style.verticalAlign = 'top';
-        }
-      });
-      if (target.tagName.toLowerCase() === 'img') {
-        target.style.marginTop = '0';
-        target.style.verticalAlign = 'top';
-      }
+    if (target.tagName.toLowerCase() === 'img') {
+      target.style.verticalAlign = align;
     }
 
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
@@ -4108,22 +4136,51 @@ export function RichDocumentEditor({
       setColumnsModalOpen(false);
       showEditorToast(`Inserted ${columnCount}-column layout with ${columnGap}px gap!`, true);
     } else {
-      // Edit mode: apply gap and ratios to parentRow
+      // Edit mode: apply gap, column count, and ratios to parentRow
       const parentRow = getActiveRowContainer(activeBlockEl);
       if (parentRow) {
         parentRow.style.gap = `${columnGap}px`;
         const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
-        if (cols.length === 2) {
+
+        // Add new columns if columnCount was increased
+        while (cols.length < columnCount) {
+          const newCol = document.createElement('div');
+          newCol.setAttribute('data-col', 'true');
+          newCol.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;';
+          newCol.innerHTML = `<h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700;">Column ${cols.length + 1}:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5;">Custom column content...</p>`;
+          parentRow.appendChild(newCol);
+          cols.push(newCol);
+        }
+
+        // Apply width distributions based on columnCount and ratio
+        if (columnCount === 2 && cols.length >= 2) {
           if (columnRatio === '33-67') handleSetColumnRatio(cols[0], cols[1], 33, 67);
           else if (columnRatio === '67-33') handleSetColumnRatio(cols[0], cols[1], 67, 33);
           else if (columnRatio === '25-75') handleSetColumnRatio(cols[0], cols[1], 25, 75);
           else if (columnRatio === '75-25') handleSetColumnRatio(cols[0], cols[1], 75, 25);
           else handleSetColumnRatio(cols[0], cols[1], 50, 50);
+        } else if (columnCount === 3 && cols.length >= 3) {
+          if (columnRatio === '25-50-25') {
+            cols[0].style.flex = '0 0 25%'; cols[0].style.maxWidth = '25%';
+            cols[1].style.flex = '0 0 50%'; cols[1].style.maxWidth = '50%';
+            cols[2].style.flex = '0 0 25%'; cols[2].style.maxWidth = '25%';
+          } else if (columnRatio === '50-25-25') {
+            cols[0].style.flex = '0 0 50%'; cols[0].style.maxWidth = '50%';
+            cols[1].style.flex = '0 0 25%'; cols[1].style.maxWidth = '25%';
+            cols[2].style.flex = '0 0 25%'; cols[2].style.maxWidth = '25%';
+          } else {
+            cols.slice(0, 3).forEach((c) => { c.style.flex = '1 1 0%'; c.style.maxWidth = '33.333%'; });
+          }
+        } else {
+          cols.forEach((c) => {
+            c.style.flex = '1 1 0%';
+            c.style.maxWidth = `${Math.round(100 / cols.length)}%`;
+          });
         }
       }
       syncDomContent();
       setColumnsModalOpen(false);
-      showEditorToast(`Updated columns gap to ${columnGap}px!`, true);
+      showEditorToast(`Updated layout to ${columnCount} columns with ${columnGap}px gap!`, true);
     }
   };
 
@@ -4151,6 +4208,7 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="highlight"]')) setHighlightPickerOpen(false);
       if (!target.closest('[data-toolbar-dropdown="align"]')) setAlignDropdownOpen(false);
       if (!target.closest('[data-toolbar-dropdown="margin"]')) setMarginDropdownOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="spacing"]')) setToolbarSpacingDropdownOpen(false);
       if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
 
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
@@ -4700,14 +4758,32 @@ export function RichDocumentEditor({
         return standaloneImgBlock;
       }
 
-      // General case: data-block="columns" or data-layout="row" or flex element
+      // Multi-column layout: NEVER remove or delete the column!
+      // Expanding an image within a column means expanding it to 100% of that column!
+      if (rowBlockType === 'columns') {
+        const img = targetEl.tagName === 'IMG' ? targetEl : targetEl.querySelector('img');
+        if (img) {
+          img.style.width = '100%';
+          img.style.maxWidth = '100%';
+          img.style.height = 'auto';
+          img.style.maxHeight = 'none';
+          img.style.display = 'block';
+          img.style.aspectRatio = 'auto';
+          img.style.objectFit = 'contain';
+          img.style.boxSizing = 'border-box';
+          img.style.margin = '0 auto';
+        }
+        return (targetEl.closest('[data-block="image"]') as HTMLElement) || targetEl;
+      }
+
+      // General case: data-layout="row" or flex element
       // Find the direct column of rowContainer that holds targetEl
       let directCol: HTMLElement = targetEl;
       while (directCol.parentElement && directCol.parentElement !== rowContainer && directCol.parentElement !== editableRef.current) {
         directCol = directCol.parentElement;
       }
 
-      if (directCol.parentElement === rowContainer) {
+      if (directCol.parentElement === rowContainer && rowBlockType !== 'columns') {
         directCol.remove();
       }
 
@@ -4838,8 +4914,9 @@ export function RichDocumentEditor({
     const aspectRatio = startHeight > 0 && startWidth > 0 ? startHeight / startWidth : 1;
     const paperWidth = paperRef.current.clientWidth - (documentPaddingPx * 2);
 
-    // Detect if inside a column to prevent column removal or flex disruption
-    const parentCol = (selectedImageEl.closest('[data-block="columns"] > div, [data-col="true"]') as HTMLElement | null);
+    // Detect if inside a column, table cell, or flex container to prevent column removal or flex disruption
+    const parentCol = (selectedImageEl.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], td, th') as HTMLElement | null) ||
+      (selectedImageEl.parentElement && (selectedImageEl.parentElement.style.display === 'flex' || !!selectedImageEl.parentElement.style.flex) ? selectedImageEl.parentElement : null);
     const parentBlock = (selectedImageEl.closest('[data-block="image"]') as HTMLElement) || (parentCol ? null : selectedImageEl.parentElement);
     const maxConstraintWidth = parentCol ? Math.max(50, parentCol.clientWidth) : paperWidth;
 
@@ -4963,30 +5040,101 @@ export function RichDocumentEditor({
 
   // Set horizontal alignment of component block inside row (Left / Center / Right)
   const handleSetBlockHorizontalAlign = (align: 'left' | 'center' | 'right') => {
-    if (!activeBlockEl) return;
+    const target = activeBlockEl || (selectedImageEl?.closest('[data-block="image"]') as HTMLElement | null) || selectedImageEl;
+    if (!target) return;
+    const parentCol = (target.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
+    const flexVal = align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end';
+
     if (align === 'left') {
-      activeBlockEl.style.marginLeft = '0';
-      activeBlockEl.style.marginRight = 'auto';
+      target.style.marginLeft = '0';
+      target.style.marginRight = 'auto';
+      target.style.alignSelf = 'flex-start';
+      if (parentCol) parentCol.style.alignItems = 'flex-start';
     } else if (align === 'center') {
-      activeBlockEl.style.marginLeft = 'auto';
-      activeBlockEl.style.marginRight = 'auto';
+      target.style.marginLeft = 'auto';
+      target.style.marginRight = 'auto';
+      target.style.alignSelf = 'center';
+      if (parentCol) parentCol.style.alignItems = 'center';
     } else if (align === 'right') {
-      activeBlockEl.style.marginLeft = 'auto';
-      activeBlockEl.style.marginRight = '0';
+      target.style.marginLeft = 'auto';
+      target.style.marginRight = '0';
+      target.style.alignSelf = 'flex-end';
+      if (parentCol) parentCol.style.alignItems = 'flex-end';
     }
     syncDomContent();
-    setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
     showEditorToast(`Component aligned ${align}`, true);
   };
 
   // Adjust spacing / vertical margins between components (allows reducing empty space)
   const handleSetBlockSpacing = (topPx: number | null, botPx: number | null) => {
-    if (!activeBlockEl) return;
-    if (topPx !== null) activeBlockEl.style.marginTop = `${topPx}px`;
-    if (botPx !== null) activeBlockEl.style.marginBottom = `${botPx}px`;
+    const target = selectedImageEl || activeBlockEl;
+    if (!target) return;
+    const blockEl = (target.closest('[data-block="image"], [data-block="columns"], [data-block="table"], [data-block="line-items"], [data-block="spacer"], [data-block="button"], [data-block="text"]') as HTMLElement) || target;
+    if (topPx !== null) blockEl.style.marginTop = `${topPx}px`;
+    if (botPx !== null) blockEl.style.marginBottom = `${botPx}px`;
+    if (topPx === 0 && botPx === 0) {
+      blockEl.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((c) => {
+        if (c instanceof HTMLElement) {
+          c.style.marginTop = '0';
+          c.style.marginBottom = '0';
+        }
+      });
+    }
     syncDomContent();
-    setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
+    if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
     showEditorToast(`Component spacing: ${topPx !== null ? `${topPx}px` : ''} ${botPx !== null ? ` ${botPx}px` : ''}`, true);
+  };
+
+  // Step-adjust spacing (+4px / -4px) to easily reduce or increase space between components
+  const handleAdjustBlockSpacing = (deltaPx: number) => {
+    const target = selectedImageEl || activeBlockEl;
+    if (!target) return;
+    const blockEl = (target.closest('[data-block="image"], [data-block="columns"], [data-block="table"], [data-block="line-items"], [data-block="spacer"], [data-block="button"], [data-block="text"]') as HTMLElement) || target;
+    const curTop = parseInt(blockEl.style.marginTop || '12', 10) || 12;
+    const curBot = parseInt(blockEl.style.marginBottom || '12', 10) || 12;
+    const newTop = Math.max(0, Math.min(64, curTop + deltaPx));
+    const newBot = Math.max(0, Math.min(64, curBot + deltaPx));
+    blockEl.style.marginTop = `${newTop}px`;
+    blockEl.style.marginBottom = `${newBot}px`;
+    if (newTop <= 4 && newBot <= 4) {
+      blockEl.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((c) => {
+        if (c instanceof HTMLElement) {
+          c.style.marginTop = '0';
+          c.style.marginBottom = `${newBot}px`;
+        }
+      });
+    }
+    syncDomContent();
+    if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
+    if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    showEditorToast(`Component spacing: ${newTop}px (top) / ${newBot}px (bottom)`, true);
+  };
+
+  // Apply uniform spacing across ALL components in the entire document
+  const handleSetDocumentUniformSpacing = (spacingPx: number) => {
+    if (!editableRef.current) return;
+    const blocks = Array.from(editableRef.current.children) as HTMLElement[];
+    blocks.forEach((b) => {
+      if (b.nodeType === 1) {
+        b.style.marginTop = `${spacingPx}px`;
+        b.style.marginBottom = `${spacingPx}px`;
+        if (spacingPx <= 4) {
+          b.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((c) => {
+            if (c instanceof HTMLElement) {
+              c.style.marginTop = '0';
+              c.style.marginBottom = `${spacingPx}px`;
+            }
+          });
+        }
+      }
+    });
+    syncDomContent();
+    if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
+    if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    showEditorToast(`Applied ${spacingPx}px uniform spacing across all document components!`, true);
   };
 
   const handleStartBlockResize = (
@@ -7037,6 +7185,23 @@ export function RichDocumentEditor({
     const tt = el.style?.textTransform || p.style?.textTransform || 'none';
     setTextTransformVal(['none', 'uppercase', 'lowercase', 'capitalize'].includes(tt) ? (tt as any) : 'none');
 
+    // Component Width & Alignment
+    const rawW = el.style?.width || p.style?.width || '100%';
+    setTextBlockWidth(rawW);
+
+    let blkAlign: 'left' | 'center' | 'right' = 'left';
+    const ml = el.style?.marginLeft || '';
+    const mr = el.style?.marginRight || '';
+    const as = el.style?.alignSelf || '';
+    if ((ml === 'auto' && mr === 'auto') || as === 'center') {
+      blkAlign = 'center';
+    } else if (ml === 'auto' || as === 'flex-end') {
+      blkAlign = 'right';
+    } else {
+      blkAlign = 'left';
+    }
+    setTextBlockAlign(blkAlign);
+
     setTextModalOpen(true);
   };
 
@@ -7068,6 +7233,22 @@ export function RichDocumentEditor({
       targetHeading.style.color = textColorVal;
       targetHeading.style.textTransform = textTransformVal;
       targetHeading.style.lineHeight = '1.3';
+      targetHeading.style.width = textBlockWidth || '100%';
+      targetHeading.style.maxWidth = '100%';
+      targetHeading.style.boxSizing = 'border-box';
+      if (textBlockAlign === 'left') {
+        targetHeading.style.marginLeft = '0';
+        targetHeading.style.marginRight = 'auto';
+        targetHeading.style.alignSelf = 'flex-start';
+      } else if (textBlockAlign === 'center') {
+        targetHeading.style.marginLeft = 'auto';
+        targetHeading.style.marginRight = 'auto';
+        targetHeading.style.alignSelf = 'center';
+      } else if (textBlockAlign === 'right') {
+        targetHeading.style.marginLeft = 'auto';
+        targetHeading.style.marginRight = '0';
+        targetHeading.style.alignSelf = 'flex-end';
+      }
 
       const newText = textBodyContent.trim() || textHeadingTitle.trim();
       if (newText) {
@@ -7081,9 +7262,30 @@ export function RichDocumentEditor({
       return;
     }
 
-    block.style.width = '100%';
+    const finalWidth = textBlockWidth && textBlockWidth.trim() ? textBlockWidth : '100%';
+    block.style.width = finalWidth;
     block.style.maxWidth = '100%';
     block.style.boxSizing = 'border-box';
+    block.style.display = 'block';
+
+    const parentCol = (block.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
+    if (textBlockAlign === 'left') {
+      block.style.marginLeft = '0';
+      block.style.marginRight = 'auto';
+      block.style.alignSelf = 'flex-start';
+      if (parentCol) parentCol.style.alignItems = 'flex-start';
+    } else if (textBlockAlign === 'center') {
+      block.style.marginLeft = 'auto';
+      block.style.marginRight = 'auto';
+      block.style.alignSelf = 'center';
+      if (parentCol) parentCol.style.alignItems = 'center';
+    } else if (textBlockAlign === 'right') {
+      block.style.marginLeft = 'auto';
+      block.style.marginRight = '0';
+      block.style.alignSelf = 'flex-end';
+      if (parentCol) parentCol.style.alignItems = 'flex-end';
+    }
+
     block.style.textAlign = textAlignment;
     block.style.fontSize = `${textFontSize}px`;
     block.style.fontWeight = textFontWeight === 'bold' ? '700' : '400';
@@ -7459,34 +7661,12 @@ export function RichDocumentEditor({
     e.dataTransfer.effectAllowed = 'copyMove';
     setDraggedComponent(type);
 
-    // Create a compact custom drag ghost badge to prevent giant whole-page drag ghosting
+    // Use the neat, compact tile element directly for drag image to prevent whole-page snapshot ghosting
     try {
-      const ghost = document.createElement('div');
-      ghost.style.cssText = [
-        'position: absolute',
-        'top: -1000px',
-        'left: -1000px',
-        'padding: 8px 14px',
-        'background: #2563eb',
-        'color: #ffffff',
-        'font-family: sans-serif',
-        'font-size: 12px',
-        'font-weight: 700',
-        'letter-spacing: 0.05em',
-        'border-radius: 9999px',
-        'box-shadow: 0 10px 25px -5px rgba(0,0,0,0.3)',
-        'display: flex',
-        'align-items: center',
-        'gap: 6px',
-        'pointer-events: none',
-        'z-index: 999999',
-      ].join(';');
-      ghost.innerHTML = `<span>+</span><span>Insert ${type.replace(/_/g, ' ')}</span>`;
-      document.body.appendChild(ghost);
-      e.dataTransfer.setDragImage(ghost, 20, 16);
-      setTimeout(() => {
-        if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
-      }, 0);
+      const target = e.currentTarget as HTMLElement;
+      if (target && e.dataTransfer.setDragImage) {
+        e.dataTransfer.setDragImage(target, Math.round(target.offsetWidth / 2), Math.round(target.offsetHeight / 2));
+      }
     } catch {
       // fallback to native
     }
@@ -7996,6 +8176,9 @@ export function RichDocumentEditor({
     const align = (parentBlock?.style.textAlign as any) || 'center';
     setImageAlignment(['left', 'center', 'right'].includes(align) ? align : 'center');
 
+    const vAlign = img.style.verticalAlign || (parentBlock?.style.verticalAlign as any) || 'top';
+    setImageVerticalAlignment(['top', 'middle', 'bottom'].includes(vAlign) ? (vAlign as any) : 'top');
+
     const op = parseFloat(img.style.opacity);
     setImageOpacity(!isNaN(op) ? Math.round(op * 100) : 100);
 
@@ -8363,7 +8546,30 @@ export function RichDocumentEditor({
         return;
       }
 
+      const insideCol = (img.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], td, th') as HTMLElement | null);
+
       if (isFull) {
+        if (insideCol) {
+          // Inside a column: expand image to 100% of the column width! Never extract or delete the column!
+          img.src = finalSrc;
+          img.alt = imageAlt || 'Document Image';
+          img.style.width = '100%';
+          img.style.maxWidth = '100%';
+          img.style.height = 'auto';
+          img.style.borderRadius = radiusCss;
+          img.style.border = borderCss;
+          img.style.opacity = opacityVal;
+          img.style.aspectRatio = aspectRatioCss;
+          img.style.objectFit = objectFitCss;
+
+          setImageOverlayRect(getRelativeRect(img));
+          handleSetVerticalAlign(imageVerticalAlignment);
+          syncDomContent();
+          setImageModalOpen(false);
+          showEditorToast('Image set to 100% of column width', true);
+          return;
+        }
+
         const standaloneBlock = extractToStandaloneFullRow(img);
         img.src = finalSrc;
         img.alt = imageAlt || 'Document Image';
@@ -8382,7 +8588,7 @@ export function RichDocumentEditor({
         return;
       }
 
-      const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || img.parentElement;
+      const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || (insideCol ? null : img.parentElement);
 
       img.src = finalSrc;
       img.alt = imageAlt || 'Document Image';
@@ -8395,7 +8601,7 @@ export function RichDocumentEditor({
       img.style.aspectRatio = aspectRatioCss;
       img.style.objectFit = objectFitCss;
 
-      if (parentBlock && parentBlock !== img) {
+      if (parentBlock && parentBlock !== img && !insideCol) {
         parentBlock.style.textAlign = imageAlignment;
         parentBlock.style.width = finalWidth;
         parentBlock.style.display = 'inline-block';
@@ -8403,6 +8609,7 @@ export function RichDocumentEditor({
       }
 
       setImageOverlayRect(getRelativeRect(img));
+      handleSetVerticalAlign(imageVerticalAlignment);
       syncDomContent();
       setImageModalOpen(false);
       showEditorToast('Image updated!', true);
@@ -9397,6 +9604,7 @@ export function RichDocumentEditor({
               onClick={() => {
                 saveSelection();
                 setMarginDropdownOpen(!marginDropdownOpen);
+                setToolbarSpacingDropdownOpen(false);
                 setAlignDropdownOpen(false);
                 setBlockDropdownOpen(false);
                 setFontDropdownOpen(false);
@@ -9471,6 +9679,108 @@ export function RichDocumentEditor({
                       }}
                       className="w-full accent-blue-600 cursor-pointer h-1.5 bg-muted rounded-lg"
                     />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Component Spacing Tool (Reduce / Expand gaps between components) */}
+          <div className="relative shrink-0" data-toolbar-dropdown="spacing">
+            <button
+              type="button"
+              onClick={() => {
+                saveSelection();
+                setToolbarSpacingDropdownOpen(!toolbarSpacingDropdownOpen);
+                setMarginDropdownOpen(false);
+                setAlignDropdownOpen(false);
+                setBlockDropdownOpen(false);
+                setFontDropdownOpen(false);
+                setSizeDropdownOpen(false);
+                setColorPickerOpen(false);
+                setHighlightPickerOpen(false);
+              }}
+              className={`h-7.5 px-2 rounded border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                toolbarSpacingDropdownOpen
+                  ? 'bg-slate-700 text-white border-slate-700 shadow-sm dark:bg-slate-700 dark:text-white'
+                  : 'border-border/60 bg-background hover:bg-muted/50 text-foreground'
+              }`}
+              title="Component Spacing: Reduce or expand gaps between elements"
+            >
+              <FoldVertical className="h-3.5 w-3.5 text-blue-600" />
+              <span>Spacing</span>
+              <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
+            </button>
+
+            {toolbarSpacingDropdownOpen && (
+              <div className="absolute top-full right-0 mt-1 w-64 bg-popover border border-border rounded-xl shadow-xl z-50 p-2.5 text-xs animate-in fade-in-50 duration-100 flex flex-col gap-2.5">
+                <div>
+                  <div className="text-[10px] text-muted-foreground font-semibold uppercase mb-1.5">Selected Block Gap</div>
+                  <div className="grid grid-cols-2 gap-1 mb-2">
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustBlockSpacing(-4)}
+                      className="px-2 py-1.5 rounded-lg border border-border bg-background hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950 flex items-center justify-center gap-1 font-semibold text-[11px] cursor-pointer"
+                      title="Reduce space by 4px"
+                    >
+                      <FoldVertical className="h-3 w-3 text-blue-600" />
+                      <span>-4px Reduce</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustBlockSpacing(4)}
+                      className="px-2 py-1.5 rounded-lg border border-border bg-background hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950 flex items-center justify-center gap-1 font-semibold text-[11px] cursor-pointer"
+                      title="Expand space by 4px"
+                    >
+                      <FoldVertical className="h-3 w-3 text-blue-600 rotate-180" />
+                      <span>+4px Expand</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {[
+                      { label: '0px (None)', val: 0 },
+                      { label: '4px', val: 4 },
+                      { label: '8px', val: 8 },
+                      { label: '12px', val: 12 },
+                      { label: '16px', val: 16 },
+                      { label: '24px', val: 24 },
+                    ].map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => {
+                          handleSetBlockSpacing(p.val, p.val);
+                          setToolbarSpacingDropdownOpen(false);
+                        }}
+                        className="px-1.5 py-1 rounded text-center border border-border/70 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950 text-[11px] cursor-pointer"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-border">
+                  <div className="text-[10px] text-muted-foreground font-semibold uppercase mb-1.5">Apply Document-Wide (All Blocks)</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {[
+                      { label: 'All 0px (No Gap)', val: 0 },
+                      { label: 'All 4px (Compact)', val: 4 },
+                      { label: 'All 8px (Balanced)', val: 8 },
+                      { label: 'All 12px (Spacious)', val: 12 },
+                    ].map((d) => (
+                      <button
+                        key={d.label}
+                        type="button"
+                        onClick={() => {
+                          handleSetDocumentUniformSpacing(d.val);
+                          setToolbarSpacingDropdownOpen(false);
+                        }}
+                        className="px-2 py-1 rounded border border-border/70 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950 text-left text-[11px] cursor-pointer"
+                      >
+                        {d.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -10388,16 +10698,20 @@ export function RichDocumentEditor({
                                       if (w === '100%') {
                                         handleSetImageFullRow();
                                       } else {
-                                        const parentBlock = (selectedImageEl.closest('[data-block]') as HTMLElement) || selectedImageEl.parentElement;
+                                        const parentCol = (selectedImageEl.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], td, th') as HTMLElement | null);
                                         selectedImageEl.style.width = w;
+                                        selectedImageEl.style.maxWidth = '100%';
                                         selectedImageEl.style.height = 'auto';
                                         selectedImageEl.style.aspectRatio = 'auto';
-                                        if (parentBlock && parentBlock !== selectedImageEl) {
-                                          parentBlock.style.width = w;
-                                          parentBlock.style.maxWidth = '100%';
-                                          parentBlock.style.minWidth = '0px';
-                                          parentBlock.style.display = 'inline-block';
-                                          parentBlock.style.aspectRatio = 'auto';
+                                        if (!parentCol) {
+                                          const parentBlock = (selectedImageEl.closest('[data-block="image"]') as HTMLElement) || selectedImageEl.parentElement;
+                                          if (parentBlock && parentBlock !== selectedImageEl && parentBlock !== editableRef.current) {
+                                            parentBlock.style.width = w;
+                                            parentBlock.style.maxWidth = '100%';
+                                            parentBlock.style.minWidth = '0px';
+                                            parentBlock.style.display = 'inline-block';
+                                            parentBlock.style.aspectRatio = 'auto';
+                                          }
                                         }
                                         setImageOverlayRect(getRelativeRect(selectedImageEl));
                                         syncDomContent();
@@ -10717,6 +11031,28 @@ export function RichDocumentEditor({
                         )}
                       </div>
 
+                      {/* Quick Spacing reduction / expansion */}
+                      <div className="flex items-center gap-0.5 border-l border-slate-200 pl-1">
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustBlockSpacing(-4)}
+                          title="Reduce vertical space around image (-4px)"
+                          className="px-1.5 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-semibold flex items-center gap-0.5 cursor-pointer text-[10px]"
+                        >
+                          <FoldVertical className="h-3 w-3 text-blue-600" />
+                          <span>-Space</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustBlockSpacing(4)}
+                          title="Increase vertical space around image (+4px)"
+                          className="px-1.5 py-1 rounded-lg hover:bg-slate-100 text-slate-700 font-semibold flex items-center gap-0.5 cursor-pointer text-[10px]"
+                        >
+                          <FoldVertical className="h-3 w-3 text-blue-600 rotate-180" />
+                          <span>+Space</span>
+                        </button>
+                      </div>
+
                       <div className="h-3.5 w-px bg-slate-200 mx-0.5" />
 
                       {/* Group 4: Delete */}
@@ -11031,6 +11367,12 @@ export function RichDocumentEditor({
                           e.dataTransfer.setData('text/plain', 'canvas-block-move');
                           e.dataTransfer.effectAllowed = 'copyMove';
                           draggedCanvasBlockRef.current = activeBlockEl;
+                          try {
+                            const target = e.currentTarget as HTMLElement;
+                            if (target && e.dataTransfer.setDragImage) {
+                              e.dataTransfer.setDragImage(target, Math.round(target.offsetWidth / 2), Math.round(target.offsetHeight / 2));
+                            }
+                          } catch {}
                           setBlockOverlayRect(null);
                           setActiveBlockEl(null);
                         }}
@@ -11146,8 +11488,26 @@ export function RichDocumentEditor({
                         <div className="flex items-center gap-0.5">
                           <button
                             type="button"
+                            onClick={() => {
+                              if (activeBlockEl) {
+                                activeBlockEl.style.width = '100%';
+                                activeBlockEl.style.maxWidth = '100%';
+                                activeBlockEl.style.marginLeft = '0';
+                                activeBlockEl.style.marginRight = '0';
+                                setBlockOverlayRect(getRelativeRect(activeBlockEl));
+                                syncDomContent();
+                                showEditorToast('Text component set to Full Row (100%)', true);
+                              }
+                            }}
+                            title="Set Text to Full Row (100% width)"
+                            className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openTextSettingsForElement(activeBlockEl)}
-                            title="Text Settings (Heading Level, Font Size, Alignment)"
+                            title="Text Settings (Heading Level, Font Size, Alignment, Width)"
                             className="h-6 w-6 rounded hover:bg-blue-50 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer"
                           >
                             <Type className="h-3.5 w-3.5" />
@@ -11229,78 +11589,120 @@ export function RichDocumentEditor({
                       )}
 
                       {/* Component Horizontal Alignment inside Row/Page */}
-                      <div className="flex items-center border-l border-slate-200 dark:border-slate-700 pl-1 ml-0.5 gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSetBlockHorizontalAlign('left')}
-                          title="Align Component Left (stay left)"
-                          className="h-6 w-6 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
-                        >
-                          <AlignLeft className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSetBlockHorizontalAlign('center')}
-                          title="Align Component Center"
-                          className="h-6 w-6 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
-                        >
-                          <AlignCenter className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSetBlockHorizontalAlign('right')}
-                          title="Align Component Right (stay right)"
-                          className="h-6 w-6 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
-                        >
-                          <AlignRight className="h-3 w-3" />
-                        </button>
-                      </div>
+                      {(() => {
+                        const curMl = activeBlockEl?.style.marginLeft || '';
+                        const curMr = activeBlockEl?.style.marginRight || '';
+                        const curAs = activeBlockEl?.style.alignSelf || '';
+                        const isCenter = (curMl === 'auto' && curMr === 'auto') || curAs === 'center';
+                        const isRight = (curMl === 'auto' && (curMr === '0' || curMr === '0px')) || curAs === 'flex-end';
+                        const isLeft = !isCenter && !isRight;
+                        return (
+                          <div className="flex items-center border-l border-slate-200 dark:border-slate-700 pl-1 ml-0.5 gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSetBlockHorizontalAlign('left')}
+                              title="Align Component Left (stay left)"
+                              className={`h-6 w-6 rounded flex items-center justify-center cursor-pointer transition-colors ${
+                                isLeft
+                                  ? 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 font-bold border border-blue-300 dark:border-blue-700'
+                                  : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              <AlignLeft className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSetBlockHorizontalAlign('center')}
+                              title="Align Component Center"
+                              className={`h-6 w-6 rounded flex items-center justify-center cursor-pointer transition-colors ${
+                                isCenter
+                                  ? 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 font-bold border border-blue-300 dark:border-blue-700'
+                                  : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              <AlignCenter className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSetBlockHorizontalAlign('right')}
+                              title="Align Component Right (stay right)"
+                              className={`h-6 w-6 rounded flex items-center justify-center cursor-pointer transition-colors ${
+                                isRight
+                                  ? 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 font-bold border border-blue-300 dark:border-blue-700'
+                                  : 'hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              <AlignRight className="h-3 w-3" />
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       {/* Component Spacing / Vertical Margins */}
-                      <div className="relative">
+                      <div className="flex items-center gap-0.5 border-l border-slate-200 dark:border-slate-700 pl-1">
                         <button
                           type="button"
-                          onClick={() => setBlockSpacingOpen(!blockSpacingOpen)}
-                          title="Reduce or Expand Space between Components"
-                          className={`h-6 px-1.5 rounded flex items-center gap-1 text-[11px] font-medium cursor-pointer border ${
-                            blockSpacingOpen
-                              ? 'bg-blue-50 border-blue-300 text-blue-600 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300'
-                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
-                          }`}
+                          onClick={() => handleAdjustBlockSpacing(-4)}
+                          title="Reduce component vertical space (-4px)"
+                          className="h-6 px-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center text-[10px] font-semibold cursor-pointer"
                         >
-                          <FoldVertical className="h-3 w-3" />
-                          <span>Spacing</span>
+                          <FoldVertical className="h-3 w-3 text-blue-600" />
+                          <span>-Sp</span>
                         </button>
-                        {blockSpacingOpen && (
-                          <div
-                            className="absolute top-full right-0 mt-1 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-2 z-50 text-xs space-y-1.5 animate-in fade-in-50 duration-100"
-                            onClick={(e) => e.stopPropagation()}
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustBlockSpacing(4)}
+                          title="Increase component vertical space (+4px)"
+                          className="h-6 px-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center text-[10px] font-semibold cursor-pointer"
+                        >
+                          <FoldVertical className="h-3 w-3 text-blue-600 rotate-180" />
+                          <span>+Sp</span>
+                        </button>
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setBlockSpacingOpen(!blockSpacingOpen)}
+                            title="Reduce or Expand Space between Components"
+                            className={`h-6 px-1.5 rounded flex items-center gap-1 text-[11px] font-medium cursor-pointer border ${
+                              blockSpacingOpen
+                                ? 'bg-blue-50 border-blue-300 text-blue-600 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300'
+                                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
                           >
-                            <div className="font-semibold text-[10px] uppercase text-slate-500 dark:text-slate-400">Component Spacing</div>
-                            <div className="grid grid-cols-2 gap-1 text-[11px]">
-                              {[
-                                { label: '0px (None)', val: 0 },
-                                { label: '4px (Compact)', val: 4 },
-                                { label: '8px (Small)', val: 8 },
-                                { label: '16px (Normal)', val: 16 },
-                                { label: '24px (Large)', val: 24 },
-                                { label: '36px (Spacious)', val: 36 },
-                              ].map((s) => (
-                                <button
-                                  key={s.label}
-                                  type="button"
-                                  onClick={() => {
-                                    handleSetBlockSpacing(s.val, s.val);
-                                    setBlockSpacingOpen(false);
-                                  }}
-                                  className="px-2 py-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-left border border-slate-100 dark:border-slate-700 cursor-pointer"
-                                >
-                                  {s.label}
-                                </button>
-                              ))}
+                            <FoldVertical className="h-3 w-3" />
+                            <span>Spacing</span>
+                          </button>
+                          {blockSpacingOpen && (
+                            <div
+                              className="absolute top-full right-0 mt-1 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-2 z-50 text-xs space-y-1.5 animate-in fade-in-50 duration-100"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="font-semibold text-[10px] uppercase text-slate-500 dark:text-slate-400">Component Spacing</div>
+                              <div className="grid grid-cols-2 gap-1 text-[11px]">
+                                {[
+                                  { label: '0px (None)', val: 0 },
+                                  { label: '4px (Compact)', val: 4 },
+                                  { label: '8px (Small)', val: 8 },
+                                  { label: '16px (Normal)', val: 16 },
+                                  { label: '24px (Large)', val: 24 },
+                                  { label: '36px (Spacious)', val: 36 },
+                                ].map((s) => (
+                                  <button
+                                    key={s.label}
+                                    type="button"
+                                    onClick={() => {
+                                      handleSetBlockSpacing(s.val, s.val);
+                                      setBlockSpacingOpen(false);
+                                    }}
+                                    className="px-2 py-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-left border border-slate-100 dark:border-slate-700 cursor-pointer"
+                                  >
+                                    {s.label}
+                                  </button>
+                                ))}
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
 
                       {/* Duplicate */}
@@ -13532,6 +13934,53 @@ export function RichDocumentEditor({
                 </div>
               </div>
 
+              {/* Component Width & Position */}
+              <div className="space-y-2 border-t pt-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-muted-foreground">Component Width</label>
+                  <span className="text-xs font-mono font-medium text-blue-600">{textBlockWidth}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: 'Full Row (100%)', val: '100%' },
+                    { label: '75% Width', val: '75%' },
+                    { label: '50% Width', val: '50%' },
+                    { label: '33% Width', val: '33.33%' },
+                  ].map((w) => (
+                    <button
+                      key={w.val}
+                      type="button"
+                      onClick={() => setTextBlockWidth(w.val)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
+                        textBlockWidth === w.val
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs font-semibold'
+                          : 'border-border bg-background hover:bg-muted text-foreground'
+                      }`}
+                    >
+                      {w.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1 pt-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Block Position on Row / Page</label>
+                  <div className="flex items-center rounded-lg border border-input p-0.5 h-8 bg-background max-w-xs">
+                    {(['left', 'center', 'right'] as const).map((pos) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => setTextBlockAlign(pos)}
+                        className={`flex-1 h-6 rounded text-xs font-medium capitalize cursor-pointer transition-colors ${
+                          textBlockAlign === pos ? 'bg-blue-600 text-white shadow-xs font-semibold' : 'text-foreground hover:bg-muted'
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               {/* Live Preview */}
               <div className="space-y-1.5">
                 <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">Live Preview</span>
@@ -14388,31 +14837,60 @@ export function RichDocumentEditor({
                     ))}
                   </div>
 
-                  {/* Alignment */}
-                  <div className="space-y-1 pt-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Alignment in Block</label>
-                    <div className="flex items-center rounded-lg border border-input p-0.5 h-8 bg-background max-w-xs">
-                      <button
-                        type="button"
-                        onClick={() => setImageAlignment('left')}
-                        className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'left' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
-                      >
-                        Left
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setImageAlignment('center')}
-                        className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'center' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
-                      >
-                        Center
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setImageAlignment('right')}
-                        className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'right' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground'}`}
-                      >
-                        Right
-                      </button>
+                  {/* Horizontal & Vertical Alignment */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">Horizontal Align</label>
+                      <div className="flex items-center rounded-lg border border-input p-0.5 h-8 bg-background">
+                        <button
+                          type="button"
+                          onClick={() => setImageAlignment('left')}
+                          className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'left' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground hover:bg-muted'}`}
+                        >
+                          Left
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImageAlignment('center')}
+                          className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'center' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground hover:bg-muted'}`}
+                        >
+                          Center
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImageAlignment('right')}
+                          className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageAlignment === 'right' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground hover:bg-muted'}`}
+                        >
+                          Right
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">Vertical Align (In Row / Col)</label>
+                      <div className="flex items-center rounded-lg border border-input p-0.5 h-8 bg-background">
+                        <button
+                          type="button"
+                          onClick={() => setImageVerticalAlignment('top')}
+                          className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageVerticalAlignment === 'top' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground hover:bg-muted'}`}
+                        >
+                          Top
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImageVerticalAlignment('middle')}
+                          className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageVerticalAlignment === 'middle' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground hover:bg-muted'}`}
+                        >
+                          Middle
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setImageVerticalAlignment('bottom')}
+                          className={`flex-1 h-6 rounded text-xs font-medium cursor-pointer transition-colors ${imageVerticalAlignment === 'bottom' ? 'bg-emerald-600 text-white shadow-xs font-semibold' : 'text-foreground hover:bg-muted'}`}
+                        >
+                          Bottom
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>

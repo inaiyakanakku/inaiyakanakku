@@ -2117,5 +2117,66 @@ Resolves user-reported issues:
 
 ---
 
-*Document Version*: `2.0.6`  
+## 75. Template Studio Canvas Stability, Drag Ghosting, Component Spacing & Precision Alignment Engine
+
+### Overview
+Resolves user-reported UI glitches and provides fine-grained layout controls in the WYSIWYG Template Editor (`src/components/views/RichDocumentEditor.tsx`):
+1. **Column Deletion on Image Resize**: Resizing an image inside a multi-column row destroyed the containing column or collapsed surrounding layout blocks.
+2. **Full-Page Drag Preview Ghosting**: Dragging a component (e.g. text or spacer) from the sidebar into the canvas showed an unappealing snapshot of the entire application window.
+3. **Text Component Resizing & Alignment Memory**: When resizing a text component, it stayed forced to 100% or jumped unexpectedly without component-level alignment options.
+4. **Vertical Alignment (V-Align) Inconsistencies**: Table cells and flex column components did not respect Top / Middle / Bottom vertical alignment.
+5. **Component Spacing Controls**: Users had no option to reduce or eliminate excess vertical space between components.
+6. **Drop Column Customization**: Column counts (2, 3, 4, 5) and column gaps (0px to 32px) needed dynamic redistribution in both insert and edit modes.
+
+### 1. Column Deletion Protection on Image Resize
+- **Root Cause**: `extractToStandaloneFullRow` and `handleStartResize` applied `parentBlock.style.display = 'inline-block'` and invoked `directCol.remove()` when expanding an image, deleting the containing column (`[data-col="true"]`).
+- **Solution**:
+  - `extractToStandaloneFullRow` checks `rowBlockType === 'columns'`. If true, it scales the image to 100% of the column width (`img.style.width = '100%'`) and preserves the column structure intact.
+  - `handleStartResize` identifies parent columns (`[data-block="columns"] > div`, `[data-col="true"]`, `td`, `th`) and constrains maximum width to the column's client width without modifying column display styles.
+  - `handleSaveImageModal` and `floatingImageSizeOpen` check `insideCol` to ensure width chip adjustments never shrink or corrupt parent flex columns.
+
+### 2. High-Precision Drag Preview Ghost Fix
+- **Root Cause**: Blink and WebKit snapshot the entire root viewport when an element passed to `e.dataTransfer.setDragImage` is off-screen (`top: -1000px`) or removed synchronously via `setTimeout(..., 0)`.
+- **Solution**:
+  - In `handleComponentDragStart`, passed `e.currentTarget` directly to `e.dataTransfer.setDragImage(target, width / 2, height / 2)` using the rendered tile in the sidebar drawer.
+  - In canvas block `Move` handle, applied `setDragImage(target, ...)` to ensure moving blocks renders a compact handle badge rather than an oversized canvas clone.
+
+### 3. Component Spacing Reduction & Expansion Engine
+- **Toolbar Spacing Tool**:
+  - Added dedicated `Spacing` tool dropdown in the main top toolbar.
+  - Quick step controls: `-4px (Reduce)` and `+4px (Expand)` bounded between 0px and 64px.
+  - Block presets: `0px (None)`, `4px (Compact)`, `8px (Small)`, `12px (Standard)`, `16px (Normal)`, `24px (Large)`.
+  - Document-wide reset: `All 0px (No Gap)`, `All 4px (Compact)`, `All 8px (Balanced)`, `All 12px (Spacious)` applies uniform spacing across all components in the entire document with a single click.
+- **Overlay Quick Steppers**:
+  - Added `-Space` and `+Space` quick action buttons to both `imageOverlayRect` and `blockOverlayRect` for immediate 1-click spacing adjustments.
+  - When spacing is set to `0px` or `<= 4px`, child paragraphs and headings have their default user-agent margins neutralized (`marginTop: 0; marginBottom: 0`) to achieve true edge-to-edge compact rows.
+
+### 4. Text Component Resizing & Alignment (Stay Where Left)
+- **Component Alignment Controls**:
+  - Added visual active states (`isLeft`, `isCenter`, `isRight`) in `blockOverlayRect`.
+  - Enhanced `handleSetBlockHorizontalAlign` to coordinate `marginLeft`, `marginRight`, `alignSelf`, and parent column `alignItems` so blocks stay locked in their designated position (Left, Center, or Right).
+  - Added `Full Row (100%)` quick button (`Maximize2`) in `blockOverlayRect` to easily restore full row width.
+- **Text Properties Modal Updates**:
+  - Added **Component Width** options: `Full Row (100%)`, `75% Width`, `50% Width`, `33% Width`, and custom sizes.
+  - Added **Block Position on Row / Page**: `Left`, `Center`, `Right`.
+  - Updated `handleSaveTextSettings` to preserve user-selected component width and positioning without resetting to 100%.
+
+### 5. Vertical Alignment Engine (Images, Tables & Flex Columns)
+- **Table Columns & Cells**:
+  - `handleSetVerticalAlign` sets CSS `verticalAlign = align` and HTML attribute `valign = align`.
+  - Adjusts child content margins (`marginTop: 0` for Top, `marginTop: auto; marginBottom: auto` for Middle, `marginTop: auto; marginBottom: 0` for Bottom) for cross-browser and print/PDF consistency.
+- **Flex Columns & Cards**:
+  - Sets `parentCol.style.display = 'flex'`, `flexDirection = 'column'`, `justifyContent = flexVal`, and `alignSelf = flexVal`.
+  - In Image Properties Modal, added **Vertical Align (In Row / Col)** buttons (`Top`, `Middle`, `Bottom`) alongside Horizontal Alignment, invoking `handleSetVerticalAlign` on save.
+
+### 6. Dynamic Column Layout Customization
+- In Edit Mode (`columnsModalMode === 'edit'`), changing column count from 2 to 3, 4, or 5 dynamically creates new column containers (`data-col="true"`) and redistributes column widths based on ratios (`50-50`, `33-67`, `67-33`, `25-75`, `75-25`, `25-50-25`, `50-25-25`, or equal division) with user-selected gaps (`0px` to `32px`).
+
+### 7. Verification & Quality Assurance
+- Production build succeeded cleanly (`npm run build`).
+- Full test suite verified: **39 test files, 288 tests passed** with zero regressions.
+
+---
+
+*Document Version*: `2.0.7`  
 *Maintained by*: KanakkuPro Core Engineering Team
