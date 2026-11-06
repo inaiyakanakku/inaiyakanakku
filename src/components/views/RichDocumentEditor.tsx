@@ -3343,10 +3343,13 @@ export function RichDocumentEditor({
     }
 
     const margin = tableEl.style.margin || '';
+    const ml = tableEl.style.marginLeft || '';
+    const mr = tableEl.style.marginRight || '';
     const alignAttr = tableEl.getAttribute('align');
-    if (margin.includes('auto') || alignAttr === 'center') {
+    const alignSelf = tableEl.style.alignSelf || '';
+    if ((ml === 'auto' && mr === 'auto') || alignAttr === 'center' || alignSelf === 'center' || (margin.includes('auto') && !margin.includes('0 14px') && !margin.includes('14px 0 14px auto') && mr !== '0' && mr !== '0px')) {
       setTableAlign('Center');
-    } else if (margin.includes('0 0 0 auto') || alignAttr === 'right') {
+    } else if (ml === 'auto' || mr === '0' || mr === '0px' || alignAttr === 'right' || alignSelf === 'flex-end' || margin.includes('14px 0 14px auto')) {
       setTableAlign('Right');
     } else {
       setTableAlign('Left');
@@ -3551,12 +3554,27 @@ export function RichDocumentEditor({
       activeButtonEl.style.width = buttonFullWidth ? '100%' : 'auto';
       activeButtonEl.style.textAlign = 'center';
       activeButtonEl.style.boxSizing = 'border-box';
+      const btnFlexVal = buttonAlign === 'left' ? 'flex-start' : buttonAlign === 'right' ? 'flex-end' : 'center';
+      activeButtonEl.style.alignSelf = btnFlexVal;
+      if (buttonAlign === 'center') {
+        activeButtonEl.style.marginLeft = 'auto';
+        activeButtonEl.style.marginRight = 'auto';
+      } else if (buttonAlign === 'right') {
+        activeButtonEl.style.marginLeft = 'auto';
+        activeButtonEl.style.marginRight = '0';
+      } else {
+        activeButtonEl.style.marginLeft = '0';
+        activeButtonEl.style.marginRight = 'auto';
+      }
 
       const parentBlock = (activeButtonEl.closest('[data-block="button"]') as HTMLElement) || activeButtonEl.parentElement;
       if (parentBlock) {
         parentBlock.style.textAlign = buttonFullWidth ? 'center' : buttonAlign;
         parentBlock.style.width = '100%';
         parentBlock.style.boxSizing = 'border-box';
+        parentBlock.style.alignSelf = btnFlexVal;
+        const parentCol = (parentBlock.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
+        if (parentCol) parentCol.style.alignItems = btnFlexVal;
       }
 
       syncDomContent();
@@ -5140,6 +5158,43 @@ export function RichDocumentEditor({
       target.style.alignSelf = 'flex-end';
       if (parentCol) parentCol.style.alignItems = 'flex-end';
     }
+
+    target.style.textAlign = align;
+    target.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div, span').forEach((c) => {
+      (c as HTMLElement).style.textAlign = align;
+    });
+
+    const innerImg = target.tagName === 'IMG' ? (target as HTMLImageElement) : target.querySelector('img');
+    if (innerImg) {
+      innerImg.style.display = 'block';
+      innerImg.style.alignSelf = flexVal;
+      if (align === 'center') {
+        innerImg.style.marginLeft = 'auto';
+        innerImg.style.marginRight = 'auto';
+      } else if (align === 'right') {
+        innerImg.style.marginLeft = 'auto';
+        innerImg.style.marginRight = '0';
+      } else {
+        innerImg.style.marginLeft = '0';
+        innerImg.style.marginRight = 'auto';
+      }
+    }
+
+    const innerTable = target.tagName === 'TABLE' ? (target as HTMLTableElement) : target.querySelector('table');
+    if (innerTable) {
+      innerTable.style.alignSelf = flexVal;
+      if (align === 'center') {
+        innerTable.style.marginLeft = 'auto';
+        innerTable.style.marginRight = 'auto';
+      } else if (align === 'right') {
+        innerTable.style.marginLeft = 'auto';
+        innerTable.style.marginRight = '0';
+      } else {
+        innerTable.style.marginLeft = '0';
+        innerTable.style.marginRight = 'auto';
+      }
+    }
+
     syncDomContent();
     if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
@@ -5246,24 +5301,26 @@ export function RichDocumentEditor({
       ? parentRow.clientWidth
       : (activeBlockEl.parentElement?.clientWidth || paperRef.current.clientWidth - (documentPaddingPx * 2));
 
+    const parentContainer = activeBlockEl.parentElement || paperRef.current;
+    const containerRect = parentContainer.getBoundingClientRect();
+    const blockRect = activeBlockEl.getBoundingClientRect();
+    const containerComputed = window.getComputedStyle(parentContainer);
+    const padLeft = parseFloat(containerComputed.paddingLeft) || 0;
+    const startLeftOffset = Math.max(0, Math.round(blockRect.left - (containerRect.left + padLeft)));
+
     const onPointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
       const deltaY = moveEvt.clientY - startY;
       lastDeltaY = deltaY;
-      let newWidth = startWidth;
-
-      if (handle === 'e' || handle === 'se') {
-        newWidth = startWidth + deltaX;
-      } else if (handle === 'w' || handle === 'sw') {
-        newWidth = startWidth - deltaX;
-        if (!isColumn) {
-          activeBlockEl.style.marginLeft = 'auto';
-          activeBlockEl.style.marginRight = '0';
-        }
-      }
 
       if (handle !== 's') {
         if (isColumn && parentRow) {
+          let newWidth = startWidth;
+          if (handle === 'e' || handle === 'se') {
+            newWidth = startWidth + deltaX;
+          } else if (handle === 'w' || handle === 'sw') {
+            newWidth = startWidth - deltaX;
+          }
           const minColWidth = 50;
           const maxColWidth = containerWidth - 50;
           newWidth = Math.max(minColWidth, Math.min(maxColWidth, Math.round(newWidth)));
@@ -5285,8 +5342,60 @@ export function RichDocumentEditor({
           }
           setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
         } else {
-          newWidth = Math.max(50, Math.min(containerWidth, Math.round(newWidth)));
-          const pct = Math.min(100, Math.max(10, Math.round((newWidth / containerWidth) * 100)));
+          // Standard / non-column blocks (or components inside columns/page)
+          activeBlockEl.style.display = 'block';
+
+          let newWidth = startWidth;
+          let newLeft = startLeftOffset;
+
+          if (handle === 'w' || handle === 'sw') {
+            // Dragging left handle: left boundary moves inward/outward
+            // deltaX > 0 means dragged rightward -> moves towards mid/right, leaves empty space on left!
+            newLeft = Math.max(0, Math.min(containerWidth - 50, startLeftOffset + deltaX));
+            newWidth = Math.max(50, Math.min(containerWidth - newLeft, startWidth - (newLeft - startLeftOffset)));
+
+            const isNearCenter = Math.abs((containerWidth - newWidth) / 2 - newLeft) <= 15;
+            const isNearRight = newLeft + newWidth >= containerWidth - 10;
+            const isNearLeft = newLeft <= 8;
+
+            if (isNearCenter) {
+              activeBlockEl.style.marginLeft = 'auto';
+              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.alignSelf = 'center';
+            } else if (isNearRight) {
+              activeBlockEl.style.marginLeft = 'auto';
+              activeBlockEl.style.marginRight = '0px';
+              activeBlockEl.style.alignSelf = 'flex-end';
+            } else if (isNearLeft) {
+              activeBlockEl.style.marginLeft = '0px';
+              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.alignSelf = 'flex-start';
+            } else {
+              activeBlockEl.style.marginLeft = `${newLeft}px`;
+              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.alignSelf = 'flex-start';
+            }
+          } else if (handle === 'e' || handle === 'se') {
+            // Dragging right handle: left boundary stays anchored, right boundary moves
+            // deltaX < 0 means dragged leftward -> shrinks right side, leaves empty space on right!
+            newWidth = Math.max(50, Math.min(containerWidth - startLeftOffset, startWidth + deltaX));
+
+            if (startLeftOffset <= 8) {
+              activeBlockEl.style.marginLeft = '0px';
+              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.alignSelf = 'flex-start';
+            } else if (Math.abs((containerWidth - startWidth) / 2 - startLeftOffset) <= 15) {
+              activeBlockEl.style.marginLeft = `${startLeftOffset}px`;
+              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.alignSelf = 'flex-start';
+            } else {
+              activeBlockEl.style.marginLeft = `${startLeftOffset}px`;
+              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.alignSelf = 'flex-start';
+            }
+          }
+
+          const pct = Math.min(100, Math.max(5, Math.round((newWidth / containerWidth) * 100)));
           const blockType = activeBlockEl.getAttribute('data-block');
           if (activeBlockEl.tagName === 'TABLE') {
             activeBlockEl.style.setProperty('width', `${newWidth}px`, 'important');
@@ -5312,7 +5421,7 @@ export function RichDocumentEditor({
               innerUploader.style.maxWidth = '100%';
             }
           } else {
-            activeBlockEl.style.width = `${pct}%`;
+            activeBlockEl.style.width = `${newWidth}px`;
             activeBlockEl.style.maxWidth = '100%';
             activeBlockEl.style.boxSizing = 'border-box';
           }
@@ -5432,18 +5541,7 @@ export function RichDocumentEditor({
 
   const handleSetBlockAlign = (align: 'left' | 'center' | 'right') => {
     if (!activeBlockEl) return;
-    if (align === 'center') {
-      activeBlockEl.style.marginLeft = 'auto';
-      activeBlockEl.style.marginRight = 'auto';
-    } else if (align === 'right') {
-      activeBlockEl.style.marginLeft = 'auto';
-      activeBlockEl.style.marginRight = '0';
-    } else {
-      activeBlockEl.style.marginLeft = '0';
-      activeBlockEl.style.marginRight = 'auto';
-    }
-    setBlockOverlayRect(getRelativeRect(activeBlockEl));
-    syncDomContent();
+    handleSetBlockHorizontalAlign(align);
   };
 
   // Toggle Header Row (<thead> vs pure <tbody> rows)
@@ -7315,18 +7413,20 @@ export function RichDocumentEditor({
       targetHeading.style.width = textBlockWidth || '100%';
       targetHeading.style.maxWidth = '100%';
       targetHeading.style.boxSizing = 'border-box';
+      const parentCol = (targetHeading.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
+      const flexVal = textBlockAlign === 'left' ? 'flex-start' : textBlockAlign === 'center' ? 'center' : 'flex-end';
+      if (parentCol) parentCol.style.alignItems = flexVal;
+      targetHeading.style.alignSelf = flexVal;
+
       if (textBlockAlign === 'left') {
         targetHeading.style.marginLeft = '0';
         targetHeading.style.marginRight = 'auto';
-        targetHeading.style.alignSelf = 'flex-start';
       } else if (textBlockAlign === 'center') {
         targetHeading.style.marginLeft = 'auto';
         targetHeading.style.marginRight = 'auto';
-        targetHeading.style.alignSelf = 'center';
       } else if (textBlockAlign === 'right') {
         targetHeading.style.marginLeft = 'auto';
         targetHeading.style.marginRight = '0';
-        targetHeading.style.alignSelf = 'flex-end';
       }
 
       const newText = textBodyContent.trim() || textHeadingTitle.trim();
@@ -7348,21 +7448,19 @@ export function RichDocumentEditor({
     block.style.display = 'block';
 
     const parentCol = (block.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
+    const flexVal = textBlockAlign === 'left' ? 'flex-start' : textBlockAlign === 'center' ? 'center' : 'flex-end';
+    if (parentCol) parentCol.style.alignItems = flexVal;
+    block.style.alignSelf = flexVal;
+
     if (textBlockAlign === 'left') {
       block.style.marginLeft = '0';
       block.style.marginRight = 'auto';
-      block.style.alignSelf = 'flex-start';
-      if (parentCol) parentCol.style.alignItems = 'flex-start';
     } else if (textBlockAlign === 'center') {
       block.style.marginLeft = 'auto';
       block.style.marginRight = 'auto';
-      block.style.alignSelf = 'center';
-      if (parentCol) parentCol.style.alignItems = 'center';
     } else if (textBlockAlign === 'right') {
       block.style.marginLeft = 'auto';
       block.style.marginRight = '0';
-      block.style.alignSelf = 'flex-end';
-      if (parentCol) parentCol.style.alignItems = 'flex-end';
     }
 
     block.style.textAlign = textAlignment;
@@ -7430,12 +7528,14 @@ export function RichDocumentEditor({
       }
     }
 
-    // Also cascade font-size and color to any inner spans or text elements so existing inline style overrides don't block the change
-    block.querySelectorAll('span, div:not([data-block])').forEach((c) => {
+    // Cascade alignment, font-size, color, weight to any inner spans or text elements
+    block.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div, span').forEach((c) => {
       const el = c as HTMLElement;
+      el.style.textAlign = textAlignment;
       el.style.fontSize = `${textFontSize}px`;
       el.style.color = textColorVal;
       if (textFontWeight === 'bold') el.style.fontWeight = '700';
+      el.style.textTransform = textTransformVal;
     });
 
     syncDomContent();
@@ -7466,6 +7566,14 @@ export function RichDocumentEditor({
       // Sanitize: remove any accidental nested tables inside cells to heal table structure
       table.querySelectorAll('td table, th table').forEach((inner) => inner.remove());
       table.style.width = widthStr;
+      const flexVal = tableAlign === 'Left' ? 'flex-start' : tableAlign === 'Right' ? 'flex-end' : 'center';
+      table.style.alignSelf = flexVal;
+      const parentCol = (table.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
+      if (parentCol) parentCol.style.alignItems = flexVal;
+      if (table.parentElement && table.parentElement !== editableRef.current) {
+        table.parentElement.style.textAlign = tableAlign.toLowerCase();
+      }
+
       if (tableAlign === 'Left') {
         table.style.marginLeft = '0';
         table.style.marginRight = 'auto';
@@ -8252,7 +8360,16 @@ export function RichDocumentEditor({
       setImageHeight(rawH);
     }
 
-    const align = (parentBlock?.style.textAlign as any) || 'center';
+    let align = (parentBlock?.style.textAlign as any) || '';
+    if (!align || !['left', 'center', 'right'].includes(align)) {
+      if ((img.style.marginLeft === 'auto' && img.style.marginRight === 'auto') || img.style.alignSelf === 'center' || parentBlock?.style.alignSelf === 'center') {
+        align = 'center';
+      } else if (img.style.marginRight === '0px' || img.style.marginRight === '0' || img.style.alignSelf === 'flex-end' || parentBlock?.style.alignSelf === 'flex-end') {
+        align = 'right';
+      } else if (img.style.marginLeft === '0px' || img.style.marginLeft === '0' || img.style.alignSelf === 'flex-start') {
+        align = 'left';
+      }
+    }
     setImageAlignment(['left', 'center', 'right'].includes(align) ? align : 'center');
 
     const vAlign = img.style.verticalAlign || (parentBlock?.style.verticalAlign as any) || 'top';
@@ -8668,6 +8785,9 @@ export function RichDocumentEditor({
       }
 
       const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || (insideCol ? null : img.parentElement);
+      const flexVal = imageAlignment === 'center' ? 'center' : imageAlignment === 'right' ? 'flex-end' : 'flex-start';
+      const parentCol = (img.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
+      if (parentCol) parentCol.style.alignItems = flexVal;
 
       img.src = finalSrc;
       img.alt = imageAlt || 'Document Image';
@@ -8679,12 +8799,35 @@ export function RichDocumentEditor({
       img.style.opacity = opacityVal;
       img.style.aspectRatio = aspectRatioCss;
       img.style.objectFit = objectFitCss;
+      img.style.display = 'block';
+      img.style.alignSelf = flexVal;
+      if (imageAlignment === 'center') {
+        img.style.marginLeft = 'auto';
+        img.style.marginRight = 'auto';
+      } else if (imageAlignment === 'right') {
+        img.style.marginLeft = 'auto';
+        img.style.marginRight = '0';
+      } else {
+        img.style.marginLeft = '0';
+        img.style.marginRight = 'auto';
+      }
 
-      if (parentBlock && parentBlock !== img && !insideCol) {
+      if (parentBlock && parentBlock !== img) {
         parentBlock.style.textAlign = imageAlignment;
-        parentBlock.style.width = finalWidth;
-        parentBlock.style.display = 'inline-block';
+        parentBlock.style.width = '100%';
+        parentBlock.style.display = 'block';
         parentBlock.style.maxWidth = '100%';
+        parentBlock.style.alignSelf = flexVal;
+        if (imageAlignment === 'center') {
+          parentBlock.style.marginLeft = 'auto';
+          parentBlock.style.marginRight = 'auto';
+        } else if (imageAlignment === 'right') {
+          parentBlock.style.marginLeft = 'auto';
+          parentBlock.style.marginRight = '0';
+        } else {
+          parentBlock.style.marginLeft = '0';
+          parentBlock.style.marginRight = 'auto';
+        }
       }
 
       setImageOverlayRect(getRelativeRect(img));
@@ -8737,19 +8880,21 @@ export function RichDocumentEditor({
       const imgBlock = document.createElement('div');
       imgBlock.setAttribute('data-block', 'image');
       imgBlock.setAttribute('contenteditable', 'false');
-      imgBlock.style.textAlign = isFull ? 'center' : imageAlignment;
+      const flexVal = imageAlignment === 'center' ? 'center' : imageAlignment === 'right' ? 'flex-end' : 'flex-start';
+      imgBlock.style.textAlign = imageAlignment;
       imgBlock.style.margin = isFull ? '14px 0' : '10px 0';
-      imgBlock.style.width = isFull ? '100%' : finalWidth;
+      imgBlock.style.width = '100%';
       imgBlock.style.maxWidth = '100%';
       imgBlock.style.minWidth = '0px';
-      imgBlock.style.display = isFull ? 'block' : 'inline-block';
+      imgBlock.style.display = 'block';
       imgBlock.style.boxSizing = 'border-box';
       imgBlock.style.clear = isFull ? 'both' : 'none';
+      imgBlock.style.alignSelf = flexVal;
 
       const img = document.createElement('img');
       img.src = finalSrc;
       img.alt = imageAlt || 'Document Image';
-      img.style.width = '100%';
+      img.style.width = finalWidth;
       img.style.maxWidth = '100%';
       img.style.height = isFull ? 'auto' : finalHeight;
       img.style.borderRadius = radiusCss;
@@ -8760,12 +8905,23 @@ export function RichDocumentEditor({
       img.style.display = 'block';
       img.style.cursor = 'pointer';
       img.style.boxSizing = 'border-box';
-      img.style.margin = '0 auto';
+      img.style.alignSelf = flexVal;
+      if (imageAlignment === 'center') {
+        img.style.marginLeft = 'auto';
+        img.style.marginRight = 'auto';
+      } else if (imageAlignment === 'right') {
+        img.style.marginLeft = 'auto';
+        img.style.marginRight = '0';
+      } else {
+        img.style.marginLeft = '0';
+        img.style.marginRight = 'auto';
+      }
       imgBlock.appendChild(img);
 
       const isInCol = !!targetPlaceholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]');
       if (isInCol) {
-        imgBlock.style.textAlign = 'left';
+        const colParent = targetPlaceholder.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null;
+        if (colParent) colParent.style.alignItems = flexVal;
         imgBlock.style.margin = '0';
       }
 
@@ -8817,19 +8973,21 @@ export function RichDocumentEditor({
     const imgBlock = document.createElement('div');
     imgBlock.setAttribute('data-block', 'image');
     imgBlock.setAttribute('contenteditable', 'false');
-    imgBlock.style.textAlign = isFull ? 'center' : imageAlignment;
+    const flexVal = imageAlignment === 'center' ? 'center' : imageAlignment === 'right' ? 'flex-end' : 'flex-start';
+    imgBlock.style.textAlign = imageAlignment;
     imgBlock.style.margin = isFull ? '14px 0' : '10px 0';
-    imgBlock.style.width = isFull ? '100%' : finalWidth;
+    imgBlock.style.width = '100%';
     imgBlock.style.maxWidth = '100%';
     imgBlock.style.minWidth = '0px';
-    imgBlock.style.display = isFull ? 'block' : 'inline-block';
+    imgBlock.style.display = 'block';
     imgBlock.style.boxSizing = 'border-box';
     imgBlock.style.clear = isFull ? 'both' : 'none';
+    imgBlock.style.alignSelf = flexVal;
 
     const img = document.createElement('img');
     img.src = finalSrc;
     img.alt = imageAlt || 'Document Image';
-    img.style.width = '100%';
+    img.style.width = finalWidth;
     img.style.maxWidth = '100%';
     img.style.height = isFull ? 'auto' : finalHeight;
     img.style.borderRadius = radiusCss;
@@ -8840,7 +8998,17 @@ export function RichDocumentEditor({
     img.style.display = 'block';
     img.style.cursor = 'pointer';
     img.style.boxSizing = 'border-box';
-    img.style.margin = '0 auto';
+    img.style.alignSelf = flexVal;
+    if (imageAlignment === 'center') {
+      img.style.marginLeft = 'auto';
+      img.style.marginRight = 'auto';
+    } else if (imageAlignment === 'right') {
+      img.style.marginLeft = 'auto';
+      img.style.marginRight = '0';
+    } else {
+      img.style.marginLeft = '0';
+      img.style.marginRight = 'auto';
+    }
     imgBlock.appendChild(img);
 
     const dropInfo = pendingImageDropRef.current;
@@ -13975,7 +14143,10 @@ export function RichDocumentEditor({
                     <button
                       key={align}
                       type="button"
-                      onClick={() => setTextAlignment(align)}
+                      onClick={() => {
+                        setTextAlignment(align);
+                        if (align !== 'justify') setTextBlockAlign(align);
+                      }}
                       className={`flex-1 h-7.5 rounded text-xs font-medium capitalize cursor-pointer transition-colors ${
                         textAlignment === align
                           ? 'bg-white dark:bg-slate-800 text-blue-600 font-bold shadow-xs'
@@ -14049,7 +14220,12 @@ export function RichDocumentEditor({
                       <button
                         key={pos}
                         type="button"
-                        onClick={() => setTextBlockAlign(pos)}
+                        onClick={() => {
+                          setTextBlockAlign(pos);
+                          if (textBlockWidth === '100%' || textAlignment === 'left' || textAlignment === 'center' || textAlignment === 'right') {
+                            setTextAlignment(pos);
+                          }
+                        }}
                         className={`flex-1 h-6 rounded text-xs font-medium capitalize cursor-pointer transition-colors ${
                           textBlockAlign === pos ? 'bg-blue-600 text-white shadow-xs font-semibold' : 'text-foreground hover:bg-muted'
                         }`}

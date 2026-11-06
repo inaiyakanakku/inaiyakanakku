@@ -2222,5 +2222,40 @@ Resolves user-reported UI glitches and provides fine-grained layout controls in 
 
 ---
 
-*Document Version*: `2.0.8`  
+## 78. Component Left/Right Resize Positioning and Multi-Component Alignment Mechanics
+
+### 1. West/Left vs. East/Right Resize Offset Tracking
+- **Root Cause**:
+  - Dragging the left resize handle (`w` / `sw`) formerly reduced width without updating horizontal position (`marginLeft`), causing the element to remain pinned to the left edge or slam to the right.
+  - Resizing components lacked awareness of visual offset inside parents, preventing components from being repositioned or centered during resize.
+- **Resolution**:
+  - Captured `startLeftOffset` at pointer down using bounding client rect relative to the parent container's content box (`Math.max(0, Math.round(blockRect.left - (containerRect.left + padLeft)))`).
+  - **Left Handle Drag (`w` / `sw`)**: Moving the handle inward shifts `marginLeft` (`newLeft = startLeftOffset + deltaX`) while decrementing width (`newWidth = startWidth - (newLeft - startLeftOffset)`). The right edge remains stationary, creating empty space on the left and shifting the component towards the center/right.
+  - **Right Handle Drag (`e` / `se`)**: Keeps `marginLeft` anchored at `startLeftOffset` and shrinks width inward with `marginRight: auto`, creating empty space on the right.
+  - Automatic snapping: Snaps to `marginLeft: auto; marginRight: auto; alignSelf: center` when within 15px of center, and `margin-right: 0` when reaching the right boundary.
+
+### 2. Comprehensive Component Settings Alignment
+- **Text Components (`handleSaveTextSettings`)**:
+  - Cascades `textAlign: textAlignment` across the parent block and all child headings (`h1`–`h6`), paragraphs (`p`), spans, and divs so inner elements never override the container's alignment.
+  - Aligns block position on row/page via `marginLeft`, `marginRight`, and `alignSelf`, and synchronizes parent column `alignItems`.
+  - In Text Settings Modal UI, harmonized the "Text Alignment" and "Block Position on Row / Page" button controls so changing either one visibly updates the component immediately in preview and on the canvas.
+- **Image Components (`handleSaveImageModal`, `openImageSettingsForElement`)**:
+  - Fixed alignment detection from existing elements, accurately distinguishing Center (`marginLeft: auto; marginRight: auto`) from Right (`marginLeft: auto; marginRight: 0`).
+  - Replaced restrictive `inline-block` wrappers with full-width block wrappers (`width: 100%; display: block; textAlign: imageAlignment`).
+  - Applied `display: block`, `alignSelf`, and `margin` (`0 auto`, `0 auto 0 0`, `0 0 0 auto`) to both the image element and its container, correctly setting parent column `alignItems: flex-start | center | flex-end`.
+- **Table Components (`handleSaveTableSettings`, `handleOpenTableModal`)**:
+  - Corrected table alignment parser in `handleOpenTableModal` to avoid false positives where `marginLeft: auto; marginRight: 0` was previously identified as center.
+  - Applied `alignSelf` and column `alignItems` alongside table margins.
+- **Button Components (`handleSaveButtonSettings`)**:
+  - Applied `alignSelf` and parent container alignment to buttons, updating column `alignItems`.
+- **Floating Block Alignment (`handleSetBlockHorizontalAlign`)**:
+  - Unified alignment handler to cascade `textAlign`, `alignSelf`, and margins across text, inner images, and inner tables.
+
+### 3. Verification & Quality Assurance
+- Production build succeeded cleanly (`npm run build`).
+- Full test suite verified: **39 test files, 289 tests passed** with 100% pass rate.
+
+---
+
+*Document Version*: `2.0.9`  
 *Maintained by*: KanakkuPro Core Engineering Team
