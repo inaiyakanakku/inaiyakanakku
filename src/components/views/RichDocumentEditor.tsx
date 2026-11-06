@@ -1598,8 +1598,11 @@ export function RichDocumentEditor({
 [data-canvas-paper] [data-block] {
   box-sizing: border-box !important;
   max-width: 100% !important;
-  margin-left: 0 !important;
-  margin-right: 0 !important;
+}
+/* Only reset margins when no explicit inline margin is set (allow margin:auto centering to work) */
+[data-canvas-paper] [data-block]:not([style*="margin-left"]):not([style*="margin-right"]) {
+  margin-left: 0;
+  margin-right: 0;
 }
 [data-canvas-paper] [data-block] * {
   box-sizing: border-box;
@@ -5240,16 +5243,19 @@ export function RichDocumentEditor({
       target.style.marginLeft = '0';
       target.style.marginRight = 'auto';
       target.style.alignSelf = 'flex-start';
+      target.style.display = 'block';
       if (parentCol) parentCol.style.alignItems = 'flex-start';
     } else if (align === 'center') {
       target.style.marginLeft = 'auto';
       target.style.marginRight = 'auto';
       target.style.alignSelf = 'center';
+      target.style.display = 'block';
       if (parentCol) parentCol.style.alignItems = 'center';
     } else if (align === 'right') {
       target.style.marginLeft = 'auto';
       target.style.marginRight = '0';
       target.style.alignSelf = 'flex-end';
+      target.style.display = 'block';
       if (parentCol) parentCol.style.alignItems = 'flex-end';
     }
 
