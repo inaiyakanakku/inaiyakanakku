@@ -5443,16 +5443,21 @@ export function RichDocumentEditor({
           let newLeft = startLeftOffset;
 
           if (handle === 'w' || handle === 'sw') {
-            // Dragging left handle: left boundary moves inward/outward
-            // deltaX > 0 means dragged rightward -> moves towards mid/right, leaves empty space on left!
-            newLeft = Math.max(0, Math.min(containerWidth - 50, startLeftOffset + deltaX));
-            newWidth = Math.max(50, Math.min(containerWidth - newLeft, startWidth - (newLeft - startLeftOffset)));
+            // LEFT handle: width stays fixed. Dragging RIGHT (deltaX > 0) adds margin-left (empty space on left),
+            // pushing the component rightward. Dragging LEFT (deltaX < 0) reduces margin-left.
+            newLeft = Math.max(0, Math.min(containerWidth - startWidth - 10, startLeftOffset + deltaX));
+            // Keep width fixed — only margin changes
+            newWidth = startWidth;
 
-            const isNearCenter = Math.abs((containerWidth - newWidth) / 2 - newLeft) <= 15;
-            const isNearRight = newLeft + newWidth >= containerWidth - 10;
             const isNearLeft = newLeft <= 8;
+            const isNearCenter = Math.abs(newLeft - (containerWidth - newWidth) / 2) <= 15;
+            const isNearRight = newLeft >= containerWidth - newWidth - 8;
 
-            if (isNearCenter) {
+            if (isNearLeft) {
+              activeBlockEl.style.marginLeft = '0px';
+              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.alignSelf = 'flex-start';
+            } else if (isNearCenter) {
               activeBlockEl.style.marginLeft = 'auto';
               activeBlockEl.style.marginRight = 'auto';
               activeBlockEl.style.alignSelf = 'center';
@@ -5460,31 +5465,46 @@ export function RichDocumentEditor({
               activeBlockEl.style.marginLeft = 'auto';
               activeBlockEl.style.marginRight = '0px';
               activeBlockEl.style.alignSelf = 'flex-end';
-            } else if (isNearLeft) {
-              activeBlockEl.style.marginLeft = '0px';
-              activeBlockEl.style.marginRight = 'auto';
-              activeBlockEl.style.alignSelf = 'flex-start';
             } else {
               activeBlockEl.style.marginLeft = `${newLeft}px`;
               activeBlockEl.style.marginRight = 'auto';
               activeBlockEl.style.alignSelf = 'flex-start';
             }
           } else if (handle === 'e' || handle === 'se') {
-            // Dragging right handle: left boundary stays anchored, right boundary moves
-            // deltaX < 0 means dragged leftward -> shrinks right side, leaves empty space on right!
-            newWidth = Math.max(50, Math.min(containerWidth - startLeftOffset, startWidth + deltaX));
+            // RIGHT handle: width stays fixed. Dragging LEFT (deltaX < 0) adds margin-right (empty space on right),
+            // pushing the component leftward. Dragging RIGHT (deltaX > 0) reduces margin-right.
+            const newRight = Math.max(0, Math.min(containerWidth - startWidth - 10,
+              (containerWidth - startLeftOffset - startWidth) - deltaX));
+            // Keep width fixed — only right margin changes
+            newWidth = startWidth;
+            // Recompute left from right margin so component shifts left as right margin grows
+            newLeft = containerWidth - newWidth - newRight;
+            newLeft = Math.max(0, newLeft);
 
-            if (startLeftOffset <= 8) {
+            const isNearLeft = newLeft <= 8;
+            const isNearCenter = Math.abs(newLeft - (containerWidth - newWidth) / 2) <= 15;
+            const isNearRight = newRight <= 8;
+
+            if (isNearRight && isNearLeft) {
+              // Full width
               activeBlockEl.style.marginLeft = '0px';
+              activeBlockEl.style.marginRight = '0px';
+              activeBlockEl.style.alignSelf = 'stretch';
+            } else if (isNearRight) {
+              activeBlockEl.style.marginLeft = 'auto';
+              activeBlockEl.style.marginRight = '0px';
+              activeBlockEl.style.alignSelf = 'flex-end';
+            } else if (isNearCenter) {
+              activeBlockEl.style.marginLeft = 'auto';
               activeBlockEl.style.marginRight = 'auto';
-              activeBlockEl.style.alignSelf = 'flex-start';
-            } else if (Math.abs((containerWidth - startWidth) / 2 - startLeftOffset) <= 15) {
-              activeBlockEl.style.marginLeft = `${startLeftOffset}px`;
-              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.alignSelf = 'center';
+            } else if (isNearLeft) {
+              activeBlockEl.style.marginLeft = '0px';
+              activeBlockEl.style.marginRight = `${newRight}px`;
               activeBlockEl.style.alignSelf = 'flex-start';
             } else {
-              activeBlockEl.style.marginLeft = `${startLeftOffset}px`;
-              activeBlockEl.style.marginRight = 'auto';
+              activeBlockEl.style.marginLeft = `${newLeft}px`;
+              activeBlockEl.style.marginRight = `${newRight}px`;
               activeBlockEl.style.alignSelf = 'flex-start';
             }
           }
