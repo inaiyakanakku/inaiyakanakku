@@ -3,7 +3,7 @@
 
 CREATE TABLE IF NOT EXISTS template_image_assets (
   id text PRIMARY KEY,
-  company_id text REFERENCES companies(id) ON DELETE CASCADE,
+  company_id uuid REFERENCES companies(id) ON DELETE CASCADE,
   original_filename text,
   mime_type text NOT NULL DEFAULT 'image/png',
   byte_size integer NOT NULL DEFAULT 0,
