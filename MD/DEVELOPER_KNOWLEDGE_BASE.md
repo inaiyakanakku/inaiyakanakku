@@ -2398,3 +2398,26 @@ img.src = finalSrc;
 - Images are reusable and deduplicated server-side.
 - Faster template save/load; smaller localStorage footprint.
 - Clean `src` URLs instead of data URIs in exported PDFs/previews.
+
+---
+
+## 81. Component Block Horizontal Alignment & Left/Right Margin Resizing
+
+### Problem
+1. When resizing from the left handle, the component width was shrinking while `marginLeft` remained 0, causing the right edge to contract instead of adding empty space on the left and shifting the component towards the right.
+2. Aligning a component to Center or Right (either via the floating toolbar action bar or the Text Properties modal) had no visual effect when the component had `width: 100%`, or when CSS rules like `[data-canvas-root] { display: flex }` or `[data-block] { margin-left: 0 !important }` interfered with block positioning.
+
+### Solution
+1. **Accurate Left/Right Margin-Aware Resizing**:
+   - **Left Handle (`w`, `sw`)**: Dragging to the right (`deltaX > 0`) pins the right edge (`startRight = startLeftOffset + startWidth`), increments `marginLeft` to `startLeftOffset + deltaX`, and sets `width` to `startRight - newLeft`. This adds empty space on the left and moves the component to the right.
+   - **Right Handle (`e`, `se`)**: Dragging to the left (`deltaX < 0`) pins the left edge (`startLeftOffset`) and decrements `width` to `startWidth + deltaX`. This adds empty space on the right, shrinking the component towards the left.
+   - Adjusting both handles allows positioning and centering any component anywhere on the canvas.
+
+2. **Clean Block Horizontal Alignment (Left / Center / Right)**:
+   - Kept `[data-canvas-root]` as standard `display: block !important` (avoiding browser contenteditable flex bugs).
+   - Removed conflicting CSS `!important` margin rules on `[data-block]` that prevented inline `auto` margins.
+   - In `handleSetBlockHorizontalAlign` and `handleSaveTextSettings`: if a block is 100% wide, automatically adjust its width to `60%` (or natural width) upon selecting Center or Right so there is empty space on the canvas to visually center or right-align the component.
+   - Left: `marginLeft: 0px; marginRight: auto;`
+   - Center: `marginLeft: auto; marginRight: auto;`
+   - Right: `marginLeft: auto; marginRight: 0px;`
+   - Updated the Text Properties modal Live Preview to dynamically reflect block width and alignment.

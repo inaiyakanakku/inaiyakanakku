@@ -1572,33 +1572,14 @@ export function RichDocumentEditor({
   padding: ${documentPaddingPx}px !important;
 }
 
-/* Canvas editable root: flex column so align-self works for block positioning */
+/* Canvas editable root strictly fills width within paper padding boundaries */
 [data-canvas-root] {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: stretch !important;
+  display: block !important;
   width: 100% !important;
   max-width: 100% !important;
   box-sizing: border-box !important;
   margin: 0 !important;
   padding: 0 !important;
-}
-
-/* Block-level horizontal alignment via data-block-align attribute */
-[data-canvas-root] > [data-block-align="left"] {
-  align-self: flex-start !important;
-  margin-left: 0 !important;
-  margin-right: auto !important;
-}
-[data-canvas-root] > [data-block-align="center"] {
-  align-self: center !important;
-  margin-left: auto !important;
-  margin-right: auto !important;
-}
-[data-canvas-root] > [data-block-align="right"] {
-  align-self: flex-end !important;
-  margin-left: auto !important;
-  margin-right: 0 !important;
 }
 
 /* Prevent top-margin of first child from stacking with page padding (creates excessive top margin) */
@@ -1617,11 +1598,6 @@ export function RichDocumentEditor({
 [data-canvas-paper] [data-block] {
   box-sizing: border-box !important;
   max-width: 100% !important;
-}
-/* Only reset margins when no explicit inline margin is set (allow margin:auto centering to work) */
-[data-canvas-paper] [data-block]:not([style*="margin-left"]):not([style*="margin-right"]) {
-  margin-left: 0;
-  margin-right: 0;
 }
 [data-canvas-paper] [data-block] * {
   box-sizing: border-box;
@@ -5251,89 +5227,84 @@ export function RichDocumentEditor({
 
   // Set horizontal alignment of component block inside row (Left / Center / Right)
   const handleSetBlockHorizontalAlign = (align: 'left' | 'center' | 'right') => {
-    const target = activeBlockEl || (selectedImageEl?.closest('[data-block="image"]') as HTMLElement | null) || selectedImageEl;
+    let target = activeBlockEl || (selectedImageEl?.closest('[data-block="image"]') as HTMLElement | null) || selectedImageEl;
     if (!target) return;
-    const parentCol = (target.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
-    const flexVal = align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end';
 
-    // If block is full-width (100% or matches container), shrink it to fit-content
-    // so it can actually be visually repositioned on the page
-    const containerW = target.parentElement?.clientWidth || target.offsetWidth;
-    const blockW = target.offsetWidth;
-    const isFullWidth = target.style.width === '100%' || (blockW > 0 && Math.abs(blockW - containerW) <= 4);
+    // Clean up any stray data-align-row wrapper from previous iterations
+    if (target.parentElement?.hasAttribute('data-align-row')) {
+      const alignRow = target.parentElement;
+      alignRow.parentNode?.insertBefore(target, alignRow);
+      alignRow.remove();
+    }
+    if (target.hasAttribute('data-align-row') && target.firstElementChild) {
+      target = target.firstElementChild as HTMLElement;
+    }
+
+    const parentCol = (target.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
+
+    target.style.display = 'block';
+    target.style.boxSizing = 'border-box';
+    target.style.maxWidth = '100%';
+
+    const parentContainer = target.parentElement || paperRef.current;
+    const containerW = parentContainer ? parentContainer.clientWidth : 750;
+    const currentW = target.offsetWidth;
+
+    // If block is 100% width or close to full container width, shrink it so centering/right-align has empty space to move into!
+    const isFullWidth = target.style.width === '100%' || (currentW > 0 && Math.abs(currentW - containerW) <= 12) || !target.style.width;
 
     if (align === 'left') {
-      target.style.marginLeft = '0';
+      target.style.marginLeft = '0px';
       target.style.marginRight = 'auto';
       target.style.alignSelf = 'flex-start';
-      target.style.display = 'block';
-      // Restore full width when going back to left
-      if (isFullWidth || !target.style.width || target.style.width === '100%') {
-        target.style.width = '100%';
-        target.style.maxWidth = '100%';
-      }
-      target.setAttribute('data-block-align', 'left');
       if (parentCol) parentCol.style.alignItems = 'flex-start';
     } else if (align === 'center') {
+      if (isFullWidth) {
+        const naturalW = Math.round(containerW * 0.6);
+        target.style.width = `${naturalW}px`;
+      }
       target.style.marginLeft = 'auto';
       target.style.marginRight = 'auto';
       target.style.alignSelf = 'center';
-      target.style.display = 'block';
-      // Shrink full-width block to fit content so centering is visible
-      if (isFullWidth) {
-        const natural = Math.min(blockW, Math.round(containerW * 0.6));
-        target.style.width = `${natural}px`;
-        target.style.maxWidth = '100%';
-      }
-      target.setAttribute('data-block-align', 'center');
       if (parentCol) parentCol.style.alignItems = 'center';
     } else if (align === 'right') {
-      target.style.marginLeft = 'auto';
-      target.style.marginRight = '0';
-      target.style.alignSelf = 'flex-end';
-      target.style.display = 'block';
-      // Shrink full-width block to fit content so right-alignment is visible
       if (isFullWidth) {
-        const natural = Math.min(blockW, Math.round(containerW * 0.6));
-        target.style.width = `${natural}px`;
-        target.style.maxWidth = '100%';
+        const naturalW = Math.round(containerW * 0.6);
+        target.style.width = `${naturalW}px`;
       }
-      target.setAttribute('data-block-align', 'right');
+      target.style.marginLeft = 'auto';
+      target.style.marginRight = '0px';
+      target.style.alignSelf = 'flex-end';
       if (parentCol) parentCol.style.alignItems = 'flex-end';
     }
 
-    target.style.textAlign = align;
-    target.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div, span').forEach((c) => {
-      (c as HTMLElement).style.textAlign = align;
-    });
+    target.setAttribute('data-block-align', align);
 
     const innerImg = target.tagName === 'IMG' ? (target as HTMLImageElement) : target.querySelector('img');
     if (innerImg) {
       innerImg.style.display = 'block';
-      innerImg.style.alignSelf = flexVal;
       if (align === 'center') {
         innerImg.style.marginLeft = 'auto';
         innerImg.style.marginRight = 'auto';
       } else if (align === 'right') {
         innerImg.style.marginLeft = 'auto';
-        innerImg.style.marginRight = '0';
+        innerImg.style.marginRight = '0px';
       } else {
-        innerImg.style.marginLeft = '0';
+        innerImg.style.marginLeft = '0px';
         innerImg.style.marginRight = 'auto';
       }
     }
 
     const innerTable = target.tagName === 'TABLE' ? (target as HTMLTableElement) : target.querySelector('table');
     if (innerTable) {
-      innerTable.style.alignSelf = flexVal;
       if (align === 'center') {
         innerTable.style.marginLeft = 'auto';
         innerTable.style.marginRight = 'auto';
       } else if (align === 'right') {
         innerTable.style.marginLeft = 'auto';
-        innerTable.style.marginRight = '0';
+        innerTable.style.marginRight = '0px';
       } else {
-        innerTable.style.marginLeft = '0';
+        innerTable.style.marginLeft = '0px';
         innerTable.style.marginRight = 'auto';
       }
     }
@@ -5492,70 +5463,41 @@ export function RichDocumentEditor({
           let newLeft = startLeftOffset;
 
           if (handle === 'w' || handle === 'sw') {
-            // LEFT handle: width stays fixed. Dragging RIGHT (deltaX > 0) adds margin-left (empty space on left),
-            // pushing the component rightward. Dragging LEFT (deltaX < 0) reduces margin-left.
-            newLeft = Math.max(0, Math.min(containerWidth - startWidth - 10, startLeftOffset + deltaX));
-            // Keep width fixed — only margin changes
-            newWidth = startWidth;
+            // LEFT handle: right edge stays pinned at startRight.
+            // Dragging right (deltaX > 0) adds empty space on the left, shifting the component rightwards!
+            // Dragging left (deltaX < 0) expands the component to the left.
+            const startRight = startLeftOffset + startWidth;
+            const minW = 60;
+            newLeft = Math.max(0, Math.min(startRight - minW, startLeftOffset + deltaX));
+            newWidth = Math.max(minW, startRight - newLeft);
 
-            const isNearLeft = newLeft <= 8;
-            const isNearCenter = Math.abs(newLeft - (containerWidth - newWidth) / 2) <= 15;
-            const isNearRight = newLeft >= containerWidth - newWidth - 8;
-
-            if (isNearLeft) {
+            if (newLeft <= 8) {
+              newLeft = 0;
+              newWidth = startRight;
               activeBlockEl.style.marginLeft = '0px';
               activeBlockEl.style.marginRight = 'auto';
-              activeBlockEl.style.alignSelf = 'flex-start';
-            } else if (isNearCenter) {
-              activeBlockEl.style.marginLeft = 'auto';
-              activeBlockEl.style.marginRight = 'auto';
-              activeBlockEl.style.alignSelf = 'center';
-            } else if (isNearRight) {
-              activeBlockEl.style.marginLeft = 'auto';
-              activeBlockEl.style.marginRight = '0px';
-              activeBlockEl.style.alignSelf = 'flex-end';
             } else {
               activeBlockEl.style.marginLeft = `${newLeft}px`;
               activeBlockEl.style.marginRight = 'auto';
-              activeBlockEl.style.alignSelf = 'flex-start';
             }
+            activeBlockEl.removeAttribute('data-block-align');
           } else if (handle === 'e' || handle === 'se') {
-            // RIGHT handle: width stays fixed. Dragging LEFT (deltaX < 0) adds margin-right (empty space on right),
-            // pushing the component leftward. Dragging RIGHT (deltaX > 0) reduces margin-right.
-            const newRight = Math.max(0, Math.min(containerWidth - startWidth - 10,
-              (containerWidth - startLeftOffset - startWidth) - deltaX));
-            // Keep width fixed — only right margin changes
-            newWidth = startWidth;
-            // Recompute left from right margin so component shifts left as right margin grows
-            newLeft = containerWidth - newWidth - newRight;
-            newLeft = Math.max(0, newLeft);
+            // RIGHT handle: left edge stays pinned at startLeftOffset.
+            // Dragging left (deltaX < 0) adds empty space on the right, shrinking component towards left!
+            // Dragging right (deltaX > 0) expands the component to the right.
+            const minW = 60;
+            const maxW = containerWidth - startLeftOffset;
+            newWidth = Math.max(minW, Math.min(maxW, startWidth + deltaX));
+            newLeft = startLeftOffset;
 
-            const isNearLeft = newLeft <= 8;
-            const isNearCenter = Math.abs(newLeft - (containerWidth - newWidth) / 2) <= 15;
-            const isNearRight = newRight <= 8;
-
-            if (isNearRight && isNearLeft) {
-              // Full width
+            if (newLeft <= 8) {
               activeBlockEl.style.marginLeft = '0px';
-              activeBlockEl.style.marginRight = '0px';
-              activeBlockEl.style.alignSelf = 'stretch';
-            } else if (isNearRight) {
-              activeBlockEl.style.marginLeft = 'auto';
-              activeBlockEl.style.marginRight = '0px';
-              activeBlockEl.style.alignSelf = 'flex-end';
-            } else if (isNearCenter) {
-              activeBlockEl.style.marginLeft = 'auto';
               activeBlockEl.style.marginRight = 'auto';
-              activeBlockEl.style.alignSelf = 'center';
-            } else if (isNearLeft) {
-              activeBlockEl.style.marginLeft = '0px';
-              activeBlockEl.style.marginRight = `${newRight}px`;
-              activeBlockEl.style.alignSelf = 'flex-start';
             } else {
               activeBlockEl.style.marginLeft = `${newLeft}px`;
-              activeBlockEl.style.marginRight = `${newRight}px`;
-              activeBlockEl.style.alignSelf = 'flex-start';
+              activeBlockEl.style.marginRight = 'auto';
             }
+            activeBlockEl.removeAttribute('data-block-align');
           }
 
           const pct = Math.min(100, Math.max(5, Math.round((newWidth / containerWidth) * 100)));
@@ -7546,9 +7488,10 @@ export function RichDocumentEditor({
     const ml = el.style?.marginLeft || '';
     const mr = el.style?.marginRight || '';
     const as = el.style?.alignSelf || '';
-    if ((ml === 'auto' && mr === 'auto') || as === 'center') {
+    const attrAlign = el.getAttribute('data-block-align');
+    if (attrAlign === 'center' || (ml === 'auto' && mr === 'auto') || as === 'center') {
       blkAlign = 'center';
-    } else if (ml === 'auto' || as === 'flex-end') {
+    } else if (attrAlign === 'right' || ml === 'auto' || as === 'flex-end') {
       blkAlign = 'right';
     } else {
       blkAlign = 'left';
@@ -7598,9 +7541,11 @@ export function RichDocumentEditor({
         targetHeading.style.marginLeft = '0';
         targetHeading.style.marginRight = 'auto';
       } else if (textBlockAlign === 'center') {
+        if (!textBlockWidth || textBlockWidth === '100%') targetHeading.style.width = '60%';
         targetHeading.style.marginLeft = 'auto';
         targetHeading.style.marginRight = 'auto';
       } else if (textBlockAlign === 'right') {
+        if (!textBlockWidth || textBlockWidth === '100%') targetHeading.style.width = '60%';
         targetHeading.style.marginLeft = 'auto';
         targetHeading.style.marginRight = '0';
       }
@@ -7632,9 +7577,11 @@ export function RichDocumentEditor({
       block.style.marginLeft = '0';
       block.style.marginRight = 'auto';
     } else if (textBlockAlign === 'center') {
+      if (!textBlockWidth || textBlockWidth === '100%') block.style.width = '60%';
       block.style.marginLeft = 'auto';
       block.style.marginRight = 'auto';
     } else if (textBlockAlign === 'right') {
+      if (!textBlockWidth || textBlockWidth === '100%') block.style.width = '60%';
       block.style.marginLeft = 'auto';
       block.style.marginRight = '0';
     }
@@ -14409,6 +14356,9 @@ export function RichDocumentEditor({
                         type="button"
                         onClick={() => {
                           setTextBlockAlign(pos);
+                          if (pos !== 'left' && (!textBlockWidth || textBlockWidth === '100%')) {
+                            setTextBlockWidth('60%');
+                          }
                           if (textBlockWidth === '100%' || textAlignment === 'left' || textAlignment === 'center' || textAlignment === 'right') {
                             setTextAlignment(pos);
                           }
@@ -14428,31 +14378,41 @@ export function RichDocumentEditor({
               <div className="space-y-1.5">
                 <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">Live Preview</span>
                 <div className="p-3 rounded-xl border border-border bg-slate-50 dark:bg-slate-900 shadow-2xs">
-                  {textHasHeading && (
+                  <div
+                    style={{
+                      width: textBlockWidth || '100%',
+                      maxWidth: '100%',
+                      marginLeft: textBlockAlign === 'center' || textBlockAlign === 'right' ? 'auto' : '0',
+                      marginRight: textBlockAlign === 'center' ? 'auto' : textBlockAlign === 'right' ? '0' : 'auto',
+                      transition: 'all 0.2s ease',
+                    }}
+                  >
+                    {textHasHeading && (
+                      <div
+                        style={{
+                          fontSize: `${Math.max(textFontSize, textHeadingLevel === 'h1' ? 24 : textHeadingLevel === 'h2' ? 20 : 16)}px`,
+                          fontWeight: '700',
+                          color: textColorVal,
+                          textAlign: textAlignment,
+                          textTransform: textTransformVal,
+                          marginBottom: '6px',
+                        }}
+                      >
+                        {textHeadingTitle || 'Heading Title'}
+                      </div>
+                    )}
                     <div
                       style={{
-                        fontSize: `${Math.max(textFontSize, textHeadingLevel === 'h1' ? 24 : textHeadingLevel === 'h2' ? 20 : 16)}px`,
-                        fontWeight: '700',
+                        fontSize: `${textFontSize}px`,
+                        fontWeight: textFontWeight === 'bold' ? '700' : '400',
                         color: textColorVal,
                         textAlign: textAlignment,
                         textTransform: textTransformVal,
-                        marginBottom: '6px',
+                        lineHeight: 1.5,
                       }}
                     >
-                      {textHeadingTitle || 'Heading Title'}
+                      {textBodyContent || 'Preview text showing typography, font size, weight, and alignment...'}
                     </div>
-                  )}
-                  <div
-                    style={{
-                      fontSize: `${textFontSize}px`,
-                      fontWeight: textFontWeight === 'bold' ? '700' : '400',
-                      color: textColorVal,
-                      textAlign: textAlignment,
-                      textTransform: textTransformVal,
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    {textBodyContent || 'Preview text showing typography, font size, weight, and alignment...'}
                   </div>
                 </div>
               </div>
