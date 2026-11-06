@@ -686,7 +686,7 @@ export function TemplateBuilderView({
 
       // Optimize embedded images before persistence to ensure lightweight HTML (< 100KB)
       const rawHtml = editorData.content_html || '<p></p>';
-      const sanitizedHtml = await optimizeHtmlImages(rawHtml, 600, 0.78);
+      const sanitizedHtml = await optimizeHtmlImages(rawHtml, 600, 0.78, token);
 
       const payload = {
         name: resolvedName,

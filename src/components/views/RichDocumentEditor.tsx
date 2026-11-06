@@ -109,6 +109,7 @@ interface RichDocumentEditorProps {
   onPdfPreview?: () => void;
   showAllComponentsSidebar?: boolean;
   hideTopBar?: boolean;
+  token?: string;
 }
 
 export interface TokenDefinition {
@@ -1001,11 +1002,83 @@ export function compressImageFile(file: File, maxDimension = 600, quality = 0.75
 }
 
 /**
- * Automatically inspects all <img> tags and background-image declarations in an HTML template string.
- * Any base64 data URI that exceeds 35KB is compressed and downscaled
- * to keep the total document HTML lightweight for database persistence and PDF rendering.
+ * Uploads an image asset to the server (/api/v1/templates/images) so the template HTML
+ * only contains a clean, compact server URL (/api/v1/templates/images/img_...) instead of
+ * massive inlined Base64 data URIs.
  */
-export async function optimizeHtmlImages(html: string, maxDimension = 600, quality = 0.75): Promise<string> {
+export async function uploadTemplateImageAsset(
+  fileOrDataUrl: File | string,
+  filename?: string,
+  authToken?: string
+): Promise<{ url: string; id: string } | null> {
+  try {
+    const token =
+      authToken ||
+      (typeof localStorage !== 'undefined' ? localStorage.getItem('token') || '' : '');
+
+    let dataUrl = '';
+    let resolvedFilename = filename || 'template-image.png';
+    let mimeType = 'image/png';
+
+    if (typeof fileOrDataUrl === 'string') {
+      dataUrl = normalizeImageSource(fileOrDataUrl);
+      if (dataUrl.startsWith('data:image/')) {
+        const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+_-]+);base64,/);
+        if (match) mimeType = match[1];
+      }
+    } else {
+      resolvedFilename = fileOrDataUrl.name;
+      mimeType = fileOrDataUrl.type || 'image/png';
+      dataUrl = (await compressImageFile(fileOrDataUrl, 800, 0.8)) || '';
+    }
+
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+      if (typeof fileOrDataUrl === 'string' && (fileOrDataUrl.startsWith('http') || fileOrDataUrl.startsWith('/'))) {
+        return { url: fileOrDataUrl, id: '' };
+      }
+      return null;
+    }
+
+    const res = await fetch('/api/v1/templates/images', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        image_data: dataUrl,
+        original_filename: resolvedFilename,
+        mime_type: mimeType,
+      }),
+    });
+
+    if (!res.ok) {
+      console.warn('[uploadTemplateImageAsset] Server upload returned status', res.status);
+      return { url: dataUrl, id: '' };
+    }
+
+    const json = await res.json();
+    if (json.data?.url) {
+      return { url: json.data.url, id: json.data.id || '' };
+    }
+    return { url: dataUrl, id: '' };
+  } catch (err) {
+    console.warn('[uploadTemplateImageAsset] Failed to upload image asset:', err);
+    return typeof fileOrDataUrl === 'string' ? { url: fileOrDataUrl, id: '' } : null;
+  }
+}
+
+/**
+ * Automatically inspects all <img> tags and background-image declarations in an HTML template string.
+ * Any inlined base64 data URI is automatically uploaded to the server asset store and replaced with
+ * a clean server URL (/api/v1/templates/images/img_...) to keep the total document HTML lightweight.
+ */
+export async function optimizeHtmlImages(
+  html: string,
+  maxDimension = 600,
+  quality = 0.75,
+  token?: string
+): Promise<string> {
   if (!html || typeof html !== 'string') return html || '';
   if (!html.includes('data:image/') && !html.includes('base64')) return html;
 
@@ -1018,14 +1091,14 @@ export async function optimizeHtmlImages(html: string, maxDimension = 600, quali
     for (const img of images) {
       let src = (img.getAttribute('src') || '').trim();
       const normalized = normalizeImageSource(src);
-      if (normalized !== src) {
-        src = normalized;
-        img.setAttribute('src', src);
-        changed = true;
-      }
-      if (src.startsWith('data:image/') && !src.startsWith('data:image/svg+xml') && src.length > 35000) {
-        const compressed = await compressDataUrl(src, maxDimension, quality);
-        if (compressed && compressed.length < src.length) {
+      if (normalized.startsWith('data:image/') && !normalized.startsWith('data:image/svg+xml')) {
+        const alt = img.getAttribute('alt') || 'template-image.png';
+        const compressed = await compressDataUrl(normalized, maxDimension, quality);
+        const uploaded = await uploadTemplateImageAsset(compressed || normalized, alt, token);
+        if (uploaded?.url && uploaded.url.startsWith('/api/v1/templates/images/')) {
+          img.setAttribute('src', uploaded.url);
+          changed = true;
+        } else if (compressed && compressed !== src) {
           img.setAttribute('src', compressed);
           changed = true;
         }
@@ -1037,9 +1110,13 @@ export async function optimizeHtmlImages(html: string, maxDimension = 600, quali
     for (const el of bgElements) {
       const style = el.getAttribute('style') || '';
       const match = style.match(/url\(['"]?(data:image\/[^'")]+)['"]?\)/);
-      if (match && match[1] && match[1].length > 40000 && !match[1].startsWith('data:image/svg+xml')) {
+      if (match && match[1] && !match[1].startsWith('data:image/svg+xml')) {
         const compressed = await compressDataUrl(match[1], maxDimension, quality);
-        if (compressed && compressed.length < match[1].length) {
+        const uploaded = await uploadTemplateImageAsset(compressed || match[1], 'background.png', token);
+        if (uploaded?.url && uploaded.url.startsWith('/api/v1/templates/images/')) {
+          el.setAttribute('style', style.replace(match[0], `url("${uploaded.url}")`));
+          changed = true;
+        } else if (compressed && compressed.length < match[1].length) {
           el.setAttribute('style', style.replace(match[1], compressed));
           changed = true;
         }
@@ -4388,16 +4465,16 @@ export function RichDocumentEditor({
         pushHistory(updated, cssContent);
       }
 
-      // Background optimization: downscale any giant data URIs (> 60KB) on canvas in-place
-      const giantImgs = Array.from(editableRef.current.querySelectorAll('img')).filter(
-        (i) => i.src?.startsWith('data:image/') && !i.src?.startsWith('data:image/svg+xml') && i.src.length > 60000
+      // Background optimization: automatically convert any inlined data URIs on canvas to clean server asset URLs
+      const dataUriImgs = Array.from(editableRef.current.querySelectorAll('img')).filter(
+        (i) => i.src?.startsWith('data:image/') && !i.src?.startsWith('data:image/svg+xml') && i.src.length > 500
       );
-      if (giantImgs.length > 0) {
+      if (dataUriImgs.length > 0) {
         Promise.all(
-          giantImgs.map(async (img) => {
-            const comp = await compressDataUrl(img.src, 600, 0.78);
-            if (comp && comp.length < img.src.length) {
-              img.src = comp;
+          dataUriImgs.map(async (img) => {
+            const uploaded = await uploadTemplateImageAsset(img.src, img.alt || 'template-image.png');
+            if (uploaded?.url && uploaded.url.startsWith('/api/v1/templates/images/')) {
+              img.src = uploaded.url;
             }
           })
         ).then(() => {
@@ -5753,7 +5830,6 @@ export function RichDocumentEditor({
     setImagePreviewStatus('loading');
     const result = await compressImageFile(file);
     if (result) {
-      setImageUrl(result);
       setOriginalImageUrl(result);
       setIsCroppingManual(false);
       setCropBox({ x: 0, y: 0, width: 100, height: 100 });
@@ -5762,6 +5838,10 @@ export function RichDocumentEditor({
       if (!imageAlt || imageAlt === 'Tax Invoice Asset') {
         setImageAlt(file.name.replace(/\.[^/.]+$/, ''));
       }
+      // Upload to server asset endpoint so the image URL is a clean, compact server path
+      const uploaded = await uploadTemplateImageAsset(result, file.name);
+      const targetUrl = uploaded?.url || result;
+      setImageUrl(targetUrl);
       setImagePreviewStatus('success');
     } else {
       setImagePreviewStatus('error');
@@ -5773,6 +5853,10 @@ export function RichDocumentEditor({
     if (!file || !file.type.startsWith('image/')) return;
     const dataUrl = await compressImageFile(file);
     if (!dataUrl) return;
+
+    // Upload to server asset store
+    const uploaded = await uploadTemplateImageAsset(dataUrl, file.name);
+    const finalSrc = uploaded?.url || dataUrl;
 
       const targetPlaceholder = activePlaceholderRef.current;
       if (targetPlaceholder && targetPlaceholder.parentNode) {
@@ -5811,7 +5895,7 @@ export function RichDocumentEditor({
         imgBlock.style.boxSizing = 'border-box';
 
         const img = document.createElement('img');
-        img.src = dataUrl;
+        img.src = finalSrc;
         img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
         img.style.width = '100%';
         img.style.height = isFullRow ? 'auto' : '100%';
@@ -6357,14 +6441,17 @@ export function RichDocumentEditor({
         const file = e.clipboardData.files[0];
         if (file.type.startsWith('image/')) {
           e.preventDefault();
-          compressImageFile(file).then((dataUrl) => {
+          (async () => {
+            const dataUrl = await compressImageFile(file);
             if (!dataUrl) return;
+            const uploaded = await uploadTemplateImageAsset(dataUrl, file.name);
+            const finalSrc = uploaded?.url || dataUrl;
             const cellText = targetCell.textContent?.trim() || '';
             if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
               targetCell.innerHTML = '';
             }
             const img = document.createElement('img');
-            img.src = dataUrl;
+            img.src = finalSrc;
             img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Table Image';
             img.style.cssText = 'width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer; object-fit: contain;';
             targetCell.appendChild(img);
@@ -6372,7 +6459,7 @@ export function RichDocumentEditor({
             setImageOverlayRect(getRelativeRect(img));
             syncDomContent();
             showEditorToast('Image pasted into table column!', true);
-          });
+          })();
           return;
         }
       }
@@ -6559,15 +6646,18 @@ export function RichDocumentEditor({
       const file = e.clipboardData.files[0];
       if (file.type.startsWith('image/')) {
         e.preventDefault();
-        compressImageFile(file).then((dataUrl) => {
+        (async () => {
+          const dataUrl = await compressImageFile(file);
           if (!dataUrl) return;
+          const uploaded = await uploadTemplateImageAsset(dataUrl, file.name);
+          const finalSrc = uploaded?.url || dataUrl;
           if (editableRef.current) {
             const imgBlock = document.createElement('div');
             imgBlock.setAttribute('data-block', 'image');
             imgBlock.setAttribute('contenteditable', 'false');
             imgBlock.style.cssText = 'text-align: center; margin: 12px 0; width: 100%; box-sizing: border-box;';
             const img = document.createElement('img');
-            img.src = dataUrl;
+            img.src = finalSrc;
             img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Pasted Image';
             img.style.cssText = 'max-width: 100%; height: auto; display: inline-block; cursor: pointer; object-fit: contain; border-radius: 0px;';
             imgBlock.appendChild(img);
@@ -6575,7 +6665,7 @@ export function RichDocumentEditor({
           }
           syncDomContent();
           showEditorToast('Image pasted!', true);
-        });
+        })();
         return;
       }
     }
@@ -8033,14 +8123,17 @@ export function RichDocumentEditor({
           const target = e.target as HTMLElement;
           const targetCell = target.closest('td, th') as HTMLTableCellElement | null;
           if (targetCell && editableRef.current?.contains(targetCell)) {
-            compressImageFile(file).then((dataUrl) => {
+            (async () => {
+              const dataUrl = await compressImageFile(file);
               if (!dataUrl) return;
+              const uploaded = await uploadTemplateImageAsset(dataUrl, file.name);
+              const finalSrc = uploaded?.url || dataUrl;
               const cellText = targetCell.textContent?.trim() || '';
               if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
                 targetCell.innerHTML = '';
               }
               const img = document.createElement('img');
-              img.src = dataUrl;
+              img.src = finalSrc;
               img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Table Image';
               img.style.cssText = 'width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer; object-fit: contain;';
               targetCell.appendChild(img);
@@ -8048,15 +8141,18 @@ export function RichDocumentEditor({
               setImageOverlayRect(getRelativeRect(img));
               syncDomContent();
               showEditorToast('Image inserted to match column size!', true);
-            });
+            })();
             setDropTargetInfo(null);
             setDraggedComponent(null);
             return;
           }
 
           const placeholder = (target.closest('[data-block="image-placeholder"]') || target.closest('[data-image-uploader="true"]')) as HTMLElement | null;
-          compressImageFile(file).then((dataUrl) => {
+          (async () => {
+            const dataUrl = await compressImageFile(file);
             if (!dataUrl) return;
+            const uploaded = await uploadTemplateImageAsset(dataUrl, file.name);
+            const finalSrc = uploaded?.url || dataUrl;
 
             const uploader = placeholder
               ? ((placeholder.hasAttribute('data-image-uploader') ? placeholder : placeholder.querySelector('[data-image-uploader="true"]') || placeholder) as HTMLElement)
@@ -8095,7 +8191,7 @@ export function RichDocumentEditor({
             imgBlock.style.boxSizing = 'border-box';
 
             const img = document.createElement('img');
-            img.src = dataUrl;
+            img.src = finalSrc;
             img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
             img.style.width = '100%';
             img.style.height = '100%';
@@ -8135,7 +8231,7 @@ export function RichDocumentEditor({
             setActiveBlockEl(imgBlock);
             setActiveBlockType('image');
             syncDomContent();
-          });
+          })();
           setDropTargetInfo(null);
           setDraggedComponent(null);
           return;
@@ -8679,8 +8775,13 @@ export function RichDocumentEditor({
     }
 
     let finalSrc = normalizeImageSource(imageUrl.trim());
-    if (finalSrc.startsWith('data:image/') && !finalSrc.startsWith('data:image/svg+xml') && finalSrc.length > 30000) {
-      finalSrc = await compressDataUrl(finalSrc, 600, 0.75);
+    if (finalSrc.startsWith('data:image/') && !finalSrc.startsWith('data:image/svg+xml')) {
+      if (finalSrc.length > 30000) {
+        finalSrc = await compressDataUrl(finalSrc, 600, 0.75);
+      }
+      // Upload to server asset store so template HTML stays compact
+      const uploaded = await uploadTemplateImageAsset(finalSrc, 'image.jpg');
+      if (uploaded?.url) finalSrc = uploaded.url;
     }
 
     const isFull = imagePlacementMode === 'full';

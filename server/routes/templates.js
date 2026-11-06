@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import { requirePermission } from '../middleware/auth.js';
 import {
   escapeHtml,
@@ -7,9 +8,124 @@ import {
   getMergeFieldsForModule,
 } from '../services/documentEngine.js';
 
+// Extracts large Base64 data URIs from template HTML and replaces them with clean server asset URLs (/api/v1/templates/images/:id)
+async function sanitizeTemplateHtmlImages(html, companyId, db) {
+  if (!html || typeof html !== 'string' || !html.includes('data:image/')) {
+    return html;
+  }
+  const dataUriRegex = /data:(image\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=\s]+)/g;
+  let sanitized = html;
+  const matches = [...html.matchAll(dataUriRegex)];
+  for (const match of matches) {
+    const fullDataUri = match[0];
+    const mimeType = match[1];
+    const rawBase64 = match[2].replace(/\s+/g, '');
+    if (rawBase64.length < 500) continue; // Skip tiny SVG/1px spacers
+
+    const byteSize = Math.round((rawBase64.length * 3) / 4);
+    const id = `img_${crypto.randomBytes(8).toString('hex')}`;
+    const filename = `${id}.${mimeType.split('/')[1] || 'png'}`;
+
+    try {
+      await db.query(
+        `INSERT INTO template_image_assets (id, company_id, original_filename, mime_type, byte_size, image_data)
+         VALUES ($1, $2, $3, $4, $5, $6);`,
+        [id, companyId, filename, mimeType, byteSize, fullDataUri.trim()]
+      );
+      const serverUrl = `/api/v1/templates/images/${id}`;
+      sanitized = sanitized.replaceAll(fullDataUri, serverUrl);
+    } catch (err) {
+      console.warn('[TemplatesRoute] Failed to persist extracted image asset:', err.message);
+    }
+  }
+  return sanitized;
+}
+
 export function createTemplatesRouter(db, authenticate) {
   const router = express.Router();
+
+  // 0a. Public GET /api/v1/templates/images/:id (Serve template image assets to browsers and PDF engines without requiring auth headers)
+  router.get('/images/:id', async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      const result = await db.query(
+        `SELECT id, mime_type, image_data FROM template_image_assets WHERE id = $1;`,
+        [id]
+      );
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Template image not found.' } });
+      }
+
+      const { mime_type, image_data } = result.rows[0];
+      let rawBase64 = image_data;
+      if (rawBase64.includes(';base64,')) {
+        rawBase64 = rawBase64.split(';base64,')[1];
+      }
+      rawBase64 = rawBase64.replace(/\s+/g, '');
+      const buffer = Buffer.from(rawBase64, 'base64');
+      res.setHeader('Content-Type', mime_type || 'image/png');
+      res.setHeader('Content-Length', buffer.length);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.end(buffer);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.use(authenticate);
+
+  // 0b. Authenticated POST /api/v1/templates/images (Upload image asset for template)
+  router.post('/images', async (req, res, next) => {
+    try {
+      const companyId = req.company?.id || null;
+      let { image_data, imageData, original_filename, filename, mime_type, mimeType } = req.body || {};
+      const rawData = image_data || imageData;
+
+      if (!rawData || typeof rawData !== 'string') {
+        return res.status(400).json({
+          error: { code: 'INVALID_IMAGE_DATA', message: 'Valid image data (base64 string or data URL) is required.' },
+        });
+      }
+
+      let resolvedMime = mime_type || mimeType || 'image/png';
+      if (rawData.startsWith('data:image/')) {
+        const match = rawData.match(/^data:(image\/[a-zA-Z0-9.+_-]+);base64,/);
+        if (match) {
+          resolvedMime = match[1];
+        }
+      }
+
+      let base64Payload = rawData;
+      if (base64Payload.includes(';base64,')) {
+        base64Payload = base64Payload.split(';base64,')[1];
+      }
+      base64Payload = base64Payload.replace(/\s+/g, '');
+      const byteSize = Math.round((base64Payload.length * 3) / 4);
+
+      const id = `img_${crypto.randomBytes(8).toString('hex')}`;
+      const finalFileName = original_filename || filename || `${id}.${resolvedMime.split('/')[1] || 'png'}`;
+
+      await db.query(
+        `INSERT INTO template_image_assets (id, company_id, original_filename, mime_type, byte_size, image_data)
+         VALUES ($1, $2, $3, $4, $5, $6);`,
+        [id, companyId, finalFileName, resolvedMime, byteSize, rawData.trim()]
+      );
+
+      const relativeUrl = `/api/v1/templates/images/${id}`;
+
+      return res.status(201).json({
+        data: {
+          id,
+          url: relativeUrl,
+          original_filename: finalFileName,
+          mime_type: resolvedMime,
+          byte_size: byteSize,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // 1. GET /api/v1/templates - List templates with filters and pagination
   router.get('/', requirePermission('templates:view'), async (req, res, next) => {
@@ -189,12 +305,13 @@ export function createTemplatesRouter(db, authenticate) {
         });
       }
 
-      const resolvedContentHtml = contentHtml !== undefined ? contentHtml : '';
+      let resolvedContentHtml = contentHtml !== undefined ? contentHtml : '';
       if (!resolvedContentHtml || !resolvedContentHtml.trim()) {
         return res.status(400).json({
           error: { code: 'VALIDATION_FAILED', message: 'Template HTML content cannot be empty.' },
         });
       }
+      resolvedContentHtml = await sanitizeTemplateHtmlImages(resolvedContentHtml, companyId, db);
 
       // Check name uniqueness per company
       const dupCheck = await db.query(
@@ -308,8 +425,10 @@ export function createTemplatesRouter(db, authenticate) {
         }
       }
 
+      const resolvedContentHtml = contentHtml !== undefined ? await sanitizeTemplateHtmlImages(contentHtml, companyId, db) : undefined;
+
       const contentChanged =
-        (contentHtml !== undefined && contentHtml !== cur.content_html) ||
+        (resolvedContentHtml !== undefined && resolvedContentHtml !== cur.content_html) ||
         (contentCss !== undefined && contentCss !== cur.content_css) ||
         (headerHtml !== undefined && headerHtml !== cur.header_html) ||
         (footerHtml !== undefined && footerHtml !== cur.footer_html);
@@ -356,7 +475,7 @@ export function createTemplatesRouter(db, authenticate) {
           locale !== undefined ? locale : null,
           isDefault !== undefined ? Boolean(isDefault) : null,
           isActive !== undefined ? Boolean(isActive) : null,
-          contentHtml !== undefined ? contentHtml : null,
+          resolvedContentHtml !== undefined ? resolvedContentHtml : null,
           contentCss !== undefined ? contentCss : null,
           headerHtml !== undefined ? headerHtml : null,
           footerHtml !== undefined ? footerHtml : null,

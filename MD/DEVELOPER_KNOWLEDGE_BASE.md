@@ -2315,3 +2315,86 @@ Enables merchants to generate scannable UPI payment QR codes directly inside Pay
 
 *Document Version*: `2.1.0`  
 *Maintained by*: KanakkuPro Core Engineering Team
+
+---
+
+## 80. Template Image Asset Upload Architecture
+
+### Overview
+All image upload paths in the Rich Document Editor now upload compressed images to the server as named assets and use clean server-side URLs in template HTML, instead of storing large base64 `data:` URIs inline.
+
+### Database Table: `template_image_assets` (V033)
+```sql
+CREATE TABLE IF NOT EXISTS template_image_assets (
+  id text PRIMARY KEY,
+  company_id text REFERENCES companies(id) ON DELETE CASCADE,
+  original_filename text,
+  mime_type text NOT NULL DEFAULT 'image/png',
+  byte_size integer NOT NULL DEFAULT 0,
+  image_data text NOT NULL,       -- base64 or raw stored server-side
+  created_at timestamptz DEFAULT now()
+);
+```
+Migration: `server/db/migrations/V033__add_template_image_assets.sql`
+
+### API Endpoints
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v1/templates/images` | Upload a new image asset; returns `{ id, url }` |
+| `GET`  | `/api/v1/templates/images/:id` | Serve an image asset by ID (binary response) |
+
+Both endpoints are in `server/routes/templates.js`.
+
+### Client Function: `uploadTemplateImageAsset`
+Exported from `src/components/views/RichDocumentEditor.tsx` (~line 1009).
+
+```ts
+export async function uploadTemplateImageAsset(
+  fileOrDataUrl: File | string,
+  alt?: string,
+  token?: string
+): Promise<{ url: string; id: string } | null>
+```
+
+- Accepts a `File` object or a base64 `data:` URI string.
+- Compresses before uploading if input is a `File` (via `compressImageFile`).
+- POSTs to `/api/v1/templates/images` with the auth token from `localStorage`.
+- Returns `{ url, id }` on success, or `null` on failure (gracefully falls back to `dataUrl`).
+
+### Server Helper: `sanitizeTemplateHtmlImages` / `optimizeHtmlImages`
+`optimizeHtmlImages` (exported from `RichDocumentEditor.tsx`, ~line 1076) post-processes raw HTML on save:
+- Finds all `<img src="data:image/...">` elements.
+- Compresses them (via canvas) if large.
+- Uploads each to `/api/v1/templates/images` using the provided auth token.
+- Replaces inline `data:` URIs with the returned server URL.
+- Also handles `background-image: url("data:...")` inline styles.
+
+Called in `TemplateBuilderView.tsx` before template save:
+```ts
+const sanitizedHtml = await optimizeHtmlImages(rawHtml, 600, 0.78, token);
+```
+
+### Upload Paths Covered
+All five image insertion paths in `RichDocumentEditor.tsx` now upload to server:
+
+| # | Path | Location |
+|---|------|----------|
+| 1 | File paste into table cell | ~line 6444 |
+| 2 | File paste on canvas (root level) | ~line 6646 |
+| 3 | Drag-drop into table cell | ~line 8120 |
+| 4 | Drag-drop into placeholder / canvas | ~line 8151 |
+| 5 | `handleSaveImageModal` (image URL/upload modal) | ~line 8777 |
+
+Each path follows the same pattern:
+```ts
+const dataUrl = await compressImageFile(file);
+const uploaded = await uploadTemplateImageAsset(dataUrl, file.name);
+const finalSrc = uploaded?.url || dataUrl;   // graceful fallback
+img.src = finalSrc;
+```
+
+### Benefits
+- Template HTML stays compact (no multi-hundred-KB base64 blobs).
+- Images are reusable and deduplicated server-side.
+- Faster template save/load; smaller localStorage footprint.
+- Clean `src` URLs instead of data URIs in exported PDFs/previews.

@@ -62,3 +62,4 @@ export async function generatePaymentQrCode(
   const dataUrl = await QRCode.toDataURL(payload, defaultOpts);
   return { dataUrl, rawPayload: payload };
 }
+
