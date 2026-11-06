@@ -1572,9 +1572,11 @@ export function RichDocumentEditor({
   padding: ${documentPaddingPx}px !important;
 }
 
-/* Canvas editable root strictly fills width within paper padding boundaries */
+/* Canvas editable root: flex column so align-self works for block positioning */
 [data-canvas-root] {
-  display: block !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
   width: 100% !important;
   max-width: 100% !important;
   box-sizing: border-box !important;
@@ -5239,23 +5241,46 @@ export function RichDocumentEditor({
     const parentCol = (target.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
     const flexVal = align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end';
 
+    // If block is full-width (100% or matches container), shrink it to fit-content
+    // so it can actually be visually repositioned on the page
+    const containerW = target.parentElement?.clientWidth || target.offsetWidth;
+    const blockW = target.offsetWidth;
+    const isFullWidth = target.style.width === '100%' || (blockW > 0 && Math.abs(blockW - containerW) <= 4);
+
     if (align === 'left') {
       target.style.marginLeft = '0';
       target.style.marginRight = 'auto';
       target.style.alignSelf = 'flex-start';
       target.style.display = 'block';
+      // Restore full width when going back to left
+      if (isFullWidth || !target.style.width || target.style.width === '100%') {
+        target.style.width = '100%';
+        target.style.maxWidth = '100%';
+      }
       if (parentCol) parentCol.style.alignItems = 'flex-start';
     } else if (align === 'center') {
       target.style.marginLeft = 'auto';
       target.style.marginRight = 'auto';
       target.style.alignSelf = 'center';
       target.style.display = 'block';
+      // Shrink full-width block to fit content so centering is visible
+      if (isFullWidth) {
+        const natural = Math.min(blockW, Math.round(containerW * 0.6));
+        target.style.width = `${natural}px`;
+        target.style.maxWidth = '100%';
+      }
       if (parentCol) parentCol.style.alignItems = 'center';
     } else if (align === 'right') {
       target.style.marginLeft = 'auto';
       target.style.marginRight = '0';
       target.style.alignSelf = 'flex-end';
       target.style.display = 'block';
+      // Shrink full-width block to fit content so right-alignment is visible
+      if (isFullWidth) {
+        const natural = Math.min(blockW, Math.round(containerW * 0.6));
+        target.style.width = `${natural}px`;
+        target.style.maxWidth = '100%';
+      }
       if (parentCol) parentCol.style.alignItems = 'flex-end';
     }
 
