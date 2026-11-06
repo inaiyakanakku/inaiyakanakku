@@ -105,13 +105,19 @@ export const SWIPE_GRID_TEMPLATE_HTML = `<div class="swipe-invoice-sheet">
       </div>
       <div class="bank-details-box">
         <div class="bank-title bold">Bank Details:</div>
-        <div class="bank-subgrid">
-          <div class="bank-entry"><span class="b-lbl">Bank:</span> <span class="b-val">\${company.bank_name}</span></div>
-          <div class="bank-entry"><span class="b-lbl">Account Holder:</span> <span class="b-val">\${company.bank_account_holder}</span></div>
-          <div class="bank-entry"><span class="b-lbl">Account #:</span> <span class="b-val">\${company.bank_account_no}</span></div>
-          <div class="bank-entry"><span class="b-lbl">IFSC Code:</span> <span class="b-val">\${company.bank_ifsc}</span></div>
-          <div class="bank-entry"><span class="b-lbl">Branch:</span> <span class="b-val">\${company.bank_branch}</span></div>
-          <div class="bank-entry"><span class="b-lbl">Gpay :</span> <span class="b-val">\${company.bank_gpay}</span></div>
+        <div class="bank-content-flex" style="display: flex; gap: 12px; align-items: flex-start;">
+          <div class="bank-subgrid" style="flex: 1;">
+            <div class="bank-entry"><span class="b-lbl">Bank:</span> <span class="b-val">\${company.bank_name}</span></div>
+            <div class="bank-entry"><span class="b-lbl">Account Holder:</span> <span class="b-val">\${company.bank_account_holder}</span></div>
+            <div class="bank-entry"><span class="b-lbl">Account #:</span> <span class="b-val">\${company.bank_account_no}</span></div>
+            <div class="bank-entry"><span class="b-lbl">IFSC Code:</span> <span class="b-val">\${company.bank_ifsc}</span></div>
+            <div class="bank-entry"><span class="b-lbl">Branch:</span> <span class="b-val">\${company.bank_branch}</span></div>
+            <div class="bank-entry"><span class="b-lbl">Gpay :</span> <span class="b-val">\${company.bank_gpay}</span></div>
+          </div>
+          <div class="bank-qr-col" style="flex-shrink: 0; text-align: center;">
+            <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
+            <span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span>
+          </div>
         </div>
       </div>
     </div>
@@ -291,6 +297,7 @@ export const SWIPE_GRID_SAMPLE_DATA = {
     bank_ifsc: 'IDIB000R053',
     bank_branch: 'RAJAKILPAKKAM',
     bank_gpay: '9841788855',
+    payment_qr_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=',
   },
   customers: {
     customer_name: 'Backiya Green lakes',

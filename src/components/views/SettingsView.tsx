@@ -52,6 +52,7 @@ import {
   Plus,
   Edit2,
   Star,
+  Download,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -64,6 +65,8 @@ import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
+import { notifySuccess, notifyError } from '@/lib/notify';
+import { generatePaymentQrCode } from '@/lib/qrCodeHelper';
 
 export interface PaymentMethodSetting {
   id: string;
@@ -78,6 +81,8 @@ export interface PaymentMethodSetting {
   branch?: string;
   account_holder?: string;
   upi_id?: string;
+  qr_code_url?: string;
+  qr_code_data?: string;
 }
 
 export const DEFAULT_PAYMENT_METHODS: PaymentMethodSetting[] = [
@@ -499,6 +504,15 @@ export function SettingsView({
   const [pmFormUpiId, setPmFormUpiId] = useState('');
   const [pmFormEnabled, setPmFormEnabled] = useState(true);
   const [pmFormIsDefault, setPmFormIsDefault] = useState(false);
+  const [pmFormQrCodeUrl, setPmFormQrCodeUrl] = useState('');
+  const [pmFormQrCodeData, setPmFormQrCodeData] = useState('');
+  const [isGeneratingQr, setIsGeneratingQr] = useState(false);
+  const [previewQrModalData, setPreviewQrModalData] = useState<{
+    name: string;
+    qrUrl: string;
+    upiId?: string;
+    payeeName?: string;
+  } | null>(null);
   const [pmFormError, setPmFormError] = useState<string | null>(null);
 
   const isPaymentMethodsDirty = useMemo(() => {
@@ -628,6 +642,8 @@ export function SettingsView({
     setPmFormBranch('');
     setPmFormAccountHolder('');
     setPmFormUpiId('');
+    setPmFormQrCodeUrl('');
+    setPmFormQrCodeData('');
     setPmFormEnabled(true);
     setPmFormIsDefault(paymentMethods.length === 0);
     setPmFormError(null);
@@ -645,10 +661,39 @@ export function SettingsView({
     setPmFormBranch(pm.branch || '');
     setPmFormAccountHolder(pm.account_holder || '');
     setPmFormUpiId(pm.upi_id || '');
+    setPmFormQrCodeUrl(pm.qr_code_url || '');
+    setPmFormQrCodeData(pm.qr_code_data || '');
     setPmFormEnabled(pm.enabled);
     setPmFormIsDefault(pm.is_default);
     setPmFormError(null);
     setIsPaymentMethodModalOpen(true);
+  };
+
+  const handleGenerateQr = async () => {
+    setIsGeneratingQr(true);
+    setPmFormError(null);
+    try {
+      const targetUpiId = pmFormUpiId.trim();
+      const payee = pmFormAccountHolder.trim() || activeCompany?.legal_name || activeCompany?.display_name || 'Merchant';
+      if (!targetUpiId && pmFormType === 'UPI') {
+        setPmFormError('Please enter a UPI ID (e.g. yourname@upi) to generate the payment QR code.');
+        setIsGeneratingQr(false);
+        return;
+      }
+      const { dataUrl, rawPayload } = await generatePaymentQrCode({
+        upiId: targetUpiId || (activeCompany?.contact_phone ? `${activeCompany.contact_phone}@upi` : 'merchant@upi'),
+        payeeName: payee,
+      });
+      setPmFormQrCodeUrl(dataUrl);
+      setPmFormQrCodeData(rawPayload);
+      notifySuccess('Scannable Payment QR Code generated successfully!');
+    } catch (err: any) {
+      console.error('QR code generation error:', err);
+      setPmFormError(err.message || 'Failed to generate QR Code');
+      notifyError(err.message || 'Failed to generate QR Code');
+    } finally {
+      setIsGeneratingQr(false);
+    }
   };
 
   const handleSavePaymentMethodModalForm = () => {
@@ -672,6 +717,8 @@ export function SettingsView({
     const newBranch = pmFormBranch.trim();
     const newAccountHolder = pmFormAccountHolder.trim();
     const newUpiId = pmFormUpiId.trim();
+    const newQrCodeUrl = pmFormQrCodeUrl.trim();
+    const newQrCodeData = pmFormQrCodeData.trim();
 
     let updated: PaymentMethodSetting[];
     if (editingPaymentMethod) {
@@ -688,6 +735,8 @@ export function SettingsView({
             branch: newBranch,
             account_holder: newAccountHolder,
             upi_id: newUpiId,
+            qr_code_url: newQrCodeUrl || undefined,
+            qr_code_data: newQrCodeData || undefined,
             enabled: pmFormIsDefault ? true : pmFormEnabled,
             is_default: pmFormIsDefault,
           };
@@ -706,6 +755,8 @@ export function SettingsView({
         branch: newBranch,
         account_holder: newAccountHolder,
         upi_id: newUpiId,
+        qr_code_url: newQrCodeUrl || undefined,
+        qr_code_data: newQrCodeData || undefined,
         enabled: pmFormIsDefault ? true : pmFormEnabled,
         is_default: pmFormIsDefault,
       };
@@ -3042,6 +3093,41 @@ export function SettingsView({
                                     ⚠️ No bank details configured yet. Click Edit to add Bank name, IFSC, Branch, and Person name.
                                   </div>
                                 ) : null}
+
+                                {method.qr_code_url && (
+                                  <div className="mt-2.5 flex items-center gap-3 p-2.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 w-fit">
+                                    <div className="p-0.5 bg-white rounded border border-emerald-300 dark:border-emerald-700 shadow-2xs">
+                                      <img
+                                        src={method.qr_code_url}
+                                        alt="Payment QR"
+                                        className="h-11 w-11 object-contain"
+                                      />
+                                    </div>
+                                    <div>
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wide">
+                                          Payment QR Available
+                                        </span>
+                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewQrModalData({
+                                            name: method.name,
+                                            qrUrl: method.qr_code_url!,
+                                            upiId: method.upi_id,
+                                            payeeName: method.account_holder,
+                                          })
+                                        }
+                                        className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer flex items-center gap-1 mt-0.5"
+                                      >
+                                        <QrCode className="h-3 w-3" />
+                                        <span>View &amp; Test Scan QR</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             </div>
 
@@ -3293,6 +3379,91 @@ export function SettingsView({
                         </div>
                       )}
 
+                      {/* Payment QR Code Generator Card */}
+                      <div className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <QrCode className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <span className="text-xs font-bold text-foreground">
+                              Payment QR Code (Scan to Pay on Invoices)
+                            </span>
+                          </div>
+                          {pmFormQrCodeUrl && (
+                            <Badge tone="success" size="sm" className="text-[10px] font-mono">
+                              QR READY
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                          Generate a scannable UPI / Payment QR code to store with this payment method. It will be printed on invoices so customers can scan and pay instantly.
+                        </p>
+
+                        {pmFormQrCodeUrl ? (
+                          <div className="flex flex-col sm:flex-row items-center gap-3 p-3 rounded-lg bg-background border border-emerald-300 dark:border-emerald-800/80 shadow-2xs">
+                            <div className="p-1 bg-white rounded-lg border border-slate-200 shadow-2xs shrink-0">
+                              <img
+                                src={pmFormQrCodeUrl}
+                                alt="Generated Payment QR"
+                                className="h-24 w-24 object-contain"
+                              />
+                            </div>
+                            <div className="space-y-1.5 flex-1 min-w-0 text-center sm:text-left">
+                              <span className="text-[11px] font-bold text-foreground block">
+                                Payment QR Active
+                              </span>
+                              <div className="text-[10px] font-mono text-muted-foreground truncate bg-muted/60 p-1.5 rounded max-w-full">
+                                {pmFormQrCodeData || 'UPI Payment URI'}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 justify-center sm:justify-start pt-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isGeneratingQr}
+                                  onClick={handleGenerateQr}
+                                  className="h-7 px-2.5 text-[11px] gap-1 cursor-pointer"
+                                >
+                                  <RefreshCw className={`h-3 w-3 ${isGeneratingQr ? 'animate-spin' : ''}`} />
+                                  <span>Regenerate QR</span>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setPmFormQrCodeUrl('');
+                                    setPmFormQrCodeData('');
+                                  }}
+                                  className="h-7 px-2 text-[11px] text-red-500 hover:text-red-700 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span>Remove QR</span>
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 rounded-lg bg-background/80 border border-border/80">
+                            <div className="text-[11px] text-muted-foreground text-center sm:text-left">
+                              {pmFormUpiId.trim()
+                                ? `Ready to generate QR for UPI: ${pmFormUpiId.trim()}`
+                                : 'Click below to generate a scannable payment QR code'}
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={isGeneratingQr}
+                              onClick={handleGenerateQr}
+                              className="h-8 px-3 text-xs font-semibold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white border-transparent cursor-pointer shadow-2xs shrink-0"
+                            >
+                              <QrCode className={`h-3.5 w-3.5 ${isGeneratingQr ? 'animate-spin' : ''}`} />
+                              <span>{isGeneratingQr ? 'Generating...' : 'Generate QR Code'}</span>
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
                       <div>
                         <label className="text-xs font-medium text-foreground block mb-1">
                           Payment Details / Instructions (Optional)
@@ -3349,6 +3520,67 @@ export function SettingsView({
                         className="btn-save h-8 text-xs font-semibold"
                       >
                         Save Method
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* QR Preview & Test Scan Modal */}
+              {previewQrModalData && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs p-4">
+                  <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 shadow-float space-y-4 text-center">
+                    <div className="flex items-center justify-between border-b border-border/50 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <QrCode className="h-4 w-4 text-emerald-600" />
+                        <h3 className="font-semibold text-sm text-foreground">
+                          {previewQrModalData.name} — Payment QR
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewQrModalData(null)}
+                        className="text-muted-foreground hover:text-foreground text-xs p-1 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    <div className="p-4 bg-white rounded-xl border border-slate-200 inline-block shadow-xs mx-auto">
+                      <img
+                        src={previewQrModalData.qrUrl}
+                        alt="Payment QR"
+                        className="h-48 w-48 object-contain"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <p className="text-xs font-bold text-foreground">Scan with any UPI / Banking App</p>
+                      <p className="text-[11px] text-muted-foreground">Google Pay, PhonePe, Paytm, BHIM or Mobile Banking</p>
+                      {previewQrModalData.upiId && (
+                        <div className="mt-2 text-xs font-mono font-bold text-purple-600 dark:text-purple-400">
+                          {previewQrModalData.upiId}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-center gap-2 pt-2">
+                      <a
+                        href={previewQrModalData.qrUrl}
+                        download={`${previewQrModalData.name.toLowerCase().replace(/\s+/g, '-')}-qr.png`}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-2xs"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Download QR</span>
+                      </a>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPreviewQrModalData(null)}
+                        className="h-8 text-xs cursor-pointer"
+                      >
+                        Close
                       </Button>
                     </div>
                   </div>

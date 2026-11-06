@@ -1,4 +1,5 @@
 import express from 'express';
+import QRCode from 'qrcode';
 import { calculateInvoiceTaxes, extractStateCode } from '../services/taxEngine.js';
 
 export function createInvoicesRouter(db, authenticate) {
@@ -207,6 +208,17 @@ export function createInvoicesRouter(db, authenticate) {
       // 3. Generate Immutable Issue Snapshot
       let issueSnapshot = null;
       if (status === 'ISSUED' || status === 'PAID' || status === 'PARTIALLY_PAID') {
+        const rawUpiId = bankDetails?.upiId || bankDetails?.upi_id || '';
+        let effectiveQrUrl = bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '';
+        let effectiveQrData = bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '';
+        if (!effectiveQrUrl && rawUpiId) {
+          try {
+            const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
+            effectiveQrData = `upi://pay?pa=${rawUpiId}&pn=${encodeURIComponent(payee)}&cu=INR`;
+            effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
+          } catch (_) {}
+        }
+
         issueSnapshot = {
           snapshotVersion: '1.0',
           issuedAt: new Date().toISOString(),
@@ -255,8 +267,12 @@ export function createInvoicesRouter(db, authenticate) {
             account_holder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
             personName: bankDetails?.personName || bankDetails?.person_name || bankDetails?.accountHolder || bankDetails?.account_holder || '',
             person_name: bankDetails?.personName || bankDetails?.person_name || bankDetails?.accountHolder || bankDetails?.account_holder || '',
-            upiId: bankDetails?.upiId || bankDetails?.upi_id || '',
-            upi_id: bankDetails?.upiId || bankDetails?.upi_id || '',
+            upiId: rawUpiId,
+            upi_id: rawUpiId,
+            qrCodeUrl: effectiveQrUrl,
+            qr_code_url: effectiveQrUrl,
+            qrCodeData: effectiveQrData,
+            qr_code_data: effectiveQrData,
             paymentMode,
             paymentMethodId,
           },

@@ -324,5 +324,123 @@ describe('Payment Methods Configuration & Invoice Creation', () => {
       expect(renderedHtml).toContain('50200012345678');
       expect(renderedHtml).toContain('HDFC0001234');
     });
+
+    it('stores QR code data and URL in payment method settings and snapshots QR code on invoice creation', async () => {
+      // 1. Save payment method with generated QR code
+      const dummyQrData = 'upi://pay?pa=store@upi&pn=Millet%20Store&cu=INR';
+      const dummyQrUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=';
+
+      const updateSettingsRes = await request(app, 'PUT', `/api/v1/companies/${companyId}/settings`, {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          payment_methods: [
+            {
+              id: 'upi-qr-method',
+              name: 'UPI QR Pay',
+              type: 'UPI',
+              enabled: true,
+              is_default: true,
+              details: 'Scan QR using any UPI app',
+              upi_id: 'store@upi',
+              account_holder: 'Millet Store',
+              qr_code_url: dummyQrUrl,
+              qr_code_data: dummyQrData,
+            },
+          ],
+        },
+      });
+
+      expect(updateSettingsRes.status).toBe(200);
+      const savedMethod = updateSettingsRes.body.data.payment_methods.find((m) => m.id === 'upi-qr-method');
+      expect(savedMethod).toBeDefined();
+      expect(savedMethod.qr_code_url).toBe(dummyQrUrl);
+      expect(savedMethod.qr_code_data).toBe(dummyQrData);
+
+      // 2. Create invoice with this QR payment method
+      const invRes = await request(app, 'POST', '/api/v1/invoices', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          customerName: 'Loyal Customer',
+          placeOfSupply: '33-Tamil Nadu',
+          paymentMode: 'UPI QR Pay',
+          paymentMethodId: 'upi-qr-method',
+          qrCodeUrl: dummyQrUrl,
+          qrCodeData: dummyQrData,
+          bankDetails: {
+            accountHolder: 'Millet Store',
+            upiId: 'store@upi',
+            qrCodeUrl: dummyQrUrl,
+            qrCodeData: dummyQrData,
+          },
+          items: [
+            {
+              productName: 'Organic Foxtail Millet 1kg',
+              quantity: 2,
+              unitPrice: 120,
+              discountPercent: 0,
+              taxPercent: 5,
+            },
+          ],
+        },
+      });
+
+      expect(invRes.status).toBe(201);
+      const invoiceData = invRes.body.data;
+      expect(invoiceData.issue_snapshot?.banking).toBeDefined();
+      expect(invoiceData.issue_snapshot.banking.qr_code_url).toBe(dummyQrUrl);
+      expect(invoiceData.issue_snapshot.banking.qr_code_data).toBe(dummyQrData);
+
+      // 3. Document generation compiles payment_qr_url into context
+      const docRes = await request(app, 'POST', '/api/v1/documents/generate', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          documentNumber: invoiceData.invoice_number,
+          recordId: invoiceData.id,
+          moduleApiName: 'invoices',
+          outputFormat: 'HTML',
+        },
+      });
+
+      expect(docRes.status).toBe(201);
+      const previewRes = await request(app, 'GET', `/api/v1/documents/${docRes.body.data.id}/preview-html`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      expect(previewRes.status).toBe(200);
+      const renderedHtml = typeof previewRes.body === 'string' ? previewRes.body : JSON.stringify(previewRes.body);
+      expect(renderedHtml).toContain(dummyQrUrl);
+    });
+
+    it('dynamically generates scannable QR code if invoice has upiId but no pre-generated QR code image', async () => {
+      const invRes = await request(app, 'POST', '/api/v1/invoices', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          customerName: 'Quick Pay Customer',
+          placeOfSupply: '33-Tamil Nadu',
+          paymentMode: 'UPI',
+          bankDetails: {
+            accountHolder: 'Dynamic Payee',
+            upiId: 'dynamic@okhdfcbank',
+          },
+          items: [
+            {
+              productName: 'Barnyard Millet 500g',
+              quantity: 1,
+              unitPrice: 90,
+              discountPercent: 0,
+              taxPercent: 5,
+            },
+          ],
+        },
+      });
+
+      expect(invRes.status).toBe(201);
+      const banking = invRes.body.data.issue_snapshot?.banking;
+      expect(banking).toBeDefined();
+      expect(banking.upi_id).toBe('dynamic@okhdfcbank');
+      expect(banking.qr_code_url).toBeDefined();
+      expect(banking.qr_code_url.startsWith('data:image/png;base64,')).toBe(true);
+      expect(banking.qr_code_data).toContain('upi://pay?pa=dynamic@okhdfcbank');
+    });
   });
 });

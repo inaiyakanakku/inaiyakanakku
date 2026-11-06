@@ -24,6 +24,7 @@ import {
   MapPin,
   X,
   FileCheck2,
+  QrCode,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -1015,7 +1016,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
 
                 {/* Footer Notes & Signatures */}
                 <div className="flex justify-between items-end pt-6 border-t border-slate-200">
-                  <div className="text-[11px] text-slate-500 max-w-sm">
+                  <div className="text-[11px] text-slate-500 max-w-sm space-y-1.5">
                     <strong>Terms &amp; Bank Details:</strong>
                     <div>
                       {(() => {
@@ -1028,6 +1029,28 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                         return `${bName} ${br} ${aNo} ${ifsc} ${holder}`.trim();
                       })()}
                     </div>
+                    {(() => {
+                      const b = (invoice as any)?.issue_snapshot?.banking || {};
+                      const qr = b.qr_code_url || b.qrCodeUrl;
+                      if (!qr) return null;
+                      return (
+                        <div className="flex items-center gap-2.5 p-2 rounded-lg bg-slate-50 border border-slate-200 w-fit my-1.5">
+                          <img
+                            src={qr}
+                            alt="Scan to Pay"
+                            className="h-14 w-14 object-contain bg-white p-0.5 rounded border border-slate-300 shadow-2xs"
+                          />
+                          <div>
+                            <span className="font-bold text-[10px] text-slate-800 block uppercase tracking-wide">
+                              Scan &amp; Pay via UPI
+                            </span>
+                            <span className="text-[10px] text-slate-500 font-mono block">
+                              {b.upi_id || b.upiId || 'GPay / PhonePe / Paytm'}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                     <div>Goods once sold cannot be returned without formal RMA.</div>
                   </div>
                   <div className="text-right">

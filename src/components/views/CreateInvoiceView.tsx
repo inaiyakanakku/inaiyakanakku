@@ -29,6 +29,7 @@ import {
   PenTool,
   ExternalLink,
   Edit2,
+  QrCode,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -71,6 +72,8 @@ export interface PaymentMethodOption {
   branch?: string;
   account_holder?: string;
   upi_id?: string;
+  qr_code_url?: string;
+  qr_code_data?: string;
 }
 
 const DEFAULT_PAYMENT_METHODS: PaymentMethodOption[] = [
@@ -1183,14 +1186,18 @@ export function CreateInvoiceView({
       bankAccountId: activePaymentMethod?.type === 'BANK' ? (selectedBankId || null) : null,
       bankName: activePaymentMethod?.type === 'BANK' && activeBank ? activeBank.account_name : (activePaymentMethod?.bank_name || activePaymentMethod?.name || ''),
       paymentMethodId: activePaymentMethod?.id || null,
-      bankDetails: (activePaymentMethod?.type === 'BANK' || activePaymentMethod?.bank_name) ? {
+      bankDetails: (activePaymentMethod?.type === 'BANK' || activePaymentMethod?.bank_name || activePaymentMethod?.upi_id || activePaymentMethod?.qr_code_url) ? {
         bankName: activePaymentMethod.bank_name || activeBank?.account_name || activePaymentMethod.name,
         accountNumber: activePaymentMethod.account_number || '',
         ifsc: activePaymentMethod.ifsc_code || '',
         branch: activePaymentMethod.branch || '',
         accountHolder: activePaymentMethod.account_holder || '',
         upiId: activePaymentMethod.upi_id || '',
+        qrCodeUrl: activePaymentMethod.qr_code_url || '',
+        qrCodeData: activePaymentMethod.qr_code_data || '',
       } : null,
+      qrCodeUrl: activePaymentMethod?.qr_code_url || null,
+      qrCodeData: activePaymentMethod?.qr_code_data || null,
       paymentMode: paymentMode || activePaymentMethod?.name || 'Bank',
       signatureId: selectedSignatureId || null,
       signatureName: activeSig ? activeSig.signer_name : '',
@@ -2158,6 +2165,29 @@ export function CreateInvoiceView({
                     {activePaymentMethod.upi_id && (
                       <div className="col-span-2"><span className="font-semibold text-slate-500">UPI / GPay:</span> {activePaymentMethod.upi_id}</div>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {activePaymentMethod?.qr_code_url && (
+                <div className="flex items-center gap-2.5 p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60">
+                  <div className="p-0.5 bg-white rounded border border-emerald-300 dark:border-emerald-700 shadow-2xs shrink-0">
+                    <img
+                      src={activePaymentMethod.qr_code_url}
+                      alt="Payment QR"
+                      className="h-9 w-9 object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        Payment QR Code Active
+                      </span>
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    </div>
+                    <p className="text-[10px] text-muted-foreground truncate">
+                      Scannable QR will be printed on invoice for instant UPI payments
+                    </p>
                   </div>
                 </div>
               )}

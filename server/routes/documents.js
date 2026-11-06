@@ -1,4 +1,5 @@
 import express from 'express';
+import QRCode from 'qrcode';
 import { requirePermission } from '../middleware/auth.js';
 import {
   escapeHtml,
@@ -236,6 +237,14 @@ export function createDocumentsRouter(db, authenticate) {
       const resolvedBranch = invBanking.branch || activeBankMethod.branch || 'Anna Nagar';
       const resolvedGpay = invBanking.upiId || activeBankMethod.upi_id || '9841788855';
 
+      let resolvedQrCodeUrl = invBanking.qrCodeUrl || invBanking.qr_code_url || activeBankMethod.qr_code_url || '';
+      if (!resolvedQrCodeUrl && resolvedGpay) {
+        try {
+          const upiPayload = `upi://pay?pa=${resolvedGpay}&pn=${encodeURIComponent(resolvedAccountHolder || companyProfile.legal_name || 'Merchant')}&cu=INR`;
+          resolvedQrCodeUrl = await QRCode.toDataURL(upiPayload, { margin: 2, width: 256 });
+        } catch (_) {}
+      }
+
       // 5. Build complete data context (sample_data acts as fallback only)
       const fullContext = {
         ...(template.sample_data || {}),
@@ -264,6 +273,9 @@ export function createDocumentsRouter(db, authenticate) {
           bank_branch: resolvedBranch,
           bank_branch_name: resolvedBranch,
           bank_gpay: resolvedGpay,
+          payment_qr: resolvedQrCodeUrl,
+          payment_qr_url: resolvedQrCodeUrl,
+          qr_code_url: resolvedQrCodeUrl,
         },
         customers: {
           ...((template.sample_data && template.sample_data.customers) || {}),

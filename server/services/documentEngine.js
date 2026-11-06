@@ -592,6 +592,15 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     return '';
   });
 
+  // 3b. Automatic payment QR code rendering alongside bank details if present
+  const qrUrl = ctx.company.payment_qr_url || ctx.company.payment_qr || ctx.company.qr_code_url;
+  if (qrUrl && compiled.includes('bank-subgrid') && !compiled.includes(qrUrl) && !compiled.includes('bank-qr-col')) {
+    compiled = compiled.replace(
+      /(<div class="bank-subgrid">[\s\S]*?<\/div>)/,
+      `<div class="bank-content-flex" style="display: flex; gap: 12px; align-items: flex-start;">$1<div class="bank-qr-col" style="flex-shrink: 0; text-align: center;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /><span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span></div></div>`
+    );
+  }
+
   // 4. Wrap in standard printable HTML envelope
   const fullDocument = `<!DOCTYPE html>
 <html lang="en">

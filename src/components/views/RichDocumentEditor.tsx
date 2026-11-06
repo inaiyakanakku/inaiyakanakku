@@ -236,6 +236,7 @@ export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
       { token: '${company.bank_ifsc}', field: 'bank_ifsc', label: 'Bank IFSC Code', example: 'HDFC0001234' },
       { token: '${company.bank_branch}', field: 'bank_branch', label: 'Bank Branch', example: 'Anna Nagar' },
       { token: '${company.bank_gpay}', field: 'bank_gpay', label: 'GPay Number', example: '9841788855' },
+      { token: '${company.payment_qr_url}', field: 'payment_qr_url', label: 'Payment QR Code URL', example: 'data:image/png;base64,...' },
     ],
   },
   {
@@ -3763,11 +3764,19 @@ export function RichDocumentEditor({
       includeBank
         ? `<div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
       <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
-      <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
-      <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
-      <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
-      <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
-      <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+        <div style="flex: 1; min-width: 0;">
+          <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
+          <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
+          <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
+          <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+          <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
+        </div>
+        <div style="flex-shrink: 0; text-align: center;">
+          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 54px; height: 54px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
+          <span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span>
+        </div>
+      </div>
     </div>`
         : ''
     }
@@ -3795,11 +3804,19 @@ export function RichDocumentEditor({
       includeBank
         ? `<div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
       <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
-      <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
-      <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
-      <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
-      <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
-      <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+        <div style="flex: 1; min-width: 0;">
+          <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
+          <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
+          <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
+          <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+          <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
+        </div>
+        <div style="flex-shrink: 0; text-align: center;">
+          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 54px; height: 54px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
+          <span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span>
+        </div>
+      </div>
     </div>`
         : ''
     }

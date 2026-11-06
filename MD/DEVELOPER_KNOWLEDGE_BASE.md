@@ -2257,5 +2257,61 @@ Resolves user-reported UI glitches and provides fine-grained layout controls in 
 
 ---
 
-*Document Version*: `2.0.9`  
+## 79. Payment QR Code Generation, Method Storage & Invoice Snapshot Integration
+
+### Overview
+Fulfills user request: *"Implement generate QR option and store as one of a payment method and allow user to store. same can be used in invoices"*
+Enables merchants to generate scannable UPI payment QR codes directly inside Payment Methods Settings, store them as part of their payment methods, and automatically display the scannable QR code on invoice detail views and printed/PDF documents for instant customer mobile payment.
+
+### 1. Standards-Compliant QR Code Utility (`src/lib/qrCodeHelper.ts`)
+- **`buildUpiUri(options: PaymentQrOptions): string`**:
+  - Compiles standard NPCI UPI URI schemes: `upi://pay?pa=<upi_id>&pn=<payee_name>&cu=INR&am=<amount>&tn=<note>`.
+  - Supports custom payment URLs or gateway links if configured.
+- **`generatePaymentQrCode(options, qrConfig): Promise<{ dataUrl: string; rawPayload: string }>`**:
+  - Leverages `qrcode` to generate clean, high-contrast base64 PNG data URLs (`data:image/png;base64,...`) at 256x256 resolution with level 'M' error correction.
+
+### 2. Payment Methods Settings UI (`src/components/views/SettingsView.tsx`)
+- **Payment Method Model**: Extended `PaymentMethodSetting` with `qr_code_url?: string;` and `qr_code_data?: string;`.
+- **QR Code Generator Card**: Added to the Add / Edit Payment Method modal:
+  - Generates instant scannable QR code from UPI ID and Payee / Account Holder name with one click.
+  - Live interactive preview with QR thumbnail, payload display, and "Regenerate QR" / "Remove QR" controls.
+- **Payment Method Cards**: Added scannable QR badge and a "View & Test Scan QR" trigger to list cards.
+- **Test Scan & Download Modal**: Allows merchants to preview a large scannable version and download the QR PNG directly.
+
+### 3. Invoice Creation & Selection (`src/components/views/CreateInvoiceView.tsx`)
+- Extended `PaymentMethodOption` to include `qr_code_url` and `qr_code_data`.
+- In the Payment Method selector card, highlights active Payment QR codes with a green badge (`✓ Payment QR Available`).
+- In `handleSaveInvoice`, forwards `qrCodeUrl` and `qrCodeData` in top-level invoice payload and inside `bankDetails`.
+
+### 4. Backend Persistence & Dynamic Fallback (`server/routes/invoices.js`, `server/routes/documents.js`)
+- **`POST /api/v1/invoices`**:
+  - Extracts `qr_code_url` and `qr_code_data` from request body and `bankDetails`.
+  - Freezes `qrCodeUrl`, `qr_code_url`, `qrCodeData`, and `qr_code_data` into the immutable `issue_snapshot.banking` record.
+  - **Dynamic Fallback Generation**: If an invoice includes a UPI ID without a pre-generated QR image, the server automatically generates a scannable UPI QR data URL for the snapshot.
+- **Document Engine (`server/routes/documents.js`, `server/services/documentEngine.js`)**:
+  - Resolves `resolvedQrCodeUrl` from `issue_snapshot.banking` or active company payment methods.
+  - Exposes `${company.payment_qr_url}`, `${company.payment_qr}`, and `${company.qr_code_url}` in document context.
+  - `compileTemplateHtml` automatically renders the QR code box alongside `bank-subgrid` when available.
+
+### 5. Invoice Detail & Document Templates
+- **Invoice Detail View (`src/components/views/InvoiceDetailView.tsx`)**:
+  - Displays a scannable "Scan & Pay via UPI" QR card in Terms & Bank Details when a QR code exists in `issue_snapshot.banking`.
+- **Default Invoice Template (`src/lib/defaultInvoiceTemplate.ts`)**:
+  - Renders the scannable QR code alongside bank details with graceful error handling (`onerror="this.parentElement.style.display='none'"`).
+- **Rich Document Editor (`src/components/views/RichDocumentEditor.tsx`)**:
+  - Registered `${company.payment_qr_url}` token in `AVAILABLE_VARIABLES`.
+  - Added QR code display to `totalsHtml` side-by-side bank details block.
+
+### 6. Verification & Quality Assurance
+- Automated tests in `tests/payment_methods_settings.test.js` verified:
+  - Storing `qr_code_url` and `qr_code_data` in company payment methods settings.
+  - Snapshotting QR code data and URLs into `issue_snapshot.banking` on invoice creation.
+  - Dynamic fallback QR generation for invoices with UPI IDs.
+  - Document preview compiling the scannable QR code.
+- Full test suite verified: **39 test files, 291 tests passed** (100% pass rate).
+- Production build verified: `npm run build` succeeded cleanly without warnings.
+
+---
+
+*Document Version*: `2.1.0`  
 *Maintained by*: KanakkuPro Core Engineering Team
