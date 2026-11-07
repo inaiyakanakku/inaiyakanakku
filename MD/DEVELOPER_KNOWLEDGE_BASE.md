@@ -2441,3 +2441,26 @@ img.src = finalSrc;
    - In `handleSaveTextSettings`, guarded `p.style.width = '100%'` with `if (p !== block)` so `<p>` elements selected as blocks maintain their 60% or custom width.
    - Applied `data-block-align="left" | "center" | "right"` on blocks with explicit `!important` margin rules in `scopedCss`.
    - Harmonized inner text alignment in `handleSetBlockHorizontalAlign` so both the container box and the child text cleanly align with the selected block position.
+
+
+---
+
+## 83. Table Insertion & Paste Separation from Resized Components
+
+### Problem
+1. When resizing a text component and subsequently pasting or inserting a table, the table was placed inside the resized text component's container (e.g. `<div data-block="text" style="width: 400px;">`), causing the table to render constricted to the exact same size as the above component.
+2. Clicking on the table triggered `separateEmbeddedTables` during the `onClick` event, which un-nested the table and reset its width to `100%`, causing the table to unexpectedly jump from the resized width to full page width on click.
+
+### Solution
+1. **Prevent Table Nesting Inside Text Components on Insert (`insertHtmlAtCursor`)**:
+   - Detected when inserting block-level elements (`<table`, `data-block=`) while the cursor/selection or active element is inside a text block (`p`, `h1`-`h6`, `[data-block="text"]`, `[data-block="heading"]`).
+   - Inserts the new block as an immediate sibling AFTER the text block rather than nesting inside it. If the text block was empty, it cleanly replaces it.
+   - If the parent text block was resized (width != 100%), propagates the width and alignment to the table so the layout remains harmonious.
+2. **Sibling Insertion on Paste (`handlePaste`)**:
+   - In `handlePaste`, resolved `targetEl` using `activeBlockEl` or selection ancestor.
+   - Pasted table components are inserted AFTER the target block as independent siblings.
+   - Added canvas-level TSV plain text paste support converting tab-separated rows from spreadsheets into clean table blocks.
+   - Immediately invokes `separateEmbeddedTables` and selects the table upon paste, ensuring it never remains nested.
+3. **Preserve Width During Table Separation (`separateEmbeddedTables`)**:
+   - When separating any nested table from a parent that has a custom width (`parent.style.width !== '100%'`), copied `parent.style.width`, `marginLeft`, `marginRight`, and `data-block-align` to the table instead of blindly forcing `100%`.
+   - Prevents tables from abruptly jumping to full width on subsequent clicks.

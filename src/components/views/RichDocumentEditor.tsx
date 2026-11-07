@@ -1502,12 +1502,26 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
       const hasOtherContent = !!clone.textContent?.trim() || clone.querySelectorAll('img, button, input, svg').length > 0;
 
       if (hasOtherContent) {
-        // parent contains table AND other content (e.g. "INVOICE" heading).
+        // parent contains table AND other content (e.g. "INVOICE" heading or text).
         // Move table out of parent to be an immediate sibling right after parent!
+        const parentW = parent.style.width;
+        const parentMl = parent.style.marginLeft;
+        const parentMr = parent.style.marginRight;
+        const parentAlign = parent.getAttribute('data-block-align');
+
         parent.after(table);
         table.setAttribute('data-block', 'table');
         table.style.tableLayout = 'fixed';
-        table.style.width = table.style.width || '100%';
+
+        // Preserve parent's constrained width / alignment if parent was resized so the table doesn't suddenly jump to full width!
+        if (parentW && parentW !== '100%') {
+          table.style.width = parentW;
+          if (parentMl) table.style.marginLeft = parentMl;
+          if (parentMr) table.style.marginRight = parentMr;
+          if (parentAlign) table.setAttribute('data-block-align', parentAlign);
+        } else {
+          table.style.width = table.style.width || '100%';
+        }
 
         // Ensure parent is marked as an independent text block
         if (!parent.hasAttribute('data-block')) {
@@ -1518,11 +1532,23 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
         break;
       } else if (parent.children.length === 1 && parent.firstElementChild === table && parent.parentElement && parent.parentElement !== root && !isCol) {
         // Redundant empty wrapper around table - unwrap it
+        const parentW = parent.style.width;
+        const parentMl = parent.style.marginLeft;
+        const parentMr = parent.style.marginRight;
+        const parentAlign = parent.getAttribute('data-block-align');
         const grandParent = parent.parentElement;
         parent.replaceWith(table);
         table.setAttribute('data-block', 'table');
         table.style.tableLayout = 'fixed';
-        table.style.width = table.style.width || '100%';
+
+        if (parentW && parentW !== '100%') {
+          table.style.width = parentW;
+          if (parentMl) table.style.marginLeft = parentMl;
+          if (parentMr) table.style.marginRight = parentMr;
+          if (parentAlign) table.setAttribute('data-block-align', parentAlign);
+        } else {
+          table.style.width = table.style.width || '100%';
+        }
         modified = true;
         parent = grandParent;
         continue;
@@ -6016,6 +6042,66 @@ export function RichDocumentEditor({
           return;
         }
       }
+
+      // PREVENT NESTED TABLE INSIDE TEXT/PARAGRAPH: Insert as sibling after the text block instead of trapping inside it!
+      const isBlockSnippet = htmlSnippet.includes('<table') || htmlSnippet.includes('data-block=') || htmlSnippet.includes('<div data-block');
+      const textBlockAncestor = (targetEl?.closest('p, h1, h2, h3, h4, h5, h6, [data-block="text"], [data-block="heading"]') as HTMLElement | null)
+        || ((activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockEl.matches('p, h1, h2, h3, h4, h5, h6, [data-block="text"], [data-block="heading"]')) ? activeBlockEl : null);
+
+      if (isBlockSnippet && textBlockAncestor && textBlockAncestor.parentNode && editableRef.current?.contains(textBlockAncestor)) {
+        const divWrap = document.createElement('div');
+        divWrap.innerHTML = htmlSnippet.trim();
+        const firstChild = divWrap.firstElementChild as HTMLElement;
+        if (firstChild) {
+          const outerBlock = (textBlockAncestor.closest('[data-block="text"]') as HTMLElement) || textBlockAncestor;
+          const isEmptyBlock = !outerBlock.textContent?.trim() && !outerBlock.querySelector('img, button, svg, table');
+
+          // If the text block was resized (not 100%), preserve its width/alignment on the inserted table so the layout is harmonious
+          const parentW = outerBlock.style.width;
+          const parentMl = outerBlock.style.marginLeft;
+          const parentMr = outerBlock.style.marginRight;
+          const parentAlign = outerBlock.getAttribute('data-block-align');
+
+          if (isEmptyBlock && outerBlock !== editableRef.current && outerBlock.parentNode) {
+            outerBlock.replaceWith(firstChild);
+          } else {
+            outerBlock.after(firstChild);
+          }
+
+          const targetTable = (firstChild.tagName === 'TABLE' ? firstChild : firstChild.querySelector('table')) as HTMLTableElement | null;
+          if (targetTable) {
+            targetTable.setAttribute('data-block', 'table');
+            targetTable.style.tableLayout = 'fixed';
+            if (parentW && parentW !== '100%') {
+              targetTable.style.width = parentW;
+              if (parentMl) targetTable.style.marginLeft = parentMl;
+              if (parentMr) targetTable.style.marginRight = parentMr;
+              if (parentAlign) targetTable.setAttribute('data-block-align', parentAlign);
+            }
+          }
+
+          const afterP = document.createElement('p');
+          afterP.innerHTML = '<br/>';
+          firstChild.after(afterP);
+
+          if (targetTable) {
+            setActiveTableEl(targetTable);
+            setActiveBlockEl(targetTable);
+            setActiveBlockType('table');
+            setBlockOverlayRect(getRelativeRect(targetTable));
+          } else {
+            setActiveBlockEl(firstChild);
+            setActiveBlockType(firstChild.getAttribute('data-block') || firstChild.tagName.toLowerCase());
+            setBlockOverlayRect(getRelativeRect(firstChild));
+          }
+
+          if (editableRef.current) {
+            separateEmbeddedTables(editableRef.current);
+          }
+          syncDomContent();
+          return;
+        }
+      }
       range.deleteContents();
       const el = document.createElement('div');
       el.innerHTML = htmlSnippet;
@@ -6782,9 +6868,15 @@ export function RichDocumentEditor({
         // Insert split components as individual siblings at root/container level
         const sel = window.getSelection();
         let targetEl: HTMLElement | null = null;
-        if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
+        if (activeBlockEl && editableRef.current?.contains(activeBlockEl)) {
+          let curr: HTMLElement = activeBlockEl;
+          while (curr.parentElement && curr.parentElement !== editableRef.current && !curr.parentElement.hasAttribute('data-canvas-root')) {
+            curr = curr.parentElement;
+          }
+          targetEl = curr;
+        } else if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
           let currNode: Node | null = sel.anchorNode;
-          while (currNode && currNode.parentElement !== editableRef.current) {
+          while (currNode && currNode.parentElement !== editableRef.current && currNode.parentElement && !currNode.parentElement.hasAttribute('data-canvas-root')) {
             currNode = currNode.parentElement;
           }
           if (currNode instanceof HTMLElement) {
@@ -6792,9 +6884,23 @@ export function RichDocumentEditor({
           }
         }
 
+        const parentW = targetEl?.style.width;
+        const parentMl = targetEl?.style.marginLeft;
+        const parentMr = targetEl?.style.marginRight;
+        const parentAlign = targetEl?.getAttribute('data-block-align');
+
         if (targetEl && targetEl.parentNode) {
           let curr = targetEl;
           splitComponents.forEach((comp) => {
+            if (parentW && parentW !== '100%') {
+              const tbl = (comp.tagName === 'TABLE' ? comp : comp.querySelector('table')) as HTMLTableElement | null;
+              if (tbl && (!tbl.style.width || tbl.style.width === '100%')) {
+                tbl.style.width = parentW;
+                if (parentMl) tbl.style.marginLeft = parentMl;
+                if (parentMr) tbl.style.marginRight = parentMr;
+                if (parentAlign) tbl.setAttribute('data-block-align', parentAlign);
+              }
+            }
             curr.after(comp);
             curr = comp;
           });
@@ -6804,8 +6910,48 @@ export function RichDocumentEditor({
           });
         }
 
+        if (editableRef.current) {
+          separateEmbeddedTables(editableRef.current);
+        }
+
+        const lastTable = splitComponents.find((c) => c.tagName === 'TABLE' || c.querySelector('table'));
+        if (lastTable) {
+          const actualTable = (lastTable.tagName === 'TABLE' ? lastTable : lastTable.querySelector('table')) as HTMLTableElement;
+          actualTable.setAttribute('data-block', 'table');
+          actualTable.style.tableLayout = 'fixed';
+          setActiveTableEl(actualTable);
+          setActiveBlockEl(actualTable);
+          setActiveBlockType('table');
+          setBlockOverlayRect(getRelativeRect(actualTable));
+        }
+
         syncDomContent();
         showEditorToast('Components pasted as individual blocks!', true);
+        return;
+      }
+    }
+
+    // 3. Plain text TSV table paste on canvas (e.g. copied rows from spreadsheet)
+    const pastedText = e.clipboardData.getData('text/plain');
+    if (pastedText && (pastedText.includes('\t') || (pastedText.includes('\n') && pastedText.trim().split('\n').length > 1))) {
+      const lines = pastedText.trim().split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (lines.length > 0 && lines.some((l) => l.includes('\t'))) {
+        e.preventDefault();
+        const matrix = lines.map((l) => l.split('\t'));
+        const maxCols = Math.max(...matrix.map((r) => r.length));
+        let tableMarkup = '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;">';
+        tableMarkup += '<tbody>';
+        matrix.forEach((row) => {
+          tableMarkup += '<tr>';
+          for (let c = 0; c < maxCols; c++) {
+            const val = (row[c] || '').trim();
+            tableMarkup += `<td style="padding: 8px 10px; border: 1px solid #e2e8f0;">${val || '&nbsp;'}</td>`;
+          }
+          tableMarkup += '</tr>';
+        });
+        tableMarkup += '</tbody></table><p><br/></p>';
+        insertHtmlAtCursor(tableMarkup);
+        showEditorToast('Spreadsheet table pasted on canvas!', true);
         return;
       }
     }
