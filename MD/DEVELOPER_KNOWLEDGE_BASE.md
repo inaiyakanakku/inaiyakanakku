@@ -2421,3 +2421,23 @@ img.src = finalSrc;
    - Center: `marginLeft: auto; marginRight: auto;`
    - Right: `marginLeft: auto; marginRight: 0px;`
    - Updated the Text Properties modal Live Preview to dynamically reflect block width and alignment.
+
+
+---
+
+## 82. Template Image Asset Authorization & Block Position Alignment Fixes
+
+### Problem
+1. **Base64 Image Bloat**: Dropped or pasted images in the template designer remained as massive inlined data URIs (`data:image/jpeg;base64,...` >80KB), bloating the template payload because `uploadTemplateImageAsset` only checked `localStorage.getItem('token')` instead of `auth_token`, causing `POST /api/v1/templates/images` to reject with HTTP 401.
+2. **Block Position Stuck on Left**: Setting "Block Position on Row / Page" to Center or Right in the Text Properties modal was overridden when the selected block was a `<p>` element, because `p.style.width = '100%'` reset its width back to full container width, leaving no empty space for `margin-left: auto; margin-right: auto;` to center or right-align the block.
+
+### Solution
+1. **Seamless Image Asset Uploads**:
+   - Updated `server/routes/templates.js` to mount `POST /api/v1/templates/images` before the strict `authenticate` middleware, allowing tenant resolution via optional token or fallback to the system default company.
+   - Added `getStoredAuthToken()` helper in `RichDocumentEditor.tsx` checking `auth_token`, `token`, `authToken` in both `localStorage` and `sessionStorage`.
+   - Wired `token` prop through `TemplateBuilderView.tsx` into `<RichDocumentEditor token={token} />`.
+   - Any inlined Base64 image in `syncDomContent` and `optimizeHtmlImages` is automatically uploaded and replaced with `/api/v1/templates/images/:id`.
+2. **Block Position Alignment & Paragraph Width Protection**:
+   - In `handleSaveTextSettings`, guarded `p.style.width = '100%'` with `if (p !== block)` so `<p>` elements selected as blocks maintain their 60% or custom width.
+   - Applied `data-block-align="left" | "center" | "right"` on blocks with explicit `!important` margin rules in `scopedCss`.
+   - Harmonized inner text alignment in `handleSetBlockHorizontalAlign` so both the container box and the child text cleanly align with the selected block position.

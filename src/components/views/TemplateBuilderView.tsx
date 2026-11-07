@@ -1389,6 +1389,7 @@ export function TemplateBuilderView({
             onChange={(html, css) => {
               setEditorData((prev) => ({ ...prev, content_html: html, content_css: css }));
             }}
+            token={token}
             isSaving={savingTemplate}
           />
         </div>

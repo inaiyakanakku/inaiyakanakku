@@ -1002,6 +1002,25 @@ export function compressImageFile(file: File, maxDimension = 600, quality = 0.75
 }
 
 /**
+ * Retrieves stored authentication bearer token across all standard local storage keys.
+ */
+export function getStoredAuthToken(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (
+      localStorage.getItem('auth_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('authToken') ||
+      sessionStorage.getItem('auth_token') ||
+      sessionStorage.getItem('token') ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Uploads an image asset to the server (/api/v1/templates/images) so the template HTML
  * only contains a clean, compact server URL (/api/v1/templates/images/img_...) instead of
  * massive inlined Base64 data URIs.
@@ -1012,9 +1031,7 @@ export async function uploadTemplateImageAsset(
   authToken?: string
 ): Promise<{ url: string; id: string } | null> {
   try {
-    const token =
-      authToken ||
-      (typeof localStorage !== 'undefined' ? localStorage.getItem('token') || '' : '');
+    const token = authToken || getStoredAuthToken();
 
     let dataUrl = '';
     let resolvedFilename = filename || 'template-image.png';
@@ -1541,6 +1558,7 @@ export function RichDocumentEditor({
   onPdfPreview,
   showAllComponentsSidebar = true,
   hideTopBar = false,
+  token,
 }: RichDocumentEditorProps) {
   const [htmlContent, setHtmlContent] = useState<string>(initialHtml || '');
   const [cssContent, setCssContent] = useState<string>(initialCss || '');
@@ -1580,6 +1598,20 @@ export function RichDocumentEditor({
   box-sizing: border-box !important;
   margin: 0 !important;
   padding: 0 !important;
+}
+
+/* Block-level horizontal alignment via data-block-align attribute */
+[data-canvas-paper] [data-block-align="left"] {
+  margin-left: 0px !important;
+  margin-right: auto !important;
+}
+[data-canvas-paper] [data-block-align="center"] {
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+[data-canvas-paper] [data-block-align="right"] {
+  margin-left: auto !important;
+  margin-right: 0px !important;
 }
 
 /* Prevent top-margin of first child from stacking with page padding (creates excessive top margin) */
@@ -5280,6 +5312,12 @@ export function RichDocumentEditor({
 
     target.setAttribute('data-block-align', align);
 
+    // Harmonize text-alignment inside text blocks
+    target.style.textAlign = align;
+    target.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((el) => {
+      (el as HTMLElement).style.textAlign = align;
+    });
+
     const innerImg = target.tagName === 'IMG' ? (target as HTMLImageElement) : target.querySelector('img');
     if (innerImg) {
       innerImg.style.display = 'block';
@@ -7538,16 +7576,19 @@ export function RichDocumentEditor({
       targetHeading.style.alignSelf = flexVal;
 
       if (textBlockAlign === 'left') {
-        targetHeading.style.marginLeft = '0';
+        targetHeading.style.marginLeft = '0px';
         targetHeading.style.marginRight = 'auto';
+        targetHeading.setAttribute('data-block-align', 'left');
       } else if (textBlockAlign === 'center') {
         if (!textBlockWidth || textBlockWidth === '100%') targetHeading.style.width = '60%';
         targetHeading.style.marginLeft = 'auto';
         targetHeading.style.marginRight = 'auto';
+        targetHeading.setAttribute('data-block-align', 'center');
       } else if (textBlockAlign === 'right') {
         if (!textBlockWidth || textBlockWidth === '100%') targetHeading.style.width = '60%';
         targetHeading.style.marginLeft = 'auto';
-        targetHeading.style.marginRight = '0';
+        targetHeading.style.marginRight = '0px';
+        targetHeading.setAttribute('data-block-align', 'right');
       }
 
       const newText = textBodyContent.trim() || textHeadingTitle.trim();
@@ -7574,16 +7615,19 @@ export function RichDocumentEditor({
     block.style.alignSelf = flexVal;
 
     if (textBlockAlign === 'left') {
-      block.style.marginLeft = '0';
+      block.style.marginLeft = '0px';
       block.style.marginRight = 'auto';
+      block.setAttribute('data-block-align', 'left');
     } else if (textBlockAlign === 'center') {
       if (!textBlockWidth || textBlockWidth === '100%') block.style.width = '60%';
       block.style.marginLeft = 'auto';
       block.style.marginRight = 'auto';
+      block.setAttribute('data-block-align', 'center');
     } else if (textBlockAlign === 'right') {
       if (!textBlockWidth || textBlockWidth === '100%') block.style.width = '60%';
       block.style.marginLeft = 'auto';
-      block.style.marginRight = '0';
+      block.style.marginRight = '0px';
+      block.setAttribute('data-block-align', 'right');
     }
 
     block.style.textAlign = textAlignment;
@@ -7625,9 +7669,11 @@ export function RichDocumentEditor({
       p.style.color = textColorVal;
       p.style.textTransform = textTransformVal;
       p.style.lineHeight = '1.6';
-      p.style.width = '100%';
-      p.style.maxWidth = '100%';
-      p.style.boxSizing = 'border-box';
+      if (p !== block) {
+        p.style.width = '100%';
+        p.style.maxWidth = '100%';
+        p.style.boxSizing = 'border-box';
+      }
       if (textBodyContent.trim()) {
         p.textContent = textBodyContent;
       }
