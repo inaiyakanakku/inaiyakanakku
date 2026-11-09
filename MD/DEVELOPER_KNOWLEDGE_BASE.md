@@ -2526,3 +2526,45 @@ img.src = finalSrc;
    - Added compact layouts: when column width < 65px, displays `1` instead of `Col 1` and hides the delete button when < 45px to prevent badge overlap.
 4. **Clean Removal of Prior Margins**:
    - Called `style.removeProperty('margin-left')` and `style.removeProperty('margin-right')` before applying new alignment or resize margins to eliminate priority collisions.
+
+---
+
+## 86. Table Bottom Floating Settings Toolbar, Top Column Header Accessibility & Nested Table Elimination
+
+### Problem
+1. **Floating Table Settings Toolbar Blocked Column Controls**:
+   - The floating action bar (`Move`, `TABLE`, `+H`, `-H`, `grid`, `gear`, `align`, `spacing`, `duplicate`, `trash`) was placed at `top: -42px` directly above the table.
+   - The table's column header controls (`Col 1`, `Col 2`, `Col 3`, `Col 4` with `↓`, `🗑️`, `v-align`, `+`) are positioned at `top: -25px` above the first row.
+   - The floating toolbar directly hung over the column header badges, intercepting clicks and preventing the user from clicking the column delete trash icon or the vertical alignment button.
+   - Furthermore, narrow column widths (< 65px or < 45px) previously hid the trash icon or vertical align button, or clipped them with `overflow-hidden`.
+2. **Nested Tables Trapped Inside Table Cells & Column Proportion Distortion**:
+   - Dropping a `TABLE` component onto the canvas near an existing table cell caused `handleCanvasDrop` to append the table inside `targetCell`, creating an inner table nested inside an outer table cell.
+   - When copying/pasting spreadsheet cells into a table cell, nested `<table>` elements were not sanitized.
+   - In `handleDeleteColumnAtIndex`, deleting a column removed the cell but did not re-normalize the remaining columns' percentage widths, leaving unallocated width that caused erratic column jumps and empty space on the right side of the table.
+   - In `handleAddColumnAtIndex`, adding a column cloned adjacent cell widths without re-distributing 100% across the new total column count.
+   - In `handleTableColResizeStart`, starting widths were not normalized against `sumWidths`, causing column sizes to drift if prior totals deviated from 100%.
+
+### Solution
+1. **Table Floating Settings Toolbar Placed at the Bottom**:
+   - For all table blocks (`activeBlockType === 'table'`, `line-items`, `TABLE` elements, or blocks containing/inside tables), the floating action toolbar is now placed strictly at the **bottom** of the table:
+     `top: isTableBlock ? `${blockOverlayRect.height + 14}px` : (blockOverlayRect.top < 44 ? `${blockOverlayRect.height + 8}px` : '-42px')`
+     `left: isTableBlock ? '0px' : undefined`, `right: isTableBlock ? 'auto' : '0px'`.
+   - Leaves the entire top region of the table 100% clear and unobstructed so column controls are always visible and clickable.
+2. **Fully Accessible Column Header Controls & Hover Expansion**:
+   - Top column header badges now render with `z-50 pointer-events-auto`.
+   - On hover, `isHovered ? 'z-50 overflow-visible' : 'z-40 overflow-hidden'` and `ring-2 ring-blue-400 shadow-md scale-105` allow even narrow (e.g. 30px) columns to pop forward with all controls accessible.
+   - Every column badge always includes:
+     - Column number (`↓ 1`, `↓ 2`, etc.)
+     - Column delete trash icon (`🗑️`)
+     - Vertical alignment toggle (`AlignStartVertical`)
+     - Column addition button (`+`)
+3. **Strict Column Percentage Normalization**:
+   - In `handleDeleteColumnAtIndex`: After removing the cell, recalculates `equalPct = (100 / remainingFirstCells.length).toFixed(2)` and distributes widths so all remaining columns cleanly fill 100.00% of the table width.
+   - In `handleAddColumnAtIndex`: After adding the cell, recalculates and distributes `equalPct` across all rows so column percentages strictly sum to 100.00%.
+   - In `handleTableColResizeStart`: Starting percentages are normalized against `sumWidths`, ensuring the sum is strictly 100.00% throughout drag operations.
+4. **Complete Nested Table Prevention & Automatic Un-nesting**:
+   - In `handleCanvasDrop`: If `compType === 'TABLE'`, `LINE_ITEMS`, `COLUMNS`, or if `newElement` is or contains a `TABLE`, it is NEVER appended inside `targetCell`. Instead, it is placed immediately after the outer table (`outerTable.after(newElement)`).
+   - In `separateEmbeddedTables`: Actively un-nests any table trapped inside `td, th`, moving it out as a sibling right after the outer table (`outerTable.after(table)`).
+   - In `handleCanvasClick`: Automatically separates any nested tables inside clicked tables.
+   - In `handlePaste`: Sanitizes cell HTML content before inserting so nested `<table>` tags cannot be injected into `targetCell`.
+

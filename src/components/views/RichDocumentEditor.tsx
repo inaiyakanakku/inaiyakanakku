@@ -1487,8 +1487,25 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
   const tables = Array.from(root.querySelectorAll('table'));
 
   for (const table of tables) {
-    // Skip if table is inside another table cell (nested grid), inside line-items component, or not inside root
-    if (table.closest('td, th') || table.closest('[data-block="line-items"]') || table.getAttribute('data-line-items') === 'true' || !root.contains(table)) continue;
+    if (!root.contains(table)) continue;
+
+    // 1. Un-nest any table that is accidentally trapped inside another table cell (td, th)
+    const cellParent = table.closest('td, th');
+    if (cellParent && !table.getAttribute('data-line-items')) {
+      const outerTable = cellParent.closest('table');
+      if (outerTable && outerTable !== table && root.contains(outerTable)) {
+        table.remove();
+        outerTable.after(table);
+        table.setAttribute('data-block', 'table');
+        table.style.tableLayout = 'fixed';
+        table.style.width = table.style.width || '100%';
+        modified = true;
+        continue;
+      }
+    }
+
+    // Skip if table is inside line-items component
+    if (table.closest('[data-block="line-items"]') || table.getAttribute('data-line-items') === 'true') continue;
 
     // Check ancestors between table and root
     let parent = table.parentElement;
@@ -3003,6 +3020,23 @@ export function RichDocumentEditor({
       }
     });
 
+    // Re-normalize remaining column percentages so sum strictly totals 100% without leaving unallocated dead space
+    const remainingFirstCells = directRows[0] ? Array.from(directRows[0].cells) : [];
+    if (remainingFirstCells.length > 0) {
+      const equalPct = (100 / remainingFirstCells.length).toFixed(2);
+      directRows.forEach((tr) => {
+        if (tr.cells.length === remainingFirstCells.length) {
+          Array.from(tr.cells).forEach((cell, idx) => {
+            const cellPct = idx === remainingFirstCells.length - 1
+              ? `${(100 - (parseFloat(equalPct) * (remainingFirstCells.length - 1))).toFixed(2)}%`
+              : `${equalPct}%`;
+            (cell as HTMLElement).style.width = cellPct;
+            (cell as HTMLElement).style.boxSizing = 'border-box';
+          });
+        }
+      });
+    }
+
     setActiveTableCellEl(null);
     const remainingRows = Array.from(table.rows);
     setTableRows(remainingRows.length);
@@ -3089,6 +3123,23 @@ export function RichDocumentEditor({
       }
     });
 
+    // Re-normalize all column percentages across all rows so sum strictly totals 100%
+    const newFirstCells = directRows[0] ? Array.from(directRows[0].cells) : [];
+    if (newFirstCells.length > 0) {
+      const equalPct = (100 / newFirstCells.length).toFixed(2);
+      directRows.forEach((tr) => {
+        if (tr.cells.length === newFirstCells.length) {
+          Array.from(tr.cells).forEach((cell, idx) => {
+            const cellPct = idx === newFirstCells.length - 1
+              ? `${(100 - (parseFloat(equalPct) * (newFirstCells.length - 1))).toFixed(2)}%`
+              : `${equalPct}%`;
+            (cell as HTMLElement).style.width = cellPct;
+            (cell as HTMLElement).style.boxSizing = 'border-box';
+          });
+        }
+      });
+    }
+
     const remainingRows = Array.from(table.rows);
     setTableRows(remainingRows.length);
     setTableCols(remainingRows.length > 0 ? Math.max(...remainingRows.map((r) => r.cells.length), 1) : 1);
@@ -3121,7 +3172,8 @@ export function RichDocumentEditor({
     const startX = e.clientX;
     const totalTableWidth = table.getBoundingClientRect().width;
     const colStartWidths = firstRowCells.map((c) => c.getBoundingClientRect().width);
-    const startPercentages = colStartWidths.map((w) => (w / totalTableWidth) * 100);
+    const sumWidths = colStartWidths.reduce((a, b) => a + b, 0) || totalTableWidth || 1;
+    const startPercentages = colStartWidths.map((w) => (w / sumWidths) * 100);
 
     table.style.tableLayout = 'fixed';
     table.style.boxSizing = 'border-box';
@@ -3160,7 +3212,7 @@ export function RichDocumentEditor({
         const clampedDeltaX = Math.max(-maxDeltaLeft, Math.min(maxDeltaRight, deltaX));
 
         const newWidth_i = w_i + clampedDeltaX;
-        const newPct_i = (newWidth_i / totalTableWidth) * 100;
+        const newPct_i = (newWidth_i / sumWidths) * 100;
         const newPct_next = combinedPct - newPct_i;
 
         directRows.forEach((r) => {
@@ -3183,13 +3235,14 @@ export function RichDocumentEditor({
         const newTableWidth = Math.max(100, Math.round(totalTableWidth + deltaW));
         table.style.width = `${newTableWidth}px`;
 
-        // Maintain consistent percentages across all columns so sum remains 100%
+        // Maintain consistent percentages across all columns so sum remains strictly 100%
+        const newSumWidths = sumWidths + deltaW;
         directRows.forEach((r) => {
           if (r.cells.length === firstRowCells.length) {
             firstRowCells.forEach((_, k) => {
               if (r.cells[k]) {
                 const cellW = k === colIndex ? newWidth_last : colStartWidths[k];
-                const cellPct = (cellW / newTableWidth) * 100;
+                const cellPct = (cellW / newSumWidths) * 100;
                 r.cells[k].style.width = `${cellPct.toFixed(2)}%`;
               }
             });
@@ -5612,10 +5665,17 @@ export function RichDocumentEditor({
 
           const pct = Math.min(100, Math.max(5, Math.round((newWidth / containerWidth) * 100)));
           const blockType = activeBlockEl.getAttribute('data-block');
-          if (activeBlockEl.tagName === 'TABLE') {
-            activeBlockEl.style.setProperty('width', `${newWidth}px`, 'important');
-            activeBlockEl.style.maxWidth = '100%';
-            activeBlockEl.style.boxSizing = 'border-box';
+          const resizeTable = activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.querySelector('table') as HTMLTableElement | null);
+          if (resizeTable) {
+            resizeTable.style.setProperty('width', `${newWidth}px`, 'important');
+            resizeTable.style.maxWidth = '100%';
+            resizeTable.style.boxSizing = 'border-box';
+            if (activeBlockEl !== resizeTable) {
+              activeBlockEl.style.width = `${newWidth}px`;
+              activeBlockEl.style.maxWidth = '100%';
+              activeBlockEl.style.boxSizing = 'border-box';
+            }
+            setTableOverlayRect(getRelativeRect(resizeTable));
           } else if (blockType === 'image' || blockType === 'image-placeholder') {
             activeBlockEl.style.width = `${newWidth}px`;
             activeBlockEl.style.maxWidth = '100%';
@@ -6661,7 +6721,13 @@ export function RichDocumentEditor({
           if (copiedCells.length <= 1) {
             // Single cell copied: extract its content and put directly into targetCell
             const sourceCell = copiedCells[0];
-            const cleanContent = sourceCell ? sourceCell.innerHTML : copiedTable.innerText;
+            let cleanContent = sourceCell ? sourceCell.innerHTML : copiedTable.innerText;
+            if (cleanContent.includes('<table')) {
+              const tempDiv = document.createElement('div');
+              tempDiv.innerHTML = cleanContent;
+              tempDiv.querySelectorAll('table').forEach((t) => t.remove());
+              cleanContent = tempDiv.innerHTML || targetCell.textContent || '';
+            }
             const cellText = targetCell.textContent?.trim() || '';
             if (/^Data\s*\d+,\d+$/i.test(cellText) || cellText === '') {
               targetCell.innerHTML = cleanContent;
@@ -6695,7 +6761,14 @@ export function RichDocumentEditor({
                   Array.from(cRow.cells).forEach((cCell, cIdx) => {
                     const destCell = targetRow.cells[startCellIdx + cIdx];
                     if (destCell) {
-                      destCell.innerHTML = cCell.innerHTML;
+                      let cellHtml = cCell.innerHTML;
+                      if (cellHtml.includes('<table')) {
+                        const tempDiv = document.createElement('div');
+                        tempDiv.innerHTML = cellHtml;
+                        tempDiv.querySelectorAll('table').forEach((t) => t.remove());
+                        cellHtml = tempDiv.innerHTML;
+                      }
+                      destCell.innerHTML = cellHtml;
                     }
                   });
                 }
@@ -7187,6 +7260,17 @@ export function RichDocumentEditor({
     const table = target.closest('table');
     const cell = target.closest('td, th') as HTMLTableCellElement | null;
     if (table && editableRef.current?.contains(table)) {
+      // Clean up any accidentally created nested tables inside any cell of this table
+      table.querySelectorAll<HTMLTableElement>('td table, th table').forEach((inner) => {
+        if (inner !== table) {
+          inner.remove();
+          table.after(inner);
+          inner.setAttribute('data-block', 'table');
+          inner.style.tableLayout = 'fixed';
+          inner.style.width = inner.style.width || '100%';
+        }
+      });
+
       // Clean up any accidentally created sub-column flex rows or splitters inside any cell of this table
       table.querySelectorAll('td [data-block="columns"], th [data-block="columns"]').forEach((wrapper) => {
         const parent = wrapper.parentElement;
@@ -8607,6 +8691,24 @@ export function RichDocumentEditor({
         if (table) {
           table.style.tableLayout = 'fixed';
           table.style.width = table.style.width || '100%';
+        }
+
+        const isTableOrGrid = compType === 'TABLE' ||
+          compType === 'LINE_ITEMS' ||
+          compType === 'COLUMNS' ||
+          newElement.tagName === 'TABLE' ||
+          !!newElement.querySelector('table');
+
+        if (isTableOrGrid) {
+          // NEVER nest tables or multi-column layouts inside a table cell! Insert as an independent sibling after outer table
+          if (table && table.parentNode) {
+            table.after(newElement);
+            syncDomContent();
+            setDropTargetInfo(null);
+            setDraggedComponent(null);
+            showEditorToast('Table placed after existing table', true);
+            return;
+          }
         }
 
         const cellText = targetCell.textContent?.trim() || '';
@@ -11755,22 +11857,36 @@ export function RichDocumentEditor({
                       data-table-toolbar="true"
                       className="pointer-events-auto"
                     >
-                      {/* Top Column Hover Arrows */}
-                      <div className="absolute z-40 flex pointer-events-auto" style={{ top: `${effectiveRect.top - 25}px`, left: `${effectiveRect.left}px`, width: `${effectiveRect.width}px` }}>
+                      {/* Top Column Hover Controls */}
+                      <div className="absolute z-50 flex pointer-events-auto" style={{ top: `${effectiveRect.top - 28}px`, left: `${effectiveRect.left}px`, width: `${effectiveRect.width}px` }}>
                         {firstRowCells.map((cell, cIdx) => {
                           const cRect = getRelativeRect(cell);
                           if (!cRect) return null;
-                          const isNarrow = cRect.width < 65;
-                          const isVeryNarrow = cRect.width < 45;
+                          const isHovered = hoveredColIndex === cIdx;
                           return (
                             <div
                               key={`col-arrow-${cIdx}`}
-                              className="absolute flex items-center justify-center transition-all overflow-hidden"
-                              style={{ left: `${cRect.left - effectiveRect.left}px`, width: `${cRect.width}px`, height: '24px' }}
+                              className={`absolute flex items-center justify-center transition-all ${
+                                isHovered ? 'z-50 overflow-visible' : 'z-40 overflow-hidden'
+                              }`}
+                              style={{
+                                left: `${cRect.left - effectiveRect.left}px`,
+                                width: `${cRect.width}px`,
+                                height: '26px',
+                              }}
                               onMouseEnter={() => setHoveredColIndex(cIdx)}
                               onMouseLeave={() => setHoveredColIndex(null)}
                             >
-                              <div className="flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-t-md shadow-xs px-1 py-0.5 text-[10px] text-slate-700 dark:text-slate-200 max-w-full overflow-hidden">
+                              <div
+                                className={`flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-t-md shadow-xs px-1 py-0.5 text-[10px] text-slate-700 dark:text-slate-200 transition-all ${
+                                  isHovered ? 'ring-2 ring-blue-400 shadow-md scale-105 z-50' : 'max-w-full'
+                                }`}
+                              >
+                                <span className="font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-0.5 shrink-0 px-0.5">
+                                  <ArrowDown className="h-3 w-3 shrink-0" />
+                                  <span>{cIdx + 1}</span>
+                                </span>
+                                {/* Column Delete Button - Always accessible! */}
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -11778,41 +11894,37 @@ export function RichDocumentEditor({
                                     handleDeleteColumnAtIndex(cIdx);
                                   }}
                                   title={`Delete Column ${cIdx + 1}`}
-                                  className="flex items-center gap-0.5 hover:text-red-600 dark:hover:text-red-400 font-semibold cursor-pointer px-0.5 py-0.2 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                  className="p-0.5 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-500 hover:text-red-700 transition-colors cursor-pointer shrink-0"
                                 >
-                                  <ArrowDown className="h-3 w-3 text-blue-600 dark:text-blue-400 shrink-0" />
-                                  {!isVeryNarrow && (
-                                    <span className="truncate">{isNarrow ? `${cIdx + 1}` : `Col ${cIdx + 1}`}</span>
-                                  )}
-                                  {!isNarrow && <Trash2 className="h-3 w-3 text-red-500 hover:text-red-700 shrink-0" />}
+                                  <Trash2 className="h-3 w-3 shrink-0" />
                                 </button>
-                                {!isVeryNarrow && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      const curV = cell.style.verticalAlign;
-                                      const nextV = curV === 'top' ? 'middle' : curV === 'middle' ? 'bottom' : 'top';
-                                      Array.from(directRows).forEach((row) => {
-                                        if (row.cells[cIdx]) {
-                                          row.cells[cIdx].style.verticalAlign = nextV;
-                                          row.cells[cIdx].querySelectorAll('img, p, div').forEach((child) => {
-                                            if (child instanceof HTMLElement) {
-                                              child.style.verticalAlign = nextV;
-                                              if (nextV === 'top') child.style.marginTop = '0';
-                                            }
-                                          });
-                                        }
-                                      });
-                                      syncDomContent();
-                                      showEditorToast(`Column ${cIdx + 1} vertical align: ${nextV}`, true);
-                                    }}
-                                    title={`Vertical Align Column ${cIdx + 1} (Top / Middle / Bottom)`}
-                                    className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-0.5 py-0.2 rounded font-semibold cursor-pointer flex items-center gap-0.5 shrink-0"
-                                  >
-                                    <AlignStartVertical className="h-2.5 w-2.5" />
-                                  </button>
-                                )}
+                                {/* Column Vertical Align Toggle - Always accessible! */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const curV = cell.style.verticalAlign;
+                                    const nextV = curV === 'top' ? 'middle' : curV === 'middle' ? 'bottom' : 'top';
+                                    Array.from(directRows).forEach((row) => {
+                                      if (row.cells[cIdx]) {
+                                        row.cells[cIdx].style.verticalAlign = nextV;
+                                        row.cells[cIdx].querySelectorAll('img, p, div').forEach((child) => {
+                                          if (child instanceof HTMLElement) {
+                                            child.style.verticalAlign = nextV;
+                                            if (nextV === 'top') child.style.marginTop = '0';
+                                          }
+                                        });
+                                      }
+                                    });
+                                    syncDomContent();
+                                    showEditorToast(`Column ${cIdx + 1} vertical align: ${nextV}`, true);
+                                  }}
+                                  title={`Vertical Align Column ${cIdx + 1} (Top / Middle / Bottom)`}
+                                  className="p-0.5 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0"
+                                >
+                                  <AlignStartVertical className="h-3 w-3 shrink-0" />
+                                </button>
+                                {/* Add Column Right */}
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -11820,7 +11932,7 @@ export function RichDocumentEditor({
                                     handleAddColumnAtIndex(cIdx, 'right');
                                   }}
                                   title="Add Column to the Right"
-                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-0.5 py-0.2 rounded font-bold cursor-pointer shrink-0"
+                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1 py-0.2 rounded font-bold cursor-pointer shrink-0 text-xs"
                                 >
                                   +
                                 </button>
@@ -12001,14 +12113,26 @@ export function RichDocumentEditor({
                     }}
                   >
                     {/* Floating Action Bar OUTSIDE of the editable content area */}
-                    <div
-                      className="absolute flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg px-2 py-1 pointer-events-auto z-40 backdrop-blur-md text-slate-700 dark:text-slate-200"
-                      style={{
-                        top: blockOverlayRect.top < 44 ? `${blockOverlayRect.height + 8}px` : '-42px',
-                        right: '0px',
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    {(() => {
+                      const isTableBlock = activeBlockType === 'table' ||
+                        activeBlockType === 'line-items' ||
+                        activeBlockEl?.tagName === 'TABLE' ||
+                        !!activeBlockEl?.querySelector('table') ||
+                        !!activeBlockEl?.closest('table') ||
+                        !!activeTableEl;
+
+                      return (
+                        <div
+                          className="absolute flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg px-2 py-1 pointer-events-auto z-40 backdrop-blur-md text-slate-700 dark:text-slate-200"
+                          style={{
+                            top: isTableBlock
+                              ? `${blockOverlayRect.height + 14}px`
+                              : (blockOverlayRect.top < 44 ? `${blockOverlayRect.height + 8}px` : '-42px'),
+                            left: isTableBlock ? '0px' : undefined,
+                            right: isTableBlock ? 'auto' : '0px',
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
                       {/* Drag & Drop Reorder Handle */}
                       <div
                         draggable
@@ -12377,6 +12501,8 @@ export function RichDocumentEditor({
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
+                  );
+                })()}
 
                     {/* Right Edge Resize Handle (East) */}
                     <div
