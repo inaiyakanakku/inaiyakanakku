@@ -2464,3 +2464,29 @@ img.src = finalSrc;
 3. **Preserve Width During Table Separation (`separateEmbeddedTables`)**:
    - When separating any nested table from a parent that has a custom width (`parent.style.width !== '100%'`), copied `parent.style.width`, `marginLeft`, `marginRight`, and `data-block-align` to the table instead of blindly forcing `100%`.
    - Prevents tables from abruptly jumping to full width on subsequent clicks.
+
+
+---
+
+## 84. Component Physical Alignment on Row/Page & Side-by-Side Drop Placeholder Fix
+
+### Problem
+1. **Component Block Stuck on Left Edge when Center/Right Selected**:
+   - In `handleSetBlockHorizontalAlign` and `handleSaveTextSettings`, if the user selected an inner `<p>` or heading inside a `<div data-block="text">`, alignment margins (`margin-left: auto; margin-right: 0px`) were applied to the inner child rather than the outermost component container (`[data-block="text"]`). The outer wrapper stayed pinned to the left edge with `margin-left: 0px`, causing the component box to stay on the left while only the text inside right-aligned.
+   - Sizing and inline margins lacked `setProperty(..., 'important')`, allowing conflicting rules to override centering or right-aligning.
+   - In `handleCanvasClick`, clicking inside a text component with multiple children defaulted `dedicatedWrapper` to `<p>` instead of the outer `[data-block="text"]` wrapper.
+2. **Missing Placeholder when Dropping a Component Next to Another Component**:
+   - In `handleCanvasDragOver`, `isSideSplittable` was artificially restricted to `(draggedComponent === 'IMAGE' || draggedComponent === 'BUTTON') && !draggedCanvasBlockRef.current`. Dragging a `TEXT` block, table, columns, line-items, or reordering existing blocks on the canvas (`draggedCanvasBlockRef.current`) was blocked from showing the side-by-side placeholder indicator (`⬅ Place Next To` / `Place Next To ➡`).
+   - If a component was resized and empty row space existed to its left or right, hovering in the empty space did not trigger the horizontal placeholder.
+
+### Solution
+1. **Outermost Component Block Resolution & `!important` Margin Application**:
+   - In `handleSetBlockHorizontalAlign`: Resolved `target` to `target.closest('[data-block="text"], ...') || target`. Applied `margin-left` and `margin-right` via `style.setProperty(..., 'important')` and set `data-block-align`. Child elements are constrained to `width: 100%` and synchronized to the text alignment.
+   - In `handleCanvasClick`: Replaced `parentWrapper.children.length === 1` with `parentWrapper.closest('[data-block="text"]')` so clicking anywhere inside a text block selects the outermost `[data-block="text"]` container.
+   - In `openTextSettingsForElement` & `handleSaveTextSettings`: Pre-populates and updates the outer block element (`block.closest('[data-block="text"]') || block`), ensuring width reduction (60% when 100%) and margins apply to the container.
+   - In Floating Toolbar: Active indicator checks `data-block-align` and computed margins on `curBlock = activeBlockEl?.closest('[data-block="text"]') || activeBlockEl`.
+2. **Universal Side-by-Side Drop Placeholders**:
+   - In `handleCanvasDragOver`: Removed the restrictive `isSideSplittable` filter so all components (TEXT, IMAGE, BUTTON, TABLE, COLUMNS, LINE_ITEMS, and canvas block reordering) can be dropped side-by-side.
+   - When hovering near the left/right 30% of a component or in the empty row space beside a resized component (`relX <= 0` or `relX >= width`), activates `pos = 'left'` or `pos = 'right'`.
+   - The vertical drop placeholder indicator line with `"⬅ Place Next To"` or `"Place Next To ➡"` renders cleanly at the edge of the candidate block.
+   - `handleCanvasDrop` delegates to `insertSideBySide(target, newElement, pos)` to create a multi-column flex row layout.
