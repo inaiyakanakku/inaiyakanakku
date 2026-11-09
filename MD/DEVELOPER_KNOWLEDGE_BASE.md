@@ -2490,3 +2490,39 @@ img.src = finalSrc;
    - When hovering near the left/right 30% of a component or in the empty row space beside a resized component (`relX <= 0` or `relX >= width`), activates `pos = 'left'` or `pos = 'right'`.
    - The vertical drop placeholder indicator line with `"⬅ Place Next To"` or `"Place Next To ➡"` renders cleanly at the edge of the candidate block.
    - `handleCanvasDrop` delegates to `insertSideBySide(target, newElement, pos)` to create a multi-column flex row layout.
+
+---
+
+## 85. Table Column Resize Splitter Positioning, Proportion Stability & Text Block Alignment
+
+### Problem
+1. **Column Resize Splitter Offset & Random Shrinking/Expanding**:
+   - In the interactive table column resize overlay, each splitter handle (`col-resize-${cIdx}`) computed `handleX = cRect.left + cRect.width - effectiveRect.left`. Because the handle container was positioned relative to `paperRef` (left = 0) and NOT offset by `effectiveRect.left`, subtracting `effectiveRect.left` shifted every column resize handle far to the left by the table's entire left margin (e.g. 50px–200px).
+   - Clicking on a column border actually grabbed the splitter for a different column (e.g., clicking the border of Column 2 hit Column 0 or Column 1's handle), causing unintended columns to resize and collapse.
+   - When resizing the last column edge, widths were hardcoded into mixed pixel values (`${colStartWidths[k]}px`), whereas internal column resizes wrote percentages. This mixed unit state in CSS `table-layout: fixed` triggered browser layout recalculations that distorted adjacent column widths.
+   - Without `box-sizing: border-box !important` explicitly scoped to `table td` and `table th`, cell padding caused width calculations to deviate from measured bounding boxes during drag.
+   - Delta clamping used `Math.max(-(w_i - minWidthPx), Math.min(w_next - minWidthPx, deltaX))`, which inverted when adjacent cells were already below or near `minWidthPx`.
+2. **Narrow Column Header Badges Overflow**:
+   - When table columns were narrow (under 65px), the column management header badges (`Col X`, `↓`, `🗑️`, `+`) overflowed and overlapped adjacent column tabs.
+3. **Important Inline Margin Removal During Block Resize**:
+   - When a block had `margin-left: auto !important` applied via block alignment, subsequent resizing via `handleStartBlockResize` did not remove the previous `!important` property before assigning pixel margins, preventing normal assignments from taking effect in certain browsers.
+
+### Solution
+1. **Precise Column Splitter Coordinate Positioning**:
+   - In `RichDocumentEditor.tsx`: Calculated `const handleX = cRect.left + cRect.width` directly relative to `paperRef`, placing the 16px splitter handle (`style.left = `${handleX - 8}px``) precisely on the cell's right border with sub-pixel accuracy.
+   - Added `handleEl.setPointerCapture(e.pointerId)` to ensure continuous tracking during rapid pointer motion.
+2. **Stable, Unit-Consistent Column Resizing Math**:
+   - In `handleTableColResizeStart`:
+     - Clamped internal boundary delta safely using:
+       `maxDeltaLeft = Math.max(0, w_i - minWidthPx);`
+       `maxDeltaRight = Math.max(0, w_next - minWidthPx);`
+       `clampedDeltaX = Math.max(-maxDeltaLeft, Math.min(maxDeltaRight, deltaX));`
+     - When resizing the last column edge and table width, maintained consistent percentages:
+       `const cellPct = (cellW / newTableWidth) * 100;`
+       `r.cells[k].style.width = `${cellPct.toFixed(2)}%;`
+       Ensuring all column percentages always sum to exactly 100.00%.
+     - Enforced `[data-canvas-paper] table td, [data-canvas-paper] table th { box-sizing: border-box !important; word-break: break-word; }` in `scopedCss`.
+3. **Adaptive Column Header Badges**:
+   - Added compact layouts: when column width < 65px, displays `1` instead of `Col 1` and hides the delete button when < 45px to prevent badge overlap.
+4. **Clean Removal of Prior Margins**:
+   - Called `style.removeProperty('margin-left')` and `style.removeProperty('margin-right')` before applying new alignment or resize margins to eliminate priority collisions.

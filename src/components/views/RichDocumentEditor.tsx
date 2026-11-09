@@ -1733,6 +1733,11 @@ export function RichDocumentEditor({
   table-layout: fixed !important;
   box-sizing: border-box !important;
 }
+[data-canvas-paper] table td,
+[data-canvas-paper] table th {
+  box-sizing: border-box !important;
+  word-break: break-word;
+}
 [data-canvas-paper] table td img,
 [data-canvas-paper] table th img {
   max-width: 100% !important;
@@ -3108,22 +3113,31 @@ export function RichDocumentEditor({
     const targetCell = firstRowCells[colIndex];
     if (!targetCell) return;
 
+    const handleEl = e.currentTarget as HTMLElement;
+    try {
+      handleEl.setPointerCapture(e.pointerId);
+    } catch {}
+
     const startX = e.clientX;
     const totalTableWidth = table.getBoundingClientRect().width;
     const colStartWidths = firstRowCells.map((c) => c.getBoundingClientRect().width);
     const startPercentages = colStartWidths.map((w) => (w / totalTableWidth) * 100);
 
     table.style.tableLayout = 'fixed';
+    table.style.boxSizing = 'border-box';
     table.style.width = table.style.width || '100%';
 
-    // Lock all current column widths in percentages across all rows so layout is 100% stable
+    // Lock all current column widths in percentages across uniform rows so layout is 100% stable
     directRows.forEach((r) => {
-      firstRowCells.forEach((_, idx) => {
-        const cell = r.cells[idx];
-        if (cell) {
-          cell.style.width = `${startPercentages[idx].toFixed(2)}%`;
-        }
-      });
+      if (r.cells.length === firstRowCells.length) {
+        firstRowCells.forEach((_, idx) => {
+          const cell = r.cells[idx];
+          if (cell) {
+            cell.style.boxSizing = 'border-box';
+            cell.style.width = `${startPercentages[idx].toFixed(2)}%`;
+          }
+        });
+      }
     });
 
     setActiveResizingColIndex(colIndex);
@@ -3132,7 +3146,7 @@ export function RichDocumentEditor({
 
     const handlePointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
-      const minWidthPx = 30;
+      const minWidthPx = 40;
 
       if (colIndex < firstRowCells.length - 1) {
         // Internal column boundary: adjust colIndex and colIndex + 1 without touching any other columns
@@ -3140,36 +3154,46 @@ export function RichDocumentEditor({
         const w_next = colStartWidths[colIndex + 1];
         const combinedPct = startPercentages[colIndex] + startPercentages[colIndex + 1];
 
-        // Clamp deltaX so neither column shrinks below minWidthPx
-        const clampedDeltaX = Math.max(-(w_i - minWidthPx), Math.min(w_next - minWidthPx, deltaX));
+        // Safe clamping: guarantee neither column shrinks below minWidthPx
+        const maxDeltaLeft = Math.max(0, w_i - minWidthPx);
+        const maxDeltaRight = Math.max(0, w_next - minWidthPx);
+        const clampedDeltaX = Math.max(-maxDeltaLeft, Math.min(maxDeltaRight, deltaX));
+
         const newWidth_i = w_i + clampedDeltaX;
         const newPct_i = (newWidth_i / totalTableWidth) * 100;
         const newPct_next = combinedPct - newPct_i;
 
         directRows.forEach((r) => {
-          if (r.cells[colIndex]) {
-            r.cells[colIndex].style.width = `${newPct_i.toFixed(2)}%`;
-          }
-          if (r.cells[colIndex + 1]) {
-            r.cells[colIndex + 1].style.width = `${newPct_next.toFixed(2)}%`;
+          if (r.cells.length === firstRowCells.length) {
+            if (r.cells[colIndex]) {
+              r.cells[colIndex].style.width = `${newPct_i.toFixed(2)}%`;
+            }
+            if (r.cells[colIndex + 1]) {
+              r.cells[colIndex + 1].style.width = `${newPct_next.toFixed(2)}%`;
+            }
           }
         });
       } else {
-        // Last column edge: adjust last column and total table width
+        // Last column edge: adjust last column and total table width smoothly
         const w_last = colStartWidths[colIndex];
-        const newWidth_last = Math.max(minWidthPx, Math.round(w_last + deltaX));
+        const maxDeltaLeft = Math.max(0, w_last - minWidthPx);
+        const clampedDeltaX = Math.max(-maxDeltaLeft, deltaX);
+        const newWidth_last = w_last + clampedDeltaX;
         const deltaW = newWidth_last - w_last;
         const newTableWidth = Math.max(100, Math.round(totalTableWidth + deltaW));
         table.style.width = `${newTableWidth}px`;
 
+        // Maintain consistent percentages across all columns so sum remains 100%
         directRows.forEach((r) => {
-          firstRowCells.forEach((_, k) => {
-            if (k === colIndex) {
-              if (r.cells[k]) r.cells[k].style.width = `${newWidth_last}px`;
-            } else {
-              if (r.cells[k]) r.cells[k].style.width = `${colStartWidths[k]}px`;
-            }
-          });
+          if (r.cells.length === firstRowCells.length) {
+            firstRowCells.forEach((_, k) => {
+              if (r.cells[k]) {
+                const cellW = k === colIndex ? newWidth_last : colStartWidths[k];
+                const cellPct = (cellW / newTableWidth) * 100;
+                r.cells[k].style.width = `${cellPct.toFixed(2)}%`;
+              }
+            });
+          }
         });
       }
       setTableOverlayRect(getRelativeRect(table));
@@ -5318,6 +5342,9 @@ export function RichDocumentEditor({
     // If block is 100% width or close to full container width, shrink it so centering/right-align has empty space to move into!
     const isFullWidth = target.style.width === '100%' || (currentW > 0 && Math.abs(currentW - containerW) <= 12) || !target.style.width;
 
+    target.style.removeProperty('margin-left');
+    target.style.removeProperty('margin-right');
+
     if (align === 'left') {
       target.style.setProperty('margin-left', '0px', 'important');
       target.style.setProperty('margin-right', 'auto', 'important');
@@ -5550,6 +5577,8 @@ export function RichDocumentEditor({
             newLeft = Math.max(0, Math.min(startRight - minW, startLeftOffset + deltaX));
             newWidth = Math.max(minW, startRight - newLeft);
 
+            activeBlockEl.style.removeProperty('margin-left');
+            activeBlockEl.style.removeProperty('margin-right');
             if (newLeft <= 8) {
               newLeft = 0;
               newWidth = startRight;
@@ -5569,6 +5598,8 @@ export function RichDocumentEditor({
             newWidth = Math.max(minW, Math.min(maxW, startWidth + deltaX));
             newLeft = startLeftOffset;
 
+            activeBlockEl.style.removeProperty('margin-left');
+            activeBlockEl.style.removeProperty('margin-right');
             if (newLeft <= 8) {
               activeBlockEl.style.marginLeft = '0px';
               activeBlockEl.style.marginRight = 'auto';
@@ -11729,15 +11760,17 @@ export function RichDocumentEditor({
                         {firstRowCells.map((cell, cIdx) => {
                           const cRect = getRelativeRect(cell);
                           if (!cRect) return null;
+                          const isNarrow = cRect.width < 65;
+                          const isVeryNarrow = cRect.width < 45;
                           return (
                             <div
                               key={`col-arrow-${cIdx}`}
-                              className="absolute flex items-center justify-center transition-all"
+                              className="absolute flex items-center justify-center transition-all overflow-hidden"
                               style={{ left: `${cRect.left - effectiveRect.left}px`, width: `${cRect.width}px`, height: '24px' }}
                               onMouseEnter={() => setHoveredColIndex(cIdx)}
                               onMouseLeave={() => setHoveredColIndex(null)}
                             >
-                              <div className="flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-t-md shadow-xs px-1 py-0.5 text-[10px] text-slate-700 dark:text-slate-200">
+                              <div className="flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-t-md shadow-xs px-1 py-0.5 text-[10px] text-slate-700 dark:text-slate-200 max-w-full overflow-hidden">
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -11745,37 +11778,41 @@ export function RichDocumentEditor({
                                     handleDeleteColumnAtIndex(cIdx);
                                   }}
                                   title={`Delete Column ${cIdx + 1}`}
-                                  className="flex items-center gap-1 hover:text-red-600 dark:hover:text-red-400 font-semibold cursor-pointer px-1 py-0.2 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                  className="flex items-center gap-0.5 hover:text-red-600 dark:hover:text-red-400 font-semibold cursor-pointer px-0.5 py-0.2 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                                 >
-                                  <ArrowDown className="h-3 w-3 text-blue-600 dark:text-blue-400" />
-                                  <span>Col {cIdx + 1}</span>
-                                  <Trash2 className="h-3 w-3 text-red-500 hover:text-red-700" />
+                                  <ArrowDown className="h-3 w-3 text-blue-600 dark:text-blue-400 shrink-0" />
+                                  {!isVeryNarrow && (
+                                    <span className="truncate">{isNarrow ? `${cIdx + 1}` : `Col ${cIdx + 1}`}</span>
+                                  )}
+                                  {!isNarrow && <Trash2 className="h-3 w-3 text-red-500 hover:text-red-700 shrink-0" />}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const curV = cell.style.verticalAlign;
-                                    const nextV = curV === 'top' ? 'middle' : curV === 'middle' ? 'bottom' : 'top';
-                                    Array.from(directRows).forEach((row) => {
-                                      if (row.cells[cIdx]) {
-                                        row.cells[cIdx].style.verticalAlign = nextV;
-                                        row.cells[cIdx].querySelectorAll('img, p, div').forEach((child) => {
-                                          if (child instanceof HTMLElement) {
-                                            child.style.verticalAlign = nextV;
-                                            if (nextV === 'top') child.style.marginTop = '0';
-                                          }
-                                        });
-                                      }
-                                    });
-                                    syncDomContent();
-                                    showEditorToast(`Column ${cIdx + 1} vertical align: ${nextV}`, true);
-                                  }}
-                                  title={`Vertical Align Column ${cIdx + 1} (Top / Middle / Bottom)`}
-                                  className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-1 py-0.2 rounded font-semibold cursor-pointer flex items-center gap-0.5"
-                                >
-                                  <AlignStartVertical className="h-2.5 w-2.5" />
-                                </button>
+                                {!isVeryNarrow && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const curV = cell.style.verticalAlign;
+                                      const nextV = curV === 'top' ? 'middle' : curV === 'middle' ? 'bottom' : 'top';
+                                      Array.from(directRows).forEach((row) => {
+                                        if (row.cells[cIdx]) {
+                                          row.cells[cIdx].style.verticalAlign = nextV;
+                                          row.cells[cIdx].querySelectorAll('img, p, div').forEach((child) => {
+                                            if (child instanceof HTMLElement) {
+                                              child.style.verticalAlign = nextV;
+                                              if (nextV === 'top') child.style.marginTop = '0';
+                                            }
+                                          });
+                                        }
+                                      });
+                                      syncDomContent();
+                                      showEditorToast(`Column ${cIdx + 1} vertical align: ${nextV}`, true);
+                                    }}
+                                    title={`Vertical Align Column ${cIdx + 1} (Top / Middle / Bottom)`}
+                                    className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-0.5 py-0.2 rounded font-semibold cursor-pointer flex items-center gap-0.5 shrink-0"
+                                  >
+                                    <AlignStartVertical className="h-2.5 w-2.5" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -11783,7 +11820,7 @@ export function RichDocumentEditor({
                                     handleAddColumnAtIndex(cIdx, 'right');
                                   }}
                                   title="Add Column to the Right"
-                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1 py-0.2 rounded font-bold cursor-pointer"
+                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-0.5 py-0.2 rounded font-bold cursor-pointer shrink-0"
                                 >
                                   +
                                 </button>
@@ -11841,8 +11878,9 @@ export function RichDocumentEditor({
                       {firstRowCells.map((cell, cIdx) => {
                         const cRect = getRelativeRect(cell);
                         if (!cRect) return null;
-                        const handleX = cRect.left + cRect.width - effectiveRect.left;
+                        const handleX = cRect.left + cRect.width;
                         const isResizingThis = activeResizingColIndex === cIdx;
+                        const isLastCol = cIdx === firstRowCells.length - 1;
                         return (
                           <div
                             key={`col-resize-${cIdx}`}
@@ -11855,7 +11893,7 @@ export function RichDocumentEditor({
                               width: '16px',
                               height: `${effectiveRect.height + 24}px`,
                             }}
-                            title={`Drag to resize column ${cIdx + 1}`}
+                            title={isLastCol ? 'Drag to resize table width' : `Drag to resize between Column ${cIdx + 1} and Column ${cIdx + 2}`}
                             onPointerDown={(e) => handleTableColResizeStart(e, tableEl, cIdx)}
                           >
                             {/* Vertical splitter line */}
