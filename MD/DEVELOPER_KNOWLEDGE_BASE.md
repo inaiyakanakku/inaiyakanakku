@@ -2722,7 +2722,47 @@ img.src = finalSrc;
 
 ---
 
-## 91. Multi-Column Drop Placeholders, Column Drag-and-Drop Targeting & Table Vertical Clamping
+## 92. Template Preview Data Context Enrichment, Token Aliasing, Visual Signature Stamp & Repeating Line Rows
+
+### Problem
+1. **Empty Customer Details in Invoice Preview**:
+   - In `POST /api/v1/templates/:id/preview`, the backend constructed `customer: { name, billing_address, phone, gstin }`.
+   - Templates created in Rich Document Editor and seeded presets query `${customers.customer_name}`, `${customers.address}`, `${customers.gstin}`, and `${customers.phone}` (plural `customers.*`).
+   - Because `flatDict` only held `customer.*` with keys `name` and `billing_address`, all `customers.*` tokens evaluated to `undefined` and were stripped to empty strings `''`, rendering only literal labels like `"Customer Details:"` and `"GSTIN:"`.
+2. **Empty Invoice Details**:
+   - Templates query `${invoices.invoice_number}`, `${invoices.issue_date}`, and `${invoices.due_date}`.
+   - The preview route only populated `document: { document_number, issue_date, due_date }`.
+   - Without an `invoices` dictionary in the context, all `invoices.*` tokens were stripped to `''`.
+3. **Empty Line Items & Freestanding Table Rows**:
+   - `server/routes/templates.js` provided `payloadData.items` without populating `ctx.lines`.
+   - Invoices store items with camelCase properties (`productName`, `hsnSac`, `unitPrice`, `taxRate`, `lineTotal`) or JSON strings, which were not normalized to snake_case (`product_name`, `hsn_code`, `unit_price`, `tax_rate`, `line_total`).
+   - In `RichDocumentEditor`, when users insert or paste a table, browser DOM parsing moves `{{#lines}}` tags outside the table body, leaving a freestanding `<tr>` containing `${lines.*}` tokens. Because `compileTemplateHtml` only looked for `{{#lines}} ... {{/lines}}`, the freestanding row remained unexpanded and its line tokens were stripped, leaving solitary empty cells with static currency symbols `₹` and `%`.
+4. **Signature Stamp Dumping Raw SVG Markup as Text**:
+   - When users drag or insert the `${signature.image_url}` token into a column or paragraph, the HTML contains `<p>${signature.image_url}</p>` without an `<img src="...">` wrapper.
+   - `compileTemplateHtml` treated the token as plain text and escaped the SVG data URI (`data:image/svg+xml;utf8,<svg...`), rendering raw SVG XML code directly on the document canvas.
+5. **Customer Notes Not Loaded**:
+   - Invoice notes (`inv.notes`, `inv.customer_notes`, `inv.terms_conditions`) were omitted from `document` and `invoices` preview payloads, leaving the notes area completely blank.
+
+### Solution
+1. **Bidirectional Data Context Enrichment (`server/routes/templates.js` & `server/routes/documents.js`)**:
+   - **Customer Synchronization**: Maps customer records bidirectionally to both `customers` and `customer` objects with comprehensive keys: `customer_name`, `name`, `customer_code`, `address`, `billing_address`, `shipping_address`, `phone`, `gstin`, `email`, and `notes`.
+   - **Invoice & Document Synchronization**: Maps invoice data bidirectionally to `invoices`, `invoice`, and `document` objects with full metadata: `invoice_number`, `document_number`, `invoice_no`, `number`, `issue_date`, `date`, `due_date`, `payment_due_date`, `place_of_supply`, `subtotal`, `tax_total`, `grand_total`, `total`, `amount_payable`, `amount_in_words`, and `round_off`.
+   - **Notes & Terms Propagation**: Invoices notes (`inv.notes || inv.terms_conditions || inv.customer_notes || 'Thank you for your business!'`) are populated across `invoices.notes`, `invoices.customer_notes`, `invoices.terms`, `invoices.terms_conditions`, `document.notes`, `customers.notes`, and `customer.notes`.
+   - **Comprehensive Sample Data Fallback**: When previewing templates without a record ID (e.g. from Template Builder), realistic demonstration sample data is provided so no field ever renders blank.
+   - **Dual API Compatibility**: Preview responses return both `html` (for `InvoiceDetailView`) and `rendered_html` (for `TemplateBuilderView`).
+2. **Robust Line Items Processing (`server/services/documentEngine.js`)**:
+   - **Line Normalization**: Automatically resolves lines from `ctx.lines` or `ctx.items` (parsing JSON strings if needed) and falls back to standard multi-item demonstration data when empty.
+   - **Flexible Block Processing**: Supports repeating blocks via `{{#lines}} ... {{/lines}}`, `{{#items}} ... {{/items}}`, and freestanding table rows matching `/<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?\$\{(?:lines|items|Invoiced Items)\.(?:(?!<\/tr>)[\s\S])*?<\/tr>/gi`.
+   - **Complete Variable Mapping**: Line rows map both snake_case (`lines.product_name`, `lines.unit_price`, `lines.line_total`), camelCase (`items.*`), and preset formats (`Invoiced Items.*`).
+3. **Visual Signature Stamp Rendering (`compileTemplateHtml`)**:
+   - Converts raw SVG data URIs (`data:image/svg+xml;utf8,<svg...`) into universally supported Base64 data URIs (`data:image/svg+xml;base64,...`).
+   - If `${signature.image_url}` is placed inside an attribute (`src="${signature.image_url}"`), substitutes the clean Base64 data URI.
+   - If `${signature.image_url}` is freestanding in HTML text, automatically renders a visual image element:
+     ```html
+     <img src="..." alt="Authorized Signature" style="max-height: 52px; width: auto; object-fit: contain; display: inline-block; vertical-align: middle;" />
+     ```
+     This completely eliminates raw SVG text dumps on exported invoices and previews.
+
 
 ### Problem
 1. **Inability to Drop Images or Image+Text Components Inside Columns**:

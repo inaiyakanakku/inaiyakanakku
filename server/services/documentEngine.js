@@ -509,17 +509,73 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   const ctx = { ...dataContext };
   if (!ctx.document) ctx.document = {};
   if (!ctx.company) ctx.company = {};
+  if (!ctx.invoices) ctx.invoices = {};
+  if (!ctx.customers) ctx.customers = {};
+  if (!ctx.customer) ctx.customer = {};
 
-  const lines = Array.isArray(ctx.lines) ? ctx.lines : [];
+  // Standard demonstration sample line items fallback
+  const sampleLines = [
+    {
+      item_number: 1,
+      product_name: 'Organic Barnyard Millet Flakes 500g',
+      description: 'Roasted vacuum sealed healthy breakfast flakes',
+      hsn_code: '19041090',
+      quantity: 2,
+      uom: 'PKT',
+      unit_price: '80.00',
+      tax_rate: '5',
+      discount: '-',
+      tax_amount: '8.00',
+      line_total: '168.00',
+    },
+    {
+      item_number: 2,
+      product_name: 'Foxtail Millet Cookies 200g',
+      description: 'Traditional organic jaggery baked cookies',
+      hsn_code: '19053100',
+      quantity: 4,
+      uom: 'PKT',
+      unit_price: '50.00',
+      tax_rate: '5',
+      discount: '5%',
+      tax_amount: '9.50',
+      line_total: '199.50',
+    },
+    {
+      item_number: 3,
+      product_name: 'Little Millet Ready-to-Cook Mix 1kg',
+      description: 'Stone-ground unpolished nutritious mix',
+      hsn_code: '19042000',
+      quantity: 1,
+      uom: 'KG',
+      unit_price: '172.50',
+      tax_rate: '0',
+      discount: '-',
+      tax_amount: '0.00',
+      line_total: '172.50',
+    },
+  ];
+
+  let rawLines = ctx.lines || ctx.items;
+  if (typeof rawLines === 'string') {
+    try { rawLines = JSON.parse(rawLines); } catch (_) { rawLines = []; }
+  }
+  const lines = Array.isArray(rawLines) && rawLines.length > 0 ? rawLines : sampleLines;
+  ctx.lines = lines;
+  ctx.items = lines;
+
   if (!ctx.document.total_items) {
     ctx.document.total_items = lines.length ? String(lines.length) : '1';
   }
   if (!ctx.document.total_qty) {
-    const sumQty = lines.reduce((acc, curr) => acc + (Number(curr.quantity) || 0), 0);
+    const sumQty = lines.reduce((acc, curr) => acc + (Number(curr.quantity || curr.qty) || 0), 0);
     ctx.document.total_qty = sumQty ? String(sumQty) : '1';
   }
   if (!ctx.document.copy_title) {
     ctx.document.copy_title = 'ORIGINAL FOR RECIPIENT';
+  }
+  if (!ctx.document.grand_total && ctx.invoices.grand_total) {
+    ctx.document.grand_total = ctx.invoices.grand_total;
   }
   if (!ctx.document.amount_in_words && ctx.document.grand_total) {
     ctx.document.amount_in_words = numberToWords(ctx.document.grand_total);
@@ -537,37 +593,108 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   if (!ctx.company.bank_branch_name) ctx.company.bank_branch_name = ctx.company.bank_branch;
   if (!ctx.company.bank_gpay) ctx.company.bank_gpay = '9841788855';
 
-  // 1. Process repeating blocks: {{#lines}} ... {{/lines}}
+  // Helper to render a template block (like a table row) for a specific line item
+  function renderLineBlock(templateBlock, line, idx) {
+    let rowHtml = templateBlock;
+    const pName = line.product_name || line.productName || line.item_name || line.name || line.description || `Item ${idx + 1}`;
+    const desc = line.description && line.description !== pName ? line.description : '';
+    const qty = line.quantity !== undefined ? line.quantity : (line.qty !== undefined ? line.qty : 1);
+    const uom = line.uom || line.unit || 'PCS';
+    const price = line.unit_price !== undefined ? line.unit_price : (line.unitPrice !== undefined ? line.unitPrice : (line.price !== undefined ? line.price : (line.rate !== undefined ? line.rate : '0.00')));
+    const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
+    const taxRate = line.tax_rate !== undefined ? line.tax_rate : (line.taxRate !== undefined ? line.taxRate : (line.gst_rate !== undefined ? line.gst_rate : (line.taxPercent || '0')));
+    const discStr = line.discount !== undefined
+      ? (String(line.discount).includes('%') ? line.discount : `${line.discount}%`)
+      : (line.discountPercent !== undefined && Number(line.discountPercent) > 0 ? `${line.discountPercent}%` : '-');
+    const taxAmt = line.tax_amount !== undefined
+      ? Number(line.tax_amount).toFixed(2)
+      : (line.taxAmount !== undefined ? Number(line.taxAmount).toFixed(2) : (line.totalTax !== undefined ? Number(line.totalTax).toFixed(2) : '0.00'));
+    const total = line.line_total !== undefined
+      ? line.line_total
+      : (line.lineTotal !== undefined ? line.lineTotal : (line.total !== undefined ? line.total : (line.taxable_amount || line.taxableValue || line.amount || '0.00')));
+    const totalStr = isNaN(Number(total)) ? String(total) : Number(total).toFixed(2);
+    const hsn = line.hsn_code || line.hsnSac || line.hsn || line.hsn_sac || '-';
+
+    const lineVars = {
+      'lines.item_number': line.item_number || idx + 1,
+      'lines.product_name': pName,
+      'lines.description': desc,
+      'lines.hsn_code': hsn,
+      'lines.quantity': qty,
+      'lines.uom': uom,
+      'lines.unit_price': rateStr,
+      'lines.tax_rate': String(taxRate),
+      'lines.discount': discStr,
+      'lines.tax_amount': taxAmt,
+      'lines.line_total': totalStr,
+
+      // items.* aliases
+      'items.item_number': line.item_number || idx + 1,
+      'items.product_name': pName,
+      'items.description': desc,
+      'items.hsn_code': hsn,
+      'items.quantity': qty,
+      'items.uom': uom,
+      'items.unit_price': rateStr,
+      'items.tax_rate': String(taxRate),
+      'items.discount': discStr,
+      'items.tax_amount': taxAmt,
+      'items.line_total': totalStr,
+
+      // Invoiced Items.* presets
+      'Invoiced Items.Product Name': pName,
+      'Invoiced Items.Description': desc,
+      'Invoiced Items.Quantity': qty,
+      'Invoiced Items.Rate': rateStr,
+      'Invoiced Items.Amount': totalStr,
+      'Invoiced Items.HSN/SAC': hsn,
+      'Invoiced Items.Tax Rate': String(taxRate),
+      'Invoiced Items.Discount': discStr,
+    };
+
+    for (const [key, val] of Object.entries(lineVars)) {
+      const tokenRegex = new RegExp(`\\$\\{${key.replace(/[/\\^$*+?.()|[\]{}]/g, '\\$&')}\\}`, 'g');
+      rowHtml = rowHtml.replace(tokenRegex, escapeHtml(val));
+    }
+    return rowHtml;
+  }
+
+  // 1a. Process repeating blocks: {{#lines}} ... {{/lines}}
   const linesRegex = /\{\{#lines\}\}([\s\S]*?)\{\{\/lines\}\}/g;
   compiled = compiled.replace(linesRegex, (_, templateBlock) => {
-    if (lines.length === 0) return '';
-
-    return lines
-      .map((line, idx) => {
-        let rowHtml = templateBlock;
-        // Map line variables
-        const lineVars = {
-          'lines.item_number': line.item_number || idx + 1,
-          'lines.product_name': line.product_name || line.item_name || line.description || '',
-          'lines.description': line.description || '',
-          'lines.hsn_code': line.hsn_code || line.hsn_sac || '-',
-          'lines.quantity': line.quantity !== undefined ? line.quantity : '',
-          'lines.uom': line.uom || line.unit || 'PCS',
-          'lines.unit_price': line.unit_price !== undefined ? Number(line.unit_price).toFixed(2) : (line.rate !== undefined ? Number(line.rate).toFixed(2) : '0.00'),
-          'lines.tax_rate': line.tax_rate || '0',
-          'lines.discount': line.discount ? (String(line.discount).includes('%') ? line.discount : line.discount + '%') : '-',
-          'lines.tax_amount': line.tax_amount || '0.00',
-          'lines.line_total': line.line_total !== undefined ? Number(line.line_total).toFixed(2) : (line.total !== undefined ? Number(line.total).toFixed(2) : (line.amount !== undefined ? Number(line.amount).toFixed(2) : '0.00')),
-        };
-
-        for (const [key, val] of Object.entries(lineVars)) {
-          const tokenRegex = new RegExp(`\\$\\{${key}\\}`, 'g');
-          rowHtml = rowHtml.replace(tokenRegex, escapeHtml(val));
-        }
-        return rowHtml;
-      })
-      .join('\n');
+    return lines.map((line, idx) => renderLineBlock(templateBlock, line, idx)).join('\n');
   });
+
+  // 1b. Process repeating blocks: {{#items}} ... {{/items}}
+  const itemsRegex = /\{\{#items\}\}([\s\S]*?)\{\{\/items\}\}/g;
+  compiled = compiled.replace(itemsRegex, (_, templateBlock) => {
+    return lines.map((line, idx) => renderLineBlock(templateBlock, line, idx)).join('\n');
+  });
+
+  // 1c. Process repeating table rows containing lines.* or items.* tokens that are not inside {{#lines}}
+  const repeatingTrRegex = /<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?\$\{(?:lines|items|Invoiced Items)\.(?:(?!<\/tr>)[\s\S])*?<\/tr>/gi;
+  if (!compiled.includes('{{#lines}}') && !compiled.includes('{{#items}}')) {
+    compiled = compiled.replace(repeatingTrRegex, (singleTrBlock) => {
+      return lines.map((line, idx) => renderLineBlock(singleTrBlock, line, idx)).join('\n');
+    });
+  }
+
+  // Signature asset normalization & visual stamp rendering
+  let rawSig = ctx.signature?.image_url || '';
+  if (rawSig.startsWith('data:image/svg+xml;utf8,')) {
+    const rawSvg = rawSig.replace('data:image/svg+xml;utf8,', '');
+    rawSig = `data:image/svg+xml;base64,${Buffer.from(rawSvg).toString('base64')}`;
+    if (ctx.signature) ctx.signature.image_url = rawSig;
+  }
+
+  // A. Replace inside attribute: src="${signature.image_url}"
+  compiled = compiled.replace(/src=["']\$\{signature\.image_url\}["']/g, `src="${escapeHtml(rawSig)}"`);
+
+  // B. Replace freestanding in HTML text: render visual <img> element rather than dumping raw data URI string
+  const sigImgHtml = rawSig
+    ? `<img src="${escapeHtml(rawSig)}" alt="Authorized Signature" style="max-height: 52px; width: auto; object-fit: contain; display: inline-block; vertical-align: middle;" />`
+    : '';
+  compiled = compiled.replace(/\$\{signature\.image_url\}/g, sigImgHtml);
 
   // 2. Flatten ctx into dot-notation dictionary
   const flatDict = {};
@@ -583,8 +710,129 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   }
   flatten(ctx);
 
+  // Synchronize customer aliases
+  const custName = flatDict['customers.customer_name'] || flatDict['customer.name'] || flatDict['customers.name'] || flatDict['customer.customer_name'] || flatDict['customers.display_name'] || 'Customer';
+  const custAddress = flatDict['customers.address'] || flatDict['customer.billing_address'] || flatDict['customers.billing_address'] || flatDict['customer.address'] || flatDict['customers.shipping_address'] || flatDict['customer.shipping_address'] || '';
+  const custPhone = flatDict['customers.phone'] || flatDict['customer.phone'] || flatDict['customers.contact_phone'] || '';
+  const custGstin = flatDict['customers.gstin'] || flatDict['customer.gstin'] || flatDict['customers.customer_gstin'] || '';
+  const custEmail = flatDict['customers.email'] || flatDict['customer.email'] || '';
+  const custCity = flatDict['customers.city'] || flatDict['customer.city'] || '';
+  const custState = flatDict['customers.state_name'] || flatDict['customer.state_name'] || flatDict['customers.state'] || flatDict['customer.state'] || '';
+  const custPostal = flatDict['customers.postal_code'] || flatDict['customer.postal_code'] || flatDict['customers.pincode'] || '';
+  const custCode = flatDict['customers.customer_code'] || flatDict['customer.customer_code'] || '';
+
+  const customerAliases = {
+    'customers.customer_name': custName,
+    'customers.name': custName,
+    'customer.name': custName,
+    'customer.customer_name': custName,
+    'Customer.Name': custName,
+    'customers.address': custAddress,
+    'customer.address': custAddress,
+    'customers.billing_address': custAddress,
+    'customer.billing_address': custAddress,
+    'Customer.Address': custAddress,
+    'customers.shipping_address': flatDict['customers.shipping_address'] || custAddress,
+    'customer.shipping_address': flatDict['customer.shipping_address'] || custAddress,
+    'customers.phone': custPhone,
+    'customer.phone': custPhone,
+    'Customer.Phone': custPhone,
+    'customers.gstin': custGstin,
+    'customer.gstin': custGstin,
+    'Customer.GSTIN': custGstin,
+    'customers.email': custEmail,
+    'customer.email': custEmail,
+    'Customer.Email': custEmail,
+    'customers.city': custCity,
+    'customer.city': custCity,
+    'customers.state_name': custState,
+    'customer.state_name': custState,
+    'customers.state': custState,
+    'customer.state': custState,
+    'customers.postal_code': custPostal,
+    'customer.postal_code': custPostal,
+    'customers.customer_code': custCode,
+    'customer.customer_code': custCode,
+  };
+  Object.assign(flatDict, customerAliases);
+
+  // Synchronize invoice & document aliases
+  const docNum = flatDict['invoices.invoice_number'] || flatDict['document.document_number'] || flatDict['invoices.number'] || flatDict['invoices.invoice_no'] || flatDict['document.invoice_number'] || 'INV-0001';
+  const issueDate = flatDict['invoices.issue_date'] || flatDict['document.issue_date'] || flatDict['invoices.date'] || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const dueDate = flatDict['invoices.due_date'] || flatDict['document.due_date'] || flatDict['invoices.payment_due_date'] || issueDate;
+  const pos = flatDict['invoices.place_of_supply'] || flatDict['document.place_of_supply'] || '33 - Tamil Nadu';
+  const subtotal = flatDict['invoices.subtotal'] || flatDict['document.subtotal'] || '0.00';
+  const taxTotal = flatDict['invoices.tax_total'] || flatDict['document.tax_total'] || '0.00';
+  const cgstTotal = flatDict['invoices.cgst_total'] || flatDict['document.cgst_total'] || '0.00';
+  const sgstTotal = flatDict['invoices.sgst_total'] || flatDict['document.sgst_total'] || '0.00';
+  const igstTotal = flatDict['invoices.igst_total'] || flatDict['document.igst_total'] || '0.00';
+  const grandTotal = flatDict['invoices.grand_total'] || flatDict['document.grand_total'] || flatDict['invoices.total'] || flatDict['document.total'] || '0.00';
+  const discountTotal = flatDict['invoices.discount_total'] || flatDict['document.total_discount'] || flatDict['document.discount_total'] || '0.00';
+  const roundOff = flatDict['invoices.round_off'] || flatDict['document.round_off'] || '0.00';
+  const words = flatDict['invoices.amount_in_words'] || flatDict['document.amount_in_words'] || (grandTotal ? numberToWords(grandTotal) : '');
+
+  // Synchronize customer notes & terms
+  const notes = flatDict['invoices.notes'] || flatDict['document.notes'] || flatDict['customers.notes'] || flatDict['customer.notes'] || flatDict['notes'] || 'Thank you for your business!';
+  const terms = flatDict['invoices.terms'] || flatDict['invoices.terms_conditions'] || flatDict['document.terms'] || flatDict['document.terms_conditions'] || notes;
+
+  const invoiceAliases = {
+    'invoices.invoice_number': docNum,
+    'invoices.invoice_no': docNum,
+    'invoices.number': docNum,
+    'document.document_number': docNum,
+    'document.invoice_number': docNum,
+    'Invoices.Invoice Number': docNum,
+    'invoices.issue_date': issueDate,
+    'invoices.date': issueDate,
+    'document.issue_date': issueDate,
+    'Invoices.Invoice Date': issueDate,
+    'invoices.due_date': dueDate,
+    'invoices.payment_due_date': dueDate,
+    'document.due_date': dueDate,
+    'Invoices.Due Date': dueDate,
+    'invoices.place_of_supply': pos,
+    'document.place_of_supply': pos,
+    'invoices.subtotal': subtotal,
+    'document.subtotal': subtotal,
+    'Invoices.Subtotal': subtotal,
+    'invoices.tax_total': taxTotal,
+    'document.tax_total': taxTotal,
+    'invoices.cgst_total': cgstTotal,
+    'document.cgst_total': cgstTotal,
+    'invoices.sgst_total': sgstTotal,
+    'document.sgst_total': sgstTotal,
+    'invoices.igst_total': igstTotal,
+    'document.igst_total': igstTotal,
+    'invoices.grand_total': grandTotal,
+    'document.grand_total': grandTotal,
+    'invoices.total': grandTotal,
+    'document.total': grandTotal,
+    'document.amount_payable': grandTotal,
+    'Invoices.Grand Total': grandTotal,
+    'invoices.discount_total': discountTotal,
+    'document.total_discount': discountTotal,
+    'document.discount_total': discountTotal,
+    'invoices.round_off': roundOff,
+    'document.round_off': roundOff,
+    'invoices.amount_in_words': words,
+    'document.amount_in_words': words,
+    'invoices.notes': notes,
+    'invoices.customer_notes': notes,
+    'document.notes': notes,
+    'customers.notes': notes,
+    'customer.notes': notes,
+    'notes': notes,
+    'Invoices.Notes': notes,
+    'Invoices.Terms & Conditions': terms,
+    'invoices.terms': terms,
+    'invoices.terms_conditions': terms,
+    'document.terms': terms,
+    'document.terms_conditions': terms,
+  };
+  Object.assign(flatDict, invoiceAliases);
+
   // 3. Replace all remaining ${category.field} tokens
-  compiled = compiled.replace(/\$\{([a-zA-Z0-9_.]+)\}/g, (match, tokenName) => {
+  compiled = compiled.replace(/\$\{([a-zA-Z0-9_. &/-]+)\}/g, (match, tokenName) => {
     if (flatDict[tokenName] !== undefined) {
       return escapeHtml(flatDict[tokenName]);
     }

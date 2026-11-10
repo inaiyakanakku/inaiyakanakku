@@ -6,6 +6,7 @@ import {
   compileTemplateHtml,
   computeChecksum,
   generatePdfBuffer,
+  numberToWords,
 } from '../services/documentEngine.js';
 
 export function createDocumentsRouter(db, authenticate) {
@@ -178,8 +179,9 @@ export function createDocumentsRouter(db, authenticate) {
         try {
           const invRes = await db.query(
             `SELECT i.*, COALESCE(c.display_name, i.customer_name) as customer_display_name,
-                    c.phone as customer_phone, c.gstin as customer_gstin,
-                    c.billing_address, c.shipping_address
+                    c.customer_code, c.phone as customer_phone, c.email as customer_email,
+                    c.gstin as customer_gstin, c.billing_address, c.shipping_address,
+                    c.notes as customer_notes
              FROM invoices i
              LEFT JOIN customers c ON c.id = i.customer_id
              WHERE i.id = $1 AND i.company_id = $2`,
@@ -187,15 +189,28 @@ export function createDocumentsRouter(db, authenticate) {
           );
           if (invRes.rows.length > 0) {
             dbInvoice = invRes.rows[0];
-            if (Array.isArray(dbInvoice.items) && dbInvoice.items.length > 0) {
-              dbItems = dbInvoice.items;
-            } else {
+            let rawItems = dbInvoice.items;
+            if (typeof rawItems === 'string') {
+              try { rawItems = JSON.parse(rawItems); } catch (_) { rawItems = []; }
+            }
+            if (!Array.isArray(rawItems) || rawItems.length === 0) {
+              if (dbInvoice.issue_snapshot && typeof dbInvoice.issue_snapshot === 'object' && Array.isArray(dbInvoice.issue_snapshot.items)) {
+                rawItems = dbInvoice.issue_snapshot.items;
+              } else if (typeof dbInvoice.issue_snapshot === 'string') {
+                try {
+                  const parsed = JSON.parse(dbInvoice.issue_snapshot);
+                  if (Array.isArray(parsed.items)) rawItems = parsed.items;
+                } catch (_) {}
+              }
+            }
+            if (!Array.isArray(rawItems) || rawItems.length === 0) {
               const itmRes = await db.query(
                 `SELECT * FROM invoice_items WHERE invoice_id = $1 ORDER BY id`,
                 [recordId]
               ).catch(() => ({ rows: [] }));
-              dbItems = itmRes.rows || [];
+              rawItems = itmRes.rows || [];
             }
+            dbItems = Array.isArray(rawItems) ? rawItems : [];
           }
         } catch (e) {
           console.warn('[DocumentsRoute] Error querying invoice record:', e.message);
@@ -245,6 +260,68 @@ export function createDocumentsRouter(db, authenticate) {
         } catch (_) {}
       }
 
+      // Normalize signature asset URL
+      let sigImageUrl = defaultSig?.image_data || '';
+      if (sigImageUrl.startsWith('data:image/svg+xml;utf8,')) {
+        const rawSvg = sigImageUrl.replace('data:image/svg+xml;utf8,', '');
+        sigImageUrl = `data:image/svg+xml;base64,${Buffer.from(rawSvg).toString('base64')}`;
+      }
+
+      // Formatted line items
+      const formattedLines = dbItems.map((it, idx) => {
+        const pName = it.product_name || it.productName || it.item_name || it.description || it.name || `Item ${idx + 1}`;
+        const desc = it.description && it.description !== pName ? it.description : '';
+        const hsn = it.hsn_code || it.hsnSac || it.hsn || it.hsn_sac || '-';
+        const qty = it.quantity !== undefined ? it.quantity : (it.qty !== undefined ? it.qty : 1);
+        const uom = it.uom || it.unit || 'PCS';
+        const price = it.unit_price !== undefined ? it.unit_price : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : 0)));
+        const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
+        const taxRate = it.tax_rate !== undefined ? it.tax_rate : (it.taxRate !== undefined ? it.taxRate : (it.gst_rate !== undefined ? it.gst_rate : (it.taxPercent || 0)));
+        const discStr = it.discount !== undefined
+          ? (String(it.discount).includes('%') ? it.discount : `${it.discount}%`)
+          : (it.discountPercent !== undefined && Number(it.discountPercent) > 0 ? `${it.discountPercent}%` : '-');
+        const taxAmt = it.tax_amount !== undefined
+          ? Number(it.tax_amount).toFixed(2)
+          : (it.taxAmount !== undefined ? Number(it.taxAmount).toFixed(2) : (it.totalTax !== undefined ? Number(it.totalTax).toFixed(2) : '0.00'));
+        const total = it.line_total !== undefined
+          ? it.line_total
+          : (it.lineTotal !== undefined ? it.lineTotal : (it.total !== undefined ? it.total : (it.taxable_amount || it.taxableValue || it.amount || 0)));
+        const totalStr = isNaN(Number(total)) ? String(total) : Number(total).toFixed(2);
+
+        return {
+          item_number: idx + 1,
+          product_name: pName,
+          description: desc,
+          hsn_code: hsn,
+          quantity: qty,
+          uom,
+          unit_price: rateStr,
+          tax_rate: String(taxRate),
+          discount: discStr,
+          tax_amount: taxAmt,
+          line_total: totalStr,
+        };
+      });
+
+      const custName = dbInvoice?.customer_display_name || dbInvoice?.customer_name || 'Customer';
+      const custAddress = dbInvoice?.billing_address || dbInvoice?.shipping_address || 'Address not specified';
+      const custGstin = dbInvoice?.customer_gstin || dbInvoice?.gstin || '';
+      const custPhone = dbInvoice?.customer_phone || dbInvoice?.phone || '';
+      const custEmail = dbInvoice?.customer_email || dbInvoice?.email || '';
+      const invNotes = dbInvoice?.notes || dbInvoice?.terms_conditions || '';
+      const custNotes = dbInvoice?.customer_notes || '';
+      const effectiveNotes = invNotes || custNotes || 'Thank you for your business!';
+      const issueDate = dbInvoice?.issue_date
+        ? (typeof dbInvoice.issue_date === 'string' && dbInvoice.issue_date.includes('-') && dbInvoice.issue_date.length === 10 ? dbInvoice.issue_date : new Date(dbInvoice.issue_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
+        : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      const dueDate = dbInvoice?.due_date
+        ? (typeof dbInvoice.due_date === 'string' && dbInvoice.due_date.includes('-') && dbInvoice.due_date.length === 10 ? dbInvoice.due_date : new Date(dbInvoice.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
+        : issueDate;
+      const grandTotal = Number(dbInvoice?.grand_total || dbInvoice?.total || 0).toFixed(2);
+      const subtotal = Number(dbInvoice?.subtotal || 0).toFixed(2);
+      const taxTotal = Number(dbInvoice?.tax_total || 0).toFixed(2);
+      const words = numberToWords(grandTotal);
+
       // 5. Build complete data context (sample_data acts as fallback only)
       const fullContext = {
         ...(template.sample_data || {}),
@@ -279,17 +356,75 @@ export function createDocumentsRouter(db, authenticate) {
         },
         customers: {
           ...((template.sample_data && template.sample_data.customers) || {}),
-          customer_name: dbInvoice?.customer_display_name || dbInvoice?.customer_name || 'Swayam Organic',
-          address: dbInvoice?.billing_address || 'Bhavani Amman Koil St, MGR Nagar, Pallikaranai, Medavakkam\nChennai, TAMIL NADU, 600100',
-          phone: dbInvoice?.customer_phone || '8973645044',
-          gstin: dbInvoice?.customer_gstin || '33AABCA9999Z1Z5',
+          customer_name: custName,
+          name: custName,
+          customer_code: dbInvoice?.customer_code || '',
+          address: custAddress,
+          billing_address: custAddress,
+          shipping_address: dbInvoice?.shipping_address || custAddress,
+          phone: custPhone,
+          gstin: custGstin,
+          email: custEmail,
+          notes: custNotes || effectiveNotes,
+        },
+        customer: {
+          ...((template.sample_data && template.sample_data.customer) || {}),
+          name: custName,
+          customer_name: custName,
+          customer_code: dbInvoice?.customer_code || '',
+          address: custAddress,
+          billing_address: custAddress,
+          shipping_address: dbInvoice?.shipping_address || custAddress,
+          phone: custPhone,
+          gstin: custGstin,
+          email: custEmail,
+          notes: custNotes || effectiveNotes,
+        },
+        invoices: {
+          ...((template.sample_data && template.sample_data.invoices) || {}),
+          invoice_number: documentNumber.trim(),
+          invoice_no: documentNumber.trim(),
+          number: documentNumber.trim(),
+          issue_date: issueDate,
+          date: issueDate,
+          due_date: dueDate,
+          payment_due_date: dueDate,
+          place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
+          subtotal,
+          tax_total: taxTotal,
+          cgst_total: Number(dbInvoice?.cgst_total || 0).toFixed(2),
+          sgst_total: Number(dbInvoice?.sgst_total || 0).toFixed(2),
+          igst_total: Number(dbInvoice?.igst_total || 0).toFixed(2),
+          round_off: Number(dbInvoice?.round_off || 0).toFixed(2),
+          discount_total: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
+          grand_total: grandTotal,
+          total: grandTotal,
+          amount_in_words: words,
+          notes: effectiveNotes,
+          customer_notes: custNotes || effectiveNotes,
+          terms: dbInvoice?.terms_conditions || invNotes || '',
+          terms_conditions: dbInvoice?.terms_conditions || invNotes || '',
+          status: dbInvoice?.status || 'ISSUED',
+        },
+        invoice: {
+          ...((template.sample_data && template.sample_data.invoice) || {}),
+          invoice_number: documentNumber.trim(),
+          invoice_no: documentNumber.trim(),
+          number: documentNumber.trim(),
+          issue_date: issueDate,
+          due_date: dueDate,
+          subtotal,
+          tax_total: taxTotal,
+          grand_total: grandTotal,
+          total: grandTotal,
+          notes: effectiveNotes,
         },
         current_user: {
           display_name: req.user.displayName || 'Authorized User',
           email: req.user.email || 'user@akmillets.com',
         },
         signature: {
-          image_url: defaultSig?.image_data || '',
+          image_url: sigImageUrl,
           signer_name: defaultSig?.signer_name || 'Sundar Pichappa',
           designation: defaultSig?.signer_designation || 'Authorized Representative',
           signed_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
@@ -297,25 +432,31 @@ export function createDocumentsRouter(db, authenticate) {
         document: {
           ...((template.sample_data && template.sample_data.document) || {}),
           document_number: documentNumber.trim(),
-          issue_date: dbInvoice?.issue_date ? new Date(dbInvoice.issue_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-          due_date: dbInvoice?.due_date ? new Date(dbInvoice.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          invoice_number: documentNumber.trim(),
+          issue_date: issueDate,
+          due_date: dueDate,
           place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
-          subtotal: dbInvoice?.subtotal || '0.00',
-          tax_total: dbInvoice?.tax_total || '0.00',
-          grand_total: dbInvoice?.grand_total || '0.00',
-          amount_in_words: '',
+          subtotal,
+          tax_total: taxTotal,
+          cgst_total: Number(dbInvoice?.cgst_total || 0).toFixed(2),
+          sgst_total: Number(dbInvoice?.sgst_total || 0).toFixed(2),
+          igst_total: Number(dbInvoice?.igst_total || 0).toFixed(2),
+          round_off: Number(dbInvoice?.round_off || 0).toFixed(2),
+          total_discount: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
+          discount_total: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
+          grand_total: grandTotal,
+          amount_payable: grandTotal,
+          total: grandTotal,
+          amount_in_words: words,
+          total_items: String(formattedLines.length),
+          total_qty: String(formattedLines.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)),
+          notes: effectiveNotes,
+          terms: dbInvoice?.terms_conditions || invNotes || '',
+          terms_conditions: dbInvoice?.terms_conditions || invNotes || '',
         },
-        ...(dbItems.length > 0 ? {
-          lines: dbItems.map((it, idx) => ({
-            item_number: idx + 1,
-            product_name: it.product_name || it.item_name || it.description || 'kozhukattai White',
-            hsn_code: it.hsn_code || it.hsn_sac || '-',
-            quantity: it.quantity || 1,
-            uom: it.uom || it.unit || 'PCS',
-            unit_price: it.unit_price || it.rate || 0,
-            discount: it.discount || '-',
-            line_total: it.line_total || it.total || it.amount || 0,
-          }))
+        ...(formattedLines.length > 0 ? {
+          lines: formattedLines,
+          items: formattedLines,
         } : {}),
         ...data,
       };

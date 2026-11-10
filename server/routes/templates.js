@@ -6,6 +6,7 @@ import {
   compileTemplateHtml,
   computeChecksum,
   getMergeFieldsForModule,
+  numberToWords,
 } from '../services/documentEngine.js';
 
 // Extracts large Base64 data URIs from template HTML and replaces them with clean server asset URLs (/api/v1/templates/images/:id)
@@ -609,11 +610,55 @@ export function createTemplatesRouter(db, authenticate) {
       let payloadData = req.body.data || {};
       const entityId = req.body.entityId || req.body.recordId;
 
+      // Demonstration sample data fallback
+      const defaultSampleLines = [
+        {
+          item_number: 1,
+          product_name: 'Organic Barnyard Millet Flakes 500g',
+          description: 'Roasted vacuum sealed healthy breakfast flakes',
+          hsn_code: '19041090',
+          quantity: 2,
+          uom: 'PKT',
+          unit_price: '80.00',
+          tax_rate: '5',
+          discount: '-',
+          tax_amount: '8.00',
+          line_total: '168.00',
+        },
+        {
+          item_number: 2,
+          product_name: 'Foxtail Millet Cookies 200g',
+          description: 'Traditional organic jaggery baked cookies',
+          hsn_code: '19053100',
+          quantity: 4,
+          uom: 'PKT',
+          unit_price: '50.00',
+          tax_rate: '5',
+          discount: '5%',
+          tax_amount: '9.50',
+          line_total: '199.50',
+        },
+        {
+          item_number: 3,
+          product_name: 'Little Millet Ready-to-Cook Mix 1kg',
+          description: 'Stone-ground unpolished nutritious mix',
+          hsn_code: '19042000',
+          quantity: 1,
+          uom: 'KG',
+          unit_price: '172.50',
+          tax_rate: '0',
+          discount: '-',
+          tax_amount: '0.00',
+          line_total: '172.50',
+        },
+      ];
+
       if (entityId) {
         try {
           const invRes = await db.query(
             `SELECT i.*, COALESCE(c.display_name, i.customer_name) as customer_display_name,
-                    c.gstin as customer_gstin, c.billing_address, c.shipping_address, c.phone as customer_phone
+                    c.customer_code, c.gstin as customer_gstin, c.billing_address, c.shipping_address,
+                    c.phone as customer_phone, c.email as customer_email, c.notes as customer_notes
              FROM invoices i
              LEFT JOIN customers c ON c.id = i.customer_id
              WHERE i.id = $1 AND i.company_id = $2`,
@@ -621,43 +666,140 @@ export function createTemplatesRouter(db, authenticate) {
           );
           if (invRes.rows.length > 0) {
             const inv = invRes.rows[0];
-            let items = [];
-            if (Array.isArray(inv.items) && inv.items.length > 0) {
-              items = inv.items;
-            } else {
+            let rawItems = inv.items;
+            if (typeof rawItems === 'string') {
+              try { rawItems = JSON.parse(rawItems); } catch (_) { rawItems = []; }
+            }
+            if (!Array.isArray(rawItems) || rawItems.length === 0) {
+              if (inv.issue_snapshot && typeof inv.issue_snapshot === 'object' && Array.isArray(inv.issue_snapshot.items)) {
+                rawItems = inv.issue_snapshot.items;
+              } else if (typeof inv.issue_snapshot === 'string') {
+                try {
+                  const parsed = JSON.parse(inv.issue_snapshot);
+                  if (Array.isArray(parsed.items)) rawItems = parsed.items;
+                } catch (_) {}
+              }
+            }
+            if (!Array.isArray(rawItems) || rawItems.length === 0) {
               const itemsRes = await db.query(
                 `SELECT * FROM invoice_items WHERE invoice_id = $1 ORDER BY id`,
                 [entityId]
               ).catch(() => ({ rows: [] }));
-              items = itemsRes.rows || [];
+              rawItems = itemsRes.rows || [];
             }
+
+            const itemsSource = Array.isArray(rawItems) && rawItems.length > 0 ? rawItems : defaultSampleLines;
+            const formattedLines = itemsSource.map((it, idx) => {
+              const pName = it.product_name || it.productName || it.item_name || it.description || it.name || `Item ${idx + 1}`;
+              const desc = it.description && it.description !== pName ? it.description : '';
+              const hsn = it.hsn_code || it.hsnSac || it.hsn || it.hsn_sac || '-';
+              const qty = it.quantity !== undefined ? it.quantity : (it.qty !== undefined ? it.qty : 1);
+              const uom = it.uom || it.unit || 'PCS';
+              const price = it.unit_price !== undefined ? it.unit_price : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : 0)));
+              const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
+              const taxRate = it.tax_rate !== undefined ? it.tax_rate : (it.taxRate !== undefined ? it.taxRate : (it.gst_rate !== undefined ? it.gst_rate : (it.taxPercent || 0)));
+              const discStr = it.discount !== undefined
+                ? (String(it.discount).includes('%') ? it.discount : `${it.discount}%`)
+                : (it.discountPercent !== undefined && Number(it.discountPercent) > 0 ? `${it.discountPercent}%` : '-');
+              const taxAmt = it.tax_amount !== undefined
+                ? Number(it.tax_amount).toFixed(2)
+                : (it.taxAmount !== undefined ? Number(it.taxAmount).toFixed(2) : (it.totalTax !== undefined ? Number(it.totalTax).toFixed(2) : '0.00'));
+              const total = it.line_total !== undefined
+                ? it.line_total
+                : (it.lineTotal !== undefined ? it.lineTotal : (it.total !== undefined ? it.total : (it.taxable_amount || it.taxableValue || it.amount || 0)));
+              const totalStr = isNaN(Number(total)) ? String(total) : Number(total).toFixed(2);
+
+              return {
+                item_number: idx + 1,
+                product_name: pName,
+                description: desc,
+                hsn_code: hsn,
+                quantity: qty,
+                uom,
+                unit_price: rateStr,
+                tax_rate: String(taxRate),
+                discount: discStr,
+                tax_amount: taxAmt,
+                line_total: totalStr,
+              };
+            });
+
+            const custName = inv.customer_display_name || inv.customer_name || 'Customer';
+            const custAddress = inv.billing_address || inv.shipping_address || 'Address not specified';
+            const custGstin = inv.customer_gstin || inv.gstin || '';
+            const custPhone = inv.customer_phone || inv.phone || '';
+            const custEmail = inv.customer_email || inv.email || '';
+            const invNotes = inv.notes || inv.terms_conditions || '';
+            const custNotes = inv.customer_notes || '';
+            const effectiveNotes = invNotes || custNotes || 'Thank you for your business!';
+            const issueDate = inv.issue_date
+              ? (typeof inv.issue_date === 'string' && inv.issue_date.includes('-') && inv.issue_date.length === 10 ? inv.issue_date : new Date(inv.issue_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
+              : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+            const dueDate = inv.due_date
+              ? (typeof inv.due_date === 'string' && inv.due_date.includes('-') && inv.due_date.length === 10 ? inv.due_date : new Date(inv.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
+              : issueDate;
+            const grandTotal = Number(inv.grand_total || inv.total || 0).toFixed(2);
+            const subtotal = Number(inv.subtotal || 0).toFixed(2);
+            const taxTotal = Number(inv.tax_total || 0).toFixed(2);
+            const words = numberToWords(grandTotal);
+
+            const docData = {
+              document_number: inv.invoice_number,
+              invoice_number: inv.invoice_number,
+              issue_date: issueDate,
+              due_date: dueDate,
+              place_of_supply: inv.place_of_supply || '33 - Tamil Nadu',
+              subtotal,
+              tax_total: taxTotal,
+              cgst_total: Number(inv.cgst_total || 0).toFixed(2),
+              sgst_total: Number(inv.sgst_total || 0).toFixed(2),
+              igst_total: Number(inv.igst_total || 0).toFixed(2),
+              round_off: Number(inv.round_off || 0).toFixed(2),
+              total_discount: Number(inv.discount_total || inv.extra_discount || 0).toFixed(2),
+              discount_total: Number(inv.discount_total || inv.extra_discount || 0).toFixed(2),
+              grand_total: grandTotal,
+              amount_payable: grandTotal,
+              total: grandTotal,
+              amount_in_words: words,
+              total_items: String(formattedLines.length),
+              total_qty: String(formattedLines.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)),
+              notes: effectiveNotes,
+              terms: inv.terms_conditions || invNotes || '',
+              terms_conditions: inv.terms_conditions || invNotes || '',
+            };
+
+            const invoiceData = {
+              ...docData,
+              invoice_no: inv.invoice_number,
+              number: inv.invoice_number,
+              date: issueDate,
+              payment_due_date: dueDate,
+              customer_notes: custNotes || effectiveNotes,
+              status: inv.status || 'ISSUED',
+            };
+
+            const customerData = {
+              name: custName,
+              customer_name: custName,
+              customer_code: inv.customer_code || '',
+              address: custAddress,
+              billing_address: custAddress,
+              shipping_address: inv.shipping_address || custAddress,
+              phone: custPhone,
+              gstin: custGstin,
+              email: custEmail,
+              notes: custNotes || effectiveNotes,
+            };
+
             payloadData = {
               ...payloadData,
-              document: {
-                document_number: inv.invoice_number,
-                issue_date: inv.issue_date,
-                due_date: inv.due_date,
-                place_of_supply: inv.place_of_supply || '33 - Tamil Nadu',
-                subtotal: inv.subtotal,
-                tax_total: inv.tax_total,
-                grand_total: inv.grand_total,
-              },
-              customer: {
-                name: inv.customer_display_name,
-                gstin: inv.customer_gstin || '33AABCA9999Z1Z5',
-                billing_address: inv.billing_address || 'Madurai, Tamil Nadu',
-                shipping_address: inv.shipping_address || inv.billing_address || 'Madurai, Tamil Nadu',
-                phone: inv.customer_phone || '',
-              },
-              items: items.map((it) => ({
-                description: it.description || it.product_name || 'Goods/Service',
-                hsn_code: it.hsn_code || '19041090',
-                quantity: it.quantity || 1,
-                unit_price: it.unit_price || it.price || 0,
-                gst_rate: it.gst_rate || 18,
-                taxable_amount: it.taxable_amount || it.total || 0,
-                total: it.total || 0,
-              })),
+              document: { ...docData, ...(payloadData.document || {}) },
+              invoices: { ...invoiceData, ...(payloadData.invoices || {}) },
+              invoice: { ...invoiceData, ...(payloadData.invoice || {}) },
+              customers: { ...customerData, ...(payloadData.customers || {}) },
+              customer: { ...customerData, ...(payloadData.customer || {}) },
+              lines: formattedLines,
+              items: formattedLines,
             };
           }
         } catch (fetchErr) {
@@ -690,6 +832,107 @@ export function createTemplatesRouter(db, authenticate) {
       );
       const companyProfile = compRes.rows[0] || {};
 
+      // Load company signature asset if configured
+      let defaultSig = null;
+      try {
+        const sigRes = await db.query(
+          `SELECT * FROM signature_assets WHERE company_id = $1 ORDER BY is_default DESC, created_at DESC LIMIT 1`,
+          [companyId]
+        );
+        defaultSig = sigRes.rows[0];
+      } catch (_) {}
+
+      // Normalize signature image URI to base64
+      let sigImageUrl = defaultSig?.image_data ||
+        'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="220" height="70"><path d="M 15 45 C 35 15, 60 55, 85 25 C 110 5, 130 50, 160 30 C 180 15, 205 35, 210 20" stroke="%231e3a8a" stroke-width="2.5" fill="none" stroke-linecap="round"/><text x="20" y="65" font-family="sans-serif" font-size="11" fill="%234b5563">Sundar Pichappa (Authorized)</text></svg>';
+      if (sigImageUrl.startsWith('data:image/svg+xml;utf8,')) {
+        const rawSvg = sigImageUrl.replace('data:image/svg+xml;utf8,', '');
+        sigImageUrl = `data:image/svg+xml;base64,${Buffer.from(rawSvg).toString('base64')}`;
+      }
+
+      // Default sample context when previewing without an entity
+      const defaultSampleContext = {
+        document: {
+          document_number: 'AKM-2026-0048',
+          invoice_number: 'AKM-2026-0048',
+          issue_date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          place_of_supply: '33 - Tamil Nadu',
+          subtotal: '530.00',
+          tax_total: '10.00',
+          cgst_total: '5.00',
+          sgst_total: '5.00',
+          igst_total: '0.00',
+          round_off: '0.00',
+          total_discount: '0.00',
+          discount_total: '0.00',
+          grand_total: '540.00',
+          amount_payable: '540.00',
+          total: '540.00',
+          amount_in_words: 'Five Hundred And Forty Rupees Only',
+          total_items: '3',
+          total_qty: '7',
+          copy_title: 'ORIGINAL FOR RECIPIENT',
+          notes: 'Thank you for your business! Goods once sold will not be taken back.',
+        },
+        invoices: {
+          invoice_number: 'AKM-2026-0048',
+          invoice_no: 'AKM-2026-0048',
+          number: 'AKM-2026-0048',
+          issue_date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          payment_due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+          place_of_supply: '33 - Tamil Nadu',
+          subtotal: '530.00',
+          tax_total: '10.00',
+          cgst_total: '5.00',
+          sgst_total: '5.00',
+          igst_total: '0.00',
+          round_off: '0.00',
+          discount_total: '0.00',
+          grand_total: '540.00',
+          total: '540.00',
+          amount_in_words: 'Five Hundred And Forty Rupees Only',
+          notes: 'Thank you for your business! Goods once sold will not be taken back.',
+          customer_notes: 'Please ensure fragile packaging for cookies.',
+          terms_conditions: 'Payment due within 15 days of invoice date.',
+          status: 'ISSUED',
+        },
+        customers: {
+          customer_name: 'Swayam Organic Stores',
+          name: 'Swayam Organic Stores',
+          customer_code: 'CUST-0024',
+          address: '12 East Veli Street, Madurai, Tamil Nadu - 625001',
+          billing_address: '12 East Veli Street, Madurai, Tamil Nadu - 625001',
+          shipping_address: '12 East Veli Street, Madurai, Tamil Nadu - 625001',
+          phone: '+91 94431 23456',
+          gstin: '33AABCA9999Z1Z5',
+          city: 'Madurai',
+          state_name: 'Tamil Nadu',
+          postal_code: '625001',
+          email: 'accounts@swayamorganic.in',
+          notes: 'Preferred delivery slot: Morning 10 AM - 1 PM.',
+        },
+        customer: {
+          name: 'Swayam Organic Stores',
+          customer_name: 'Swayam Organic Stores',
+          customer_code: 'CUST-0024',
+          address: '12 East Veli Street, Madurai, Tamil Nadu - 625001',
+          billing_address: '12 East Veli Street, Madurai, Tamil Nadu - 625001',
+          shipping_address: '12 East Veli Street, Madurai, Tamil Nadu - 625001',
+          phone: '+91 94431 23456',
+          gstin: '33AABCA9999Z1Z5',
+          city: 'Madurai',
+          state_name: 'Tamil Nadu',
+          postal_code: '625001',
+          email: 'accounts@swayamorganic.in',
+          notes: 'Preferred delivery slot: Morning 10 AM - 1 PM.',
+        },
+        lines: defaultSampleLines,
+        items: defaultSampleLines,
+      };
+
       // Merge context
       const context = {
         company: {
@@ -710,13 +953,12 @@ export function createTemplatesRouter(db, authenticate) {
           email: req.user.email || 'user@company.local',
         },
         signature: {
-          image_url:
-            'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="220" height="70"><path d="M 15 45 C 35 15, 60 55, 85 25 C 110 5, 130 50, 160 30 C 180 15, 205 35, 210 20" stroke="%231e3a8a" stroke-width="2.5" fill="none" stroke-linecap="round"/><text x="20" y="65" font-family="sans-serif" font-size="11" fill="%234b5563">Sundar Pichappa (Authorized)</text></svg>',
-          signer_name: 'Sundar Pichappa',
-          designation: 'Managing Director',
+          image_url: sigImageUrl,
+          signer_name: defaultSig?.signer_name || 'Sundar Pichappa',
+          designation: defaultSig?.signer_designation || 'Managing Director',
           signed_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
         },
-        // Fallback to sample data or override with supplied payloadData
+        ...defaultSampleContext,
         ...(template.sample_data || {}),
         ...(payloadData || {}),
       };
@@ -732,6 +974,7 @@ export function createTemplatesRouter(db, authenticate) {
           pageSize: template.page_size,
           checksumSha256: checksum,
           html: renderedHtml,
+          rendered_html: renderedHtml,
         },
       });
     } catch (err) {
