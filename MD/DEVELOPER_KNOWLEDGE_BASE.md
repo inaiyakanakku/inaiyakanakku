@@ -2720,3 +2720,41 @@ img.src = finalSrc;
 4. **Robust Table Target Resolution & Width Normalization**:
    - In `handleStartBlockResize` and `handleSetBlockWidth`, resolved `tableTarget` with `activeBlockEl.closest('table')` and immediately calls `normalizeTableColumnWidths(tableTarget)`, ensuring all column widths sum strictly to 100.00%.
 
+---
+
+## 91. Multi-Column Drop Placeholders, Column Drag-and-Drop Targeting & Table Vertical Clamping
+
+### Problem
+1. **Inability to Drop Images or Image+Text Components Inside Columns**:
+   - When dropping components onto a multi-column flex row (`data-block="columns"`), `handleCanvasDrop` forcefully rewrote `target = rowContainer` and climbed all parent nodes to `editableRef.current`, causing dropped elements to always escape out of columns and land as top-level canvas blocks.
+   - Columns lacked an interactive visual drop area placeholder, making it ambiguous where to drop media or how to start typing inside empty columns.
+2. **Table Vertical Resizing Cutting Off Content & Selection Overlay Mismatch ("Selection Resized, Not Actual Table")**:
+   - When resizing a table vertically (`handleStartBlockResize` with South handle `'s'`, `'se'`, or `'sw'`), fixed heights (`tableTarget.style.setProperty('height', ...px, 'important')`) were applied directly to `display: table`.
+   - In WebKit/Blink CSS layout engines, applying fixed `height` to a table smaller than its row content forces the table box to truncate while text lines (`OSTIN: ${customers.gstin}`, `Due Date: ${invoices.due_date}`) overflow downwards outside the box.
+   - Consequently, the selection overlay and blue dashed outline wrapped the smaller truncated table box, cutting right through text lines while rows and cells remained visible outside the selection box.
+   - If rows had explicit heights set previously, dragging upwards failed to shrink the rows because `naturalTableContentHeight` computed from `c.clientHeight` was artificially inflated.
+3. **Table Floating Action Bar Blocking Column Controls**:
+   - The table floating action bar (`[Move] TABLE [+H] [-H] ...`) was rendered at the top of the table overlay, colliding with and obscuring the column header hover badges (`[↓ Col 1 🗑 ⎘ +]`). This prevented users from accessing column deletion and vertical alignment buttons.
+
+### Solution
+1. **Interactive Column Drop Placeholders (`getColumnPlaceholderHtml`)**:
+   - Created `getColumnPlaceholderHtml(colNum?: number)` rendering a centered `+` circle badge, column title ("Column N Drop Area"), and subtitle ("Drop image, text, or click to edit") with dashed border and clean spacing.
+   - Integrated into `handleSaveColumnsModal` (both insert and edit mode column additions) and `getSnippetForComponent('COLUMNS')`.
+   - Clicking a `[data-column-placeholder="true"]` in `handleCanvasClick` immediately converts it into an active editable paragraph (`<p>`) with a focused caret for instant typing.
+2. **Dedicated In-Column Drag & Drop Handling (`handleCanvasDragOver` & `handleCanvasDrop`)**:
+   - In `handleCanvasDragOver`, detected `isInsideCol` and `isInsideCell`, assigning `dropTargetInfo.position = 'inside'`.
+   - In JSX, rendered an explicit bounding box highlight with badge `⬇ Drop inside column` when `position === 'inside'` and `rect` is present.
+   - In `handleCanvasDrop`, resolved `targetCol = target.getAttribute('data-column-placeholder') === 'true' ? ... : target.closest('[data-col="true"]')`.
+   - Sized `newElement` to `width: 100%; maxWidth: 100%; boxSizing: border-box` (and `height: auto; maxHeight: 100%; display: block; margin: 0 auto` for images).
+   - If a placeholder exists in `targetCol`, replaces it cleanly with `newElement`. Otherwise appends or inserts beside existing items in the column.
+   - Activates `newElement` selection and returns immediately without escaping to the canvas root.
+3. **Table Vertical Resizing Clamping & Natural Content Auto-Hug**:
+   - In `handleStartBlockResize`, computed `trueNaturalHeight` from each row's actual content: `Math.max(...r.cells.map(c => c.scrollHeight), 24)`.
+   - Clamped `clampedHeight = Math.max(trueNaturalHeight, newHeight)`. Clamping prevents the table from ever shrinking smaller than its text content.
+   - Table `display: table` is strictly assigned `height: auto; minHeight: ${clampedHeight}px` (NEVER a fixed pixel `height`), distributing extra height evenly across `r.style.height` and `c.style.height`.
+   - When dragging upwards to shrink, safely removes explicit `height` and `min-height` on the table and all rows/cells, allowing the table to hug content perfectly with zero overflow.
+   - Updated `handleFitContentHeight` to reset all row and cell heights on table elements on double-click.
+4. **Bottom Floating Action Bar Placement for Tables**:
+   - Positioned the table floating action bar at `top: ${blockOverlayRect.height + 14}px`, leaving the top of the table completely open and unobstructed for column deletion (`Trash2`), column addition (`+`), and column vertical alignment (`AlignStartVertical`) buttons.
+
+

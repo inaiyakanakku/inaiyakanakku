@@ -742,6 +742,16 @@ export function getImagePlaceholderSnippet(): string {
   return '<div data-block="image-placeholder" contenteditable="false" style="display: inline-block; width: 90px; height: 90px; aspect-ratio: 1 / 1; max-width: 100%; margin: 6px 12px 6px 0; vertical-align: middle; user-select: none; box-sizing: border-box;"><div data-image-uploader="true" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div>';
 }
 
+/**
+ * Generates an interactive, clear drop placeholder area for a column in a multi-column row.
+ * Gives each column a dedicated drop target for images, image+text, or custom content,
+ * or allows the user to click to immediately type.
+ */
+export function getColumnPlaceholderHtml(colNum?: number): string {
+  const title = colNum ? `Column ${colNum} Drop Area` : 'Column Drop Area';
+  return `<div data-column-placeholder="true" contenteditable="false" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 22px 14px; border: 1.5px dashed #cbd5e1; border-radius: 8px; background-color: #f8fafc; color: #64748b; text-align: center; cursor: pointer; user-select: none; min-height: 80px; box-sizing: border-box; transition: all 0.2s ease;"><div style="width: 26px; height: 26px; border-radius: 50%; background-color: #eff6ff; border: 1.5px solid #3b82f6; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 15px; font-weight: bold; margin-bottom: 5px; line-height: 1;">+</div><div style="font-size: 12px; font-weight: 600; color: #334155;">${title}</div><div style="font-size: 10px; color: #94a3b8; margin-top: 2px;">Drop image, text, or click to edit</div></div>`;
+}
+
 export interface HistorySnapshot {
   html: string;
   css: string;
@@ -1422,6 +1432,22 @@ export function extractDropCandidateBlocks(root: HTMLElement): HTMLElement[] {
         }
       }
     }
+
+    // If child is a table, also expose its cells and cell elements so users can drop into table columns
+    if (child.tagName === 'TABLE' && typeof child.querySelectorAll === 'function') {
+      const cells = Array.from(child.querySelectorAll('td, th')) as HTMLElement[];
+      for (const cell of cells) {
+        if (isCandidate(cell)) {
+          blocks.push(cell);
+          const cellItems = Array.from(cell.children) as HTMLElement[];
+          for (const item of cellItems) {
+            if (isCandidate(item)) {
+              blocks.push(item);
+            }
+          }
+        }
+      }
+    }
   }
 
   if (blocks.length === 0 && isCandidate(container) && container !== root) {
@@ -1946,7 +1972,7 @@ export function RichDocumentEditor({
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [imageModalMode, setImageModalMode] = useState<'insert' | 'edit'>('insert');
   const editingImageElRef = useRef<HTMLImageElement | null>(null);
-  const pendingImageDropRef = useRef<{ targetEl: HTMLElement | null; position: 'before' | 'after' | 'left' | 'right' | 'append' } | null>(null);
+  const pendingImageDropRef = useRef<{ targetEl: HTMLElement | null; position: 'before' | 'after' | 'left' | 'right' | 'append' | 'inside' } | null>(null);
   const [imagePlacementMode, setImagePlacementMode] = useState<'standard' | 'full'>('standard');
   const [imageBorderSize, setImageBorderSize] = useState<'none' | '1px' | '2px' | '3px' | '4px' | '6px'>('none');
   const [imageBorderColor, setImageBorderColor] = useState('#cbd5e1');
@@ -2187,7 +2213,7 @@ export function RichDocumentEditor({
   const [columnCount, setColumnCount] = useState<number>(2);
   const [columnGap, setColumnGap] = useState<number>(20);
   const [columnRatio, setColumnRatio] = useState<string>('50-50');
-  const pendingColumnDropRef = useRef<{ targetEl: HTMLElement | null; position: 'before' | 'after' | 'left' | 'right' | 'append' } | null>(null);
+  const pendingColumnDropRef = useRef<{ targetEl: HTMLElement | null; position: 'before' | 'after' | 'left' | 'right' | 'append' | 'inside' } | null>(null);
 
   // Component Spacing State
   const [blockSpacingOpen, setBlockSpacingOpen] = useState(false);
@@ -2258,7 +2284,7 @@ export function RichDocumentEditor({
   const [rowAddDropdownOpen, setRowAddDropdownOpen] = useState(false);
   const [dropTargetInfo, setDropTargetInfo] = useState<{
     targetEl: HTMLElement | null;
-    position: 'before' | 'after' | 'left' | 'right' | 'append';
+    position: 'before' | 'after' | 'left' | 'right' | 'append' | 'inside';
     yOffset: number;
     rect?: { top: number; left: number; width: number; height: number };
   } | null>(null);
@@ -4481,15 +4507,7 @@ export function RichDocumentEditor({
 
       const colsHtml = widths
         .map((w, idx) => {
-          return `<div data-col="true" style="flex: 1 1 ${w}; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">${
-            idx === 0 ? 'Billed To:' : idx === 1 ? 'Billed By:' : `Column ${idx + 1}:`
-          }</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${
-            idx === 0
-              ? '${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}'
-              : idx === 1
-              ? '${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}'
-              : 'Custom column content...'
-          }</p></div>`;
+          return `<div data-col="true" style="flex: 1 1 ${w}; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(idx + 1)}</div>`;
         })
         .join('');
 
@@ -4529,8 +4547,8 @@ export function RichDocumentEditor({
         while (cols.length < columnCount) {
           const newCol = document.createElement('div');
           newCol.setAttribute('data-col', 'true');
-          newCol.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;';
-          newCol.innerHTML = `<h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700;">Column ${cols.length + 1}:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5;">Custom column content...</p>`;
+          newCol.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;';
+          newCol.innerHTML = getColumnPlaceholderHtml(cols.length + 1);
           parentRow.appendChild(newCol);
           cols.push(newCol);
         }
@@ -5406,7 +5424,7 @@ export function RichDocumentEditor({
     };
   }, [activeBlockEl, selectedImageEl, getRelativeRect]);
 
-  // Shrink block / column / row to fit exact content height and eliminate empty space
+  // Shrink block / column / row / table to fit exact content height and eliminate empty space
   const handleFitContentHeight = () => {
     const target = activeBlockEl;
     if (!target) return;
@@ -5414,6 +5432,23 @@ export function RichDocumentEditor({
     target.style.height = 'auto';
     target.style.minHeight = '';
     target.style.alignSelf = 'flex-start';
+
+    // If target is or contains a table, cleanly reset all row & cell heights to natural content height
+    const tableTarget = target.tagName === 'TABLE' ? (target as HTMLTableElement) : target.querySelector('table');
+    if (tableTarget) {
+      tableTarget.style.removeProperty('height');
+      tableTarget.style.removeProperty('min-height');
+      tableTarget.style.height = 'auto';
+      Array.from(tableTarget.rows).forEach((r) => {
+        r.style.removeProperty('height');
+        r.style.removeProperty('min-height');
+        Array.from(r.cells).forEach((c) => {
+          c.style.removeProperty('height');
+          c.style.removeProperty('min-height');
+        });
+      });
+      setTableOverlayRect(getRelativeRect(tableTarget));
+    }
 
     const parentRow = getActiveRowContainer(target);
     if (parentRow) {
@@ -5431,6 +5466,7 @@ export function RichDocumentEditor({
 
     setBlockOverlayRect(getRelativeRect(target));
     syncDomContent();
+    showEditorToast('Fit height to content!', true);
   };
 
   // Set horizontal alignment of component block inside row (Left / Center / Right)
@@ -5818,16 +5854,31 @@ export function RichDocumentEditor({
         const newHeight = Math.max(20, startHeight + deltaY);
 
         if (tableTarget) {
-          const targetHeight = Math.max(naturalTableContentHeight, newHeight);
-          if (targetHeight > naturalTableContentHeight) {
-            const extraH = targetHeight - naturalTableContentHeight;
-            const perRowExtra = Math.floor(extraH / Math.max(1, tableDirectRows.length));
-            tableTarget.style.setProperty('height', `${targetHeight}px`, 'important');
-            tableTarget.style.minHeight = `${targetHeight}px`;
+          // Compute natural content height for each row based on cell text and child elements
+          const naturalRowHeights = tableDirectRows.map((r) => {
+            const cellH = Array.from(r.cells).map((c) => {
+              const textContent = (c.textContent || '').trim();
+              const hasMedia = c.querySelectorAll('img, svg, button, input, iframe, a, table').length > 0;
+              if (!textContent && !hasMedia) return 24;
+              return Math.max(c.scrollHeight, 24);
+            });
+            return Math.max(...cellH, 24);
+          });
+          const trueNaturalHeight = naturalRowHeights.reduce((acc, h) => acc + h, 0);
 
-            tableDirectRows.forEach((r) => {
-              const naturalRowH = Math.max(...Array.from(r.cells).map((c) => Math.max(c.scrollHeight, 20)), 20);
-              const rowH = naturalRowH + perRowExtra;
+          // Clamping: Table height must NEVER shrink smaller than trueNaturalHeight!
+          // Shrinking smaller causes ugly text clipping and overlay mismatch.
+          const clampedHeight = Math.max(trueNaturalHeight, newHeight);
+
+          if (clampedHeight > trueNaturalHeight + 4) {
+            const extraH = clampedHeight - trueNaturalHeight;
+            const perRowExtra = Math.floor(extraH / Math.max(1, tableDirectRows.length));
+            tableTarget.style.removeProperty('height');
+            tableTarget.style.height = 'auto';
+            tableTarget.style.minHeight = `${clampedHeight}px`;
+
+            tableDirectRows.forEach((r, rIdx) => {
+              const rowH = naturalRowHeights[rIdx] + perRowExtra;
               r.style.height = `${rowH}px`;
               Array.from(r.cells).forEach((c) => {
                 c.style.height = `${rowH}px`;
@@ -5836,8 +5887,10 @@ export function RichDocumentEditor({
               });
             });
           } else {
+            // Snapped back to natural height - remove all artificial heights so rows perfectly hug text!
             tableTarget.style.removeProperty('height');
             tableTarget.style.removeProperty('min-height');
+            tableTarget.style.height = 'auto';
             tableDirectRows.forEach((r) => {
               r.style.removeProperty('height');
               Array.from(r.cells).forEach((c) => {
@@ -5847,9 +5900,11 @@ export function RichDocumentEditor({
             });
           }
           if (activeBlockEl !== tableTarget) {
-            activeBlockEl.style.minHeight = `${targetHeight}px`;
+            activeBlockEl.style.minHeight = `${clampedHeight}px`;
             activeBlockEl.style.height = 'auto';
           }
+          setTableOverlayRect(getRelativeRect(tableTarget));
+          setBlockOverlayRect(getRelativeRect(tableTarget));
         } else if (deltaY < 0) {
           // Shrinking upwards to eliminate empty vertical space
           activeBlockEl.style.minHeight = '0px';
@@ -5878,11 +5933,21 @@ export function RichDocumentEditor({
 
       if (tableTarget) {
         normalizeTableColumnWidths(tableTarget);
+        tableTarget.style.removeProperty('height');
+        tableTarget.style.height = 'auto';
         if (tableTarget.offsetHeight <= naturalTableContentHeight + 5) {
-          tableTarget.style.removeProperty('height');
           tableTarget.style.removeProperty('min-height');
+          tableDirectRows.forEach((r) => {
+            r.style.removeProperty('height');
+            Array.from(r.cells).forEach((c) => {
+              c.style.removeProperty('height');
+              c.style.removeProperty('min-height');
+            });
+          });
         }
-        setTableOverlayRect(getRelativeRect(tableTarget));
+        const freshTableRect = getRelativeRect(tableTarget);
+        setTableOverlayRect(freshTableRect);
+        setBlockOverlayRect(freshTableRect);
       } else if ((handle === 's' || handle === 'se' || handle === 'sw') && lastDeltaY < 0) {
         if (activeBlockEl.offsetHeight <= activeBlockEl.scrollHeight + 10) {
           activeBlockEl.style.height = 'auto';
@@ -7317,7 +7382,29 @@ export function RichDocumentEditor({
       if (separated) syncDomContent();
     }
 
-    // 0. Check if clicked an image placeholder or upload trigger
+    // 0. Check if clicked a column drop area placeholder
+    const colPlaceholder = target.closest('[data-column-placeholder="true"]') as HTMLElement | null;
+    if (colPlaceholder && editableRef.current?.contains(colPlaceholder)) {
+      const p = document.createElement('p');
+      p.style.cssText = 'font-size: 13px; color: #334155; line-height: 1.5; margin: 0; min-height: 24px; outline: none;';
+      p.innerHTML = '<br/>';
+      colPlaceholder.replaceWith(p);
+      syncDomContent();
+      setActiveBlockEl(p);
+      setActiveBlockType('text');
+      updateElementSelectionAttrs(null, null, p);
+      const sel = window.getSelection();
+      if (sel) {
+        const range = document.createRange();
+        range.setStart(p, 0);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      return;
+    }
+
+    // 0.1 Check if clicked an image placeholder or upload trigger
     const plusTrigger = target.closest('.uploader-plus-circle, [data-upload-trigger="plus"]') as HTMLElement | null;
     const placeholder = target.closest('[data-block="image-placeholder"]') as HTMLElement | null;
     const uploader = target.closest('[data-image-uploader="true"]') as HTMLElement | null;
@@ -7516,10 +7603,11 @@ export function RichDocumentEditor({
       normalizeTableColumnWidths(table);
 
       // Fix any cut-off table that had an invalid smaller height
+      table.style.removeProperty('height');
+      table.style.height = 'auto';
       const directRows = Array.from(table.rows);
       const rowsSumHeight = directRows.reduce((acc, r) => acc + (r.offsetHeight || 20), 0);
-      if (table.offsetHeight < rowsSumHeight || (table.style.height && parseFloat(table.style.height) < rowsSumHeight)) {
-        table.style.removeProperty('height');
+      if (table.offsetHeight < rowsSumHeight || (table.style.minHeight && parseFloat(table.style.minHeight) < rowsSumHeight)) {
         table.style.removeProperty('min-height');
         directRows.forEach((r) => {
           r.style.removeProperty('height');
@@ -8495,7 +8583,7 @@ export function RichDocumentEditor({
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
-        return '<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
+        return `<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(1)}</div><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(2)}</div></div>`;
       case 'TABLE':
         return '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
       case 'LINE_ITEMS':
@@ -8639,10 +8727,24 @@ export function RichDocumentEditor({
     }
 
     if (targetBlock) {
-      // If target is inside a table, normalize target to the table element to prevent breaking table markup
-      if (['TR', 'TD', 'TH', 'TBODY', 'THEAD'].includes(targetBlock.tagName)) {
+      const isTableGridComponent = draggedComponent === 'TABLE' || draggedComponent === 'LINE_ITEMS' || draggedComponent === 'COLUMNS';
+
+      // If dragging a table/columns component, normalize cell targets to the outer table to prevent nesting
+      if (isTableGridComponent && ['TR', 'TD', 'TH', 'TBODY', 'THEAD'].includes(targetBlock.tagName)) {
         targetBlock = targetBlock.closest('table') || targetBlock;
       }
+
+      // Check if target is inside a layout column or table cell
+      const targetCol = targetBlock.hasAttribute('data-col')
+        ? targetBlock
+        : (targetBlock.closest('[data-col="true"]') as HTMLElement | null);
+      const targetCell = ['TD', 'TH'].includes(targetBlock.tagName)
+        ? (targetBlock as HTMLTableCellElement)
+        : (targetBlock.closest('td, th') as HTMLTableCellElement | null);
+
+      const isInsideCol = !!targetCol;
+      const isInsideCell = !!targetCell && !isTableGridComponent;
+
       const rect = targetBlock.getBoundingClientRect();
       const relX = mouseX - rect.left;
       const relY = mouseY - rect.top;
@@ -8651,14 +8753,20 @@ export function RichDocumentEditor({
 
       // Determine drop zone:
       // Allow side-by-side placement (left / right) ONLY for non-empty blocks when dragging explicitly near outer side borders
-      let pos: 'before' | 'after' | 'left' | 'right';
-      const isInsideTable = !!targetBlock.closest('table');
+      let pos: 'before' | 'after' | 'left' | 'right' | 'inside';
       const isFullRowOnly = draggedComponent === 'SPACER' || draggedComponent === 'PAGE_BREAK';
       const isTargetBlockEmpty =
-        (!targetBlock.textContent || !targetBlock.textContent.trim()) &&
-        !targetBlock.querySelector('img, table, svg, button, input, iframe, a');
+        targetBlock.getAttribute('data-column-placeholder') === 'true' ||
+        ((!targetBlock.textContent || !targetBlock.textContent.trim()) &&
+        !targetBlock.querySelector('img, table, svg, button, input, iframe, a'));
 
-      if (!isInsideTable && !isFullRowOnly && !isTargetBlockEmpty) {
+      if (
+        targetBlock.getAttribute('data-column-placeholder') === 'true' ||
+        (isInsideCol && targetBlock === targetCol && isTargetBlockEmpty) ||
+        isInsideCell
+      ) {
+        pos = 'inside';
+      } else if (!isInsideCol && !isInsideCell && !isFullRowOnly && !isTargetBlockEmpty) {
         const sideThreshold = Math.min(width * 0.12, 50);
         if (relX <= sideThreshold) {
           pos = 'left';
@@ -8671,7 +8779,14 @@ export function RichDocumentEditor({
         pos = relY < height * 0.5 ? 'before' : 'after';
       }
 
-      const yPos = pos === 'before' ? rect.top - paperBounds.top : rect.bottom - paperBounds.top;
+      let yPos: number;
+      if (pos === 'before') {
+        yPos = rect.top - paperBounds.top;
+      } else if (pos === 'after') {
+        yPos = rect.bottom - paperBounds.top;
+      } else {
+        yPos = rect.top + rect.height / 2 - paperBounds.top;
+      }
 
       setDropTargetInfo({
         targetEl: targetBlock,
@@ -8994,12 +9109,71 @@ export function RichDocumentEditor({
           newElement.style.margin = '0 auto';
           newElement.style.display = 'block';
           newElement.style.boxSizing = 'border-box';
+        } else {
+          newElement.style.width = '100%';
+          newElement.style.maxWidth = '100%';
+          newElement.style.boxSizing = 'border-box';
         }
 
         targetCell.appendChild(newElement);
+        if (editableRef.current) {
+          separateEmbeddedTables(editableRef.current);
+        }
         syncDomContent();
+        setActiveBlockEl(newElement);
+        setActiveBlockType(newElement.getAttribute('data-block') || compType.toLowerCase());
+        updateElementSelectionAttrs(null, null, newElement);
+        const freshRect = getRelativeRect(newElement);
+        setBlockOverlayRect(freshRect);
         setDropTargetInfo(null);
         setDraggedComponent(null);
+        showEditorToast(`Placed ${compType.toLowerCase()} inside table cell!`, true);
+        return;
+      }
+
+      // Check if dropped inside a column of a multi-column flex row or onto a column placeholder
+      const targetCol = target.getAttribute('data-column-placeholder') === 'true'
+        ? (target.closest('[data-col="true"]') as HTMLElement | null || target.parentElement)
+        : (target.hasAttribute('data-col') ? target : (target.closest('[data-col="true"]') as HTMLElement | null));
+
+      if (targetCol && editableRef.current?.contains(targetCol)) {
+        newElement.style.width = '100%';
+        newElement.style.maxWidth = '100%';
+        newElement.style.boxSizing = 'border-box';
+
+        if (compType === 'IMAGE') {
+          newElement.style.height = 'auto';
+          newElement.style.maxHeight = '100%';
+          newElement.style.margin = '0 auto';
+          newElement.style.display = 'block';
+        }
+
+        const colPlaceholder = targetCol.querySelector('[data-column-placeholder="true"]') ||
+          (target.getAttribute('data-column-placeholder') === 'true' ? target : null);
+
+        if (colPlaceholder) {
+          colPlaceholder.replaceWith(newElement);
+        } else if (dropTargetInfo.position === 'inside' || target === targetCol) {
+          targetCol.appendChild(newElement);
+        } else if (targetCol.contains(target) && target !== targetCol) {
+          if (dropTargetInfo.position === 'before') {
+            target.before(newElement);
+          } else {
+            target.after(newElement);
+          }
+        } else {
+          targetCol.appendChild(newElement);
+        }
+
+        syncDomContent();
+        setActiveBlockEl(newElement);
+        setActiveBlockType(newElement.getAttribute('data-block') || compType.toLowerCase());
+        updateElementSelectionAttrs(null, null, newElement);
+        const freshRect = getRelativeRect(newElement);
+        setBlockOverlayRect(freshRect);
+        setDropTargetInfo(null);
+        setDraggedComponent(null);
+        showEditorToast(`Placed ${compType.toLowerCase()} inside column!`, true);
         return;
       }
 
@@ -11535,8 +11709,22 @@ export function RichDocumentEditor({
                   lineHeight: 1.5,
                 }}
               >
-                {/* Slim Visual Drag Drop Indicator Line (Supports vertical before/after and horizontal left/right side-by-side) */}
-                {dropTargetInfo && (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') && dropTargetInfo.rect ? (
+                {/* Slim Visual Drag Drop Indicator Line (Supports vertical before/after, horizontal left/right, and inside column/cell) */}
+                {dropTargetInfo && dropTargetInfo.position === 'inside' && dropTargetInfo.rect ? (
+                  <div
+                    className="absolute z-40 pointer-events-none transition-all duration-100 ease-out border-2 border-dashed border-blue-500 bg-blue-500/10 rounded-lg flex items-center justify-center select-none"
+                    style={{
+                      top: `${dropTargetInfo.rect.top}px`,
+                      left: `${dropTargetInfo.rect.left}px`,
+                      width: `${dropTargetInfo.rect.width}px`,
+                      height: `${dropTargetInfo.rect.height}px`,
+                    }}
+                  >
+                    <div className="px-3 py-1 rounded-full bg-blue-600 text-white text-[11px] font-bold shadow-md flex items-center gap-1.5 border-2 border-white dark:border-slate-900 shrink-0">
+                      <span>⬇ Drop inside column</span>
+                    </div>
+                  </div>
+                ) : dropTargetInfo && (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') && dropTargetInfo.rect ? (
                   <div
                     className="absolute z-40 pointer-events-none flex flex-col items-center justify-center transition-all duration-100 ease-out"
                     style={{

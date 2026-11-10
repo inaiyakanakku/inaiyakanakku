@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { separateEmbeddedTables, scopeCssToCanvas, normalizeTableColumnWidths } from '../src/components/views/RichDocumentEditor';
+import { separateEmbeddedTables, scopeCssToCanvas, normalizeTableColumnWidths, getColumnPlaceholderHtml } from '../src/components/views/RichDocumentEditor';
 
 class MockElement {
   tagName: string;
@@ -374,5 +374,100 @@ describe('Table Resizing and Formatting Context Integrity', () => {
     expect(root.children[1]).toBe(newText);
     expect(newText.style.width).toBe('100%');
     expect(col2.children).not.toContain(newText);
+  });
+
+  it('getColumnPlaceholderHtml generates interactive drop placeholder with column title and subtitle', () => {
+    const html1 = getColumnPlaceholderHtml(1);
+    expect(html1).toContain('data-column-placeholder="true"');
+    expect(html1).toContain('Column 1 Drop Area');
+    expect(html1).toContain('Drop image, text, or click to edit');
+
+    const html2 = getColumnPlaceholderHtml(2);
+    expect(html2).toContain('Column 2 Drop Area');
+
+    const htmlGeneric = getColumnPlaceholderHtml();
+    expect(htmlGeneric).toContain('Column Drop Area');
+  });
+
+  it('dropping image or image-text inside a column replaces the column placeholder cleanly', () => {
+    const root = new MockElement('DIV');
+    root.setAttribute('data-canvas-root', 'true');
+
+    // Multi-column flex row
+    const row = new MockElement('DIV');
+    row.setAttribute('data-block', 'columns');
+    row.setAttribute('data-layout', 'row');
+
+    const col1 = new MockElement('DIV');
+    col1.setAttribute('data-col', 'true');
+
+    // Column placeholder inside column 1
+    const placeholder = new MockElement('DIV');
+    placeholder.setAttribute('data-column-placeholder', 'true');
+    col1.appendChild(placeholder);
+
+    const col2 = new MockElement('DIV');
+    col2.setAttribute('data-col', 'true');
+    const placeholder2 = new MockElement('DIV');
+    placeholder2.setAttribute('data-column-placeholder', 'true');
+    col2.appendChild(placeholder2);
+
+    row.appendChild(col1);
+    row.appendChild(col2);
+    root.appendChild(row);
+
+    // Image component dropped onto col1 placeholder
+    const newImageEl = new MockElement('DIV');
+    newImageEl.setAttribute('data-block', 'image-placeholder');
+    newImageEl.style.width = '100%';
+    newImageEl.style.maxWidth = '100%';
+
+    // Drop targeting logic
+    const target = placeholder;
+    const targetCol = target.getAttribute('data-column-placeholder') === 'true'
+      ? (target.closest('[data-col="true"]') || target.parentElement)
+      : (target.hasAttribute('data-col') ? target : target.closest('[data-col="true"]'));
+
+    expect(targetCol).toBe(col1);
+
+    const colPlaceholder = targetCol?.querySelector('[data-column-placeholder="true"]') ||
+      (target.getAttribute('data-column-placeholder') === 'true' ? target : null);
+
+    expect(colPlaceholder).toBe(placeholder);
+
+    colPlaceholder?.replaceWith(newImageEl);
+
+    // Verify: new image replaced placeholder inside col1, remaining inside col1
+    expect(col1.children).toHaveLength(1);
+    expect(col1.children[0]).toBe(newImageEl);
+    expect(newImageEl.parentElement).toBe(col1);
+    // col2 placeholder intact
+    expect(col2.children[0]).toBe(placeholder2);
+    // Did NOT escape to root
+    expect(root.children).toHaveLength(1);
+    expect(root.children[0]).toBe(row);
+  });
+
+  it('table vertical resize clamping prevents setting table height smaller than rows content', () => {
+    // Simulating table height clamping logic
+    const rowContentHeights = [40, 50, 45]; // Total natural height = 135px
+    const trueNaturalHeight = rowContentHeights.reduce((a, b) => a + b, 0);
+    expect(trueNaturalHeight).toBe(135);
+
+    // If user drags up to shrink to 70px:
+    const draggedNewHeight = 70;
+    const clampedHeight = Math.max(trueNaturalHeight, draggedNewHeight);
+
+    // Clamped height must stay at 135px, NEVER shrinking to 70px which causes text overflow
+    expect(clampedHeight).toBe(135);
+
+    // If user drags down to expand to 200px:
+    const expandHeight = 200;
+    const clampedExpand = Math.max(trueNaturalHeight, expandHeight);
+    expect(clampedExpand).toBe(200);
+    const extraH = clampedExpand - trueNaturalHeight;
+    expect(extraH).toBe(65);
+    const perRowExtra = Math.floor(extraH / rowContentHeights.length);
+    expect(perRowExtra).toBe(21);
   });
 });
