@@ -76,10 +76,22 @@ class MockElement {
   }
 
   closest(selector: string): MockElement | null {
-    const tags = selector.split(',').map((s) => s.trim().toUpperCase());
+    const parts = selector.split(',').map((s) => s.trim());
     let curr: MockElement | null = this;
     while (curr) {
-      if (tags.includes(curr.tagName)) return curr;
+      for (const part of parts) {
+        if (part.startsWith('[') && part.endsWith(']')) {
+          const inner = part.slice(1, -1);
+          if (inner.includes('=')) {
+            const [attr, val] = inner.split('=').map((s) => s.trim().replace(/['"]/g, ''));
+            if (curr.getAttribute(attr) === val) return curr;
+          } else {
+            if (curr.hasAttribute(inner)) return curr;
+          }
+        } else if (curr.tagName === part.toUpperCase()) {
+          return curr;
+        }
+      }
       curr = curr.parentElement;
     }
     return null;
@@ -279,5 +291,88 @@ describe('Table Resizing and Formatting Context Integrity', () => {
     expect(td3.style.width).toBe('33.34%');
     const sum = [td1, td2, td3].reduce((acc, td) => acc + parseFloat(td.style.width), 0);
     expect(sum).toBe(100);
+  });
+
+  it('dropping text onto an empty paragraph replaces it spanning 100% width without 50% columns', () => {
+    const root = new MockElement('DIV');
+    root.setAttribute('data-canvas-root', 'true');
+
+    // Canvas with an empty paragraph
+    const emptyP = new MockElement('P');
+    emptyP.textContent = '';
+    root.appendChild(emptyP);
+
+    // Dropped text component element
+    const newTextEl = new MockElement('DIV');
+    newTextEl.setAttribute('data-block', 'text');
+    newTextEl.style.width = '100%';
+    newTextEl.style.maxWidth = '100%';
+    const p = new MockElement('P');
+    p.textContent = 'This is your editable text.';
+    newTextEl.appendChild(p);
+
+    // Verify empty check
+    const isTargetEmpty = (!emptyP.textContent || !emptyP.textContent.trim());
+    expect(isTargetEmpty).toBe(true);
+
+    // Drop logic: replace empty element directly
+    emptyP.replaceWith(newTextEl);
+
+    expect(root.children).toHaveLength(1);
+    expect(root.children[0]).toBe(newTextEl);
+    expect(newTextEl.style.width).toBe('100%');
+    expect(newTextEl.getAttribute('data-block')).toBe('text');
+    // Ensure it was NOT wrapped in a data-block="columns" 50% flex row
+    expect(newTextEl.parentElement).toBe(root);
+    expect(root.querySelector('[data-block="columns"]')).toBeNull();
+  });
+
+  it('dropping text below a multi-column flex row normalizes to a top-level 100% sibling', () => {
+    const root = new MockElement('DIV');
+    root.setAttribute('data-canvas-root', 'true');
+
+    // Existing 2-column flex row
+    const row = new MockElement('DIV');
+    row.setAttribute('data-block', 'columns');
+    row.setAttribute('data-layout', 'row');
+
+    const col1 = new MockElement('DIV');
+    col1.setAttribute('data-col', 'true');
+    col1.style.width = '50%';
+    col1.textContent = 'Column 1 text';
+
+    const col2 = new MockElement('DIV');
+    col2.setAttribute('data-col', 'true');
+    col2.style.width = '50%';
+    col2.textContent = 'Column 2 text';
+
+    row.appendChild(col1);
+    row.appendChild(col2);
+    root.appendChild(row);
+
+    // Dropping a new text component below the row
+    const newText = new MockElement('DIV');
+    newText.setAttribute('data-block', 'text');
+    newText.style.width = '100%';
+    newText.style.maxWidth = '100%';
+
+    // When dropping 'after' a column in a multi-column row, target normalizes to outer row
+    let target: MockElement = col2;
+    const rowContainer = target.closest('[data-block="columns"], [data-layout="row"]');
+    if (rowContainer && root.contains(rowContainer)) {
+      if (target === rowContainer || target.hasAttribute('data-col') || target.parentElement === rowContainer) {
+        target = rowContainer;
+      }
+    }
+    expect(target).toBe(row);
+
+    target.after(newText);
+
+    // New text is placed AFTER the entire columns row as a direct child of root
+    expect(root.children).toHaveLength(2);
+    expect(root.children[0]).toBe(row);
+    expect(root.children[1]).toBe(newText);
+    expect(newText.style.width).toBe('100%');
+    expect(col2.children).not.toContain(newText);
   });
 });

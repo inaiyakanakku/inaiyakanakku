@@ -2690,3 +2690,33 @@ img.src = finalSrc;
      ```
    - Ensures the table container automatically grows to wrap all rows, cells, images, and content without any rows overflowing or peeking out beneath the selection box.
 
+---
+
+## 90. Full-Width Drag & Drop Component Insertion (Eliminating 50% Text Drop Trap) & Selection Overlay Height Synchronization
+
+### Problem
+1. **Dropped Text Component Utilizing Only 50% Width Instead of Full Document Width (100%)**:
+   - In `handleCanvasDragOver`, horizontal cursor position was divided with `relX < width * 0.30` for `'left'` and `relX > width * 0.70` for `'right'`, treating 60% of the entire block width as a side-by-side split trigger.
+   - When a user dragged a `TEXT` component onto an empty paragraph (`<p><br></p>`) on the canvas, hovering anywhere in the left or right 30% assigned `position: 'left'` or `'right'`.
+   - In `handleCanvasDrop`, the condition `isTargetEmpty && dropTargetInfo.position !== 'left' && dropTargetInfo.position !== 'right'` explicitly bypassed replacing the empty element, instead calling `insertSideBySide(target, newElement)`.
+   - `insertSideBySide` created a 2-column flex row (`data-block="columns"`), forcing both the empty paragraph and the new text element into `flex: 1 1 0%` (50% width), causing the dropped text to occupy only 50% of the page width.
+   - Furthermore, dropping below an existing multi-column flex row stopped at inner column elements (`data-col="true"`), inserting the new component inside the 50% column instead of inserting it after the entire flex row at 100% full width.
+2. **Selection Overlay Height Mismatch Cutting Off Table Content**:
+   - `useEffect` for `activeBlockEl` only listened to `window.resize`. When text was typed into table cells or images were loaded, the table grew in height but `blockOverlayRect` was not re-evaluated, causing the blue selection box to cut through text lines or row contents.
+3. **Table Resize Target Resolution**:
+   - When dragging horizontal resize handles on a table, if `activeBlockEl` was inside a table or wrapper, `tableTarget` did not check `closest('table')`, causing the selection outline to expand while table columns remained tiny.
+
+### Solution
+1. **Empty Block & Edge-Constrained Side-by-Side Drop Detection (`handleCanvasDragOver`)**:
+   - In `handleCanvasDragOver`, added an emptiness check: `isTargetBlockEmpty = (!targetBlock.textContent?.trim()) && !targetBlock.querySelector('img, table, svg, button, input, iframe, a')`.
+   - If the target block is empty, `pos` is NEVER `'left'` or `'right'`; it strictly defaults to `'before'` or `'after'` for 100% full-width placement.
+   - For non-empty blocks, narrowed the side-by-side threshold from 30%/70% to an intentional edge boundary (`Math.min(width * 0.12, 50)`), ensuring the central 76%+ always triggers vertical 100% full-width insertion.
+2. **100% Full-Width Direct Replacement & Column Escape (`handleCanvasDrop`)**:
+   - If `isTargetEmpty`, ALWAYS replaces the target directly with `newElement`, guaranteeing `width: 100%`, `maxWidth: 100%`, and `boxSizing: border-box`, completely eliminating accidental 50/50 flex row generation.
+   - When dropping vertically (`before` or `after`), normalizes `target` to escape out of any multi-column flex row (`data-block="columns"`), guaranteeing the new component inserts as a top-level 100% full-width block sibling.
+   - Automatically activates selection on the newly dropped block with immediate overlay positioning.
+3. **Real-Time `ResizeObserver` on `activeBlockEl`**:
+   - Added a `ResizeObserver` inside `useEffect` on `activeBlockEl` so any height change from typing, images, or row growth instantly updates `blockOverlayRect` to the exact content height.
+4. **Robust Table Target Resolution & Width Normalization**:
+   - In `handleStartBlockResize` and `handleSetBlockWidth`, resolved `tableTarget` with `activeBlockEl.closest('table')` and immediately calls `normalizeTableColumnWidths(tableTarget)`, ensuring all column widths sum strictly to 100.00%.
+

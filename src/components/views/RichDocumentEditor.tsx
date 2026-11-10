@@ -5389,8 +5389,20 @@ export function RichDocumentEditor({
     };
     updateRect();
     window.addEventListener('resize', updateRect);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && activeBlockEl) {
+      try {
+        ro = new ResizeObserver(() => {
+          updateRect();
+        });
+        ro.observe(activeBlockEl);
+      } catch {}
+    }
+
     return () => {
       window.removeEventListener('resize', updateRect);
+      if (ro) ro.disconnect();
     };
   }, [activeBlockEl, selectedImageEl, getRelativeRect]);
 
@@ -5643,7 +5655,7 @@ export function RichDocumentEditor({
     const startLeftOffset = Math.max(0, Math.round(blockRect.left - (containerRect.left + padLeft)));
 
     const tableTarget =
-      (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.querySelector('table') as HTMLTableElement | null)) ||
+      (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : ((activeBlockEl.closest('table') || activeBlockEl.querySelector('table')) as HTMLTableElement | null)) ||
       (activeTableEl && editableRef.current?.contains(activeTableEl) ? activeTableEl : null);
 
     const tableDirectRows = tableTarget ? Array.from(tableTarget.rows) : [];
@@ -5916,13 +5928,14 @@ export function RichDocumentEditor({
         activeBlockEl.style.marginLeft = '0';
         activeBlockEl.style.marginRight = '0';
       }
-      const resizeTable = activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.querySelector('table') as HTMLTableElement | null);
+      const resizeTable = activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : ((activeBlockEl.closest('table') || activeBlockEl.querySelector('table')) as HTMLTableElement | null);
       if (resizeTable) {
         resizeTable.style.width = widthStr;
         resizeTable.style.maxWidth = '100%';
         resizeTable.style.boxSizing = 'border-box';
         resizeTable.style.tableLayout = 'fixed';
         resizeTable.style.display = 'table';
+        normalizeTableColumnWidths(resizeTable);
         setTableOverlayRect(getRelativeRect(resizeTable));
       }
     }
@@ -7503,10 +7516,12 @@ export function RichDocumentEditor({
       normalizeTableColumnWidths(table);
 
       // Fix any cut-off table that had an invalid smaller height
-      if (table.offsetHeight < table.scrollHeight) {
+      const directRows = Array.from(table.rows);
+      const rowsSumHeight = directRows.reduce((acc, r) => acc + (r.offsetHeight || 20), 0);
+      if (table.offsetHeight < rowsSumHeight || (table.style.height && parseFloat(table.style.height) < rowsSumHeight)) {
         table.style.removeProperty('height');
         table.style.removeProperty('min-height');
-        Array.from(table.rows).forEach((r) => {
+        directRows.forEach((r) => {
           r.style.removeProperty('height');
           Array.from(r.cells).forEach((c) => {
             c.style.removeProperty('height');
@@ -8635,15 +8650,19 @@ export function RichDocumentEditor({
       const height = rect.height;
 
       // Determine drop zone:
-      // Allow side-by-side placement (left / right) for all components and canvas blocks when hovering near sides or empty space
+      // Allow side-by-side placement (left / right) ONLY for non-empty blocks when dragging explicitly near outer side borders
       let pos: 'before' | 'after' | 'left' | 'right';
       const isInsideTable = !!targetBlock.closest('table');
       const isFullRowOnly = draggedComponent === 'SPACER' || draggedComponent === 'PAGE_BREAK';
+      const isTargetBlockEmpty =
+        (!targetBlock.textContent || !targetBlock.textContent.trim()) &&
+        !targetBlock.querySelector('img, table, svg, button, input, iframe, a');
 
-      if (!isInsideTable && !isFullRowOnly) {
-        if (relX < width * 0.30 || relX <= 0) {
+      if (!isInsideTable && !isFullRowOnly && !isTargetBlockEmpty) {
+        const sideThreshold = Math.min(width * 0.12, 50);
+        if (relX <= sideThreshold) {
           pos = 'left';
-        } else if (relX > width * 0.70 || relX >= width) {
+        } else if (relX >= width - sideThreshold) {
           pos = 'right';
         } else {
           pos = relY < height * 0.5 ? 'before' : 'after';
@@ -8988,20 +9007,48 @@ export function RichDocumentEditor({
         target = target.closest('table') || target;
       }
 
-      // Normalize target to the top-level block (or direct child of columns flex row) so components are NEVER dropped inside text blocks!
+      // If dropping vertically (before/after), escape out of any column containers so the new component
+      // inserts as a top-level 100% full-width block after/before the whole columns row, rather than being trapped in 50% width!
+      if (dropTargetInfo.position === 'before' || dropTargetInfo.position === 'after') {
+        const rowContainer = target.closest('[data-block="columns"], [data-layout="row"]') as HTMLElement | null;
+        if (rowContainer && editableRef.current?.contains(rowContainer)) {
+          if (
+            target === rowContainer ||
+            target.hasAttribute('data-col') ||
+            target.parentElement === rowContainer ||
+            target.parentElement?.hasAttribute('data-col')
+          ) {
+            target = rowContainer;
+          }
+        }
+      }
+
+      // Normalize target to the top-level block child of editable canvas
       while (
         target.parentElement &&
         target.parentElement !== editableRef.current &&
         !target.parentElement.hasAttribute('data-canvas-root') &&
-        target.parentElement.getAttribute('data-block') !== 'columns' &&
-        !target.parentElement.hasAttribute('data-col')
+        !(
+          (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') &&
+          (target.getAttribute('data-block') === 'columns' || target.hasAttribute('data-col'))
+        )
       ) {
         target = target.parentElement;
       }
 
-      // If the target element is an empty paragraph or empty block, replace it directly spanning the entire row
-      const isTargetEmpty = target.tagName === 'P' && (!target.textContent || target.textContent.trim() === '');
-      if (isTargetEmpty && dropTargetInfo.position !== 'left' && dropTargetInfo.position !== 'right') {
+      // If the target element is an empty paragraph or empty block, replace it directly spanning the entire row at 100% width
+      const isTargetEmpty =
+        (!target.textContent || !target.textContent.trim()) &&
+        !target.querySelector('img, table, svg, button, input, iframe, a');
+
+      // Guarantee 100% full-width on root drops
+      if (dropTargetInfo.position !== 'left' && dropTargetInfo.position !== 'right') {
+        newElement.style.width = '100%';
+        newElement.style.maxWidth = '100%';
+        newElement.style.boxSizing = 'border-box';
+      }
+
+      if (isTargetEmpty) {
         target.replaceWith(newElement);
       } else if (dropTargetInfo.position === 'before') {
         target.before(newElement);
@@ -9010,6 +9057,12 @@ export function RichDocumentEditor({
       } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
         insertSideBySide(target, newElement, dropTargetInfo.position);
       }
+
+      setActiveBlockEl(newElement);
+      setActiveBlockType(newElement.getAttribute('data-block') || 'text');
+      updateElementSelectionAttrs(null, null, newElement);
+      const freshRect = getRelativeRect(newElement);
+      setBlockOverlayRect(freshRect);
     } else if (editableRef.current) {
       // Find effective container
       let container: HTMLElement = editableRef.current;
@@ -9019,7 +9072,16 @@ export function RichDocumentEditor({
         if (['TABLE', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'IMG'].includes(firstChild.tagName)) break;
         container = firstChild;
       }
+      newElement.style.width = '100%';
+      newElement.style.maxWidth = '100%';
+      newElement.style.boxSizing = 'border-box';
       container.appendChild(newElement);
+
+      setActiveBlockEl(newElement);
+      setActiveBlockType(newElement.getAttribute('data-block') || 'text');
+      updateElementSelectionAttrs(null, null, newElement);
+      const freshRect = getRelativeRect(newElement);
+      setBlockOverlayRect(freshRect);
     }
 
     if (editableRef.current) {
