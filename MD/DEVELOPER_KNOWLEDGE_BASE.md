@@ -2568,3 +2568,43 @@ img.src = finalSrc;
    - In `handleCanvasClick`: Automatically separates any nested tables inside clicked tables.
    - In `handlePaste`: Sanitizes cell HTML content before inserting so nested `<table>` tags cannot be injected into `targetCell`.
 
+
+
+---
+
+## 87. Table Formatting Context & Resize Synchronization Fix
+
+### Problem
+1. **Selection Overlay and Table Decoupling (`display: block` Table Bug)**:
+   - In `handleStartBlockResize`, standard / non-column blocks unconditionally had `activeBlockEl.style.display = 'block'` applied.
+   - When `activeBlockEl` was a `<table>`, setting `display: block` destroyed the browser's CSS table formatting context (`display: table`).
+   - In WebKit and Blink (Chrome, Safari), a `<table>` with `display: block` renders internal `<tbody>`, `<tr>`, and `<td>` elements as shrink-to-fit content collapsed on the left side of the table box.
+   - When the user resized the table width (e.g. to 800px), the outer block expanded to 800px (rendering the blue selection rectangle at 800px), but the table rows remained shrink-wrapped at ~200px on the left, leaving empty space inside the selection box.
+2. **Table Height Resizing vs Cell Content Minimum Height**:
+   - When dragging vertical resize handles (`s`, `se`, `sw`) upwards or to smaller heights, `tableTarget.style.setProperty('height', `${newHeight}px`, 'important')` forced the `display: block` table wrapper to shrink (e.g. to 70px).
+   - Under CSS 2.1 Table Specification, table rows and cells cannot render smaller than their text/content height.
+   - The outer block was sized to 70px, causing the blue selection rectangle to cut horizontally through the middle of the table, while the table rows spilled out underneath the blue line.
+   - On `onPointerUp`, rigid heights were left on rows/cells and `display: block` remained permanently on the table.
+3. **Pasted Table Inheriting Resized Text Block Width**:
+   - In `handlePaste` and `separateEmbeddedTables`, newly pasted or separated tables inherited `parentW` (e.g. 240px) from a previously resized text component above them, causing pasted tables to render narrow instead of full width.
+
+### Solution
+1. **Preserve `display: table` Across All Resizes and Interactions**:
+   - In `handleStartBlockResize`: If `activeBlockEl.tagName === 'TABLE'`, set `activeBlockEl.style.display = 'table'`, never `'block'`.
+   - In `scopedCss`: Enforced `[data-canvas-paper] table { display: table !important; max-width: 100% !important; table-layout: fixed !important; box-sizing: border-box !important; }`.
+   - In `handleCanvasClick`: If `table.style.display === 'block'`, automatically restore `table.style.display = 'table'`.
+2. **Column Width Proportion Distribution**:
+   - At the start of table resizing (`onPointerDown`), captures each column's rendered width and calculates its exact percentage of total table width (`tableColPercentages`), normalized to strictly 100.00%.
+   - During horizontal dragging (`e`, `w`, `se`, `sw`), sets `tableTarget.style.width = `${newWidth}px`` and keeps all columns set to their exact percentage share (`${pct.toFixed(2)}%`) across all rows.
+   - Enforced fluid `max-width: 100% !important; height: auto !important;` on images inside table cells (`td img, th img`), preventing images from blocking table column shrinkage.
+3. **Content Height Clamping for Vertical Resizing**:
+   - Calculates the natural minimum content height of the table (`naturalTableContentHeight`) by summing the maximum scroll heights of each row's cells.
+   - Clamps `targetHeight = Math.max(naturalTableContentHeight, newHeight)`. The table can never be squished smaller than its content.
+   - If `targetHeight > naturalTableContentHeight`, the extra height is proportionally distributed to rows as intentional row height.
+   - If `targetHeight <= naturalTableContentHeight`, rigid inline `height` and `min-height` are cleanly removed from the table and rows, allowing the table to hug its content naturally without gaps or overflow.
+   - In `handleCanvasClick`: If `table.offsetHeight < table.scrollHeight`, automatically removes invalid rigid heights so broken tables immediately expand to their full content height.
+4. **Pasted and Separated Tables Default to Full Width (100%)**:
+   - In `handlePaste`: Removed the snippet that forced `tbl.style.width = parentW`. Pasted tables default to `width: 100%`, `display: table`, and `table-layout: fixed`.
+   - In `separateEmbeddedTables`: Replaced `table.style.width = parentW` with `table.style.width = table.style.width || '100%'`.
+5. **Immediate Overlay Synchronization**:
+   - In `handleCanvasClick` and `onPointerUp`, immediately invokes `setBlockOverlayRect(getRelativeRect(table))` and `setTableOverlayRect(getRelativeRect(table))` so the selection boundary stays 100% synchronized with the rendered table.

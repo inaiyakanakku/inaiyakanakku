@@ -1530,15 +1530,8 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
         table.setAttribute('data-block', 'table');
         table.style.tableLayout = 'fixed';
 
-        // Preserve parent's constrained width / alignment if parent was resized so the table doesn't suddenly jump to full width!
-        if (parentW && parentW !== '100%') {
-          table.style.width = parentW;
-          if (parentMl) table.style.marginLeft = parentMl;
-          if (parentMr) table.style.marginRight = parentMr;
-          if (parentAlign) table.setAttribute('data-block-align', parentAlign);
-        } else {
-          table.style.width = table.style.width || '100%';
-        }
+        table.style.width = table.style.width || '100%';
+        table.style.display = 'table';
 
         // Ensure parent is marked as an independent text block
         if (!parent.hasAttribute('data-block')) {
@@ -1558,14 +1551,8 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
         table.setAttribute('data-block', 'table');
         table.style.tableLayout = 'fixed';
 
-        if (parentW && parentW !== '100%') {
-          table.style.width = parentW;
-          if (parentMl) table.style.marginLeft = parentMl;
-          if (parentMr) table.style.marginRight = parentMr;
-          if (parentAlign) table.setAttribute('data-block-align', parentAlign);
-        } else {
-          table.style.width = table.style.width || '100%';
-        }
+        table.style.width = table.style.width || '100%';
+        table.style.display = 'table';
         modified = true;
         parent = grandParent;
         continue;
@@ -1746,6 +1733,7 @@ export function RichDocumentEditor({
 [data-canvas-paper] [data-block] table,
 [data-canvas-paper] table[data-block],
 [data-canvas-paper] table {
+  display: table !important;
   max-width: 100% !important;
   table-layout: fixed !important;
   box-sizing: border-box !important;
@@ -1754,10 +1742,14 @@ export function RichDocumentEditor({
 [data-canvas-paper] table th {
   box-sizing: border-box !important;
   word-break: break-word;
+  overflow-wrap: break-word;
 }
 [data-canvas-paper] table td img,
 [data-canvas-paper] table th img {
   max-width: 100% !important;
+  height: auto !important;
+  object-fit: contain !important;
+}
   max-height: 100% !important;
   width: auto !important;
   height: auto !important;
@@ -5581,6 +5573,33 @@ export function RichDocumentEditor({
     const padLeft = parseFloat(containerComputed.paddingLeft) || 0;
     const startLeftOffset = Math.max(0, Math.round(blockRect.left - (containerRect.left + padLeft)));
 
+    const tableTarget =
+      (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.querySelector('table') as HTMLTableElement | null)) ||
+      (activeTableEl && editableRef.current?.contains(activeTableEl) ? activeTableEl : null);
+
+    const tableDirectRows = tableTarget ? Array.from(tableTarget.rows) : [];
+    let tableColPercentages: number[] = [];
+    if (tableTarget && tableDirectRows.length > 0) {
+      const firstRowCells = Array.from(tableDirectRows[0].cells);
+      const cellWidths = firstRowCells.map((c) => c.offsetWidth || 1);
+      const sumCellW = cellWidths.reduce((a, b) => a + b, 0) || tableTarget.offsetWidth || 1;
+      tableColPercentages = cellWidths.map((w) => (w / sumCellW) * 100);
+      const sumPct = tableColPercentages.reduce((a, b) => a + b, 0);
+      if (sumPct > 0) {
+        tableColPercentages = tableColPercentages.map((p) => (p / sumPct) * 100);
+      }
+    }
+
+    const naturalTableContentHeight = tableTarget && tableDirectRows.length > 0
+      ? Math.max(
+          30,
+          tableDirectRows.reduce((acc, r) => {
+            const cellHeights = Array.from(r.cells).map((c) => Math.max(c.scrollHeight, c.clientHeight, 20));
+            return acc + Math.max(...cellHeights, 20);
+          }, 0)
+        )
+      : 30;
+
     const onPointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
       const deltaY = moveEvt.clientY - startY;
@@ -5616,7 +5635,11 @@ export function RichDocumentEditor({
           setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
         } else {
           // Standard / non-column blocks (or components inside columns/page)
-          activeBlockEl.style.display = 'block';
+          if (activeBlockEl.tagName === 'TABLE') {
+            activeBlockEl.style.display = 'table';
+          } else {
+            activeBlockEl.style.display = 'block';
+          }
 
           let newWidth = startWidth;
           let newLeft = startLeftOffset;
@@ -5665,17 +5688,28 @@ export function RichDocumentEditor({
 
           const pct = Math.min(100, Math.max(5, Math.round((newWidth / containerWidth) * 100)));
           const blockType = activeBlockEl.getAttribute('data-block');
-          const resizeTable = activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.querySelector('table') as HTMLTableElement | null);
-          if (resizeTable) {
-            resizeTable.style.setProperty('width', `${newWidth}px`, 'important');
-            resizeTable.style.maxWidth = '100%';
-            resizeTable.style.boxSizing = 'border-box';
-            if (activeBlockEl !== resizeTable) {
+          if (tableTarget) {
+            tableTarget.style.setProperty('width', `${newWidth}px`, 'important');
+            tableTarget.style.maxWidth = '100%';
+            tableTarget.style.boxSizing = 'border-box';
+            tableTarget.style.tableLayout = 'fixed';
+            tableTarget.style.display = 'table';
+            if (activeBlockEl !== tableTarget) {
               activeBlockEl.style.width = `${newWidth}px`;
               activeBlockEl.style.maxWidth = '100%';
               activeBlockEl.style.boxSizing = 'border-box';
             }
-            setTableOverlayRect(getRelativeRect(resizeTable));
+            if (tableColPercentages.length > 0) {
+              tableDirectRows.forEach((r) => {
+                Array.from(r.cells).forEach((c, cIdx) => {
+                  if (tableColPercentages[cIdx] !== undefined) {
+                    c.style.width = `${tableColPercentages[cIdx].toFixed(2)}%`;
+                    c.style.boxSizing = 'border-box';
+                  }
+                });
+              });
+            }
+            setTableOverlayRect(getRelativeRect(tableTarget));
           } else if (blockType === 'image' || blockType === 'image-placeholder') {
             activeBlockEl.style.width = `${newWidth}px`;
             activeBlockEl.style.maxWidth = '100%';
@@ -5711,28 +5745,37 @@ export function RichDocumentEditor({
         }
         const newHeight = Math.max(20, startHeight + deltaY);
 
-        const tableTarget =
-          (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.querySelector('table') as HTMLTableElement | null)) ||
-          (activeTableEl && editableRef.current?.contains(activeTableEl) ? activeTableEl : null);
-
         if (tableTarget) {
-          tableTarget.style.setProperty('height', `${newHeight}px`, 'important');
-          tableTarget.style.minHeight = `${newHeight}px`;
+          const targetHeight = Math.max(naturalTableContentHeight, newHeight);
+          if (targetHeight > naturalTableContentHeight) {
+            const extraH = targetHeight - naturalTableContentHeight;
+            const perRowExtra = Math.floor(extraH / Math.max(1, tableDirectRows.length));
+            tableTarget.style.setProperty('height', `${targetHeight}px`, 'important');
+            tableTarget.style.minHeight = `${targetHeight}px`;
 
-          const rows = Array.from(tableTarget.rows);
-          if (rows.length > 0) {
-            const rowHeight = Math.max(20, Math.floor(newHeight / rows.length));
-            rows.forEach((r) => {
-              r.style.height = `${rowHeight}px`;
+            tableDirectRows.forEach((r) => {
+              const naturalRowH = Math.max(...Array.from(r.cells).map((c) => Math.max(c.scrollHeight, 20)), 20);
+              const rowH = naturalRowH + perRowExtra;
+              r.style.height = `${rowH}px`;
               Array.from(r.cells).forEach((c) => {
-                c.style.height = `${rowHeight}px`;
-                c.style.minHeight = `${rowHeight}px`;
+                c.style.height = `${rowH}px`;
+                c.style.minHeight = `${rowH}px`;
                 c.style.boxSizing = 'border-box';
+              });
+            });
+          } else {
+            tableTarget.style.removeProperty('height');
+            tableTarget.style.removeProperty('min-height');
+            tableDirectRows.forEach((r) => {
+              r.style.removeProperty('height');
+              Array.from(r.cells).forEach((c) => {
+                c.style.removeProperty('height');
+                c.style.removeProperty('min-height');
               });
             });
           }
           if (activeBlockEl !== tableTarget) {
-            activeBlockEl.style.minHeight = `${newHeight}px`;
+            activeBlockEl.style.minHeight = `${targetHeight}px`;
             activeBlockEl.style.height = 'auto';
           }
         } else if (deltaY < 0) {
@@ -5761,15 +5804,20 @@ export function RichDocumentEditor({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
 
-      // If user dragged up to shrink, cleanly collapse to content height (except for tables where height is explicit)
-      const isTableBlock = activeBlockEl.tagName === 'TABLE' || activeBlockEl.querySelector('table') !== null;
-      if (!isTableBlock && (handle === 's' || handle === 'se' || handle === 'sw') && lastDeltaY < 0) {
+      if (tableTarget) {
+        if (tableTarget.offsetHeight <= naturalTableContentHeight + 5) {
+          tableTarget.style.removeProperty('height');
+          tableTarget.style.removeProperty('min-height');
+        }
+        setTableOverlayRect(getRelativeRect(tableTarget));
+      } else if ((handle === 's' || handle === 'se' || handle === 'sw') && lastDeltaY < 0) {
         if (activeBlockEl.offsetHeight <= activeBlockEl.scrollHeight + 10) {
           activeBlockEl.style.height = 'auto';
           activeBlockEl.style.minHeight = '';
         }
       }
 
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
       syncDomContent();
     };
 
@@ -5806,6 +5854,15 @@ export function RichDocumentEditor({
       if (widthStr === '100%') {
         activeBlockEl.style.marginLeft = '0';
         activeBlockEl.style.marginRight = '0';
+      }
+      const resizeTable = activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.querySelector('table') as HTMLTableElement | null);
+      if (resizeTable) {
+        resizeTable.style.width = widthStr;
+        resizeTable.style.maxWidth = '100%';
+        resizeTable.style.boxSizing = 'border-box';
+        resizeTable.style.tableLayout = 'fixed';
+        resizeTable.style.display = 'table';
+        setTableOverlayRect(getRelativeRect(resizeTable));
       }
     }
     setBlockOverlayRect(getRelativeRect(activeBlockEl));
@@ -7011,14 +7068,11 @@ export function RichDocumentEditor({
         if (targetEl && targetEl.parentNode) {
           let curr = targetEl;
           splitComponents.forEach((comp) => {
-            if (parentW && parentW !== '100%') {
-              const tbl = (comp.tagName === 'TABLE' ? comp : comp.querySelector('table')) as HTMLTableElement | null;
-              if (tbl && (!tbl.style.width || tbl.style.width === '100%')) {
-                tbl.style.width = parentW;
-                if (parentMl) tbl.style.marginLeft = parentMl;
-                if (parentMr) tbl.style.marginRight = parentMr;
-                if (parentAlign) tbl.setAttribute('data-block-align', parentAlign);
-              }
+            const tbl = (comp.tagName === 'TABLE' ? comp : comp.querySelector('table')) as HTMLTableElement | null;
+            if (tbl) {
+              tbl.style.width = '100%';
+              tbl.style.display = 'table';
+              tbl.style.tableLayout = 'fixed';
             }
             curr.after(comp);
             curr = comp;
@@ -7290,8 +7344,22 @@ export function RichDocumentEditor({
           col.remove();
         }
       });
+      table.style.display = 'table';
       table.style.tableLayout = 'fixed';
       table.style.width = table.style.width || '100%';
+
+      // Fix any cut-off table that had an invalid smaller height
+      if (table.offsetHeight < table.scrollHeight) {
+        table.style.removeProperty('height');
+        table.style.removeProperty('min-height');
+        Array.from(table.rows).forEach((r) => {
+          r.style.removeProperty('height');
+          Array.from(r.cells).forEach((c) => {
+            c.style.removeProperty('height');
+            c.style.removeProperty('min-height');
+          });
+        });
+      }
 
       setActiveTableEl(table);
       setActiveTableCellEl(cell);
@@ -7302,6 +7370,9 @@ export function RichDocumentEditor({
       setActiveSpacerEl(null);
       setSelectedImageEl(null);
       updateElementSelectionAttrs(null, null, table);
+      const freshTableRect = getRelativeRect(table);
+      setBlockOverlayRect(freshTableRect);
+      setTableOverlayRect(freshTableRect);
       saveSelection();
       return;
     } else {
