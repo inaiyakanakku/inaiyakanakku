@@ -2608,3 +2608,85 @@ img.src = finalSrc;
    - In `separateEmbeddedTables`: Replaced `table.style.width = parentW` with `table.style.width = table.style.width || '100%'`.
 5. **Immediate Overlay Synchronization**:
    - In `handleCanvasClick` and `onPointerUp`, immediately invokes `setBlockOverlayRect(getRelativeRect(table))` and `setTableOverlayRect(getRelativeRect(table))` so the selection boundary stays 100% synchronized with the rendered table.
+
+---
+
+## 88. Complete Elimination of Table Deletion During Text Editing, Top Settings Collision Fix & Side-by-Side Cell Protection
+
+### Problem
+1. **Table Component Wiped Out When Editing Text Component**:
+   - In `handleCanvasDrop`, when a table was dropped onto or below an existing text block, `dropTargetInfo.targetEl` resolved to the inner `<p>` element. Calling `target.after(newElement)` inserted the `<table>` *inside* the `<div data-block="text">` wrapper as a child.
+   - When the user subsequently clicked the text block and selected text or typed "IN", the browser's native `contentEditable` range replacement or `handleSaveTextSettings` (`block.textContent = textBodyContent`) wiped the entire content of the wrapper, permanently deleting the nested table component.
+   - Furthermore, in native `contentEditable`, if selection ranges spanned across block boundaries or if `Backspace`/`Delete` was pressed at a table boundary, the browser's default behavior deleted the adjacent table.
+2. **Table Settings Bar Blocking Column Header Pills**:
+   - When the table toolbar was rendered at the top (`top: -42px`), it directly overlapped the top column action pills (`↓ Col N 🗑 ☵ +`), making it impossible to click the Column Delete (🗑), Vertical Align (☵), or Add Column (+) buttons.
+3. **Nested Tables Generated During Drag & Drop / Side-by-Side**:
+   - In `insertSideBySide`, when dropping a component next to an item inside a table cell (`td, th`), if `newEl` was a table, it was appended directly inside the cell, creating nested tables inside tables.
+4. **Table Columns Collapsed While Selection Box Resized**:
+   - If a table or wrapper was resized horizontally, columns without explicit full-width percentages remained shrink-wrapped on the left while the selection outline extended to the right.
+
+### Solution
+1. **Table Protection During Text Typing & Deletion (`handleBeforeInput` & `handleKeyDown`)**:
+   - Added `handleBeforeInput`: Intercepts `insertText` or replacement events when the active selection range encompasses a table. Clamps the text mutation strictly to the active text element (`p`, `h1..h6`, `span`, `td`) and prevents browser default range replacement from deleting the table.
+   - In `handleKeyDown`: Added boundary guards for `Backspace` and `Delete`. If a selection range encompasses a table, only deletes text within the text element and leaves the table untouched. If the cursor is collapsed at the boundary immediately adjacent to a table, prevents default browser deletion of the table.
+2. **Drop Target Normalization to Root Block Level (`handleCanvasDrop`)**:
+   - In `handleCanvasDrop`, normalized `target` by climbing up ancestor nodes until reaching a direct child of the canvas root or a direct child of a multi-column flex row.
+   - Dropped components (especially `TABLE`) are guaranteed to insert as independent siblings (`target.after(newElement)`), NEVER as children inside a `[data-block="text"]`, `<p>`, or heading.
+   - Automatically invokes `separateEmbeddedTables(editableRef.current)` immediately after drop to ensure any table is separated.
+3. **Guarded Text Properties Modal (`handleSaveTextSettings`)**:
+   - In `handleSaveTextSettings`, if a block contains a table, strictly updates the `<p>` or heading child and NEVER executes `block.textContent = textBodyContent`.
+   - Excludes table cells (`c.closest('table')`) when cascading text styles, preventing table contents from being overwritten by text settings.
+4. **Strict Cell Boundary Protection in `insertSideBySide`**:
+   - In `insertSideBySide`, if `newEl` is a table or contains a table and `targetEl` is inside a table cell (`td, th`), inserts `newEl` after the outer table (`outerTable.after(newEl)`), completely preventing nested tables.
+5. **Table Floating Action Bar Strictly at Bottom**:
+   - For all table blocks (`isTableBlock`), positions the floating action bar at `top: `${blockOverlayRect.height + 16}px`` and `left: '0px'`.
+   - Ensures the entire top row of column action pills (`↓ Col N 🗑 ☵ +`) is 100% unobstructed, allowing immediate access to column deletion, vertical alignment, and column additions.
+6. **Synchronized Column Percentages on Table Resize**:
+   - In `handleStartBlockResize`, updates all columns with proportional percentages that strictly sum to 100.00%, eliminating gaps between the table columns and the selection outline.
+   - Clamps table height resize so the selection box never cuts through rows.
+
+---
+
+## 89. Table Column Normalization (100% Width Sync), Bottom Settings Toolbar, & Table Height Expansion
+
+### Problem
+1. **Selection Box Resized but Columns Stays Shrunk (Columns Occupying Only ~28% with Blank Right Dead Space)**:
+   - When a table with `table-layout: fixed; width: 100%` had columns with small widths (e.g., Col 1 = 10%, Col 2 = 6%, Col 3 = 6%, Col 4 = 6% totaling ~28%), WebKit/Blink rendered the 4 columns taking up only 28% of the table width and left the remaining 72% as blank dead space inside the table border.
+   - When the user added or removed columns (`handleAddTableColumn`, `handleDeleteTableColumn`), column widths were not normalized, causing percentages to drift below or above 100%.
+   - When resizing columns or the table via the interactive block overlay handles, columns did not recalculate to strictly sum to 100.00%.
+2. **Table Settings Toolbar Overlapping Top Column Header Pills**:
+   - In the interactive overlay, the floating toolbar was positioned at `top: -42px`, which directly collided with the top column pills (`↓ Col N 🗑 ☵ +`) located at `top: -28px`.
+   - As a result, users could not click the column delete (🗑) or vertical alignment (☵) buttons without being blocked by the toolbar.
+3. **Table Rows Peeking Out from Beneath the Selection Box**:
+   - `handleAdjustTableRowHeight` and `handleTableRowResizeStart` set `table.style.setProperty('height', `${totalHeight}px`, 'important')`.
+   - Clamping `height: ... !important` on the table element prevented the table from expanding naturally with multiline text, images, or added rows, causing lower rows to overflow and peek out beneath the blue selection box.
+
+### Solution
+1. **Universal Table Column Normalization (`normalizeTableColumnWidths`)**:
+   - Implemented and exported `normalizeTableColumnWidths(table: HTMLElement): boolean`.
+   - Inspects all cells in the first row. If widths are zero or unassigned, assigns equal percentages (`100 / numCols`). If widths exist (in percentages or pixels), normalizes them proportionally so that the sum across all columns equals strictly **100.00%** (`lastPct = 100 - sum(first N-1 pcts)`).
+   - Uniformly applies the normalized percentages to every cell in each row with `box-sizing: border-box`.
+   - Automatically called in:
+     - `handleAddTableColumn` and `handleDeleteTableColumn`
+     - `handleAddColumnAtIndex` and `handleDeleteColumnAtIndex`
+     - `handleTableColResizeStart` (on pointer move and pointer up)
+     - `handleStartBlockResize` (both horizontally during drag and on pointer up)
+     - `handleEditableClick` (whenever a user clicks on any table or cell)
+     - `separateEmbeddedTables` (whenever tables are validated or un-nested)
+     - `handleSaveTableSettings` (modal insert and edit modes)
+2. **Table Settings Toolbar Strictly Positioned at the Bottom**:
+   - For all table blocks (`isTableBlock = true`), the floating action bar is strictly positioned at:
+     ```tsx
+     top: `${blockOverlayRect.height + 16}px`,
+     left: '0px',
+     right: 'auto',
+     ```
+   - This keeps the entire top row of column action pills (`↓ Col N 🗑 ☵ +`) and splitters completely unobstructed and immediately accessible for column deletion, vertical alignment, and adding columns.
+3. **Natural Table Height Expansion via `minHeight`**:
+   - Replaced `table.style.setProperty('height', `${totalHeight}px`, 'important')` with:
+     ```tsx
+     table.style.removeProperty('height');
+     table.style.minHeight = `${totalHeight}px`;
+     ```
+   - Ensures the table container automatically grows to wrap all rows, cells, images, and content without any rows overflowing or peeking out beneath the selection box.
+

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { separateEmbeddedTables, scopeCssToCanvas } from '../src/components/views/RichDocumentEditor';
+import { separateEmbeddedTables, scopeCssToCanvas, normalizeTableColumnWidths } from '../src/components/views/RichDocumentEditor';
 
 class MockElement {
   tagName: string;
@@ -7,7 +7,17 @@ class MockElement {
   style: Record<string, string> = {};
   children: MockElement[] = [];
   parentElement: MockElement | null = null;
-  textContent: string = '';
+  private _textContent: string = '';
+
+  get textContent(): string {
+    const childText = this.children.map((c) => c.textContent).join('');
+    return this._textContent + childText;
+  }
+
+  set textContent(val: string) {
+    this._textContent = val;
+    this.children = [];
+  }
 
   constructor(tagName: string) {
     this.tagName = tagName.toUpperCase();
@@ -86,11 +96,11 @@ class MockElement {
 
   querySelectorAll(selector: string): MockElement[] {
     const results: MockElement[] = [];
-    const targetTag = selector.trim().toUpperCase();
+    const targetTags = selector.split(',').map((s) => s.trim().toUpperCase());
 
     const traverse = (node: MockElement) => {
       for (const child of node.children) {
-        if (child.tagName === targetTag) {
+        if (targetTags.includes(child.tagName)) {
           results.push(child);
         }
         traverse(child);
@@ -181,5 +191,93 @@ describe('Table Resizing and Formatting Context Integrity', () => {
   it('scopeCssToCanvas guarantees table display is table and cell images are fluid', () => {
     const css = scopeCssToCanvas('table { border: 1px solid #000; }', '[data-canvas-paper]');
     expect(css).toContain('[data-canvas-paper]');
+  });
+
+  it('separateEmbeddedTables ensures table is an independent sibling when text block is edited', () => {
+    const root = new MockElement('DIV');
+    root.setAttribute('data-canvas-root', 'true');
+
+    // Simulate user dropping a table inside a text block container
+    const textContainer = new MockElement('DIV');
+    textContainer.setAttribute('data-block', 'text');
+    const p = new MockElement('P');
+    p.textContent = 'This is your editable text.';
+    textContainer.appendChild(p);
+
+    const table = new MockElement('TABLE');
+    table.setAttribute('data-block', 'table');
+    const tr = new MockElement('TR');
+    const td1 = new MockElement('TD');
+    td1.textContent = 'Col 1';
+    const td2 = new MockElement('TD');
+    td2.textContent = 'Col 2';
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    table.appendChild(tr);
+
+    textContainer.appendChild(table);
+    root.appendChild(textContainer);
+
+    const separated = separateEmbeddedTables(root as unknown as HTMLElement);
+    expect(separated).toBe(true);
+
+    // Table must be moved outside of textContainer as a distinct top-level sibling
+    expect(table.parentElement).toBe(root);
+    expect(textContainer.parentElement).toBe(root);
+    expect(textContainer.nextElementSibling).toBe(table);
+
+    // Editing textContainer must only affect textContainer, not table
+    textContainer.textContent = 'IN';
+    expect(table.textContent).not.toBe('IN');
+    expect(root.children).toContain(table);
+  });
+
+  it('normalizeTableColumnWidths normalizes columns summing to 28% strictly to 100.00%', () => {
+    const table = new MockElement('TABLE');
+    const tr = new MockElement('TR');
+    const td1 = new MockElement('TD');
+    td1.style.width = '10%';
+    const td2 = new MockElement('TD');
+    td2.style.width = '6%';
+    const td3 = new MockElement('TD');
+    td3.style.width = '6%';
+    const td4 = new MockElement('TD');
+    td4.style.width = '6%';
+
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    tr.appendChild(td3);
+    tr.appendChild(td4);
+    table.appendChild(tr);
+
+    const modified = normalizeTableColumnWidths(table as unknown as HTMLElement);
+    expect(modified).toBe(true);
+
+    const sum = [td1, td2, td3, td4].reduce((acc, td) => acc + parseFloat(td.style.width), 0);
+    expect(Math.round(sum)).toBe(100);
+    expect(table.style.tableLayout).toBe('fixed');
+    expect(table.style.width).toBe('100%');
+  });
+
+  it('normalizeTableColumnWidths sets equal widths when cells have no specified width', () => {
+    const table = new MockElement('TABLE');
+    const tr = new MockElement('TR');
+    const td1 = new MockElement('TD');
+    const td2 = new MockElement('TD');
+    const td3 = new MockElement('TD');
+
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    tr.appendChild(td3);
+    table.appendChild(tr);
+
+    const modified = normalizeTableColumnWidths(table as unknown as HTMLElement);
+    expect(modified).toBe(true);
+
+    expect(td1.style.width).toBe('33.33%');
+    expect(td2.style.width).toBe('33.33%');
+    expect(td3.style.width).toBe('33.34%');
+    const sum = [td1, td2, td3].reduce((acc, td) => acc + parseFloat(td.style.width), 0);
+    expect(sum).toBe(100);
   });
 });

@@ -1478,6 +1478,91 @@ export const EDITOR_FONT_GROUPS = [
 ];
 
 /**
+ * Ensures table columns always sum strictly to 100.00% width across all rows,
+ * eliminating dead space, random shrinking/expansion, and keeping the selection box
+ * and column headers perfectly synchronized with the table width.
+ */
+export function normalizeTableColumnWidths(table: HTMLElement): boolean {
+  if (!table || table.tagName !== 'TABLE') return false;
+
+  const tableEl = table as HTMLTableElement;
+  tableEl.style.tableLayout = 'fixed';
+  tableEl.style.boxSizing = 'border-box';
+  if (!tableEl.style.width) {
+    tableEl.style.width = '100%';
+  }
+
+  const rows = tableEl.rows && tableEl.rows.length > 0
+    ? Array.from(tableEl.rows)
+    : (Array.from(tableEl.querySelectorAll('tr')) as HTMLTableRowElement[]);
+  if (rows.length === 0) return false;
+
+  const firstRowCells = rows[0].cells && rows[0].cells.length > 0
+    ? Array.from(rows[0].cells)
+    : (Array.from(rows[0].querySelectorAll('td, th')) as HTMLTableCellElement[]);
+  const numCols = firstRowCells.length;
+  if (numCols === 0) return false;
+
+  // Extract current widths (from explicit percentage styles or computed width)
+  const existingWidths: number[] = [];
+  let allZeroOrUndefined = true;
+
+  firstRowCells.forEach((c) => {
+    const styleW = (c as HTMLElement).style.width || '';
+    if (styleW.includes('%')) {
+      const val = parseFloat(styleW);
+      if (!isNaN(val) && val > 0) {
+        existingWidths.push(val);
+        allZeroOrUndefined = false;
+        return;
+      }
+    }
+    const pxVal = parseFloat(styleW) || (typeof c.getBoundingClientRect === 'function' ? c.getBoundingClientRect()?.width : 0) || (c as HTMLElement).offsetWidth || 0;
+    if (pxVal > 0) {
+      existingWidths.push(pxVal);
+      allZeroOrUndefined = false;
+    } else {
+      existingWidths.push(0);
+    }
+  });
+
+  const sum = existingWidths.reduce((a, b) => a + b, 0);
+  let targetPercentages: number[] = [];
+
+  if (allZeroOrUndefined || sum <= 0) {
+    const equalPct = 100 / numCols;
+    targetPercentages = Array(numCols).fill(equalPct);
+  } else {
+    targetPercentages = existingWidths.map((w) => (w / sum) * 100);
+  }
+
+  // Adjust last column to ensure sum is strictly 100.00% after rounding
+  const roundedPercentages = targetPercentages.map((p) => parseFloat(p.toFixed(2)));
+  const sumExceptLast = roundedPercentages.slice(0, -1).reduce((a, b) => a + b, 0);
+  roundedPercentages[numCols - 1] = parseFloat((100 - sumExceptLast).toFixed(2));
+
+  // Apply to all rows uniformly
+  let modified = false;
+  rows.forEach((r) => {
+    const cells = r.cells && r.cells.length > 0
+      ? Array.from(r.cells)
+      : (Array.from(r.querySelectorAll('td, th')) as HTMLTableCellElement[]);
+    if (cells.length === numCols) {
+      cells.forEach((c, idx) => {
+        const expectedW = `${roundedPercentages[idx].toFixed(2)}%`;
+        if ((c as HTMLElement).style.width !== expectedW) {
+          (c as HTMLElement).style.width = expectedW;
+          (c as HTMLElement).style.boxSizing = 'border-box';
+          modified = true;
+        }
+      });
+    }
+  });
+
+  return modified;
+}
+
+/**
  * Automatically separates any <table> elements that are nested inside text blocks, headings, or general containers
  * so that headings (e.g. "INVOICE") and tables are always distinct, independently selectable sibling blocks.
  */
@@ -1499,6 +1584,7 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
         table.setAttribute('data-block', 'table');
         table.style.tableLayout = 'fixed';
         table.style.width = table.style.width || '100%';
+        normalizeTableColumnWidths(table);
         modified = true;
         continue;
       }
@@ -1521,17 +1607,13 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
       if (hasOtherContent) {
         // parent contains table AND other content (e.g. "INVOICE" heading or text).
         // Move table out of parent to be an immediate sibling right after parent!
-        const parentW = parent.style.width;
-        const parentMl = parent.style.marginLeft;
-        const parentMr = parent.style.marginRight;
-        const parentAlign = parent.getAttribute('data-block-align');
-
         parent.after(table);
         table.setAttribute('data-block', 'table');
         table.style.tableLayout = 'fixed';
 
         table.style.width = table.style.width || '100%';
         table.style.display = 'table';
+        normalizeTableColumnWidths(table);
 
         // Ensure parent is marked as an independent text block
         if (!parent.hasAttribute('data-block')) {
@@ -1542,10 +1624,6 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
         break;
       } else if (parent.children.length === 1 && parent.firstElementChild === table && parent.parentElement && parent.parentElement !== root && !isCol) {
         // Redundant empty wrapper around table - unwrap it
-        const parentW = parent.style.width;
-        const parentMl = parent.style.marginLeft;
-        const parentMr = parent.style.marginRight;
-        const parentAlign = parent.getAttribute('data-block-align');
         const grandParent = parent.parentElement;
         parent.replaceWith(table);
         table.setAttribute('data-block', 'table');
@@ -1553,6 +1631,7 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
 
         table.style.width = table.style.width || '100%';
         table.style.display = 'table';
+        normalizeTableColumnWidths(table);
         modified = true;
         parent = grandParent;
         continue;
@@ -1566,6 +1645,7 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
       table.setAttribute('data-block', 'table');
       table.style.tableLayout = 'fixed';
       table.style.width = table.style.width || '100%';
+      normalizeTableColumnWidths(table);
     }
   }
 
@@ -2784,9 +2864,19 @@ export function RichDocumentEditor({
 
   // Helper to insert an element side-by-side with target element in a flex row
   const insertSideBySide = (targetEl: HTMLElement, newEl: HTMLElement, side: 'left' | 'right') => {
-    // If target is inside a table cell, NEVER create sub-columns inside the cell!
+    // If target is inside a table cell, NEVER create sub-columns inside the cell, and NEVER nest tables inside cells!
     const cell = targetEl.closest('td, th');
     if (cell && editableRef.current?.contains(cell)) {
+      const isTableOrGrid = newEl.tagName === 'TABLE' || !!newEl.querySelector('table');
+      if (isTableOrGrid) {
+        const outerTable = cell.closest('table');
+        if (outerTable && outerTable.parentNode) {
+          outerTable.after(newEl);
+          syncDomContent();
+          showEditorToast('Table placed after existing table', true);
+          return;
+        }
+      }
       if (side === 'left') {
         targetEl.before(newEl);
       } else {
@@ -3013,21 +3103,7 @@ export function RichDocumentEditor({
     });
 
     // Re-normalize remaining column percentages so sum strictly totals 100% without leaving unallocated dead space
-    const remainingFirstCells = directRows[0] ? Array.from(directRows[0].cells) : [];
-    if (remainingFirstCells.length > 0) {
-      const equalPct = (100 / remainingFirstCells.length).toFixed(2);
-      directRows.forEach((tr) => {
-        if (tr.cells.length === remainingFirstCells.length) {
-          Array.from(tr.cells).forEach((cell, idx) => {
-            const cellPct = idx === remainingFirstCells.length - 1
-              ? `${(100 - (parseFloat(equalPct) * (remainingFirstCells.length - 1))).toFixed(2)}%`
-              : `${equalPct}%`;
-            (cell as HTMLElement).style.width = cellPct;
-            (cell as HTMLElement).style.boxSizing = 'border-box';
-          });
-        }
-      });
-    }
+    normalizeTableColumnWidths(table);
 
     setActiveTableCellEl(null);
     const remainingRows = Array.from(table.rows);
@@ -3116,21 +3192,7 @@ export function RichDocumentEditor({
     });
 
     // Re-normalize all column percentages across all rows so sum strictly totals 100%
-    const newFirstCells = directRows[0] ? Array.from(directRows[0].cells) : [];
-    if (newFirstCells.length > 0) {
-      const equalPct = (100 / newFirstCells.length).toFixed(2);
-      directRows.forEach((tr) => {
-        if (tr.cells.length === newFirstCells.length) {
-          Array.from(tr.cells).forEach((cell, idx) => {
-            const cellPct = idx === newFirstCells.length - 1
-              ? `${(100 - (parseFloat(equalPct) * (newFirstCells.length - 1))).toFixed(2)}%`
-              : `${equalPct}%`;
-            (cell as HTMLElement).style.width = cellPct;
-            (cell as HTMLElement).style.boxSizing = 'border-box';
-          });
-        }
-      });
-    }
+    normalizeTableColumnWidths(table);
 
     const remainingRows = Array.from(table.rows);
     setTableRows(remainingRows.length);
@@ -3250,6 +3312,7 @@ export function RichDocumentEditor({
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       setActiveResizingColIndex(null);
+      normalizeTableColumnWidths(table);
       syncDomContent();
       const freshRect = getRelativeRect(table);
       setTableOverlayRect(freshRect);
@@ -3296,7 +3359,7 @@ export function RichDocumentEditor({
         const h = idx === rowIndex ? newHeight : (r.offsetHeight || parseFloat(r.style.height) || 40);
         return acc + h;
       }, 0);
-      table.style.setProperty('height', `${totalHeight}px`, 'important');
+      table.style.removeProperty('height');
       table.style.minHeight = `${totalHeight}px`;
 
       const freshRect = getRelativeRect(table);
@@ -3351,7 +3414,7 @@ export function RichDocumentEditor({
     }
 
     const totalHeight = rows.reduce((acc, r) => acc + (r.offsetHeight || newHeight), 0);
-    table.style.setProperty('height', `${totalHeight}px`, 'important');
+    table.style.removeProperty('height');
     table.style.minHeight = `${totalHeight}px`;
 
     syncDomContent();
@@ -3476,10 +3539,13 @@ export function RichDocumentEditor({
       }
     });
 
+    normalizeTableColumnWidths(table);
     const maxCols = Math.max(...allRows.map((r) => r.children.length));
     setTableCols(maxCols);
     syncDomContent();
-    setBlockOverlayRect(getRelativeRect(table));
+    const freshRect = getRelativeRect(table);
+    setBlockOverlayRect(freshRect);
+    setTableOverlayRect(freshRect);
     showEditorToast('Column added!', true);
   };
 
@@ -3506,10 +3572,13 @@ export function RichDocumentEditor({
     });
 
     setActiveTableCellEl(null);
+    normalizeTableColumnWidths(table);
     const maxCols = Math.max(...allRows.map((r) => r.children.length));
     setTableCols(maxCols);
     syncDomContent();
-    setBlockOverlayRect(getRelativeRect(table));
+    const freshRect = getRelativeRect(table);
+    setBlockOverlayRect(freshRect);
+    setTableOverlayRect(freshRect);
     showEditorToast('Column removed!', true);
   };
 
@@ -5699,16 +5768,7 @@ export function RichDocumentEditor({
               activeBlockEl.style.maxWidth = '100%';
               activeBlockEl.style.boxSizing = 'border-box';
             }
-            if (tableColPercentages.length > 0) {
-              tableDirectRows.forEach((r) => {
-                Array.from(r.cells).forEach((c, cIdx) => {
-                  if (tableColPercentages[cIdx] !== undefined) {
-                    c.style.width = `${tableColPercentages[cIdx].toFixed(2)}%`;
-                    c.style.boxSizing = 'border-box';
-                  }
-                });
-              });
-            }
+            normalizeTableColumnWidths(tableTarget);
             setTableOverlayRect(getRelativeRect(tableTarget));
           } else if (blockType === 'image' || blockType === 'image-placeholder') {
             activeBlockEl.style.width = `${newWidth}px`;
@@ -5805,6 +5865,7 @@ export function RichDocumentEditor({
       window.removeEventListener('pointerup', onPointerUp);
 
       if (tableTarget) {
+        normalizeTableColumnWidths(tableTarget);
         if (tableTarget.offsetHeight <= naturalTableContentHeight + 5) {
           tableTarget.style.removeProperty('height');
           tableTarget.style.removeProperty('min-height');
@@ -6422,6 +6483,28 @@ export function RichDocumentEditor({
     }, 400);
   };
 
+  // Guard against browser native range deletion deleting adjacent table elements during typing / replacement
+  const handleBeforeInput = (e: React.FormEvent<HTMLDivElement>) => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && !sel.getRangeAt(0).collapsed && editableRef.current?.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      try {
+        const cloned = range.cloneContents();
+        if (cloned.querySelector('table')) {
+          e.preventDefault();
+          const inputEvt = e.nativeEvent as InputEvent;
+          const insertedText = inputEvt?.data || '';
+          const anchor = sel.anchorNode instanceof HTMLElement ? sel.anchorNode : sel.anchorNode?.parentElement;
+          const textParent = anchor?.closest('p, h1, h2, h3, h4, h5, h6, span, td, th');
+          if (textParent && !textParent.matches('table')) {
+            textParent.textContent = insertedText;
+          }
+          syncDomContent();
+        }
+      } catch {}
+    }
+  };
+
   // Replace '#' query with selected merge token and keep cursor in-place
   const handleInsertInlineToken = (tokenString: string) => {
     const sel = window.getSelection();
@@ -6525,6 +6608,76 @@ export function RichDocumentEditor({
     if (e.key === 'Backspace' || e.key === 'Delete') {
       isDeletingRef.current = true;
       setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
+
+      // PROTECT TABLES FROM ACCIDENTAL DELETION DURING TEXT EDITING:
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode)) {
+        const range = sel.getRangeAt(0);
+
+        // 1. If range is NOT collapsed (user highlighted text or multiple elements):
+        if (!range.collapsed) {
+          try {
+            const clone = range.cloneContents();
+            if (clone.querySelector('table')) {
+              // Selection range spans into or encompasses a table!
+              // NEVER let browser native delete destroy the table!
+              e.preventDefault();
+
+              // Find the active text element (p, h1..h6, span, td, th) where selection started
+              const anchor = sel.anchorNode instanceof HTMLElement ? sel.anchorNode : sel.anchorNode?.parentElement;
+              const textParent = anchor?.closest('p, h1, h2, h3, h4, h5, h6, span, td, th');
+              if (textParent && !textParent.matches('table')) {
+                // Delete only text inside the text element
+                textParent.textContent = '';
+              }
+              syncDomContent();
+              return;
+            }
+          } catch {}
+        } else {
+          // 2. If range IS collapsed (single cursor):
+          const anchor = sel.anchorNode;
+          const offset = sel.anchorOffset;
+
+          if (e.key === 'Backspace') {
+            // Check if deleting backwards would hit a table
+            let isAtStart = false;
+            if (anchor?.nodeType === Node.TEXT_NODE && offset === 0) {
+              isAtStart = true;
+            } else if (anchor?.nodeType === Node.ELEMENT_NODE && offset === 0) {
+              isAtStart = true;
+            }
+
+            if (isAtStart) {
+              const currentBlock = (anchor instanceof HTMLElement ? anchor : anchor?.parentElement)?.closest('[data-block], p, h1, h2, h3, h4, h5, h6, div');
+              const prevSibling = currentBlock?.previousElementSibling;
+              if (prevSibling && (prevSibling.tagName === 'TABLE' || prevSibling.querySelector('table'))) {
+                // Hitting backspace at start of text immediately following a table:
+                // PREVENT deleting the table!
+                e.preventDefault();
+                return;
+              }
+            }
+          } else if (e.key === 'Delete') {
+            // Check if deleting forwards would hit a table
+            let isAtEnd = false;
+            if (anchor?.nodeType === Node.TEXT_NODE && offset === (anchor.textContent?.length || 0)) {
+              isAtEnd = true;
+            }
+
+            if (isAtEnd) {
+              const currentBlock = (anchor instanceof HTMLElement ? anchor : anchor?.parentElement)?.closest('[data-block], p, h1, h2, h3, h4, h5, h6, div');
+              const nextSibling = currentBlock?.nextElementSibling;
+              if (nextSibling && (nextSibling.tagName === 'TABLE' || nextSibling.querySelector('table'))) {
+                // Hitting delete at end of text immediately preceding a table:
+                // PREVENT deleting the table!
+                e.preventDefault();
+                return;
+              }
+            }
+          }
+        }
+      }
     }
 
     // Escape dismisses active selections
@@ -7347,6 +7500,7 @@ export function RichDocumentEditor({
       table.style.display = 'table';
       table.style.tableLayout = 'fixed';
       table.style.width = table.style.width || '100%';
+      normalizeTableColumnWidths(table);
 
       // Fix any cut-off table that had an invalid smaller height
       if (table.offsetHeight < table.scrollHeight) {
@@ -8039,7 +8193,7 @@ export function RichDocumentEditor({
       // Container without <p> tag
       if (textBodyContent.trim()) {
         if (textHasHeading) {
-          let contentEl = block.querySelector('div:not([data-block]), span, p');
+          let contentEl = block.querySelector('div:not([data-block]):not(table *), span:not(table *), p:not(table *)');
           if (!contentEl) {
             contentEl = document.createElement('div');
             block.appendChild(contentEl);
@@ -8050,13 +8204,25 @@ export function RichDocumentEditor({
           (contentEl as HTMLElement).style.fontWeight = textFontWeight === 'bold' ? '700' : '400';
           (contentEl as HTMLElement).style.textAlign = textAlignment;
         } else {
-          block.textContent = textBodyContent;
+          // If block contains a table, NEVER overwrite with block.textContent!
+          const innerTable = block.querySelector('table');
+          if (innerTable) {
+            let pEl = block.querySelector('p');
+            if (!pEl) {
+              pEl = document.createElement('p');
+              block.insertBefore(pEl, innerTable);
+            }
+            pEl.textContent = textBodyContent;
+          } else {
+            block.textContent = textBodyContent;
+          }
         }
       }
     }
 
-    // Cascade alignment, font-size, color, weight to any inner spans or text elements
+    // Cascade alignment, font-size, color, weight to any inner spans or text elements (NEVER mutate table elements!)
     block.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div, span').forEach((c) => {
+      if (c.closest('table')) return; // Preserve all table elements and cells
       const el = c as HTMLElement;
       el.style.textAlign = textAlignment;
       el.style.fontSize = `${textFontSize}px`;
@@ -8069,6 +8235,10 @@ export function RichDocumentEditor({
         el.style.boxSizing = 'border-box';
       }
     });
+
+    if (editableRef.current) {
+      separateEmbeddedTables(editableRef.current);
+    }
 
     setActiveBlockEl(block);
     updateElementSelectionAttrs(null, null, block);
@@ -8236,6 +8406,7 @@ export function RichDocumentEditor({
         table.style.minHeight = `${totalH}px`;
       }
 
+      normalizeTableColumnWidths(table);
       syncDomContent();
       setTableModalOpen(false);
       setBlockOverlayRect(getRelativeRect(table));
@@ -8246,12 +8417,14 @@ export function RichDocumentEditor({
     // Insert mode: build new table HTML
     const needHeaderRow = tableHeaderMode === 'top' || tableHeaderMode === 'both';
     const rowHeightCss = tableRowHeight && typeof tableRowHeight === 'number' ? `height: ${tableRowHeight}px; min-height: ${tableRowHeight}px; box-sizing: border-box;` : '';
+    const equalColPct = (100 / cols).toFixed(2);
     let tableHtml = `<table data-block="table" style="width: ${widthStr}; table-layout: fixed; border-collapse: collapse; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
 
     if (needHeaderRow) {
       tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
       for (let c = 0; c < cols; c++) {
-        tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
+        const cPct = c === cols - 1 ? `${(100 - (parseFloat(equalColPct) * (cols - 1))).toFixed(2)}%` : `${equalColPct}%`;
+        tableHtml += `      <th style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
       }
       tableHtml += `    </tr>\n  </thead>\n`;
     }
@@ -8263,12 +8436,13 @@ export function RichDocumentEditor({
       const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
       tableHtml += `    <tr style="background-color: ${rowBg}; ${rowHeightCss}">\n`;
       for (let c = 0; c < cols; c++) {
+        const cPct = c === cols - 1 ? `${(100 - (parseFloat(equalColPct) * (cols - 1))).toFixed(2)}%` : `${equalColPct}%`;
         const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
         const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
         if (isLeftHeader) {
-          tableHtml += `      <th style="padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
+          tableHtml += `      <th style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
         } else {
-          tableHtml += `      <td style="padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</td>\n`;
+          tableHtml += `      <td style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</td>\n`;
         }
       }
       tableHtml += `    </tr>\n`;
@@ -8308,7 +8482,7 @@ export function RichDocumentEditor({
       case 'COLUMNS':
         return '<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p></div><div style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;"><h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p></div></div>';
       case 'TABLE':
-        return '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
+        return '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
       case 'LINE_ITEMS':
         return getLineItemsSnippet();
       case 'PAGE_BREAK':
@@ -8813,6 +8987,18 @@ export function RichDocumentEditor({
       if (['TR', 'TBODY', 'THEAD'].includes(target.tagName)) {
         target = target.closest('table') || target;
       }
+
+      // Normalize target to the top-level block (or direct child of columns flex row) so components are NEVER dropped inside text blocks!
+      while (
+        target.parentElement &&
+        target.parentElement !== editableRef.current &&
+        !target.parentElement.hasAttribute('data-canvas-root') &&
+        target.parentElement.getAttribute('data-block') !== 'columns' &&
+        !target.parentElement.hasAttribute('data-col')
+      ) {
+        target = target.parentElement;
+      }
+
       // If the target element is an empty paragraph or empty block, replace it directly spanning the entire row
       const isTargetEmpty = target.tagName === 'P' && (!target.textContent || target.textContent.trim() === '');
       if (isTargetEmpty && dropTargetInfo.position !== 'left' && dropTargetInfo.position !== 'right') {
@@ -8836,6 +9022,9 @@ export function RichDocumentEditor({
       container.appendChild(newElement);
     }
 
+    if (editableRef.current) {
+      separateEmbeddedTables(editableRef.current);
+    }
     syncDomContent();
     setDropTargetInfo(null);
     setDraggedComponent(null);
@@ -11339,6 +11528,7 @@ export function RichDocumentEditor({
                   data-canvas-root="true"
                   contentEditable
                   suppressContentEditableWarning
+                  onBeforeInput={handleBeforeInput}
                   onInput={handleInput}
                   onKeyDown={handleKeyDown}
                   onKeyUp={handleKeyUp}
