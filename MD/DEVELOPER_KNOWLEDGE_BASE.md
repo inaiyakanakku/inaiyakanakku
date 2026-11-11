@@ -3040,6 +3040,32 @@ Implemented semantic clipboard classification and cursor-container containment i
 3. **Browser Testing & Regression Coverage**:
    - Added unit tests in [bank_details_paste.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/bank_details_paste.test.ts) covering `classifyClipboardHtml` and `findCaretLeafLine` across inline Bank Details fragments, multi-paragraph lines, grid template bank entries, structural blocks, and Enter-created placeholder lines.
 
+---
+
+## 99. Line Items Table Formatting Options (Borders, No Row Lines In Between, Alternating Row Colors)
+
+### Problem
+1. The Line Items Customizer in `src/components/views/RichDocumentEditor.tsx` hardcoded `border: 1px solid #e2e8f0` on all table cells (`<td>`) and `background-color: #ffffff` on `<tr>`, with no controls for vertical-only dividers (no horizontal lines between rows), horizontal-only lines, outer-box-only, borderless, border color, or primary/alternate row colors.
+2. The `lineItemsZebra` toggle (`Zebra striped rows`) was ignored in `getLineItemsSnippet()` and server-side `compileTemplateHtml()` did not apply alternating row colors across expanded `{{#lines}}` rows.
+3. Re-opening `Customize` on an existing Line Items component did not restore custom table formatting, column order/labels, or preserve edited Bank Details inside `[data-block="totals"]`.
+
+### Solution
+1. **Rich Line Items Table Formatting Controls (`src/components/views/RichDocumentEditor.tsx`)**:
+   - Exported `LINE_ITEMS_THEME_STYLES` (adding Crisp White `'classic'`), `LINE_ITEMS_BORDER_PRESETS` (`'vertical'`, `'grid'`, `'horizontal'`, `'outline'`, `'borderless'`), `resolveBorderPresetFromFlags`, and `buildLineItemsTableBorders`.
+   - Added UI controls in the Line Items Customizer modal:
+     - One-click **No Row Lines + Alt Colors** shortcut (`applySwipeTableFormattingShortcut`).
+     - 5 visual SVG table border preset cards + granular toggles (`Row lines in between`, `Column lines`, `Outer border`, `Header line`) + Border/Line Color swatches and custom picker.
+     - Odd/Base Row color picker + **Alternating row colors inside table** toggle + Even Row color swatches and custom color picker (works in both **Table** and **Without Table / Card Rows** layouts).
+     - Optional **Bottom filler space** row (`data-filler-row="true"`) extending vertical column lines below the final line item.
+     - Updated Live Interactive Preview to render 4 sample rows and optional filler space using the exact shared `buildLineItemsTableBorders` logic.
+   - Updated `openLineItemSettingsForElement` to hydrate table formatting attributes (or infer from legacy table styles) and reconstruct enabled columns/labels/alignment from existing `<thead>`/`<tbody>`, and updated `handleSaveLineItems` to preserve custom-edited Bank Details boxes inside `[data-block="totals"]`.
+2. **Server-Side Alternating Row Compilation & Print Color Fidelity**:
+   - Updated `compileTemplateHtml` in [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) with `resolveZebraConfigBeforeOffset` and `renderRepeatingLines` so `{{#lines}}`, `{{#items}}`, and single repeating `<tr>` blocks apply exact odd/even `background-color` styles on every row in previews, HTML snapshots, and exports.
+   - Added `-webkit-print-color-adjust: exact; print-color-adjust: exact;` in [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) and [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) so alternating row shading persists when printing or saving as PDF.
+3. **Tests**:
+   - Added 7 unit tests in [line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts) covering border style presets, no-horizontal-row-divider CSS generation, alternating row compilation, card-row zebra striping, and filler row preservation.
+
+
 
 
 

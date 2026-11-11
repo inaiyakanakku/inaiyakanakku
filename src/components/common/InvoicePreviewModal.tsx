@@ -477,8 +477,11 @@ export function InvoicePreviewModal({
                   table-layout: fixed !important;
                 }
                 .invoice-template-render-container table td,
-                .invoice-template-render-container table th {
+                .invoice-template-render-container table th,
+                .invoice-template-render-container table tr {
                   box-sizing: border-box !important;
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
                 }
                 .invoice-template-render-container [data-block="text"] {
                   box-sizing: border-box !important;

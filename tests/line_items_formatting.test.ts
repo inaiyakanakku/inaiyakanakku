@@ -1,0 +1,153 @@
+import { describe, it, expect } from 'vitest';
+import {
+  buildLineItemsTableBorders,
+  resolveBorderPresetFromFlags,
+  LINE_ITEMS_BORDER_PRESETS,
+  LINE_ITEMS_THEME_STYLES,
+} from '../src/components/views/RichDocumentEditor';
+import { compileTemplateHtml } from '../server/services/documentEngine.js';
+
+describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
+  it('Vertical Only mode hides horizontal row lines in between while keeping outer frame & column dividers', () => {
+    const preset = LINE_ITEMS_BORDER_PRESETS.vertical;
+    const result = buildLineItemsTableBorders({
+      headerTheme: 'classic',
+      ...preset,
+      borderColor: '#334155',
+    });
+
+    expect(result.tableBorderCss).toBe('1px solid #334155');
+    expect(result.curTheme.bg).toBe('#ffffff');
+
+    // Header row has bottom line and vertical dividers (no right line on last column)
+    const th0 = result.getThBorder(0, 4);
+    const thLast = result.getThBorder(3, 4);
+    expect(th0.borderBottom).toBe('1px solid #334155');
+    expect(th0.borderRight).toBe('1px solid #334155');
+    expect(thLast.borderRight).toBe('none');
+
+    // Body rows have vertical column dividers ONLY — zero horizontal lines in between!
+    const td0 = result.getTdBorder(0, 4);
+    const tdLast = result.getTdBorder(3, 4);
+    expect(td0.borderTop).toBe('none');
+    expect(td0.borderBottom).toBe('none');
+    expect(td0.borderLeft).toBe('none');
+    expect(td0.borderRight).toBe('1px solid #334155');
+    expect(tdLast.borderBottom).toBe('none');
+    expect(tdLast.borderRight).toBe('none');
+  });
+
+  it('Outer Box Only mode draws outer frame and header underline with zero inner lines', () => {
+    const preset = LINE_ITEMS_BORDER_PRESETS.outline;
+    const result = buildLineItemsTableBorders({
+      headerTheme: 'slate',
+      ...preset,
+      borderColor: '#0f172a',
+    });
+
+    expect(result.tableBorderCss).toBe('1px solid #0f172a');
+    expect(result.getThBorder(0, 3).borderBottom).toBe('1px solid #0f172a');
+    expect(result.getThBorder(0, 3).borderRight).toBe('none');
+
+    const td = result.getTdBorder(1, 3);
+    expect(td.borderTop).toBe('none');
+    expect(td.borderBottom).toBe('none');
+    expect(td.borderLeft).toBe('none');
+    expect(td.borderRight).toBe('none');
+  });
+
+  it('Horizontal Only mode removes vertical dividers and outer border while keeping row lines', () => {
+    const preset = LINE_ITEMS_BORDER_PRESETS.horizontal;
+    const result = buildLineItemsTableBorders({
+      headerTheme: 'navy',
+      ...preset,
+      borderColor: '#cbd5e1',
+    });
+
+    expect(result.tableBorderCss).toBe('none');
+    const td = result.getTdBorder(0, 5);
+    expect(td.borderBottom).toBe('1px solid #cbd5e1');
+    expect(td.borderRight).toBe('none');
+    expect(td.borderLeft).toBe('none');
+  });
+
+  it('resolveBorderPresetFromFlags identifies named presets and custom combinations cleanly', () => {
+    expect(resolveBorderPresetFromFlags(LINE_ITEMS_BORDER_PRESETS.vertical)).toBe('vertical');
+    expect(resolveBorderPresetFromFlags(LINE_ITEMS_BORDER_PRESETS.grid)).toBe('grid');
+    expect(resolveBorderPresetFromFlags(LINE_ITEMS_BORDER_PRESETS.horizontal)).toBe('horizontal');
+    expect(resolveBorderPresetFromFlags(LINE_ITEMS_BORDER_PRESETS.outline)).toBe('outline');
+    expect(resolveBorderPresetFromFlags(LINE_ITEMS_BORDER_PRESETS.borderless)).toBe('borderless');
+
+    expect(
+      resolveBorderPresetFromFlags({
+        showOuterBorder: false,
+        showHorizontalLines: false,
+        showVerticalLines: true,
+        showHeaderBottomBorder: true,
+      })
+    ).toBe('custom');
+  });
+
+  it('includes crisp white header theme alongside colored header themes', () => {
+    expect(LINE_ITEMS_THEME_STYLES.classic).toBeDefined();
+    expect(LINE_ITEMS_THEME_STYLES.classic.bg).toBe('#ffffff');
+    expect(LINE_ITEMS_THEME_STYLES.classic.color).toBe('#0f172a');
+  });
+
+  it('compileTemplateHtml renders alternating row colors inside table when data-zebra="true"', () => {
+    const templateHtml = `
+      <table data-block="table" data-line-items="true" data-zebra="true" data-row-bg="#ffffff" data-alt-bg="#f1f5f9">
+        <thead>
+          <tr><th>#</th><th>Item</th><th>Amount</th></tr>
+        </thead>
+        <tbody>
+          {{#lines}}
+          <tr style="background-color: #ffffff;">
+            <td>\${lines.item_number}</td>
+            <td>\${lines.product_name}</td>
+            <td>₹\${lines.line_total}</td>
+          </tr>
+          {{/lines}}
+          <tr data-filler-row="true" style="background-color: #ffffff; height: 80px;">
+            <td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const compiled = compileTemplateHtml(templateHtml, '', {
+      lines: [
+        { item_number: 1, product_name: 'Pottukadai Laddu box', unit_price: '125.00', quantity: 2, line_total: '200.00' },
+        { item_number: 2, product_name: 'Pachai Payaru Laddu Box', unit_price: '125.00', quantity: 2, line_total: '200.00' },
+        { item_number: 3, product_name: 'Red Rice Aval Laddu Box', unit_price: '125.00', quantity: 2, line_total: '200.00' },
+        { item_number: 4, product_name: 'Kollu Mixture 150g', unit_price: '90.00', quantity: 2, line_total: '144.00' },
+      ],
+    });
+
+    const rowBgMatches = [...compiled.matchAll(/<tr style="background-color:\s*([^;"]+);?">/gi)].map((m) => m[1]);
+    expect(rowBgMatches).toEqual(['#ffffff', '#f1f5f9', '#ffffff', '#f1f5f9']);
+    expect(compiled).toContain('data-filler-row="true"');
+    expect(compiled).toContain('print-color-adjust: exact');
+  });
+
+  it('compileTemplateHtml supports alternating row colors for Without-Table Card Rows mode', () => {
+    const templateHtml = `
+      <div data-line-items-cards="true" data-zebra="true" data-row-bg="#ffffff" data-alt-bg="#eff6ff">
+        {{#lines}}
+        <div style="padding: 8px; background-color: #ffffff;">\${lines.product_name}</div>
+        {{/lines}}
+      </div>
+    `;
+
+    const compiled = compileTemplateHtml(templateHtml, '', {
+      lines: [
+        { product_name: 'Item 1', unit_price: '10', quantity: 1, line_total: '10' },
+        { product_name: 'Item 2', unit_price: '20', quantity: 1, line_total: '20' },
+        { product_name: 'Item 3', unit_price: '30', quantity: 1, line_total: '30' },
+      ],
+    });
+
+    expect(compiled).toContain('style="padding: 8px; background-color: #ffffff;"');
+    expect(compiled).toContain('style="padding: 8px; background-color: #eff6ff;"');
+  });
+});

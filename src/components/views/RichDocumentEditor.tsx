@@ -149,6 +149,151 @@ export const DEFAULT_LINE_ITEM_COLUMNS: LineItemColumnConfig[] = [
   { id: 'line_total', label: 'Total (₹)', token: '${lines.line_total}', enabled: true, align: 'right', width: '16%', sampleValue: '840.00' },
 ];
 
+export type LineItemsBorderPreset = 'vertical' | 'grid' | 'horizontal' | 'outline' | 'borderless' | 'custom';
+export type LineItemsHeaderThemeId = 'slate' | 'classic' | 'navy' | 'blue' | 'emerald' | 'dark' | 'minimal';
+
+export const LINE_ITEMS_THEME_STYLES: Record<
+  LineItemsHeaderThemeId,
+  { name: string; bg: string; color: string; border: string }
+> = {
+  slate: { name: 'Slate Light', bg: '#f1f5f9', color: '#0f172a', border: '#cbd5e1' },
+  classic: { name: 'Crisp White', bg: '#ffffff', color: '#0f172a', border: '#0f172a' },
+  navy: { name: 'Executive Navy', bg: '#1e3a8a', color: '#ffffff', border: '#172554' },
+  blue: { name: 'Brand Blue', bg: '#2563eb', color: '#ffffff', border: '#1d4ed8' },
+  emerald: { name: 'Forest Emerald', bg: '#065f46', color: '#ffffff', border: '#047857' },
+  dark: { name: 'Obsidian Dark', bg: '#0f172a', color: '#ffffff', border: '#020617' },
+  minimal: { name: 'Clean Minimal', bg: 'transparent', color: '#0f172a', border: '#e2e8f0' },
+};
+
+export const LINE_ITEMS_BORDER_PRESETS: Record<
+  Exclude<LineItemsBorderPreset, 'custom'>,
+  {
+    label: string;
+    desc: string;
+    showOuterBorder: boolean;
+    showHorizontalLines: boolean;
+    showVerticalLines: boolean;
+    showHeaderBottomBorder: boolean;
+  }
+> = {
+  vertical: {
+    label: 'Vertical Only',
+    desc: 'No row lines',
+    showOuterBorder: true,
+    showHorizontalLines: false,
+    showVerticalLines: true,
+    showHeaderBottomBorder: true,
+  },
+  grid: {
+    label: 'Full Grid',
+    desc: 'All borders',
+    showOuterBorder: true,
+    showHorizontalLines: true,
+    showVerticalLines: true,
+    showHeaderBottomBorder: true,
+  },
+  horizontal: {
+    label: 'Horizontal',
+    desc: 'Rows only',
+    showOuterBorder: false,
+    showHorizontalLines: true,
+    showVerticalLines: false,
+    showHeaderBottomBorder: true,
+  },
+  outline: {
+    label: 'Outer Box',
+    desc: 'No inner lines',
+    showOuterBorder: true,
+    showHorizontalLines: false,
+    showVerticalLines: false,
+    showHeaderBottomBorder: true,
+  },
+  borderless: {
+    label: 'Borderless',
+    desc: 'Clean open',
+    showOuterBorder: false,
+    showHorizontalLines: false,
+    showVerticalLines: false,
+    showHeaderBottomBorder: true,
+  },
+};
+
+export interface LineItemsBorderStyleOpts {
+  headerTheme: string;
+  showOuterBorder: boolean;
+  showHorizontalLines: boolean;
+  showVerticalLines: boolean;
+  showHeaderBottomBorder: boolean;
+  borderColor: string;
+}
+
+export interface CellBorderProps {
+  borderTop: string;
+  borderBottom: string;
+  borderLeft: string;
+  borderRight: string;
+}
+
+export function resolveBorderPresetFromFlags(flags: {
+  showOuterBorder: boolean;
+  showHorizontalLines: boolean;
+  showVerticalLines: boolean;
+  showHeaderBottomBorder: boolean;
+}): LineItemsBorderPreset {
+  for (const [key, val] of Object.entries(LINE_ITEMS_BORDER_PRESETS)) {
+    if (
+      val.showOuterBorder === flags.showOuterBorder &&
+      val.showHorizontalLines === flags.showHorizontalLines &&
+      val.showVerticalLines === flags.showVerticalLines &&
+      val.showHeaderBottomBorder === flags.showHeaderBottomBorder
+    ) {
+      return key as LineItemsBorderPreset;
+    }
+  }
+  return 'custom';
+}
+
+/**
+ * Computes consistent cell and outer borders for Line Items tables,
+ * supporting vertical-only dividers (no row lines in between), horizontal-only,
+ * full grid, outer frame only, and borderless styles.
+ */
+export function buildLineItemsTableBorders(opts: LineItemsBorderStyleOpts) {
+  const curTheme = LINE_ITEMS_THEME_STYLES[opts.headerTheme as LineItemsHeaderThemeId] || LINE_ITEMS_THEME_STYLES.slate;
+  const lineColor = opts.borderColor || '#cbd5e1';
+  const isLightHeader = curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' || opts.headerTheme === 'slate';
+  const headerBottomColor = isLightHeader ? lineColor : curTheme.border;
+  const headerVBorderColor = isLightHeader ? lineColor : curTheme.border;
+
+  const tableBorderCss = opts.showOuterBorder ? `1px solid ${lineColor}` : 'none';
+
+  const getThBorder = (colIdx: number, totalCols: number): CellBorderProps => ({
+    borderTop: 'none',
+    borderBottom: opts.showHeaderBottomBorder ? `1px solid ${headerBottomColor}` : 'none',
+    borderLeft: 'none',
+    borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `1px solid ${headerVBorderColor}` : 'none',
+  });
+
+  const getTdBorder = (colIdx: number, totalCols: number, isFiller = false): CellBorderProps => ({
+    borderTop: 'none',
+    borderBottom: !isFiller && opts.showHorizontalLines ? `1px solid ${lineColor}` : 'none',
+    borderLeft: 'none',
+    borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `1px solid ${lineColor}` : 'none',
+  });
+
+  const toCssStr = (b: CellBorderProps) =>
+    `border-top: ${b.borderTop}; border-bottom: ${b.borderBottom}; border-left: ${b.borderLeft}; border-right: ${b.borderRight};`;
+
+  return {
+    curTheme,
+    lineColor,
+    tableBorderCss,
+    getThBorder,
+    getTdBorder,
+    toCssStr,
+  };
+}
+
 export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
   {
     id: 'invoices',
@@ -2182,15 +2327,60 @@ export function RichDocumentEditor({
   const [lineItemsColumns, setLineItemsColumns] = useState<LineItemColumnConfig[]>(DEFAULT_LINE_ITEM_COLUMNS);
   const [lineItemsShowDescription, setLineItemsShowDescription] = useState(true);
   const [lineItemsIncludeUom, setLineItemsIncludeUom] = useState(true);
-  const [lineItemsHeaderTheme, setLineItemsHeaderTheme] = useState<'slate' | 'navy' | 'blue' | 'emerald' | 'dark' | 'minimal'>('slate');
+  const [lineItemsHeaderTheme, setLineItemsHeaderTheme] = useState<LineItemsHeaderThemeId>('slate');
   const [lineItemsZebra, setLineItemsZebra] = useState(true);
   const [lineItemsDensity, setLineItemsDensity] = useState<'compact' | 'normal' | 'relaxed'>('normal');
+  const [lineItemsBorderStyle, setLineItemsBorderStyle] = useState<LineItemsBorderPreset>('grid');
+  const [lineItemsShowOuterBorder, setLineItemsShowOuterBorder] = useState(true);
+  const [lineItemsShowHorizontalLines, setLineItemsShowHorizontalLines] = useState(true);
+  const [lineItemsShowVerticalLines, setLineItemsShowVerticalLines] = useState(true);
+  const [lineItemsShowHeaderBottomBorder, setLineItemsShowHeaderBottomBorder] = useState(true);
+  const [lineItemsBorderColor, setLineItemsBorderColor] = useState('#e2e8f0');
+  const [lineItemsRowBgColor, setLineItemsRowBgColor] = useState('#ffffff');
+  const [lineItemsAltRowBgColor, setLineItemsAltRowBgColor] = useState('#f1f5f9');
+  const [lineItemsIncludeFillerRow, setLineItemsIncludeFillerRow] = useState(false);
+  const [lineItemsFillerHeight, setLineItemsFillerHeight] = useState<number>(80);
   const [lineItemsIncludeTotals, setLineItemsIncludeTotals] = useState(true);
   const [lineItemsIncludeWords, setLineItemsIncludeWords] = useState(true);
   const [lineItemsIncludeBank, setLineItemsIncludeBank] = useState(false);
   const [lineItemsActivePreset, setLineItemsActivePreset] = useState<'gst' | 'simple' | 'detailed' | 'service' | 'non-gst' | 'without-table' | 'custom'>('gst');
   const editingLineItemTableElRef = useRef<HTMLElement | null>(null);
   const pendingLineItemDropRef = useRef<any>(null);
+
+  const applyLineItemsBorderPreset = (preset: Exclude<LineItemsBorderPreset, 'custom'>) => {
+    const cfg = LINE_ITEMS_BORDER_PRESETS[preset];
+    setLineItemsBorderStyle(preset);
+    setLineItemsShowOuterBorder(cfg.showOuterBorder);
+    setLineItemsShowHorizontalLines(cfg.showHorizontalLines);
+    setLineItemsShowVerticalLines(cfg.showVerticalLines);
+    setLineItemsShowHeaderBottomBorder(cfg.showHeaderBottomBorder);
+  };
+
+  const handleToggleLineItemsBorderFlag = (
+    flag: 'outer' | 'horizontal' | 'vertical' | 'headerBottom',
+    checked: boolean
+  ) => {
+    const nextFlags = {
+      showOuterBorder: flag === 'outer' ? checked : lineItemsShowOuterBorder,
+      showHorizontalLines: flag === 'horizontal' ? checked : lineItemsShowHorizontalLines,
+      showVerticalLines: flag === 'vertical' ? checked : lineItemsShowVerticalLines,
+      showHeaderBottomBorder: flag === 'headerBottom' ? checked : lineItemsShowHeaderBottomBorder,
+    };
+    setLineItemsShowOuterBorder(nextFlags.showOuterBorder);
+    setLineItemsShowHorizontalLines(nextFlags.showHorizontalLines);
+    setLineItemsShowVerticalLines(nextFlags.showVerticalLines);
+    setLineItemsShowHeaderBottomBorder(nextFlags.showHeaderBottomBorder);
+    setLineItemsBorderStyle(resolveBorderPresetFromFlags(nextFlags));
+  };
+
+  const applySwipeTableFormattingShortcut = () => {
+    setLineItemsHeaderTheme('classic');
+    applyLineItemsBorderPreset('vertical');
+    setLineItemsBorderColor('#334155');
+    setLineItemsRowBgColor('#ffffff');
+    setLineItemsZebra(true);
+    setLineItemsAltRowBgColor('#f1f5f9');
+  };
 
   const handleMoveLineItemColumn = (fromIdx: number, toIdx: number) => {
     if (toIdx < 0 || toIdx >= lineItemsColumns.length) return;
@@ -2206,6 +2396,10 @@ export function RichDocumentEditor({
   const openLineItemSettingsForElement = (el: HTMLElement | null) => {
     editingLineItemTableElRef.current = el;
     if (el) {
+      const tableEl = (el.tagName === 'TABLE' ? el : el.querySelector('table')) as HTMLTableElement | null;
+      const cardContainer = el.querySelector('[data-line-items-cards="true"]') as HTMLElement | null;
+      const metaSource = tableEl || cardContainer || el;
+
       const layout = el.getAttribute('data-layout') || (el.tagName === 'TABLE' ? 'table' : 'without-table');
       setLineItemsDisplayMode(layout === 'without-table' ? 'without-table' : 'table');
 
@@ -2238,6 +2432,159 @@ export function RichDocumentEditor({
         el.nextElementSibling?.getAttribute('data-block') === 'totals'
       );
       setLineItemsIncludeTotals(hasTotals);
+
+      const hasWords = !!(
+        el.innerHTML.includes('amount_in_words') ||
+        el.innerHTML.includes('Amount in words')
+      );
+      setLineItemsIncludeWords(hasWords);
+
+      setLineItemsShowDescription(el.innerHTML.includes('lines.description'));
+      setLineItemsIncludeUom(el.innerHTML.includes('lines.uom'));
+
+      // Restore header theme & density
+      const savedTheme = metaSource.getAttribute('data-header-theme') as LineItemsHeaderThemeId | null;
+      if (savedTheme && savedTheme in LINE_ITEMS_THEME_STYLES) {
+        setLineItemsHeaderTheme(savedTheme);
+      } else if (tableEl) {
+        const thRow = tableEl.querySelector('thead tr') as HTMLElement | null;
+        const firstTh = tableEl.querySelector('thead th, th') as HTMLElement | null;
+        const hBg = thRow?.style.backgroundColor || firstTh?.style.backgroundColor || '';
+        const hexBg = hBg && hBg !== 'transparent' ? rgbToHex(hBg).toLowerCase() : '';
+        const matchedTheme = (Object.entries(LINE_ITEMS_THEME_STYLES) as Array<[LineItemsHeaderThemeId, { bg: string }]>).find(
+          ([, v]) => v.bg.toLowerCase() === hexBg
+        );
+        if (matchedTheme) setLineItemsHeaderTheme(matchedTheme[0]);
+      }
+
+      const savedDensity = metaSource.getAttribute('data-density');
+      if (savedDensity === 'compact' || savedDensity === 'normal' || savedDensity === 'relaxed') {
+        setLineItemsDensity(savedDensity);
+      }
+
+      // Restore border style & line options (with inference fallback for legacy tables)
+      const attrOuter = metaSource.getAttribute('data-outer-border');
+      const attrHLines = metaSource.getAttribute('data-h-lines');
+      const attrVLines = metaSource.getAttribute('data-v-lines');
+      const attrHeaderLine = metaSource.getAttribute('data-header-line');
+      const attrBorderColor = metaSource.getAttribute('data-border-color');
+
+      if (attrOuter !== null && attrHLines !== null && attrVLines !== null) {
+        const nextFlags = {
+          showOuterBorder: attrOuter === 'true',
+          showHorizontalLines: attrHLines === 'true',
+          showVerticalLines: attrVLines === 'true',
+          showHeaderBottomBorder: attrHeaderLine !== 'false',
+        };
+        setLineItemsShowOuterBorder(nextFlags.showOuterBorder);
+        setLineItemsShowHorizontalLines(nextFlags.showHorizontalLines);
+        setLineItemsShowVerticalLines(nextFlags.showVerticalLines);
+        setLineItemsShowHeaderBottomBorder(nextFlags.showHeaderBottomBorder);
+        const savedPreset = metaSource.getAttribute('data-border-style') as LineItemsBorderPreset | null;
+        setLineItemsBorderStyle(savedPreset || resolveBorderPresetFromFlags(nextFlags));
+        if (attrBorderColor) setLineItemsBorderColor(attrBorderColor);
+      } else if (tableEl) {
+        const firstBodyCell = tableEl.querySelector('tbody td') as HTMLElement | null;
+        const firstHeadCell = tableEl.querySelector('thead th, th') as HTMLElement | null;
+        const tBorder = tableEl.style.border || '';
+        const hBottom = firstBodyCell?.style.borderBottom || firstBodyCell?.style.border || '';
+        const vRight = firstBodyCell?.style.borderRight || firstBodyCell?.style.border || '';
+        const headBottom = firstHeadCell?.style.borderBottom || firstHeadCell?.style.border || '';
+
+        const inferredFlags = {
+          showOuterBorder: !!tBorder && !tBorder.includes('none'),
+          showHorizontalLines: !!hBottom && !hBottom.includes('none'),
+          showVerticalLines: !!vRight && !vRight.includes('none'),
+          showHeaderBottomBorder: !headBottom || !headBottom.includes('none'),
+        };
+        setLineItemsShowOuterBorder(inferredFlags.showOuterBorder);
+        setLineItemsShowHorizontalLines(inferredFlags.showHorizontalLines);
+        setLineItemsShowVerticalLines(inferredFlags.showVerticalLines);
+        setLineItemsShowHeaderBottomBorder(inferredFlags.showHeaderBottomBorder);
+        setLineItemsBorderStyle(resolveBorderPresetFromFlags(inferredFlags));
+
+        const colorSource = hBottom || vRight || headBottom || tBorder;
+        const colorMatch = colorSource.match(/(#[0-9a-fA-F]{3,8}|rgb\([^)]+\))/);
+        if (colorMatch) {
+          setLineItemsBorderColor(colorMatch[1].startsWith('rgb') ? rgbToHex(colorMatch[1]) : colorMatch[1]);
+        }
+      }
+
+      // Restore row background & zebra striping colors
+      const attrZebra = metaSource.getAttribute('data-zebra');
+      const attrRowBg = metaSource.getAttribute('data-row-bg');
+      const attrAltBg = metaSource.getAttribute('data-alt-bg');
+      if (attrZebra !== null) {
+        setLineItemsZebra(attrZebra === 'true');
+      }
+      if (attrRowBg) setLineItemsRowBgColor(attrRowBg);
+      else if (tableEl) {
+        const firstTr = tableEl.querySelector('tbody tr') as HTMLElement | null;
+        if (firstTr?.style.backgroundColor) setLineItemsRowBgColor(rgbToHex(firstTr.style.backgroundColor));
+      }
+      if (attrAltBg) setLineItemsAltRowBgColor(attrAltBg);
+
+      // Restore filler row setting
+      const attrFiller = metaSource.getAttribute('data-filler-row');
+      const attrFillerHeight = metaSource.getAttribute('data-filler-height');
+      if (attrFiller !== null) {
+        setLineItemsIncludeFillerRow(attrFiller === 'true');
+      } else if (tableEl) {
+        setLineItemsIncludeFillerRow(!!tableEl.querySelector('tr[data-filler-row="true"], tr.spacer-fill-row'));
+      }
+      if (attrFillerHeight) {
+        const parsedH = parseInt(attrFillerHeight, 10);
+        if (!isNaN(parsedH) && parsedH > 0) setLineItemsFillerHeight(parsedH);
+      }
+
+      // Reconstruct column selection, ordering, labels & alignment from existing <thead>/<tbody>
+      if (tableEl) {
+        const ths = Array.from(tableEl.querySelectorAll('thead th'));
+        const bodyRows = Array.from(tableEl.querySelectorAll('tbody tr')).filter(
+          (r) => !r.hasAttribute('data-filler-row') && !r.classList.contains('spacer-fill-row')
+        );
+        const templateTds = bodyRows[0] ? Array.from(bodyRows[0].querySelectorAll('td')) : [];
+        if (ths.length > 0 && templateTds.length === ths.length) {
+          const matchedIds = new Set<string>();
+          const parsedCols: LineItemColumnConfig[] = [];
+          ths.forEach((th, idx) => {
+            const tdHtml = templateTds[idx]?.innerHTML || '';
+            const baseCol = DEFAULT_LINE_ITEM_COLUMNS.find((c) => tdHtml.includes(c.token)) ||
+              DEFAULT_LINE_ITEM_COLUMNS.find((c) => {
+                if (c.id === 'item_number') return tdHtml.includes('item_number');
+                if (c.id === 'product_name') return tdHtml.includes('product_name');
+                if (c.id === 'hsn_code') return tdHtml.includes('hsn_code');
+                if (c.id === 'quantity') return tdHtml.includes('quantity');
+                if (c.id === 'unit_price') return tdHtml.includes('unit_price');
+                if (c.id === 'discount') return tdHtml.includes('discount');
+                if (c.id === 'tax_rate') return tdHtml.includes('tax_rate');
+                if (c.id === 'tax_amount') return tdHtml.includes('tax_amount');
+                if (c.id === 'line_total') return tdHtml.includes('line_total');
+                return false;
+              });
+            if (baseCol && !matchedIds.has(baseCol.id)) {
+              matchedIds.add(baseCol.id);
+              const thEl = th as HTMLElement;
+              const align = (thEl.style.textAlign || baseCol.align) as 'left' | 'center' | 'right';
+              parsedCols.push({
+                ...baseCol,
+                enabled: true,
+                label: (thEl.textContent || baseCol.label).trim() || baseCol.label,
+                align: align === 'left' || align === 'center' || align === 'right' ? align : baseCol.align,
+                width: thEl.style.width || baseCol.width,
+              });
+            }
+          });
+          if (parsedCols.length > 0) {
+            DEFAULT_LINE_ITEM_COLUMNS.forEach((c) => {
+              if (!matchedIds.has(c.id)) {
+                parsedCols.push({ ...c, enabled: false });
+              }
+            });
+            setLineItemsColumns(parsedCols);
+          }
+        }
+      }
     }
     setLineItemsModalOpen(true);
   };
@@ -4077,17 +4424,40 @@ export function RichDocumentEditor({
     includeBank: boolean = lineItemsIncludeBank,
     displayMode: 'table' | 'without-table' = lineItemsDisplayMode,
     gstMode: 'with-gst' | 'without-gst' = lineItemsGstMode,
-    totalsFormat: 'standard-discount' | 'gst-breakdown' = lineItemsTotalsFormat
+    totalsFormat: 'standard-discount' | 'gst-breakdown' = lineItemsTotalsFormat,
+    formatting: {
+      borderStyle?: LineItemsBorderPreset;
+      showOuterBorder?: boolean;
+      showHorizontalLines?: boolean;
+      showVerticalLines?: boolean;
+      showHeaderBottomBorder?: boolean;
+      borderColor?: string;
+      rowBgColor?: string;
+      altRowBgColor?: string;
+      includeFillerRow?: boolean;
+      fillerHeight?: number;
+    } = {}
   ): string => {
-    const themeStyles: Record<string, { bg: string; color: string; border: string }> = {
-      slate: { bg: '#f1f5f9', color: '#0f172a', border: '#cbd5e1' },
-      navy: { bg: '#1e3a8a', color: '#ffffff', border: '#172554' },
-      blue: { bg: '#2563eb', color: '#ffffff', border: '#1d4ed8' },
-      emerald: { bg: '#065f46', color: '#ffffff', border: '#047857' },
-      dark: { bg: '#0f172a', color: '#ffffff', border: '#020617' },
-      minimal: { bg: 'transparent', color: '#0f172a', border: '#e2e8f0' },
-    };
-    const curTheme = themeStyles[theme] || themeStyles.slate;
+    const borderStyle = formatting.borderStyle ?? lineItemsBorderStyle;
+    const showOuterBorder = formatting.showOuterBorder ?? lineItemsShowOuterBorder;
+    const showHorizontalLines = formatting.showHorizontalLines ?? lineItemsShowHorizontalLines;
+    const showVerticalLines = formatting.showVerticalLines ?? lineItemsShowVerticalLines;
+    const showHeaderBottomBorder = formatting.showHeaderBottomBorder ?? lineItemsShowHeaderBottomBorder;
+    const borderColor = formatting.borderColor ?? lineItemsBorderColor;
+    const rowBgColor = formatting.rowBgColor ?? lineItemsRowBgColor;
+    const altRowBgColor = formatting.altRowBgColor ?? lineItemsAltRowBgColor;
+    const includeFillerRow = formatting.includeFillerRow ?? lineItemsIncludeFillerRow;
+    const fillerHeight = formatting.fillerHeight ?? lineItemsFillerHeight;
+
+    const { curTheme, lineColor, tableBorderCss, getThBorder, getTdBorder, toCssStr } = buildLineItemsTableBorders({
+      headerTheme: theme,
+      showOuterBorder,
+      showHorizontalLines,
+      showVerticalLines,
+      showHeaderBottomBorder,
+      borderColor,
+    });
+    const accentColor = curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' ? '#0f172a' : curTheme.bg;
     const padding = density === 'compact' ? '6px 8px' : density === 'relaxed' ? '12px 14px' : '8px 10px';
     const fontSize = density === 'compact' ? '11px' : density === 'relaxed' ? '13px' : '12px';
     const activeCols = cols.filter((c) => c.enabled);
@@ -4098,9 +4468,11 @@ export function RichDocumentEditor({
     if (displayMode === 'without-table') {
       // Modern itemized row/card list without <table>
       const nonTitleCols = activeCols.filter((c) => c.id !== 'item_number' && c.id !== 'product_name');
+      const cardRowDivider = showHorizontalLines ? `1px solid ${lineColor}` : 'none';
+      const cardOuterBorder = showOuterBorder ? `1px solid ${lineColor}` : 'none';
       itemsContentHtml = `
   <!-- Header Bar -->
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background-color: ${curTheme.bg}; color: ${curTheme.color}; border: 1px solid ${curTheme.border}; border-radius: 8px 8px 0 0; font-weight: 600; font-size: ${fontSize};">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background-color: ${curTheme.bg}; color: ${curTheme.color}; border: ${showOuterBorder ? `1px solid ${curTheme.border}` : 'none'}; border-bottom: ${showHeaderBottomBorder ? `1px solid ${curTheme.border}` : 'none'}; border-radius: 8px 8px 0 0; font-weight: 600; font-size: ${fontSize};">
     <div>Item &amp; Description</div>
     <div style="display: flex; gap: 20px; align-items: center;">
       ${nonTitleCols.map((c) => `<span style="min-width: 60px; text-align: ${c.align}; font-weight: 600;">${c.label}</span>`).join('')}
@@ -4108,9 +4480,9 @@ export function RichDocumentEditor({
   </div>
 
   <!-- Repeating Items -->
-  <div style="border: 1px solid #e2e8f0; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; background-color: #ffffff; margin-bottom: 20px;">
+  <div data-line-items-cards="true" data-header-theme="${theme}" data-density="${density}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" style="border: ${cardOuterBorder}; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; background-color: ${rowBgColor}; margin-bottom: 20px;">
     {{#lines}}
-    <div style="display: flex; justify-content: space-between; align-items: center; padding: ${padding}; border-bottom: 1px solid #f1f5f9; background-color: #ffffff;">
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: ${padding}; border-bottom: ${cardRowDivider}; background-color: ${rowBgColor};">
       <div style="flex: 1; min-width: 0; padding-right: 16px;">
         <div style="display: flex; align-items: baseline; gap: 8px;">
           ${activeCols.some((c) => c.id === 'item_number') ? `<span style="display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700;">\${lines.item_number}</span>` : ''}
@@ -4136,15 +4508,16 @@ export function RichDocumentEditor({
   </div>`;
     } else {
       // Table Layout
+      const totalCols = activeCols.length;
       const thCells = activeCols
         .map(
-          (c) =>
-            `<th style="padding: ${padding}; border: 1px solid ${curTheme.border}; text-align: ${c.align}; font-weight: 600; width: ${c.width};">${c.label}</th>`
+          (c, idx) =>
+            `<th style="padding: ${padding}; ${toCssStr(getThBorder(idx, totalCols))} text-align: ${c.align}; font-weight: 600; width: ${c.width};">${c.label}</th>`
         )
         .join('');
 
       const tdCells = activeCols
-        .map((c) => {
+        .map((c, idx) => {
           let content = c.token;
           if (c.id === 'product_name') {
             content = showDesc
@@ -4163,12 +4536,23 @@ export function RichDocumentEditor({
           } else if (c.id === 'tax_amount') {
             content = `₹\${lines.tax_amount}`;
           }
-          return `<td style="padding: ${padding}; border: 1px solid #e2e8f0; text-align: ${c.align};">${content}</td>`;
+          return `<td style="padding: ${padding}; ${toCssStr(getTdBorder(idx, totalCols, false))} text-align: ${c.align};">${content}</td>`;
         })
         .join('');
 
+      const fillerRowHtml = includeFillerRow
+        ? `\n      <tr data-filler-row="true" style="background-color: ${rowBgColor}; height: ${fillerHeight}px;">
+        ${activeCols
+          .map(
+            (_, idx) =>
+              `<td style="padding: 0 8px; ${toCssStr(getTdBorder(idx, totalCols, true))} height: ${fillerHeight}px;">&nbsp;</td>`
+          )
+          .join('')}
+      </tr>`
+        : '';
+
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" style="width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: ${fontSize};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" style="width: 100%; border-collapse: collapse; border: ${tableBorderCss}; margin-bottom: 20px; font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}
@@ -4176,10 +4560,10 @@ export function RichDocumentEditor({
     </thead>
     <tbody>
       {{#lines}}
-      <tr style="background-color: #ffffff;">
+      <tr style="background-color: ${rowBgColor};">
         ${tdCells}
       </tr>
-      {{/lines}}
+      {{/lines}}${fillerRowHtml}
     </tbody>
   </table>`;
     }
@@ -4219,7 +4603,7 @@ export function RichDocumentEditor({
         <span>Discount:</span>
         <span style="font-weight: 600;">- ₹\${document.discount_total}</span>
       </div>
-      <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
+      <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${accentColor}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
         <span>Net total:</span>
         <span style="font-size: 15px;">₹\${document.grand_total}</span>
       </div>
@@ -4255,7 +4639,7 @@ export function RichDocumentEditor({
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
+      <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${accentColor}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
         <span>Net total:</span><span style="font-size: 15px;">₹\${document.grand_total}</span>
       </div>
       ${includeWords ? `<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>` : ''}
@@ -4265,7 +4649,7 @@ export function RichDocumentEditor({
     }
 
     return `
-<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" style="width: 100%; box-sizing: border-box; margin: 16px 0;">
+<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" style="width: 100%; box-sizing: border-box; margin: 16px 0;">
   ${itemsContentHtml}
   ${totalsHtml}
 </div>`.trim();
@@ -4286,11 +4670,33 @@ export function RichDocumentEditor({
       const oldEl = editingLineItemTableElRef.current;
       const nextTotals = oldEl.nextElementSibling?.getAttribute('data-block') === 'totals' ? oldEl.nextElementSibling : null;
 
+      // Preserve any customized Bank Details box from inside existing [data-block="totals"]
+      const existingTotalsEl = oldEl.querySelector('[data-block="totals"]') || nextTotals;
+      const existingBankCard =
+        existingTotalsEl &&
+        existingTotalsEl.firstElementChild &&
+        (existingTotalsEl.firstElementChild.innerHTML.includes('Bank Details') ||
+          existingTotalsEl.firstElementChild.innerHTML.includes('bank_name') ||
+          existingTotalsEl.firstElementChild.innerHTML.includes('bank_account'))
+          ? (existingTotalsEl.firstElementChild as HTMLElement)
+          : null;
+
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = snippet.trim();
       const newEl = tempDiv.firstElementChild as HTMLElement;
 
       if (newEl && oldEl.parentNode) {
+        if (existingBankCard && lineItemsIncludeBank) {
+          const newTotalsEl = newEl.querySelector('[data-block="totals"]');
+          const newBankSlot = newTotalsEl?.firstElementChild;
+          if (
+            newBankSlot &&
+            (newBankSlot.innerHTML.includes('Bank Details') || newBankSlot.innerHTML.includes('bank_name'))
+          ) {
+            newBankSlot.replaceWith(existingBankCard.cloneNode(true));
+          }
+        }
+
         oldEl.parentNode.replaceChild(newEl, oldEl);
         if (nextTotals) nextTotals.remove();
 
@@ -14605,74 +15011,296 @@ export function RichDocumentEditor({
                   </div>
                 </div>
 
-                {/* Theme & Styling (For Table layout) */}
-                {lineItemsDisplayMode === 'table' && (
-                  <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3">
+                {/* Theme, Table Borders & Alternating Row Colors */}
+                <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
                     <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                       <Palette className="h-3.5 w-3.5 text-blue-600" />
-                      Table Theme &amp; Appearance
+                      Table Formatting, Lines &amp; Row Colors
                     </label>
+                    {lineItemsDisplayMode === 'table' && (
+                      <button
+                        type="button"
+                        onClick={applySwipeTableFormattingShortcut}
+                        className={`px-2 py-1 rounded-md text-[10px] font-semibold border transition-all cursor-pointer flex items-center gap-1 ${
+                          lineItemsBorderStyle === 'vertical' && lineItemsZebra && lineItemsHeaderTheme === 'classic'
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                            : 'bg-background hover:bg-blue-50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                        }`}
+                        title="Apply crisp white header, vertical dividers only (no horizontal lines between rows), and alternating row shading"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        No Row Lines + Alt Colors
+                      </button>
+                    )}
+                  </div>
 
-                    {/* Header Theme Swatches */}
-                    <div className="space-y-1.5">
-                      <span className="text-xs text-muted-foreground font-medium">Header Theme:</span>
-                      <div className="grid grid-cols-3 gap-2">
-                        {[
-                          { id: 'slate', name: 'Slate Light', bg: '#f1f5f9', border: '#cbd5e1', text: '#0f172a' },
-                          { id: 'navy', name: 'Executive Navy', bg: '#1e3a8a', border: '#172554', text: '#ffffff' },
-                          { id: 'blue', name: 'Brand Blue', bg: '#2563eb', border: '#1d4ed8', text: '#ffffff' },
-                          { id: 'emerald', name: 'Forest Emerald', bg: '#065f46', border: '#047857', text: '#ffffff' },
-                          { id: 'dark', name: 'Obsidian Dark', bg: '#0f172a', border: '#020617', text: '#ffffff' },
-                          { id: 'minimal', name: 'Clean Minimal', bg: '#ffffff', border: '#e2e8f0', text: '#0f172a' },
-                        ].map((th) => (
+                  {/* Header Theme Swatches */}
+                  <div className="space-y-1.5">
+                    <span className="text-xs text-muted-foreground font-medium">Header Theme:</span>
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                      {(Object.entries(LINE_ITEMS_THEME_STYLES) as Array<[LineItemsHeaderThemeId, { name: string; bg: string }]>).map(
+                        ([id, th]) => (
                           <button
-                            key={th.id}
+                            key={id}
                             type="button"
-                            onClick={() => setLineItemsHeaderTheme(th.id as any)}
-                            className={`p-2 rounded-lg border text-left flex items-center gap-2 transition-all cursor-pointer ${
-                              lineItemsHeaderTheme === th.id
+                            onClick={() => setLineItemsHeaderTheme(id)}
+                            className={`p-1.5 rounded-lg border text-left flex items-center gap-1.5 transition-all cursor-pointer ${
+                              lineItemsHeaderTheme === id
                                 ? 'border-blue-600 ring-2 ring-blue-500/20 bg-card shadow-xs'
                                 : 'border-border hover:bg-muted/50 bg-card'
                             }`}
                           >
                             <span
-                              className="w-4 h-4 rounded-full border border-black/10 shrink-0"
-                              style={{ backgroundColor: th.bg }}
+                              className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0"
+                              style={{ backgroundColor: th.bg === 'transparent' ? '#ffffff' : th.bg }}
                             />
-                            <span className="text-xs font-medium text-foreground truncate">{th.name}</span>
+                            <span className="text-[11px] font-medium text-foreground truncate">{th.name}</span>
                           </button>
-                        ))}
+                        )
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Inside-Table Line & Grid Presets (For Table layout) */}
+                  {lineItemsDisplayMode === 'table' && (
+                    <div className="space-y-2.5 pt-2 border-t border-border/60">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-muted-foreground font-medium">Inside Table Borders / Lines:</span>
+                        <span className="text-[10px] text-muted-foreground font-medium capitalize">
+                          Mode: {lineItemsBorderStyle === 'vertical' ? 'Vertical Only (No Row Lines)' : lineItemsBorderStyle}
+                        </span>
+                      </div>
+
+                      {/* 5 Visual Mini-Diagram Border Preset Cards */}
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {(Object.entries(LINE_ITEMS_BORDER_PRESETS) as Array<
+                          [Exclude<LineItemsBorderPreset, 'custom'>, typeof LINE_ITEMS_BORDER_PRESETS['grid']]
+                        >).map(([key, preset]) => {
+                          const isSelected = lineItemsBorderStyle === key;
+                          const previewLine = isSelected ? '#2563eb' : '#64748b';
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => applyLineItemsBorderPreset(key)}
+                              className={`p-1.5 rounded-lg border flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-blue-600 ring-2 ring-blue-500/20 bg-blue-50/60 dark:bg-blue-950/30'
+                                  : 'border-border bg-card hover:bg-muted/50'
+                              }`}
+                            >
+                              {/* Mini SVG Table Icon */}
+                              <svg viewBox="0 0 40 28" className="w-9 h-6">
+                                <rect
+                                  x="2"
+                                  y="2"
+                                  width="36"
+                                  height="24"
+                                  rx="1.5"
+                                  fill="#ffffff"
+                                  stroke={preset.showOuterBorder ? previewLine : 'none'}
+                                  strokeWidth="1.5"
+                                />
+                                {preset.showHeaderBottomBorder && (
+                                  <line x1="2" y1="9" x2="38" y2="9" stroke={previewLine} strokeWidth="1.4" />
+                                )}
+                                {preset.showVerticalLines && (
+                                  <>
+                                    <line x1="14" y1="2" x2="14" y2="26" stroke={previewLine} strokeWidth="1.1" />
+                                    <line x1="27" y1="2" x2="27" y2="26" stroke={previewLine} strokeWidth="1.1" />
+                                  </>
+                                )}
+                                {preset.showHorizontalLines && (
+                                  <>
+                                    <line x1="2" y1="15" x2="38" y2="15" stroke={previewLine} strokeWidth="1" />
+                                    <line x1="2" y1="20.5" x2="38" y2="20.5" stroke={previewLine} strokeWidth="1" />
+                                  </>
+                                )}
+                              </svg>
+                              <span className="text-[10px] font-semibold text-foreground leading-tight">{preset.label}</span>
+                              <span className="text-[9px] text-muted-foreground leading-tight">{preset.desc}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Granular Line Toggles + Border Color */}
+                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-1">
+                        <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={lineItemsShowHorizontalLines}
+                            onChange={(e) => handleToggleLineItemsBorderFlag('horizontal', e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                          <span>Row lines in between</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={lineItemsShowVerticalLines}
+                            onChange={(e) => handleToggleLineItemsBorderFlag('vertical', e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                          <span>Column lines</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={lineItemsShowOuterBorder}
+                            onChange={(e) => handleToggleLineItemsBorderFlag('outer', e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                          <span>Outer border</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={lineItemsShowHeaderBottomBorder}
+                            onChange={(e) => handleToggleLineItemsBorderFlag('headerBottom', e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                          <span>Header line</span>
+                        </label>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[11px] text-muted-foreground font-medium">Border / Line Color:</span>
+                        <div className="flex items-center gap-1.5">
+                          {['#e2e8f0', '#cbd5e1', '#94a3b8', '#334155', '#0f172a'].map((clr) => (
+                            <button
+                              key={clr}
+                              type="button"
+                              onClick={() => setLineItemsBorderColor(clr)}
+                              className={`w-5 h-5 rounded-full border cursor-pointer transition-transform ${
+                                lineItemsBorderColor.toLowerCase() === clr
+                                  ? 'ring-2 ring-blue-500 scale-110 border-white'
+                                  : 'border-slate-300'
+                              }`}
+                              style={{ backgroundColor: clr }}
+                              title={`Line color ${clr}`}
+                            />
+                          ))}
+                          <input
+                            type="color"
+                            value={lineItemsBorderColor}
+                            onChange={(e) => setLineItemsBorderColor(e.target.value)}
+                            className="h-6 w-6 rounded border border-border cursor-pointer p-0.5 bg-background ml-1"
+                            title="Custom border color"
+                          />
+                          <span className="text-[10px] font-mono text-muted-foreground w-14">{lineItemsBorderColor}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Row Colors & Alternating Row Shading */}
+                  <div className="space-y-2 pt-2 border-t border-border/60">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={lineItemsZebra}
+                          onChange={(e) => setLineItemsZebra(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                        <span>Alternating row colors inside table</span>
+                      </label>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-muted-foreground">Odd Rows:</span>
+                        <input
+                          type="color"
+                          value={lineItemsRowBgColor}
+                          onChange={(e) => setLineItemsRowBgColor(e.target.value)}
+                          className="h-6 w-6 rounded border border-border cursor-pointer p-0.5 bg-background"
+                          title="Primary / Odd Row Background"
+                        />
+                        <span className="text-[10px] font-mono text-muted-foreground">{lineItemsRowBgColor}</span>
                       </div>
                     </div>
 
-                    {/* Density & Zebra */}
-                    <div className="grid grid-cols-2 gap-3 pt-1">
-                      <div className="space-y-1">
-                        <label className="text-xs text-muted-foreground font-medium">Row Spacing</label>
-                        <select
-                          value={lineItemsDensity}
-                          onChange={(e) => setLineItemsDensity(e.target.value as any)}
-                          className="w-full h-8 px-2 text-xs rounded-lg border border-border bg-background cursor-pointer"
-                        >
-                          <option value="compact">Compact (6px padding)</option>
-                          <option value="normal">Normal (8px padding)</option>
-                          <option value="relaxed">Spacious (12px padding)</option>
-                        </select>
+                    {lineItemsZebra && (
+                      <div className="flex items-center justify-between gap-2 p-2 rounded-lg border border-border/70 bg-background">
+                        <span className="text-[11px] font-medium text-muted-foreground">Even Row Color:</span>
+                        <div className="flex items-center gap-1.5">
+                          {[
+                            { hex: '#f8fafc', label: 'Ice White' },
+                            { hex: '#f1f5f9', label: 'Soft Grey' },
+                            { hex: '#e2e8f0', label: 'Cool Slate' },
+                            { hex: '#eff6ff', label: 'Soft Blue' },
+                            { hex: '#f0fdf4', label: 'Soft Mint' },
+                            { hex: '#fffbeb', label: 'Soft Cream' },
+                          ].map((sw) => (
+                            <button
+                              key={sw.hex}
+                              type="button"
+                              onClick={() => setLineItemsAltRowBgColor(sw.hex)}
+                              className={`w-5 h-5 rounded-full border cursor-pointer transition-transform ${
+                                lineItemsAltRowBgColor.toLowerCase() === sw.hex
+                                  ? 'ring-2 ring-blue-500 scale-110 border-blue-600'
+                                  : 'border-slate-300'
+                              }`}
+                              style={{ backgroundColor: sw.hex }}
+                              title={`${sw.label} (${sw.hex})`}
+                            />
+                          ))}
+                          <input
+                            type="color"
+                            value={lineItemsAltRowBgColor}
+                            onChange={(e) => setLineItemsAltRowBgColor(e.target.value)}
+                            className="h-6 w-6 rounded border border-border cursor-pointer p-0.5 bg-background ml-1"
+                            title="Custom alternate row color"
+                          />
+                          <span className="text-[10px] font-mono text-muted-foreground w-14">{lineItemsAltRowBgColor}</span>
+                        </div>
                       </div>
-                      <div className="flex items-center pt-5">
-                        <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                    )}
+                  </div>
+
+                  {/* Row Spacing & Filler Row Extension */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60 items-end">
+                    <div className="space-y-1">
+                      <label className="text-xs text-muted-foreground font-medium">Row Spacing</label>
+                      <select
+                        value={lineItemsDensity}
+                        onChange={(e) => setLineItemsDensity(e.target.value as any)}
+                        className="w-full h-8 px-2 text-xs rounded-lg border border-border bg-background cursor-pointer"
+                      >
+                        <option value="compact">Compact (6px padding)</option>
+                        <option value="normal">Normal (8px padding)</option>
+                        <option value="relaxed">Spacious (12px padding)</option>
+                      </select>
+                    </div>
+                    {lineItemsDisplayMode === 'table' && (
+                      <div className="flex items-center justify-between gap-2 pb-1">
+                        <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
                           <input
                             type="checkbox"
-                            checked={lineItemsZebra}
-                            onChange={(e) => setLineItemsZebra(e.target.checked)}
+                            checked={lineItemsIncludeFillerRow}
+                            onChange={(e) => setLineItemsIncludeFillerRow(e.target.checked)}
                             className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                           />
-                          <span>Zebra striped rows</span>
+                          <span>Bottom filler space</span>
                         </label>
+                        {lineItemsIncludeFillerRow && (
+                          <select
+                            value={lineItemsFillerHeight}
+                            onChange={(e) => setLineItemsFillerHeight(Number(e.target.value) || 80)}
+                            className="h-7 px-1.5 text-[11px] rounded border border-border bg-background cursor-pointer"
+                            title="Filler height extending column lines below items"
+                          >
+                            <option value={40}>40px</option>
+                            <option value={80}>80px</option>
+                            <option value={120}>120px</option>
+                            <option value={160}>160px</option>
+                          </select>
+                        )}
                       </div>
-                    </div>
+                    )}
                   </div>
-                )}
+                </div>
 
                 {/* Summary & Totals Block */}
                 <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3">
@@ -14765,18 +15393,23 @@ export function RichDocumentEditor({
                 <div className="flex-1 border border-border rounded-xl bg-white dark:bg-slate-950 p-4 shadow-sm overflow-x-auto space-y-3">
                   {/* Render Preview Content */}
                   {(() => {
-                    const themeStyles: Record<string, { bg: string; color: string; border: string }> = {
-                      slate: { bg: '#f1f5f9', color: '#0f172a', border: '#cbd5e1' },
-                      navy: { bg: '#1e3a8a', color: '#ffffff', border: '#172554' },
-                      blue: { bg: '#2563eb', color: '#ffffff', border: '#1d4ed8' },
-                      emerald: { bg: '#065f46', color: '#ffffff', border: '#047857' },
-                      dark: { bg: '#0f172a', color: '#ffffff', border: '#020617' },
-                      minimal: { bg: '#ffffff', color: '#0f172a', border: '#e2e8f0' },
-                    };
-                    const curTheme = themeStyles[lineItemsHeaderTheme] || themeStyles.slate;
+                    const { curTheme, lineColor, tableBorderCss, getThBorder, getTdBorder } = buildLineItemsTableBorders({
+                      headerTheme: lineItemsHeaderTheme,
+                      showOuterBorder: lineItemsShowOuterBorder,
+                      showHorizontalLines: lineItemsShowHorizontalLines,
+                      showVerticalLines: lineItemsShowVerticalLines,
+                      showHeaderBottomBorder: lineItemsShowHeaderBottomBorder,
+                      borderColor: lineItemsBorderColor,
+                    });
                     const padding = lineItemsDensity === 'compact' ? '6px 8px' : lineItemsDensity === 'relaxed' ? '12px 14px' : '8px 10px';
                     const fontSize = lineItemsDensity === 'compact' ? '10px' : lineItemsDensity === 'relaxed' ? '12px' : '11px';
                     const activeCols = lineItemsColumns.filter(c => c.enabled);
+                    const samplePreviewRows = [
+                      { num: '1', name: 'Pottukadai Laddu Box', desc: 'Roasted gram sweet box', hsn: '19041090', qty: '2', uom: 'BOX', price: '₹125.00', disc: '20%', taxRate: '5%', taxAmt: '₹10.00', total: '₹200.00' },
+                      { num: '2', name: 'Pachai Payaru Laddu Box', desc: 'Green gram jaggery laddu', hsn: '19041090', qty: '2', uom: 'BOX', price: '₹125.00', disc: '20%', taxRate: '5%', taxAmt: '₹10.00', total: '₹200.00' },
+                      { num: '3', name: 'Red Rice Aval Laddu Box', desc: 'Traditional aval mix', hsn: '19053100', qty: '2', uom: 'BOX', price: '₹125.00', disc: '20%', taxRate: '5%', taxAmt: '₹10.00', total: '₹200.00' },
+                      { num: '4', name: 'Kollu Mixture 150g', desc: 'Crispy horsegram savory', hsn: '21069099', qty: '2', uom: 'PKT', price: '₹90.00', disc: '20%', taxRate: '5%', taxAmt: '₹7.20', total: '₹144.00' },
+                    ];
 
                     if (activeCols.length === 0) {
                       return (
@@ -14790,126 +15423,137 @@ export function RichDocumentEditor({
                       <div className="space-y-4">
                         {lineItemsDisplayMode === 'without-table' ? (
                           /* Without Table Preview: Modern Itemized Card Rows */
-                          <div className="space-y-2 text-slate-800">
-                            {/* Card Item 1 */}
-                            <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 text-xs space-y-1.5 shadow-xs">
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <div className="font-bold text-slate-900">Organic Millet Flakes 500g</div>
-                                  {lineItemsShowDescription && (
-                                    <div className="text-[11px] text-slate-500">Vacuum sealed pouch</div>
-                                  )}
-                                  <div className="text-[10px] text-slate-500 font-mono mt-0.5">
-                                    HSN: 19041090 &bull; Qty: {lineItemsIncludeUom ? '10 PKT' : '10'} &times; ₹80.00
+                          <div
+                            className="overflow-hidden rounded-lg text-slate-800"
+                            style={{ border: lineItemsShowOuterBorder ? `1px solid ${lineColor}` : 'none' }}
+                          >
+                            {samplePreviewRows.map((row, rIdx) => (
+                              <div
+                                key={row.num}
+                                className="p-2.5 text-xs space-y-1"
+                                style={{
+                                  backgroundColor: lineItemsZebra && rIdx % 2 === 1 ? lineItemsAltRowBgColor : lineItemsRowBgColor,
+                                  borderBottom:
+                                    lineItemsShowHorizontalLines && rIdx < samplePreviewRows.length - 1
+                                      ? `1px solid ${lineColor}`
+                                      : 'none',
+                                }}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div>
+                                    <div className="font-bold text-slate-900">{row.name}</div>
+                                    {lineItemsShowDescription && (
+                                      <div className="text-[11px] text-slate-500">{row.desc}</div>
+                                    )}
+                                    <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                                      HSN: {row.hsn} &bull; Qty: {lineItemsIncludeUom ? `${row.qty} ${row.uom}` : row.qty} &times; {row.price}
+                                    </div>
+                                  </div>
+                                  <div className="text-right">
+                                    <div className="font-bold text-sm text-slate-900">{row.total}</div>
+                                    <div className="text-[10px] text-emerald-600 font-semibold">Disc: {row.disc}</div>
                                   </div>
                                 </div>
-                                <div className="text-right">
-                                  <div className="font-bold text-sm text-slate-900">₹760.00</div>
-                                  <div className="text-[10px] text-emerald-600 font-semibold">Disc: 5% (₹40)</div>
-                                </div>
                               </div>
-                            </div>
-
-                            {/* Card Item 2 */}
-                            <div className="p-3 rounded-lg border border-slate-200 bg-white text-xs space-y-1.5 shadow-xs">
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <div className="font-bold text-slate-900">Ragi Murukku Crisps 200g</div>
-                                  {lineItemsShowDescription && (
-                                    <div className="text-[11px] text-slate-500">Traditional roasted snack</div>
-                                  )}
-                                  <div className="text-[10px] text-slate-500 font-mono mt-0.5">
-                                    HSN: 19059040 &bull; Qty: {lineItemsIncludeUom ? '5 PKT' : '5'} &times; ₹60.00
-                                  </div>
-                                </div>
-                                <div className="text-right">
-                                  <div className="font-bold text-sm text-slate-900">₹285.00</div>
-                                  <div className="text-[10px] text-emerald-600 font-semibold">Disc: 5% (₹15)</div>
-                                </div>
-                              </div>
-                            </div>
+                            ))}
                           </div>
                         ) : (
                           /* Table Layout Preview */
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize }}>
+                          <table
+                            style={{
+                              width: '100%',
+                              borderCollapse: 'collapse',
+                              border: tableBorderCss,
+                              fontSize,
+                              backgroundColor: lineItemsRowBgColor,
+                            }}
+                          >
                             <thead>
                               <tr style={{ backgroundColor: curTheme.bg, color: curTheme.color }}>
-                                {activeCols.map(c => (
-                                  <th
-                                    key={c.id}
-                                    style={{
-                                      padding,
-                                      border: `1px solid ${curTheme.border}`,
-                                      textAlign: c.align,
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    {c.label}
-                                  </th>
-                                ))}
+                                {activeCols.map((c, idx) => {
+                                  const b = getThBorder(idx, activeCols.length);
+                                  return (
+                                    <th
+                                      key={c.id}
+                                      style={{
+                                        padding,
+                                        borderTop: b.borderTop,
+                                        borderBottom: b.borderBottom,
+                                        borderLeft: b.borderLeft,
+                                        borderRight: b.borderRight,
+                                        textAlign: c.align,
+                                        fontWeight: 600,
+                                      }}
+                                    >
+                                      {c.label}
+                                    </th>
+                                  );
+                                })}
                               </tr>
                             </thead>
                             <tbody>
-                              {/* Row 1 */}
-                              <tr style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>
-                                {activeCols.map(c => (
-                                  <td
-                                    key={c.id}
-                                    style={{
-                                      padding,
-                                      border: '1px solid #e2e8f0',
-                                      textAlign: c.align,
-                                    }}
-                                  >
-                                    {c.id === 'item_number' && '1'}
-                                    {c.id === 'product_name' && (
-                                      <div>
-                                        <span className="font-semibold">Organic Millet Flakes 500g</span>
-                                        {lineItemsShowDescription && (
-                                          <div className="text-[10px] text-slate-500">Vacuum sealed pouch</div>
-                                        )}
-                                      </div>
-                                    )}
-                                    {c.id === 'hsn_code' && '19041090'}
-                                    {c.id === 'quantity' && (lineItemsIncludeUom ? '10 PKT' : '10')}
-                                    {c.id === 'unit_price' && '₹80.00'}
-                                    {c.id === 'discount' && '5%'}
-                                    {c.id === 'tax_rate' && '5%'}
-                                    {c.id === 'tax_amount' && '₹40.00'}
-                                    {c.id === 'line_total' && <span className="font-semibold">₹760.00</span>}
-                                  </td>
-                                ))}
-                              </tr>
-                              {/* Row 2 */}
-                              <tr style={{ backgroundColor: lineItemsZebra ? '#f8fafc' : '#ffffff', color: '#1e293b' }}>
-                                {activeCols.map(c => (
-                                  <td
-                                    key={c.id}
-                                    style={{
-                                      padding,
-                                      border: '1px solid #e2e8f0',
-                                      textAlign: c.align,
-                                    }}
-                                  >
-                                    {c.id === 'item_number' && '2'}
-                                    {c.id === 'product_name' && (
-                                      <div>
-                                        <span className="font-semibold">Ragi Murukku Crisps 200g</span>
-                                        {lineItemsShowDescription && (
-                                          <div className="text-[10px] text-slate-500">Traditional roasted snack</div>
-                                        )}
-                                      </div>
-                                    )}
-                                    {c.id === 'hsn_code' && '19059040'}
-                                    {c.id === 'quantity' && (lineItemsIncludeUom ? '5 PKT' : '5')}
-                                    {c.id === 'unit_price' && '₹60.00'}
-                                    {c.id === 'discount' && '5%'}
-                                    {c.id === 'tax_rate' && '5%'}
-                                    {c.id === 'tax_amount' && '₹15.00'}
-                                    {c.id === 'line_total' && <span className="font-semibold">₹285.00</span>}
-                                  </td>
-                                ))}
-                              </tr>
+                              {samplePreviewRows.map((row, rIdx) => {
+                                const rowBg = lineItemsZebra && rIdx % 2 === 1 ? lineItemsAltRowBgColor : lineItemsRowBgColor;
+                                return (
+                                  <tr key={row.num} style={{ backgroundColor: rowBg, color: '#1e293b' }}>
+                                    {activeCols.map((c, idx) => {
+                                      const b = getTdBorder(idx, activeCols.length, false);
+                                      return (
+                                        <td
+                                          key={c.id}
+                                          style={{
+                                            padding,
+                                            borderTop: b.borderTop,
+                                            borderBottom: b.borderBottom,
+                                            borderLeft: b.borderLeft,
+                                            borderRight: b.borderRight,
+                                            textAlign: c.align,
+                                          }}
+                                        >
+                                          {c.id === 'item_number' && row.num}
+                                          {c.id === 'product_name' && (
+                                            <div>
+                                              <span className="font-semibold">{row.name}</span>
+                                              {lineItemsShowDescription && (
+                                                <div className="text-[10px] text-slate-500">{row.desc}</div>
+                                              )}
+                                            </div>
+                                          )}
+                                          {c.id === 'hsn_code' && row.hsn}
+                                          {c.id === 'quantity' && (lineItemsIncludeUom ? `${row.qty} ${row.uom}` : row.qty)}
+                                          {c.id === 'unit_price' && row.price}
+                                          {c.id === 'discount' && row.disc}
+                                          {c.id === 'tax_rate' && row.taxRate}
+                                          {c.id === 'tax_amount' && row.taxAmt}
+                                          {c.id === 'line_total' && <span className="font-semibold">{row.total}</span>}
+                                        </td>
+                                      );
+                                    })}
+                                  </tr>
+                                );
+                              })}
+                              {lineItemsIncludeFillerRow && (
+                                <tr style={{ backgroundColor: lineItemsRowBgColor, height: `${Math.min(lineItemsFillerHeight, 48)}px` }}>
+                                  {activeCols.map((c, idx) => {
+                                    const b = getTdBorder(idx, activeCols.length, true);
+                                    return (
+                                      <td
+                                        key={c.id}
+                                        style={{
+                                          padding: '0 8px',
+                                          borderTop: b.borderTop,
+                                          borderBottom: b.borderBottom,
+                                          borderLeft: b.borderLeft,
+                                          borderRight: b.borderRight,
+                                          height: `${Math.min(lineItemsFillerHeight, 48)}px`,
+                                        }}
+                                      >
+                                        &nbsp;
+                                      </td>
+                                    );
+                                  })}
+                                </tr>
+                              )}
                             </tbody>
                           </table>
                         )}
@@ -14929,52 +15573,52 @@ export function RichDocumentEditor({
                             {/* Format 1: Total -> Discount -> Net total */}
                             {lineItemsTotalsFormat === 'standard-discount' ? (
                               <div className={`space-y-1 text-xs text-slate-700 ${lineItemsIncludeBank ? 'w-[48%] shrink-0' : 'max-w-[220px] ml-auto'}`}>
-                                <div className="flex justify-between">
+                                <div className="flex justify-between pb-1 border-b border-slate-100">
                                   <span className="text-slate-500 font-medium">Total:</span>
                                   <span className="font-semibold">₹1,100.00</span>
                                 </div>
-                                <div className="flex justify-between text-emerald-600">
+                                <div className="flex justify-between pb-1 border-b border-slate-100 text-emerald-600">
                                   <span className="font-medium">Discount:</span>
                                   <span className="font-semibold">- ₹55.00</span>
                                 </div>
                                 <div
-                                  className="flex justify-between pt-1.5 pb-1 border-y-2 font-bold text-sm text-slate-900"
-                                  style={{ borderColor: curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg }}
+                                  className="flex justify-between pt-1.5 font-bold text-sm text-slate-900 border-t-[1.5px]"
+                                  style={{ borderColor: curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' ? '#0f172a' : curTheme.bg }}
                                 >
                                   <span>Net total:</span>
-                                  <span className="text-emerald-700 font-extrabold">₹1,045.00</span>
+                                  <span className="text-slate-900 font-extrabold">₹1,045.00</span>
                                 </div>
                                 {lineItemsIncludeWords && (
-                                  <div className="text-[10px] text-slate-500 italic pt-0.5">
-                                    One Thousand Forty-Five Rupees Only
+                                  <div className="text-[10px] text-slate-500 pt-0.5">
+                                    <span className="font-semibold text-slate-600">Amount in words:</span> One Thousand Forty-Five Rupees Only
                                   </div>
                                 )}
                               </div>
                             ) : (
                               /* Format 2: Subtotal -> CGST -> SGST -> Total */
                               <div className={`space-y-1 text-xs text-slate-700 ${lineItemsIncludeBank ? 'w-[48%] shrink-0' : 'max-w-[220px] ml-auto'}`}>
-                                <div className="flex justify-between">
+                                <div className="flex justify-between pb-1 border-b border-slate-100">
                                   <span className="text-slate-500 font-medium">Subtotal:</span>
                                   <span className="font-semibold">₹1,100.00</span>
                                 </div>
-                                <div className="flex justify-between text-slate-600">
+                                <div className="flex justify-between pb-1 border-b border-slate-100 text-slate-600">
                                   <span className="text-slate-500">CGST (2.5%):</span>
                                   <span>₹27.50</span>
                                 </div>
-                                <div className="flex justify-between text-slate-600">
+                                <div className="flex justify-between pb-1 border-b border-slate-100 text-slate-600">
                                   <span className="text-slate-500">SGST (2.5%):</span>
                                   <span>₹27.50</span>
                                 </div>
                                 <div
-                                  className="flex justify-between pt-1.5 pb-1 border-y-2 font-bold text-sm text-slate-900"
-                                  style={{ borderColor: curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg }}
+                                  className="flex justify-between pt-1.5 font-bold text-sm text-slate-900 border-t-[1.5px]"
+                                  style={{ borderColor: curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' ? '#0f172a' : curTheme.bg }}
                                 >
                                   <span>Total:</span>
                                   <span className="font-extrabold">₹1,155.00</span>
                                 </div>
                                 {lineItemsIncludeWords && (
-                                  <div className="text-[10px] text-slate-500 italic pt-0.5">
-                                    One Thousand One Hundred Fifty-Five Rupees Only
+                                  <div className="text-[10px] text-slate-500 pt-0.5">
+                                    <span className="font-semibold text-slate-600">Amount in words:</span> One Thousand One Hundred Fifty-Five Rupees Only
                                   </div>
                                 )}
                               </div>

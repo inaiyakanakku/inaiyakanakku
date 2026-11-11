@@ -683,23 +683,72 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     return rowHtml;
   }
 
+  function resolveZebraConfigBeforeOffset(htmlStr, offset) {
+    const before = htmlStr.slice(Math.max(0, offset - 4000), offset);
+    const lastTableIdx = before.lastIndexOf('<table');
+    const lastTableCloseIdx = before.lastIndexOf('</table');
+    let targetTagStr = '';
+    if (lastTableIdx > lastTableCloseIdx) {
+      const tagEnd = before.indexOf('>', lastTableIdx);
+      if (tagEnd !== -1) targetTagStr = before.slice(lastTableIdx, tagEnd + 1);
+    } else {
+      const zebraMatches = [...before.matchAll(/<div\b[^>]*data-zebra=["']true["'][^>]*>/gi)];
+      if (zebraMatches.length > 0) {
+        targetTagStr = zebraMatches[zebraMatches.length - 1][0];
+      }
+    }
+    if (!targetTagStr || !/data-zebra=["']true["']/i.test(targetTagStr)) {
+      return null;
+    }
+    const rowBgMatch = targetTagStr.match(/data-row-bg=["']([^"']+)["']/i);
+    const altBgMatch = targetTagStr.match(/data-alt-bg=["']([^"']+)["']/i);
+    return {
+      rowBg: rowBgMatch ? rowBgMatch[1] : '#ffffff',
+      altBg: altBgMatch ? altBgMatch[1] : '#f1f5f9',
+    };
+  }
+
+  function renderRepeatingLines(templateBlock, sourceStr, matchOffset) {
+    const zebraCfg = resolveZebraConfigBeforeOffset(sourceStr, matchOffset);
+    return lines
+      .map((line, idx) => {
+        let rowHtml = renderLineBlock(templateBlock, line, idx);
+        if (zebraCfg) {
+          const rowBg = idx % 2 === 1 ? zebraCfg.altBg : zebraCfg.rowBg;
+          rowHtml = rowHtml.replace(/<(tr|div)\b([^>]*)>/i, (_, tagName, attrs) => {
+            if (/style\s*=\s*["']/i.test(attrs)) {
+              const updatedAttrs = attrs.replace(/style\s*=\s*(["'])([\s\S]*?)\1/i, (__, q, styleBody) => {
+                const cleaned = styleBody.replace(/background-color\s*:\s*[^;]+;?/gi, '').trim();
+                const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+                return `style=${q}${cleaned}${sep}background-color: ${rowBg};${q}`;
+              });
+              return `<${tagName}${updatedAttrs}>`;
+            }
+            return `<${tagName}${attrs} style="background-color: ${rowBg};">`;
+          });
+        }
+        return rowHtml;
+      })
+      .join('\n');
+  }
+
   // 1a. Process repeating blocks: {{#lines}} ... {{/lines}}
   const linesRegex = /\{\{#lines\}\}([\s\S]*?)\{\{\/lines\}\}/g;
-  compiled = compiled.replace(linesRegex, (_, templateBlock) => {
-    return lines.map((line, idx) => renderLineBlock(templateBlock, line, idx)).join('\n');
+  compiled = compiled.replace(linesRegex, (match, templateBlock, offset, fullStr) => {
+    return renderRepeatingLines(templateBlock, fullStr, offset);
   });
 
   // 1b. Process repeating blocks: {{#items}} ... {{/items}}
   const itemsRegex = /\{\{#items\}\}([\s\S]*?)\{\{\/items\}\}/g;
-  compiled = compiled.replace(itemsRegex, (_, templateBlock) => {
-    return lines.map((line, idx) => renderLineBlock(templateBlock, line, idx)).join('\n');
+  compiled = compiled.replace(itemsRegex, (match, templateBlock, offset, fullStr) => {
+    return renderRepeatingLines(templateBlock, fullStr, offset);
   });
 
   // 1c. Process repeating table rows containing lines.* or items.* tokens that are not inside {{#lines}}
   const repeatingTrRegex = /<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?\$\{(?:lines|items|Invoiced Items)\.(?:(?!<\/tr>)[\s\S])*?<\/tr>/gi;
   if (!compiled.includes('{{#lines}}') && !compiled.includes('{{#items}}')) {
-    compiled = compiled.replace(repeatingTrRegex, (singleTrBlock) => {
-      return lines.map((line, idx) => renderLineBlock(singleTrBlock, line, idx)).join('\n');
+    compiled = compiled.replace(repeatingTrRegex, (singleTrBlock, offset, fullStr) => {
+      return renderRepeatingLines(singleTrBlock, fullStr, offset);
     });
   }
 
@@ -918,7 +967,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       margin: 0;
       size: auto;
     }
-    *, *:before, *:after { box-sizing: border-box; }
+    *, *:before, *:after { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     ${css || ''}
   </style>
 </head>
