@@ -53,6 +53,7 @@ export interface InvoicePreviewModalProps {
   companyName?: string;
   token?: string;
   companyId?: string;
+  templateId?: string;
   onEdit?: (invoice: any) => void;
   onOpenSettings?: () => void;
   moduleKey?: string;
@@ -65,12 +66,17 @@ export function InvoicePreviewModal({
   companyName = 'AK ENTERPRISES',
   token,
   companyId,
+  templateId,
   onEdit,
   onOpenSettings,
   moduleKey = 'INVOICES',
 }: InvoicePreviewModalProps) {
   const [invoice, setInvoice] = useState(initialInvoice);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  // Dynamic template rendering
+  const [templateHtml, setTemplateHtml] = useState<string | null>(null);
+  const [rawTemplateHtml, setRawTemplateHtml] = useState<string | null>(null);
+  const [loadingTemplate, setLoadingTemplate] = useState<boolean>(false);
   // Copy selection: Customer, Transport, Supplier, Delivery Challan
   const [selectedCopies, setSelectedCopies] = useState<string[]>(['Customer']);
   const [activeCopy, setActiveCopy] = useState<string>('Customer');
@@ -283,6 +289,99 @@ export function InvoicePreviewModal({
   const subtotalAmount = Number(invoice.subtotal || (totalDiscount > 0 ? (grandTotal + totalDiscount) : grandTotal) || grandTotal);
   const wordsAmount = numberToWords(grandTotal).replace(/^(₹|INR\s*)/, '');
 
+  // Fetch module's default template (or specified templateId) compiled with live invoice context
+  useEffect(() => {
+    if (!isOpen || !invoice) return;
+
+    let isMounted = true;
+    const fetchTemplatePreview = async () => {
+      setLoadingTemplate(true);
+      try {
+        const targetTemplateId = templateId || 'default';
+        const mod = (moduleKey || 'invoices').toLowerCase();
+        const copyTitle = copySubtitleMap[primaryCopy] || 'ORIGINAL FOR RECIPIENT';
+
+        const res = await fetch(`/api/v1/templates/${targetTemplateId}/preview`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            entityId: invoice.id || undefined,
+            moduleApiName: mod,
+            data: {
+              document: {
+                copy_title: copyTitle,
+                document_number: invoice.invoice_number,
+                subtotal: subtotalAmount.toFixed(2),
+                grand_total: grandTotal.toFixed(2),
+                amount_payable: grandTotal.toFixed(2),
+                amount_in_words: wordsAmount,
+              },
+              invoices: {
+                invoice_number: invoice.invoice_number,
+                customer_name: customerName,
+                grand_total: grandTotal.toFixed(2),
+              },
+              customers: {
+                customer_name: customerName,
+                address: billingAddress,
+                phone: customerPhone,
+                gstin: customerGstin,
+              },
+              lines: normalizedItems.map((it: any, idx: number) => ({
+                item_number: idx + 1,
+                product_name: it.name,
+                hsn_code: it.hsn || '-',
+                quantity: it.qty,
+                uom: it.unit,
+                unit_price: it.rate.toFixed(2),
+                discount: it.discountStr,
+                tax_rate: '0',
+                tax_amount: '0.00',
+                line_total: it.lineTotal.toFixed(2),
+              })),
+            },
+          }),
+        });
+
+        if (res.ok) {
+          const json = await res.json();
+          if (isMounted && (json.data?.html || json.data?.rendered_html)) {
+            const raw = json.data.rendered_html || json.data.html;
+            setRawTemplateHtml(raw);
+            const scoped = raw
+              .replace(/<!DOCTYPE html>/gi, '')
+              .replace(/<html[^>]*>/gi, '')
+              .replace(/<\/html>/gi, '')
+              .replace(/<head[^>]*>/gi, '')
+              .replace(/<\/head>/gi, '')
+              .replace(/<body[^>]*>/gi, '<div class="invoice-template-body-wrap">')
+              .replace(/<\/body>/gi, '</div>')
+              .replace(/\bbody\s*\{/gi, '.invoice-template-render-container, .invoice-template-body-wrap {')
+              .replace(/\bbody\s*,/gi, '.invoice-template-render-container, .invoice-template-body-wrap,');
+            setTemplateHtml(scoped);
+          }
+        } else {
+          console.warn('Failed to load compiled template preview from server');
+        }
+      } catch (err) {
+        console.warn('Error fetching template preview:', err);
+      } finally {
+        if (isMounted) {
+          setLoadingTemplate(false);
+        }
+      }
+    };
+
+    fetchTemplatePreview();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, invoice?.id, templateId, primaryCopy, moduleKey, token]);
+
   // Generate HTML sheet for client-side print & fallback
   const generatePrintableWindow = (title: string, subTitle: string, copies: string[]) => {
     const printWin = window.open('', '_blank');
@@ -456,10 +555,11 @@ export function InvoicePreviewModal({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          moduleApiName: 'invoices',
+          moduleApiName: (moduleKey || 'invoices').toLowerCase(),
           entityId: invoice.id,
           documentNumber: invoice.invoice_number,
           filename: targetFilename,
+          templateId: templateId || undefined,
           data: {
             document: {
               copy_title: targetSubtitle,
@@ -615,6 +715,18 @@ export function InvoicePreviewModal({
   };
 
   const handlePrint = () => {
+    if (rawTemplateHtml) {
+      const printWin = window.open('', '_blank');
+      if (printWin) {
+        printWin.document.write(rawTemplateHtml);
+        printWin.document.close();
+        printWin.focus();
+        setTimeout(() => {
+          printWin.print();
+        }, 300);
+        return;
+      }
+    }
     window.print();
   };
 
@@ -950,21 +1062,35 @@ export function InvoicePreviewModal({
 
           {/* PDF Viewer Document Body Area */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center items-start bg-slate-700/60">
-            {/* The A4 Invoice Sheet (Matches Screenshot 1) */}
+            {/* The A4 Invoice Sheet (Dynamic Module Template with High-Fidelity Fallback) */}
             <div
               ref={documentSheetRef}
               style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: 'top center' }}
-              className="relative w-full max-w-[780px] bg-white text-slate-900 rounded-sm shadow-2xl p-6 sm:p-8 transition-transform duration-100 overflow-hidden"
+              className={`relative w-full max-w-[820px] bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 overflow-hidden ${
+                templateHtml ? 'p-0' : 'p-6 sm:p-8'
+              }`}
             >
-              {/* Semi-transparent Diagonal Watermark (Controlled by Document Layout Settings) */}
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden">
-                <span
-                  style={{ transform: 'rotate(-35deg)' }}
-                  className="text-[120px] font-black text-slate-300/35 tracking-widest font-mono uppercase"
-                >
-                  {(docSettings?.branding?.watermarkText || 'SWIPE').toUpperCase()}
-                </span>
-              </div>
+              {loadingTemplate ? (
+                <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[450px]">
+                  <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+                  <span className="text-xs font-medium">Rendering default template layout...</span>
+                </div>
+              ) : templateHtml ? (
+                <div
+                  className="invoice-template-render-container w-full bg-white text-slate-900"
+                  dangerouslySetInnerHTML={{ __html: templateHtml }}
+                />
+              ) : (
+                <>
+                  {/* Semi-transparent Diagonal Watermark (Controlled by Document Layout Settings) */}
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden">
+                    <span
+                      style={{ transform: 'rotate(-35deg)' }}
+                      className="text-[120px] font-black text-slate-300/35 tracking-widest font-mono uppercase"
+                    >
+                      {(docSettings?.branding?.watermarkText || 'SWIPE').toUpperCase()}
+                    </span>
+                  </div>
 
               {/* Document Inner Content */}
               <div className="relative z-10 space-y-4 text-xs">
@@ -1213,6 +1339,8 @@ export function InvoicePreviewModal({
                   </div>
                 )}
               </div>
+              </>
+              )}
             </div>
           </div>
         </div>

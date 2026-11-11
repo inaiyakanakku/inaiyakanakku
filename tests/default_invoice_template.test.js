@@ -232,4 +232,42 @@ describe('Default Swipe Clean Grid Invoice Template', () => {
     expect(snapHtml).toContain('kozhukattai White');
     expect(snapHtml).toContain('Bank Details:');
   });
+
+  // 5. Verify GET /api/v1/templates/default and POST /api/v1/templates/default/preview
+  it('5. Resolves default template for invoices via GET /api/v1/templates/default?module=invoices', async () => {
+    const res = await request(app, 'GET', '/api/v1/templates/default?module=invoices', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toBeDefined();
+    expect(res.body.data.is_default).toBe(true);
+    expect(res.body.data.module_api_name.toLowerCase()).toBe('invoices');
+    expect(res.body.data.name).toBe('Default Invoice for orders');
+  });
+
+  it('6. Compiles default template preview dynamically via POST /api/v1/templates/default/preview with copy subtitle', async () => {
+    const res = await request(app, 'POST', '/api/v1/templates/default/preview', {
+      headers: { Authorization: `Bearer ${token}` },
+      body: {
+        moduleApiName: 'invoices',
+        data: {
+          document: {
+            copy_title: 'DUPLICATE FOR TRANSPORTER',
+            document_number: 'INV-2026-TEST',
+          },
+          customers: {
+            customer_name: 'Fast Track Logistics',
+          },
+        },
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toBeDefined();
+    expect(res.body.data.html).toBeDefined();
+    expect(res.body.data.html).toContain('swipe-invoice-sheet');
+    expect(res.body.data.html).toContain('DUPLICATE FOR TRANSPORTER');
+    expect(res.body.data.html).toContain('Fast Track Logistics');
+  });
 });

@@ -250,21 +250,51 @@ export function createTemplatesRouter(db, authenticate) {
     }
   });
 
-  // 3. GET /api/v1/templates/:id - Get template details with version history
+  // 3. GET /api/v1/templates/:id - Get template details with version history (supports id='default')
   router.get('/:id', requirePermission('templates:view'), async (req, res, next) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const result = await db.query(
-        `SELECT t.*, u.display_name as creator_name,
-                COALESCE(u_upd.display_name, u.display_name, 'Admin') as last_modified_by
-         FROM document_templates t
-         LEFT JOIN users u ON u.id = t.created_by
-         LEFT JOIN users u_upd ON u_upd.id = t.updated_by
-         WHERE t.id = $1 AND t.company_id = $2 AND t.deleted_at IS NULL`,
-        [id, companyId]
-      );
+      let result;
+      if (id === 'default') {
+        const mod = (req.query.module || req.query.moduleApiName || 'invoices').toLowerCase();
+        result = await db.query(
+          `SELECT t.*, u.display_name as creator_name,
+                  COALESCE(u_upd.display_name, u.display_name, 'Admin') as last_modified_by
+           FROM document_templates t
+           LEFT JOIN users u ON u.id = t.created_by
+           LEFT JOIN users u_upd ON u_upd.id = t.updated_by
+           WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.is_active = true
+             AND (LOWER(t.module_api_name) = $2 OR ($2 = 'orders' AND LOWER(t.module_api_name) = 'invoices') OR ($2 = 'invoices' AND LOWER(t.module_api_name) = 'orders'))
+           ORDER BY t.is_default DESC, t.updated_at DESC
+           LIMIT 1`,
+          [companyId, mod]
+        );
+        if (result.rows.length === 0) {
+          result = await db.query(
+            `SELECT t.*, u.display_name as creator_name,
+                    COALESCE(u_upd.display_name, u.display_name, 'Admin') as last_modified_by
+             FROM document_templates t
+             LEFT JOIN users u ON u.id = t.created_by
+             LEFT JOIN users u_upd ON u_upd.id = t.updated_by
+             WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.is_active = true
+             ORDER BY t.is_default DESC, t.updated_at DESC
+             LIMIT 1`,
+            [companyId]
+          );
+        }
+      } else {
+        result = await db.query(
+          `SELECT t.*, u.display_name as creator_name,
+                  COALESCE(u_upd.display_name, u.display_name, 'Admin') as last_modified_by
+           FROM document_templates t
+           LEFT JOIN users u ON u.id = t.created_by
+           LEFT JOIN users u_upd ON u_upd.id = t.updated_by
+           WHERE t.id = $1 AND t.company_id = $2 AND t.deleted_at IS NULL`,
+          [id, companyId]
+        );
+      }
 
       if (result.rows.length === 0) {
         return res.status(404).json({
@@ -281,7 +311,7 @@ export function createTemplatesRouter(db, authenticate) {
          LEFT JOIN users u ON u.id = v.created_by
          WHERE v.template_id = $1 AND v.company_id = $2
          ORDER BY v.version_number DESC`,
-        [id, companyId]
+        [template.id, companyId]
       );
 
       return res.status(200).json({
@@ -807,16 +837,46 @@ export function createTemplatesRouter(db, authenticate) {
         }
       }
 
-      const tmplRes = await db.query(
-        `SELECT * FROM document_templates WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
-        [id, companyId]
-      );
-      if (tmplRes.rows.length === 0) {
-        return res.status(404).json({
-          error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' },
-        });
+      let template;
+      if (id === 'default') {
+        const mod = (req.body.moduleApiName || req.body.module || req.query.module || req.query.moduleApiName || 'invoices').toLowerCase();
+        const tmplRes = await db.query(
+          `SELECT * FROM document_templates
+           WHERE company_id = $1 AND deleted_at IS NULL AND is_active = true
+             AND (LOWER(module_api_name) = $2 OR ($2 = 'orders' AND LOWER(module_api_name) = 'invoices') OR ($2 = 'invoices' AND LOWER(module_api_name) = 'orders'))
+           ORDER BY is_default DESC, updated_at DESC
+           LIMIT 1`,
+          [companyId, mod]
+        );
+        if (tmplRes.rows.length === 0) {
+          const anyRes = await db.query(
+            `SELECT * FROM document_templates
+             WHERE company_id = $1 AND deleted_at IS NULL AND is_active = true
+             ORDER BY is_default DESC, updated_at DESC
+             LIMIT 1`,
+            [companyId]
+          );
+          if (anyRes.rows.length === 0) {
+            return res.status(404).json({
+              error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' },
+            });
+          }
+          template = anyRes.rows[0];
+        } else {
+          template = tmplRes.rows[0];
+        }
+      } else {
+        const tmplRes = await db.query(
+          `SELECT * FROM document_templates WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
+          [id, companyId]
+        );
+        if (tmplRes.rows.length === 0) {
+          return res.status(404).json({
+            error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' },
+          });
+        }
+        template = tmplRes.rows[0];
       }
-      const template = tmplRes.rows[0];
 
       // Fetch company profile for tokens
       const compRes = await db.query(

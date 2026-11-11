@@ -2845,4 +2845,37 @@ img.src = finalSrc;
    - Integrated dynamic signature graphics (`invoice.signature_image_url` or smooth SVG signature) with `Authorized Signatory` caption.
    - Displayed semi-transparent diagonal `SWIPE` watermark across the document sheet.
 
+---
+
+## 94. Dynamic Module Default Template Compilation in Invoice Preview Modal & Record View Integration
+
+### Problem
+1. **Invoice Preview Modal Rendered Static Fallback Instead of Module Default Template**:
+   - `InvoicePreviewModal.tsx` rendered hardcoded JSX rather than dynamically compiling the user's active default document template (e.g. `Default Invoice for orders` / `Clean Grid Tax Invoice` for module `'invoices'`) stored in the database (`document_templates`).
+   - When the user selected different document copies (Customer, Transport, Supplier, Delivery Challan), the copy header was not injected into the compiled database template.
+2. **Template Preview API Did Not Support Default Template Resolution (`id = 'default'`)**:
+   - `POST /api/v1/templates/:id/preview` only accepted explicit UUIDs. If a caller passed `'default'`, PostgreSQL rejected the query with `invalid input syntax for type uuid: "default"`.
+   - `GET /api/v1/templates/:id` version history query failed on `id = 'default'` because it passed `id` rather than the resolved `template.id`.
+3. **Record View "Preview" Button Did Not Open the Unified Preview Modal**:
+   - In `InvoiceDetailView.tsx` (the record view for an invoice), clicking the top **"Preview"** button merely toggled the internal tab to `'preview'`, rather than opening the user-facing `InvoicePreviewModal` popup with copy selection checkboxes, zoom toolbar, download dropdowns, WhatsApp, Email, and Print controls.
+
+### Solution
+1. **Module Default Template Endpoint Support (`server/routes/templates.js`)**:
+   - Updated `GET /api/v1/templates/:id` and `POST /api/v1/templates/:id/preview` to check `if (id === 'default')`.
+   - Resolves the active default template for the module (`req.body.moduleApiName || req.query.module || 'invoices'`) with fallback across aliased module names (`orders` / `invoices`).
+   - Replaced version query parameter `id` with resolved `template.id` to prevent UUID cast errors.
+   - Populates full invoice details, line items, customer details, banking info, and company signature when `entityId` is supplied, and merges caller overrides (e.g. `document.copy_title`).
+2. **Dynamic Template Preview in `InvoicePreviewModal.tsx`**:
+   - Added `templateId?: string` prop to `InvoicePreviewModalProps`.
+   - Added `useEffect` hook to fetch `POST /api/v1/templates/${templateId || 'default'}/preview` whenever the modal opens, the active invoice changes, or the user clicks a different copy pill (`primaryCopy`).
+   - Safely scopes template CSS (rewriting `body {` to `.invoice-template-render-container, .invoice-template-body-wrap {`) so custom template styles render with pixel precision inside the A4 sheet without leaking into the host application DOM.
+   - Preserves raw template HTML for native browser printing (`handlePrint`) and client-side fallback downloads.
+   - Displays a clean loading spinner while fetching, and gracefully falls back to the built-in styled sheet if offline or on network error.
+3. **Record View "Preview" Button Wiring (`InvoiceDetailView.tsx`)**:
+   - Imported `InvoicePreviewModal` and added `isPreviewModalOpen` state.
+   - Connected the top action bar **"Preview"** button (`onClick={() => setIsPreviewModalOpen(true)}`) to mount and display `<InvoicePreviewModal>`.
+   - Propagated the selected template ID (`selectedTemplateId || undefined`) from the record view's template selector dropdown directly into `InvoicePreviewModal`.
+   - Updated `generatePreview()` in the record view's preview tab to also support `selectedTemplateId || 'default'`.
+
+
 

@@ -36,6 +36,7 @@ import {
   getSavedFilenameFormula,
   getSavedDateFormat,
 } from '@/lib/filenameFormula';
+import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
 
 export interface InvoiceDetail {
   id: string;
@@ -109,6 +110,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   const [loadingTemplates, setLoadingTemplates] = useState<boolean>(false);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [loadingPreview, setLoadingPreview] = useState<boolean>(false);
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState<boolean>(false);
 
   // Email Invoice State
   const [emailModalOpen, setEmailModalOpen] = useState<boolean>(false);
@@ -192,8 +194,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
 
   // 3. Render live preview when template changes or preview tab opens
   const generatePreview = async (templateIdToUse?: string) => {
-    const tmplId = templateIdToUse || selectedTemplateId;
-    if (!tmplId) return;
+    const tmplId = templateIdToUse || selectedTemplateId || 'default';
     setLoadingPreview(true);
     try {
       const res = await fetch(`/api/v1/templates/${tmplId}/preview`, {
@@ -204,12 +205,23 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         },
         body: JSON.stringify({
           entityId: invoice.id,
-          moduleApiName: 'INVOICES',
+          moduleApiName: 'invoices',
         }),
       });
       const json = await res.json();
-      if (res.ok && json.data?.html) {
-        setPreviewHtml(json.data.html);
+      if (res.ok && (json.data?.html || json.data?.rendered_html)) {
+        const raw = json.data.rendered_html || json.data.html;
+        const scoped = raw
+          .replace(/<!DOCTYPE html>/gi, '')
+          .replace(/<html[^>]*>/gi, '')
+          .replace(/<\/html>/gi, '')
+          .replace(/<head[^>]*>/gi, '')
+          .replace(/<\/head>/gi, '')
+          .replace(/<body[^>]*>/gi, '<div class="invoice-template-body-wrap">')
+          .replace(/<\/body>/gi, '</div>')
+          .replace(/\bbody\s*\{/gi, '.invoice-tab-preview-container, .invoice-template-body-wrap {')
+          .replace(/\bbody\s*,/gi, '.invoice-tab-preview-container, .invoice-template-body-wrap,');
+        setPreviewHtml(scoped);
       }
     } catch (err) {
       console.error('Preview error:', err);
@@ -219,8 +231,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   };
 
   useEffect(() => {
-    if (activeTab === 'preview' && selectedTemplateId) {
-      generatePreview(selectedTemplateId);
+    if (activeTab === 'preview') {
+      generatePreview(selectedTemplateId || 'default');
     }
   }, [activeTab, selectedTemplateId]);
 
@@ -506,16 +518,15 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             </select>
           </div>
 
-          {/* Preview Action */}
+          {/* Preview Action - Opens Full Invoice Preview Modal with Template Rendering & Copy Controls */}
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => {
-              setActiveTab('preview');
-              generatePreview();
+              setIsPreviewModalOpen(true);
             }}
-            className="h-9 text-xs gap-1.5"
+            className="h-9 text-xs gap-1.5 cursor-pointer"
           >
             <Eye className="h-4 w-4" />
             <span>Preview</span>
@@ -924,7 +935,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 <span className="text-xs">Rendering invoice document layout...</span>
               </div>
             ) : previewHtml ? (
-              <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
+              <div className="invoice-tab-preview-container" dangerouslySetInnerHTML={{ __html: previewHtml }} />
             ) : (
               /* Fallback Styled Document Preview */
               <div className="space-y-6 max-w-4xl mx-auto">
@@ -1287,6 +1298,19 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             </form>
           </div>
         </div>
+      )}
+      {/* Invoice Preview Modal (identical to list view preview) */}
+      {isPreviewModalOpen && (
+        <InvoicePreviewModal
+          isOpen={isPreviewModalOpen}
+          onClose={() => setIsPreviewModalOpen(false)}
+          invoice={invoice}
+          templateId={selectedTemplateId || undefined}
+          companyName={activeCompany?.displayName || 'AK ENTERPRISES'}
+          companyId={companyId}
+          token={token}
+          moduleKey="INVOICES"
+        />
       )}
     </div>
   );
