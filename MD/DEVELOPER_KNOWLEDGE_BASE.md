@@ -3126,6 +3126,25 @@ Implemented semantic clipboard classification and cursor-container containment i
   3. **Tests ([image_column_and_paste_preserve.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/image_column_and_paste_preserve.test.ts))**:
      - Added 3 unit tests covering `hasCellNonPlaceholderContent`, in-place placeholder replacement inside `image-text` columns, and `normalizeRangeToPreserveImages`.
 
+---
+
+## 103. Reliable Toolbar Font Family, Font Size & Color Application on Selected Content
+
+- **Root Causes Addressed**:
+  1. In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `restoreSelection()` restored `savedSelectionRef.current` without restoring focus back onto `editableRef.current`, causing `document.execCommand('fontName', ...)` to silently fail whenever focus moved to toolbar search inputs or dropdowns.
+  2. `document.execCommand('fontName')` also failed silently across nested spans, table cells, and headings with higher-specificity CSS rules, while whole-block fallbacks overwrote unrelated cells/blocks or ignored partial selections.
+  3. Font size strings like `'12 pt'` contained a space (invalid CSS `font-size`) when assigned directly, and most Google Fonts in `EDITOR_FONT_GROUPS` (such as `Poppins`, `Roboto`, `Open Sans`, `Lato`, `Montserrat`, `Playfair Display`, `Merriweather`, `Fira Code`, `Roboto Mono`) were missing from [index.html](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/index.html).
+
+- **Key Changes**:
+  1. **Webfont Loading & CSS Stacks ([index.html](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/index.html), [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added all Google Fonts in `EDITOR_FONT_GROUPS` to [index.html](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/index.html).
+     - Added `resolveCssFontFamily` to quote multi-word font names and include clean sans/serif/monospace fallbacks.
+  2. **Deterministic Selection & Inline Formatting ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Updated `restoreSelection()` to refocus `editableRef.current` (`preventScroll: true`) and added a document `selectionchange` listener plus `onDoubleClick` `saveSelection()` so selections remain preserved even when typing inside font search.
+     - Added `applyInlineStyleToRange` and unified `applyTypographyStyle` across `handleFontFamily`, `handleFontSize` (normalizing `'12 pt'` -> `'12pt'`), and `handleTextColor` so highlighted selections split/wrap text runs directly with inline styles instead of failing on `execCommand`.
+  3. **Tests ([font_selection_apply.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/font_selection_apply.test.ts))**:
+     - Added 4 unit tests covering `resolveCssFontFamily`, Google Font links in `index.html`, partial text splitting/inline wrapping, and single-child span reuse.
+
 
 
 

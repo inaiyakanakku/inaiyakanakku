@@ -1649,6 +1649,161 @@ export const EDITOR_FONT_GROUPS = [
   },
 ];
 
+const SERIF_FONT_SET = new Set([
+  'Times New Roman',
+  'Georgia',
+  'Garamond',
+  'Playfair Display',
+  'Merriweather',
+  'Baskerville',
+  'Palatino',
+  'Cambria',
+]);
+
+const MONO_FONT_SET = new Set([
+  'Courier New',
+  'Consolas',
+  'Monaco',
+  'Fira Code',
+  'Roboto Mono',
+]);
+
+/**
+ * Formats an editor font choice into a valid CSS font-family stack with proper
+ * quoting for multi-word font names and crisp fallback families.
+ */
+export function resolveCssFontFamily(font: string): string {
+  const clean = (font || '').trim();
+  if (!clean) return 'inherit';
+  if (clean === 'system-ui') {
+    return '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  }
+  const quoted = clean.includes(' ') && !clean.startsWith("'") && !clean.startsWith('"')
+    ? `'${clean}'`
+    : clean;
+  if (SERIF_FONT_SET.has(clean)) {
+    return clean === 'Times New Roman' || clean === 'Cambria'
+      ? `${quoted}, Times, serif`
+      : `${quoted}, Georgia, serif`;
+  }
+  if (MONO_FONT_SET.has(clean)) {
+    return `${quoted}, ui-monospace, SFMono-Regular, Menlo, monospace`;
+  }
+  return `${quoted}, -apple-system, BlinkMacSystemFont, Arial, sans-serif`;
+}
+
+/**
+ * Applies an inline CSS style property directly to all selected text runs in a Range,
+ * splitting partial Text nodes cleanly so selections inside tables, cards, and headings
+ * always receive the formatting reliably without depending on browser execCommand quirks.
+ */
+export function applyInlineStyleToRange(
+  range: Range,
+  root: HTMLElement,
+  cssProp: 'fontFamily' | 'fontSize' | 'color',
+  cssValue: string
+): boolean {
+  if (!range || !root || range.collapsed) return false;
+
+  try {
+    if (!root.contains(range.startContainer) && range.startContainer !== root) {
+      return false;
+    }
+
+    // 1. Split start/end Text nodes on exact selection boundaries
+    if (range.startContainer.nodeType === 3) {
+      const startText = range.startContainer as Text;
+      const offset = range.startOffset;
+      const textVal = startText.data ?? startText.textContent ?? '';
+      if (offset > 0 && offset < textVal.length && typeof startText.splitText === 'function') {
+        const isSameNode = range.startContainer === range.endContainer;
+        const origEnd = range.endOffset;
+        const afterText = startText.splitText(offset);
+        range.setStart(afterText, 0);
+        if (isSameNode) {
+          range.setEnd(afterText, Math.max(0, origEnd - offset));
+        }
+      }
+    }
+
+    if (range.endContainer.nodeType === 3) {
+      const endText = range.endContainer as Text;
+      const offset = range.endOffset;
+      const textVal = endText.data ?? endText.textContent ?? '';
+      if (offset > 0 && offset < textVal.length && typeof endText.splitText === 'function') {
+        endText.splitText(offset);
+        range.setEnd(endText, offset);
+      }
+    }
+
+    const ancestor = range.commonAncestorContainer || root;
+    const textNodes: Text[] = [];
+    const structuralParents = new Set(['TABLE', 'TBODY', 'THEAD', 'TFOOT', 'TR', 'UL', 'OL']);
+
+    const collectText = (node: Node) => {
+      if (node.nodeType === 3) {
+        const t = node as Text;
+        const val = t.data ?? t.textContent ?? '';
+        if (val.length === 0) return;
+        const parentEl = t.parentElement;
+        if (parentEl?.closest?.('[contenteditable="false"]')) return;
+        if (val.trim() === '' && parentEl && structuralParents.has(parentEl.tagName)) return;
+        if (typeof (range as any).comparePoint === 'function') {
+          const endPos = (range as any).comparePoint(t, val.length);
+          const startPos = (range as any).comparePoint(t, 0);
+          if (endPos > -1 && startPos < 1) textNodes.push(t);
+        } else if (typeof (range as any).intersectsNode === 'function') {
+          if ((range as any).intersectsNode(t)) textNodes.push(t);
+        } else {
+          textNodes.push(t);
+        }
+        return;
+      }
+      const children = Array.from(node.childNodes || []);
+      for (const ch of children) {
+        collectText(ch);
+      }
+    };
+
+    collectText(ancestor);
+
+    if (textNodes.length === 0) return false;
+
+    const ownerDoc = root.ownerDocument || document;
+    let firstApplied: Node | null = null;
+    let lastApplied: Node | null = null;
+
+    for (const txt of textNodes) {
+      const parent = txt.parentElement;
+      if (parent && parent.tagName === 'SPAN' && parent.childNodes.length === 1 && !parent.hasAttribute('data-block')) {
+        (parent.style as any)[cssProp] = cssValue;
+        if (!firstApplied) firstApplied = txt;
+        lastApplied = txt;
+      } else if (txt.parentNode) {
+        if (parent && parent.tagName === 'FONT' && cssProp === 'fontFamily') {
+          parent.removeAttribute('face');
+        }
+        const span = ownerDoc.createElement('span');
+        (span.style as any)[cssProp] = cssValue;
+        txt.parentNode.insertBefore(span, txt);
+        span.appendChild(txt);
+        if (!firstApplied) firstApplied = txt;
+        lastApplied = txt;
+      }
+    }
+
+    if (firstApplied && lastApplied) {
+      range.setStart(firstApplied, 0);
+      const lastLen = (lastApplied.textContent || '').length;
+      range.setEnd(lastApplied, lastLen);
+    }
+
+    return !!firstApplied;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ensures table columns always sum strictly to 100.00% width across all rows,
  * eliminating dead space, random shrinking/expansion, and keeping the selection box
@@ -5389,12 +5544,37 @@ export function RichDocumentEditor({
   };
 
   const restoreSelection = () => {
+    const rootEl = editableRef.current;
+    if (rootEl && document.activeElement !== rootEl && !rootEl.contains(document.activeElement)) {
+      try {
+        rootEl.focus({ preventScroll: true });
+      } catch {
+        rootEl.focus();
+      }
+    }
     const sel = window.getSelection();
     if (sel && savedSelectionRef.current) {
-      sel.removeAllRanges();
-      sel.addRange(savedSelectionRef.current);
+      try {
+        sel.removeAllRanges();
+        sel.addRange(savedSelectionRef.current);
+      } catch {
+        // Ignore stale detached range
+      }
     }
   };
+
+  useEffect(() => {
+    const handleDocumentSelectionChange = () => {
+      const rootEl = editableRef.current;
+      if (!rootEl) return;
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && rootEl.contains(sel.anchorNode)) {
+        savedSelectionRef.current = sel.getRangeAt(0).cloneRange();
+      }
+    };
+    document.addEventListener('selectionchange', handleDocumentSelectionChange);
+    return () => document.removeEventListener('selectionchange', handleDocumentSelectionChange);
+  }, []);
 
   // Synchronize internal DOM HTML directly to state and parent onChange
   const syncDomContent = (skipHistory = false) => {
@@ -9051,131 +9231,106 @@ export function RichDocumentEditor({
     }
   };
 
-  const handleFontFamily = (font: string) => {
-    setCurrentFont(font);
-    setFontDropdownOpen(false);
+  const applyTypographyStyle = (
+    cssProp: 'fontFamily' | 'fontSize' | 'color',
+    cssValue: string,
+    execCommandName: string,
+    execCommandArg: string,
+    toastText?: string
+  ) => {
     restoreSelection();
+    const rootEl = editableRef.current;
+    const sel = window.getSelection();
+    const activeRange =
+      sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+        ? savedSelectionRef.current
+        : null;
+
+    if (rootEl && activeRange && !activeRange.collapsed) {
+      const applied = applyInlineStyleToRange(activeRange, rootEl, cssProp, cssValue);
+      if (applied) {
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(activeRange);
+        }
+        savedSelectionRef.current = activeRange.cloneRange();
+        syncDomContent();
+        if (activeBlockEl) {
+          setBlockOverlayRect(getRelativeRect(activeBlockEl));
+        }
+        if (toastText) showEditorToast(toastText, true);
+        return;
+      }
+    }
+
     try {
       document.execCommand('styleWithCSS', false, 'true');
-      document.execCommand('fontName', false, font);
+      document.execCommand(execCommandName, false, execCommandArg);
     } catch {
       // fallback
     }
 
-    // Direct cell styling for table content
-    if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
-      activeTableCellEl.style.fontFamily = font;
+    if (activeTableCellEl && rootEl?.contains(activeTableCellEl)) {
+      (activeTableCellEl.style as any)[cssProp] = cssValue;
       activeTableCellEl.querySelectorAll('*').forEach((el) => {
-        (el as HTMLElement).style.fontFamily = font;
+        ((el as HTMLElement).style as any)[cssProp] = cssValue;
       });
-    }
-
-    // Direct table styling for selected table block
-    const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
-    if (targetTable && editableRef.current?.contains(targetTable)) {
-      targetTable.style.fontFamily = font;
-      targetTable.querySelectorAll('td, th').forEach((c) => {
-        (c as HTMLElement).style.fontFamily = font;
-        c.querySelectorAll('*').forEach((child) => {
-          (child as HTMLElement).style.fontFamily = font;
+    } else {
+      const targetTable =
+        activeTableEl ||
+        (activeBlockEl?.tagName === 'TABLE'
+          ? (activeBlockEl as HTMLTableElement)
+          : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
+      if (targetTable && rootEl?.contains(targetTable)) {
+        (targetTable.style as any)[cssProp] = cssValue;
+        targetTable.querySelectorAll('td, th').forEach((c) => {
+          ((c as HTMLElement).style as any)[cssProp] = cssValue;
+          if (cssProp === 'fontFamily') {
+            c.querySelectorAll('*').forEach((child) => {
+              ((child as HTMLElement).style as any)[cssProp] = cssValue;
+            });
+          }
         });
-      });
-    }
-
-    // Direct block styling for active block
-    if (activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockType !== 'table') {
-      activeBlockEl.style.fontFamily = font;
-      activeBlockEl.querySelectorAll('*').forEach((el) => {
-        (el as HTMLElement).style.fontFamily = font;
-      });
-    }
-
-    // Document root default font
-    if (editableRef.current) {
-      editableRef.current.style.fontFamily = font;
+      } else if (activeBlockEl && rootEl?.contains(activeBlockEl) && activeBlockType !== 'table') {
+        (activeBlockEl.style as any)[cssProp] = cssValue;
+        if (cssProp !== 'color') {
+          activeBlockEl.querySelectorAll('*').forEach((el) => {
+            ((el as HTMLElement).style as any)[cssProp] = cssValue;
+          });
+        }
+      } else if (rootEl && cssProp === 'fontFamily') {
+        rootEl.style.fontFamily = cssValue;
+      }
     }
 
     syncDomContent();
     if (activeBlockEl) {
       setBlockOverlayRect(getRelativeRect(activeBlockEl));
     }
-    showEditorToast(`Font changed to ${font}!`, true);
+    if (toastText) showEditorToast(toastText, true);
+  };
+
+  const handleFontFamily = (font: string) => {
+    setCurrentFont(font);
+    setFontDropdownOpen(false);
+    setFontSearchQuery('');
+    const fontStack = resolveCssFontFamily(font);
+    applyTypographyStyle('fontFamily', fontStack, 'fontName', fontStack, `Font changed to ${font}!`);
   };
 
   const handleFontSize = (sizePt: string, sizeLevel: string) => {
     setCurrentFontSize(sizePt);
     setSizeDropdownOpen(false);
-    restoreSelection();
-    try {
-      document.execCommand('styleWithCSS', false, 'true');
-      execCmd('fontSize', sizeLevel);
-    } catch {
-      // fallback
-    }
-
-    // Direct cell styling for table content
-    if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
-      activeTableCellEl.style.fontSize = sizePt;
-      activeTableCellEl.querySelectorAll('*').forEach((el) => {
-        (el as HTMLElement).style.fontSize = sizePt;
-      });
-    }
-
-    // Direct table styling for selected table
-    const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
-    if (targetTable && editableRef.current?.contains(targetTable)) {
-      targetTable.style.fontSize = sizePt;
-      targetTable.querySelectorAll('td, th').forEach((c) => {
-        (c as HTMLElement).style.fontSize = sizePt;
-      });
-    }
-
-    // Direct block styling for active block
-    if (activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockType !== 'table') {
-      activeBlockEl.style.fontSize = sizePt;
-      activeBlockEl.querySelectorAll('*').forEach((el) => {
-        (el as HTMLElement).style.fontSize = sizePt;
-      });
-    }
-
-    syncDomContent();
-    if (activeBlockEl) {
-      setBlockOverlayRect(getRelativeRect(activeBlockEl));
-    }
-    showEditorToast(`Font size set to ${sizePt}!`, true);
+    const cssSize = sizePt.replace(/\s+/g, '');
+    applyTypographyStyle('fontSize', cssSize, 'fontSize', sizeLevel, `Font size set to ${sizePt}!`);
   };
 
   const handleTextColor = (color: string) => {
     setTextColor(color);
     setColorPickerOpen(false);
-    restoreSelection();
-    try {
-      document.execCommand('styleWithCSS', false, 'true');
-      execCmd('foreColor', color);
-    } catch {
-      // fallback
-    }
-
-    if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
-      activeTableCellEl.style.color = color;
-      activeTableCellEl.querySelectorAll('*').forEach((el) => {
-        (el as HTMLElement).style.color = color;
-      });
-    }
-
-    const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
-    if (targetTable && editableRef.current?.contains(targetTable)) {
-      targetTable.style.color = color;
-      targetTable.querySelectorAll('td, th').forEach((c) => {
-        (c as HTMLElement).style.color = color;
-      });
-    }
-
-    if (activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockType !== 'table') {
-      activeBlockEl.style.color = color;
-    }
-
-    syncDomContent();
+    applyTypographyStyle('color', color, 'foreColor', color);
   };
 
   const handleHighlightColor = (color: string) => {
@@ -13066,7 +13221,7 @@ export function RichDocumentEditor({
                   transform: zoomLevel !== 100 ? `scale(${editorLayout.zoomScale})` : undefined,
                   transformOrigin: 'top left',
                   padding: `${documentPaddingPx}px`,
-                  fontFamily: currentFont,
+                  fontFamily: resolveCssFontFamily(currentFont),
                   lineHeight: 1.5,
                 }}
               >
@@ -13165,6 +13320,7 @@ export function RichDocumentEditor({
                         range.selectNodeContents(cell);
                         sel.removeAllRanges();
                         sel.addRange(range);
+                        saveSelection();
                       }
                       return;
                     }
@@ -13178,6 +13334,7 @@ export function RichDocumentEditor({
                         range.selectNodeContents(checkboxEl);
                         sel.removeAllRanges();
                         sel.addRange(range);
+                        saveSelection();
                       }
                       return;
                     }
