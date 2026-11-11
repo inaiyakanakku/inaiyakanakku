@@ -412,17 +412,26 @@ export function InvoicesView({
       if (res.ok) {
         const json = await res.json();
         if (json.data?.downloadUrl) {
+          const fileRes = await fetch(`${json.data.downloadUrl}?filename=${encodeURIComponent(computedFilename)}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+          if (!fileRes.ok) {
+            throw new Error('Failed to download generated PDF file.');
+          }
+          const blob = await fileRes.blob();
+          const blobUrl = URL.createObjectURL(blob);
           const link = document.createElement('a');
-          link.href = `${json.data.downloadUrl}?filename=${encodeURIComponent(computedFilename)}`;
+          link.href = blobUrl;
           link.download = finalName;
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
           notifySuccess(`Downloaded: ${finalName}`);
           return;
         }
       }
-      notifySuccess(`Downloaded: ${finalName}`);
+      throw new Error('Failed to generate invoice PDF');
     } catch (err: any) {
       notifyError(`Download error: ${err.message}`);
     }

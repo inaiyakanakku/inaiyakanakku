@@ -276,15 +276,24 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         dateFormat
       );
 
-      // Open or download the resulting document
+      // Fetch binary PDF with Authorization header and trigger clean file download
       if (json.data?.downloadUrl) {
         const downloadUrlWithFilename = `${json.data.downloadUrl}?filename=${encodeURIComponent(computedFilename)}`;
+        const fileRes = await fetch(downloadUrlWithFilename, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (!fileRes.ok) {
+          throw new Error('Failed to download generated PDF file.');
+        }
+        const blob = await fileRes.blob();
+        const blobUrl = URL.createObjectURL(blob);
         const link = document.createElement('a');
-        link.href = downloadUrlWithFilename;
+        link.href = blobUrl;
         link.download = `${computedFilename}.pdf`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
       } else {
         // Fallback printable window
         const printWin = window.open('', '_blank');

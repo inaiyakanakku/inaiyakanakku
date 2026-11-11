@@ -1,5 +1,13 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import fsp from 'fs/promises';
+import os from 'os';
+import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import PDFDocument from 'pdfkit';
+
+const execFileAsync = promisify(execFile);
 
 /**
  * Escapes characters for safe HTML injection.
@@ -979,11 +987,253 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   return fullDocument;
 }
 
+const PUBLIC_MIME_MAP = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+};
+
+let cachedChromePath;
+
 /**
- * Generates vector PDF document buffer using PDFKit.
- * Configured with standard page geometries (A4, A5, Letter, or continuous Thermal roll).
+ * Locates an available Chrome / Chromium binary for high-fidelity HTML-to-PDF rendering.
  */
-export async function generatePdfBuffer(renderedHtml, options = {}) {
+export function findChromiumExecutable() {
+  if (cachedChromePath !== undefined) return cachedChromePath;
+  const candidates = [
+    process.env.CHROME_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        cachedChromePath = p;
+        return cachedChromePath;
+      }
+    } catch (_) {}
+  }
+  cachedChromePath = null;
+  return null;
+}
+
+/**
+ * Resolves local public assets (/ak-millet-snacks-logo.png) and DB-backed template image assets
+ * (/api/v1/templates/images/:id) into inline base64 data URIs so offline headless rendering
+ * has 100% self-contained images without broken links or auth failures.
+ */
+export async function inlineHtmlAssetsForPdf(html, db = null) {
+  let out = String(html || '');
+  const assetCache = new Map();
+
+  // 1. Resolve /api/v1/templates/images/:id references from database if db is provided
+  const dbAssetRegex = /\/api\/v1\/templates\/images\/([a-zA-Z0-9_.-]+)/g;
+  const dbAssetIds = [...new Set([...out.matchAll(dbAssetRegex)].map((m) => m[1]))];
+  if (db && dbAssetIds.length > 0) {
+    try {
+      const res = await db.query(
+        `SELECT id, mime_type, image_data FROM template_image_assets WHERE id = ANY($1)`,
+        [dbAssetIds]
+      );
+      for (const row of res.rows || []) {
+        if (!row?.image_data) continue;
+        const dataUri = String(row.image_data).startsWith('data:')
+          ? row.image_data
+          : `data:${row.mime_type || 'image/png'};base64,${row.image_data}`;
+        assetCache.set(`/api/v1/templates/images/${row.id}`, dataUri);
+      }
+    } catch (_) {}
+  }
+
+  for (const [assetUrl, dataUri] of assetCache.entries()) {
+    out = out.split(assetUrl).join(dataUri);
+  }
+
+  // 2. Resolve static files inside public/ (e.g. src="/ak-millet-snacks-logo.png")
+  const publicDir = path.resolve(process.cwd(), 'public');
+  const publicUrlRegex = /(src=|url\()\s*(["']?)(\/(?!api\/|\/)[^"')\s>]+)\2/gi;
+  const publicReplacements = new Map();
+
+  for (const m of out.matchAll(publicUrlRegex)) {
+    const relUrl = m[3];
+    if (publicReplacements.has(relUrl)) continue;
+    try {
+      const cleanRel = relUrl.split('?')[0].split('#')[0].replace(/^\/+/, '');
+      const absPath = path.resolve(publicDir, cleanRel);
+      if (absPath.startsWith(publicDir + path.sep) && fs.existsSync(absPath)) {
+        const ext = path.extname(absPath).toLowerCase();
+        const mime = PUBLIC_MIME_MAP[ext] || 'image/png';
+        const fileBuf = fs.readFileSync(absPath);
+        publicReplacements.set(relUrl, `data:${mime};base64,${fileBuf.toString('base64')}`);
+      }
+    } catch (_) {}
+  }
+
+  for (const [relUrl, dataUri] of publicReplacements.entries()) {
+    out = out.split(relUrl).join(dataUri);
+  }
+
+  return out;
+}
+
+/**
+ * Normalizes HTML markup and print @page geometry so headless PDF export matches Print Preview.
+ */
+export function prepareHtmlForPdf(renderedHtml, options = {}) {
+  const { pageSize = 'A4', orientation = 'PORTRAIT' } = options;
+  const raw = String(renderedHtml || '');
+  const sizeUpper = String(pageSize || 'A4').toUpperCase();
+  const orientCss = String(orientation || 'PORTRAIT').toLowerCase() === 'landscape' ? 'landscape' : 'portrait';
+  const isThermal = sizeUpper.includes('THERMAL');
+  const isSwipeSheet = /swipe-invoice-sheet/i.test(raw);
+
+  let cssPageSize = `A4 ${orientCss}`;
+  if (sizeUpper === 'A5') cssPageSize = `A5 ${orientCss}`;
+  else if (sizeUpper === 'LETTER') cssPageSize = `Letter ${orientCss}`;
+  else if (sizeUpper === 'THERMAL_58MM') cssPageSize = '58mm 200mm';
+  else if (sizeUpper === 'THERMAL_80MM') cssPageSize = '80mm 297mm';
+
+  // Honor explicit custom margin if template CSS configured --document-margin or custom @page margin
+  let pageMarginCss = isThermal ? '3mm 3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
+  const docMarginMatch = raw.match(/--document-margin\s*:\s*(\d+(?:\.\d+)?px)/i);
+  if (docMarginMatch) {
+    pageMarginCss = docMarginMatch[1];
+  } else {
+    const customPageMargins = [...raw.matchAll(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/gi)].map((m) => m[1].trim());
+    const nonZeroMargin = customPageMargins.find((m) => !/^0(?:px|mm|pt|cm|in|%)?$/i.test(m));
+    if (nonZeroMargin) {
+      pageMarginCss = nonZeroMargin;
+    }
+  }
+
+  const pdfPrintCss = `
+    <style id="antigravity-pdf-print-override">
+      @page {
+        size: ${cssPageSize} !important;
+        margin: ${pageMarginCss} !important;
+      }
+      *, *::before, *::after {
+        box-sizing: border-box !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        width: 100% !important;
+      }
+      ${isSwipeSheet ? `
+      .swipe-invoice-sheet {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-height: ${orientCss === 'landscape' ? '186mm' : '277mm'} !important;
+        margin: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
+      }
+      .swipe-invoice-sheet .footer-sign-row {
+        margin-top: auto !important;
+      }
+      ` : ''}
+      [data-block="table"],
+      [data-block="line-items"],
+      [data-block="totals"],
+      [data-block="columns"],
+      .items-grid-table,
+      .header-grid,
+      .totals-bank-grid,
+      .footer-sign-row {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      table {
+        max-width: 100% !important;
+        border-collapse: collapse;
+      }
+      thead { display: table-header-group; }
+      tr { page-break-inside: avoid; break-inside: avoid; }
+      img { max-width: 100%; height: auto; }
+      img[src=""] { display: none !important; }
+    </style>
+  `;
+
+  if (/<\/head>/i.test(raw)) {
+    return raw.replace(/<\/head>/i, `${pdfPrintCss}</head>`);
+  }
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Document Printout</title>
+  ${pdfPrintCss}
+</head>
+<body>
+  ${raw}
+</body>
+</html>`;
+}
+
+async function renderHtmlWithHeadlessChrome(chromePath, fullHtml, timeoutMs = 20000) {
+  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ak-invoice-pdf-'));
+  const htmlPath = path.join(tmpDir, 'document.html');
+  const pdfPath = path.join(tmpDir, 'document.pdf');
+  const profileDir = path.join(tmpDir, 'chrome-profile');
+  try {
+    await fsp.mkdir(profileDir, { recursive: true });
+    await fsp.writeFile(htmlPath, fullHtml, 'utf8');
+    await execFileAsync(
+      chromePath,
+      [
+        '--headless=new',
+        '--no-sandbox',
+        '--disable-gpu',
+        '--disable-dev-shm-usage',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--no-pdf-header-footer',
+        `--user-data-dir=${profileDir}`,
+        `--print-to-pdf=${pdfPath}`,
+        `file://${htmlPath}`,
+      ],
+      { timeout: timeoutMs }
+    );
+    return await fsp.readFile(pdfPath);
+  } finally {
+    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function stripHtmlTagsClean(fragment) {
+  return String(fragment || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|tr|h[1-6]|li)>/gi, '\n')
+    .replace(/<\/(?:td|th)>/gi, '  |  ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/₹/g, 'Rs. ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
   const {
     pageSize = 'A4',
     orientation = 'PORTRAIT',
@@ -998,10 +1248,10 @@ export async function generatePdfBuffer(renderedHtml, options = {}) {
     if (pageSize === 'A5') size = 'A5';
     else if (pageSize === 'LETTER') size = 'LETTER';
     else if (pageSize === 'THERMAL_58MM') {
-      size = [164.4, 600]; // 58mm width in pt
+      size = [164.4, 600];
       isThermal = true;
     } else if (pageSize === 'THERMAL_80MM') {
-      size = [226.77, 842]; // 80mm width in pt
+      size = [226.77, 842];
       isThermal = true;
     }
 
@@ -1012,7 +1262,7 @@ export async function generatePdfBuffer(renderedHtml, options = {}) {
       info: {
         Title: `${companyName} - ${documentNumber}`,
         Author: companyName,
-        Creator: 'Antigravity High-Fidelity PDF Engine',
+        Creator: 'Antigravity Document PDF Engine',
       },
     });
 
@@ -1021,58 +1271,51 @@ export async function generatePdfBuffer(renderedHtml, options = {}) {
     doc.on('end', () => resolve(Buffer.concat(buffers)));
     doc.on('error', (err) => reject(err));
 
-    // High fidelity document rendering
-    if (isThermal) {
-      doc.font('Courier').fontSize(11).text(companyName, { align: 'center' });
-      doc.fontSize(8).text('Counter Billing Slip', { align: 'center' });
-      doc.moveDown(0.5);
-      doc.text('--------------------------------', { align: 'center' });
-      doc.fontSize(9).text(`Doc #: ${documentNumber}`);
-      doc.text(`Date:  ${new Date().toISOString().split('T')[0]}`);
-      doc.text('--------------------------------', { align: 'center' });
-      doc.moveDown(0.5);
-      doc.fontSize(8).text('Thank you for healthy snacking!', { align: 'center' });
-      doc.text('Powered by Antigravity Platform', { align: 'center' });
-    } else {
-      // Standard A4 / A5 vector layout
-      doc.rect(36, 36, doc.page.width - 72, doc.page.height - 72).strokeColor('#e2e8f0').stroke();
+    const plainText = stripHtmlTagsClean(renderedHtml);
+    const lines = plainText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0)
+      .slice(0, 80);
 
-      // Top Header
-      doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(18).text(companyName, 54, 54);
-      doc.fillColor('#64748b').font('Helvetica').fontSize(9).text('Tax Invoice & Commercial Document Record', 54, 76);
+    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isThermal ? 10 : 14).text(companyName);
+    doc.fillColor('#475569').font('Helvetica').fontSize(isThermal ? 8 : 9).text(`Document #: ${documentNumber}`);
+    doc.moveDown(0.5);
 
-      // Meta Block
-      doc.fillColor('#1e40af').font('Helvetica-Bold').fontSize(14).text(`DOCUMENT #: ${documentNumber}`, 350, 54, { align: 'right' });
-      doc.fillColor('#475569').font('Helvetica').fontSize(9).text(`Generated: ${new Date().toISOString()}`, 350, 72, { align: 'right' });
-      doc.fillColor('#10b981').font('Helvetica-Bold').fontSize(9).text('STATUS: VERIFIED & ISSUED', 350, 86, { align: 'right' });
-
-      doc.moveTo(54, 110).lineTo(doc.page.width - 54, 110).strokeColor('#cbd5e1').stroke();
-
-      // Body Section
-      doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(12).text('Certified Document Snapshot', 54, 130);
-      doc.fillColor('#334155').font('Helvetica').fontSize(9).text(
-        'This document has been compiled and cryptographically registered in the PostgreSQL durable record ledger.',
-        54,
-        148,
-        { width: 480 }
-      );
-
-      // Security & Tamper Evidence Box
-      doc.rect(54, 180, doc.page.width - 108, 70).fillAndStroke('#f8fafc', '#94a3b8');
-      doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9).text('Cryptographic Integrity Verification', 68, 192);
-      const sha = computeChecksum(renderedHtml);
-      doc.fillColor('#64748b').font('Courier').fontSize(8).text(`SHA-256 Digest: ${sha}`, 68, 210);
-      doc.fillColor('#16a34a').font('Helvetica').fontSize(8).text('✓ Immutable snapshot recorded. Source record updates will not alter this document.', 68, 226);
-
-      // Footer
-      doc.fillColor('#94a3b8').font('Helvetica').fontSize(8).text(
-        'Antigravity Enterprise Billing Platform • Confidential & Secure',
-        54,
-        doc.page.height - 60,
-        { align: 'center', width: doc.page.width - 108 }
-      );
+    for (const line of lines) {
+      if (doc.y > doc.page.height - 48) {
+        doc.addPage();
+      }
+      doc.fillColor('#1e293b').font('Helvetica').fontSize(isThermal ? 7.5 : 9).text(line, {
+        width: doc.page.width - (isThermal ? 20 : 72),
+      });
     }
 
     doc.end();
   });
+}
+
+/**
+ * Generates high-fidelity PDF document buffer directly from compiled template HTML
+ * using Headless Chromium so downloaded PDFs match Print Preview accurately,
+ * with a structured PDFKit fallback if Chromium is unavailable.
+ */
+export async function generatePdfBuffer(renderedHtml, options = {}) {
+  const { db = null, forceHtmlPdf = false } = options;
+
+  const shouldUseBrowser = !process.env.VITEST || forceHtmlPdf;
+  if (shouldUseBrowser) {
+    const chromePath = findChromiumExecutable();
+    if (chromePath) {
+      try {
+        const htmlWithAssets = await inlineHtmlAssetsForPdf(renderedHtml, db);
+        const printableHtml = prepareHtmlForPdf(htmlWithAssets, options);
+        return await renderHtmlWithHeadlessChrome(chromePath, printableHtml);
+      } catch (chromeErr) {
+        console.warn('[PDF Engine] Headless Chrome PDF rendering failed, falling back to PDFKit:', chromeErr?.message);
+      }
+    }
+  }
+
+  return renderStructuredPdfKitFallback(renderedHtml, options);
 }

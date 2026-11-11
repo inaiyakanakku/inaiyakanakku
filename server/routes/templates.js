@@ -881,7 +881,7 @@ export function createTemplatesRouter(db, authenticate) {
       const compRes = await db.query(
         `SELECT c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency,
                 cp.address_line1, cp.address_line2, cp.city, cp.state_region as state_name,
-                cp.postal_code, cp.contact_phone, cp.contact_email, cp.website,
+                cp.postal_code, cp.contact_phone, cp.contact_email, cp.website, cp.logo_file_id,
                 gp.gstin
          FROM companies c
          LEFT JOIN company_profiles cp ON cp.company_id = c.id
@@ -992,20 +992,66 @@ export function createTemplatesRouter(db, authenticate) {
         items: defaultSampleLines,
       };
 
-      // Merge context
+      // Load company payment methods to resolve configured bank details & QR for preview fidelity
+      let resolvedPreviewBank = {};
+      try {
+        const settRes = await db.query(
+          `SELECT setting_value FROM company_settings WHERE company_id = $1 AND setting_key = 'payment_methods' LIMIT 1;`,
+          [companyId]
+        );
+        if (settRes.rows[0]) {
+          let pmVal = settRes.rows[0].setting_value;
+          if (typeof pmVal === 'string') {
+            try { pmVal = JSON.parse(pmVal); } catch (_) {}
+          }
+          if (Array.isArray(pmVal)) {
+            const bankMethod =
+              pmVal.find((m) => m.type === 'BANK' && m.is_default) ||
+              pmVal.find((m) => m.type === 'BANK' && m.enabled !== false) ||
+              pmVal.find((m) => m.type === 'BANK');
+            if (bankMethod) {
+              resolvedPreviewBank = {
+                bank_name: bankMethod.bank_name || bankMethod.name || '',
+                bank_account_holder: bankMethod.account_holder || '',
+                bank_person_name: bankMethod.account_holder || '',
+                bank_account_no: bankMethod.account_number || '',
+                bank_ifsc: bankMethod.ifsc_code || '',
+                bank_branch: bankMethod.branch || '',
+                bank_gpay: bankMethod.upi_id || '',
+                payment_qr_url: bankMethod.qr_code_url || '',
+                qr_code_url: bankMethod.qr_code_url || '',
+              };
+            }
+          }
+        }
+      } catch (_) {}
+
+      // Merge context cleanly (deep merge nested sections so partial overrides preserve base values)
+      const baseCompanyCtx = {
+        legal_name: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
+        display_name: companyProfile.display_name || 'AK Millet Snacks',
+        logo_url: companyProfile.logo_file_id || '',
+        gstin: companyProfile.gstin || '33AABCA1234F1Z8',
+        address_line1: companyProfile.address_line1 || 'Plot 42, SIDCO Industrial Estate',
+        address_line2: companyProfile.address_line2 || 'Kappalur',
+        city: companyProfile.city || 'Madurai',
+        state_name: companyProfile.state_name || 'Tamil Nadu',
+        postal_code: companyProfile.postal_code || '625008',
+        contact_phone: companyProfile.contact_phone || '+91 98421 54321',
+        contact_email: companyProfile.contact_email || 'billing@akmillets.com',
+        website: companyProfile.website || 'https://akmillets.com',
+        ...Object.fromEntries(Object.entries(resolvedPreviewBank).filter(([, v]) => Boolean(v))),
+      };
+
+      const sampleData = template.sample_data || {};
       const context = {
+        ...defaultSampleContext,
+        ...sampleData,
+        ...payloadData,
         company: {
-          legal_name: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
-          display_name: companyProfile.display_name || 'AK Millet Snacks',
-          gstin: companyProfile.gstin || '33AABCA1234F1Z8',
-          address_line1: companyProfile.address_line1 || 'Plot 42, SIDCO Industrial Estate',
-          address_line2: companyProfile.address_line2 || 'Kappalur',
-          city: companyProfile.city || 'Madurai',
-          state_name: companyProfile.state_name || 'Tamil Nadu',
-          postal_code: companyProfile.postal_code || '625008',
-          contact_phone: companyProfile.contact_phone || '+91 98421 54321',
-          contact_email: companyProfile.contact_email || 'billing@akmillets.com',
-          website: companyProfile.website || 'https://akmillets.com',
+          ...(sampleData.company || {}),
+          ...baseCompanyCtx,
+          ...(payloadData.company || {}),
         },
         current_user: {
           display_name: req.user.displayName || 'Authorized User',
@@ -1016,10 +1062,28 @@ export function createTemplatesRouter(db, authenticate) {
           signer_name: defaultSig?.signer_name || 'Sundar Pichappa',
           designation: defaultSig?.signer_designation || 'Managing Director',
           signed_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+          ...(payloadData.signature || {}),
         },
-        ...defaultSampleContext,
-        ...(template.sample_data || {}),
-        ...(payloadData || {}),
+        document: {
+          ...defaultSampleContext.document,
+          ...(sampleData.document || {}),
+          ...(payloadData.document || {}),
+        },
+        invoices: {
+          ...defaultSampleContext.invoices,
+          ...(sampleData.invoices || {}),
+          ...(payloadData.invoices || {}),
+        },
+        customers: {
+          ...defaultSampleContext.customers,
+          ...(sampleData.customers || {}),
+          ...(payloadData.customers || {}),
+        },
+        customer: {
+          ...defaultSampleContext.customer,
+          ...(sampleData.customer || {}),
+          ...(payloadData.customer || {}),
+        },
       };
 
       const renderedHtml = compileTemplateHtml(template.content_html, template.content_css, context);

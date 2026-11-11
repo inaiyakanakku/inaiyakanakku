@@ -14,6 +14,26 @@ export function createDocumentsRouter(db, authenticate) {
   const router = express.Router();
   router.use(authenticate);
 
+  // Short-lived in-memory cache so POST /generate -> immediate GET /:id/download avoids re-spawning Chrome
+  const renderedPdfCache = new Map();
+  const cachePdfBuffer = (docId, buffer) => {
+    if (!docId || !buffer) return;
+    if (renderedPdfCache.size >= 20) {
+      const oldestKey = renderedPdfCache.keys().next().value;
+      if (oldestKey) renderedPdfCache.delete(oldestKey);
+    }
+    renderedPdfCache.set(docId, { buffer, expiresAt: Date.now() + 5 * 60 * 1000 });
+  };
+  const getCachedPdfBuffer = (docId) => {
+    const entry = renderedPdfCache.get(docId);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      renderedPdfCache.delete(docId);
+      return null;
+    }
+    return entry.buffer;
+  };
+
   // 1. GET /api/v1/documents - List generated documents with filters
   router.get('/', requirePermission('documents:view'), async (req, res, next) => {
     try {
@@ -110,7 +130,7 @@ export function createDocumentsRouter(db, authenticate) {
 
       // 1. Locate template (either by ID or default for this module)
       let template = null;
-      if (templateId) {
+      if (templateId && templateId !== 'default') {
         const tmplRes = await db.query(
           `SELECT * FROM document_templates WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
           [templateId, companyId]
@@ -122,6 +142,7 @@ export function createDocumentsRouter(db, authenticate) {
         const defRes = await db.query(
           `SELECT * FROM document_templates
            WHERE company_id = $1 
+             AND is_active = true
              AND (
                module_api_name = $2 
                OR LOWER(module_api_name) = LOWER($2)
@@ -156,7 +177,7 @@ export function createDocumentsRouter(db, authenticate) {
       const compRes = await db.query(
         `SELECT c.legal_name, c.display_name, c.base_currency,
                 cp.address_line1, cp.address_line2, cp.city, cp.state_region as state_name,
-                cp.postal_code, cp.contact_phone, cp.contact_email, cp.website,
+                cp.postal_code, cp.contact_phone, cp.contact_email, cp.website, cp.logo_file_id,
                 gp.gstin
          FROM companies c
          LEFT JOIN company_profiles cp ON cp.company_id = c.id
@@ -321,8 +342,8 @@ export function createDocumentsRouter(db, authenticate) {
       const taxTotal = Number(dbInvoice?.tax_total || 0).toFixed(2);
       const words = numberToWords(grandTotal);
 
-      // 5. Build complete data context (sample_data acts as fallback only)
-      const fullContext = {
+      // 5. Build complete data context (sample_data acts as fallback; deep-merge nested override objects from request data)
+      const baseContext = {
         ...(template.sample_data || {}),
         company: {
           ...((template.sample_data && template.sample_data.company) || {}),
@@ -457,7 +478,18 @@ export function createDocumentsRouter(db, authenticate) {
           lines: formattedLines,
           items: formattedLines,
         } : {}),
+      };
+
+      const fullContext = {
+        ...baseContext,
         ...data,
+        company: { ...baseContext.company, ...((data && data.company) || {}) },
+        customers: { ...baseContext.customers, ...((data && data.customers) || {}) },
+        customer: { ...baseContext.customer, ...((data && data.customer) || {}) },
+        invoices: { ...baseContext.invoices, ...((data && data.invoices) || {}) },
+        invoice: { ...baseContext.invoice, ...((data && data.invoice) || {}) },
+        document: { ...baseContext.document, ...((data && data.document) || {}) },
+        signature: { ...baseContext.signature, ...((data && data.signature) || {}) },
       };
 
       // Ensure document.document_number is synced
@@ -471,12 +503,13 @@ export function createDocumentsRouter(db, authenticate) {
       const compiledHtml = compileTemplateHtml(template.content_html, template.content_css, fullContext);
       const checksum = computeChecksum(compiledHtml);
 
-      // 7. Generate PDF bytes for size calculation
+      // 7. Render high-fidelity PDF bytes from compiled HTML
       const pdfBuffer = await generatePdfBuffer(compiledHtml, {
         pageSize: finalPageSize,
         orientation: template.orientation || 'PORTRAIT',
         documentNumber: documentNumber.trim(),
         companyName: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
+        db,
       });
 
       // 8. Store immutable snapshot in PostgreSQL
@@ -507,6 +540,7 @@ export function createDocumentsRouter(db, authenticate) {
       );
 
       const document = insRes.rows[0];
+      cachePdfBuffer(document.id, pdfBuffer);
 
       return res.status(201).json({
         data: {
@@ -604,9 +638,10 @@ export function createDocumentsRouter(db, authenticate) {
       const { id } = req.params;
 
       const docRes = await db.query(
-        `SELECT d.*, c.legal_name as company_name
+        `SELECT d.*, c.legal_name as company_name, t.orientation as template_orientation
          FROM generated_documents d
          JOIN companies c ON c.id = d.company_id
+         LEFT JOIN document_templates t ON t.id = d.template_id
          WHERE d.id = $1 AND d.company_id = $2`,
         [id, companyId]
       );
@@ -632,12 +667,18 @@ export function createDocumentsRouter(db, authenticate) {
         return res.send(doc.content_snapshot_html);
       }
 
-      // Generate binary vector PDF
-      const pdfBuffer = await generatePdfBuffer(doc.content_snapshot_html, {
-        pageSize: doc.page_size,
-        documentNumber: doc.document_number,
-        companyName: doc.company_name || 'AK Millet Snacks Private Limited',
-      });
+      // Stream cached PDF buffer if recently generated, otherwise render from compiled HTML snapshot
+      let pdfBuffer = getCachedPdfBuffer(doc.id);
+      if (!pdfBuffer) {
+        pdfBuffer = await generatePdfBuffer(doc.content_snapshot_html, {
+          pageSize: doc.page_size,
+          orientation: doc.template_orientation || 'PORTRAIT',
+          documentNumber: doc.document_number,
+          companyName: doc.company_name || 'AK Millet Snacks Private Limited',
+          db,
+        });
+        cachePdfBuffer(doc.id, pdfBuffer);
+      }
 
       const downloadName = requestedFilename
         ? (requestedFilename.toLowerCase().endsWith('.pdf') ? requestedFilename : `${requestedFilename}.pdf`)

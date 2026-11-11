@@ -3065,6 +3065,29 @@ Implemented semantic clipboard classification and cursor-container containment i
 3. **Tests**:
    - Added 7 unit tests in [line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts) covering border style presets, no-horizontal-row-divider CSS generation, alternating row compilation, card-row zebra striping, and filler row preservation.
 
+---
+
+## 100. Print Preview vs Downloaded PDF Parity (Real HTML-to-PDF Rendering Engine)
+
+- **Root Causes Addressed**:
+  1. `generatePdfBuffer` in [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) previously ignored `renderedHtml` and generated a static PDFKit placeholder card (*"Certified Document Snapshot / Cryptographic Integrity Verification"*).
+  2. `POST /api/v1/documents/generate` in [documents.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js) shallow-spread `...data` into `fullContext`, causing nested overrides like `{ document: { copy_title } }` from `InvoicePreviewModal` to overwrite `fullContext.document.subtotal`, `grand_total`, `amount_in_words`, `issue_date`, and `due_date`.
+  3. Neither [documents.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js) nor [templates.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js) resolved `cp.logo_file_id` from `company_profiles` (and `templates.js` lacked `payment_methods` bank resolution).
+  4. [InvoiceDetailView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) and [InvoicesView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx) previously downloaded generated PDFs through unauthenticated `<a href=".../download">` links instead of `Authorization: Bearer` `fetch` + binary blob downloads.
+
+- **Key Changes**:
+  1. **Headless Chromium HTML-to-PDF Rendering ([documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+     - Added `findChromiumExecutable`, `inlineHtmlAssetsForPdf` (inlines `/api/v1/templates/images/:id` assets from `template_image_assets` and local `public/` image assets as `data:` URIs), `prepareHtmlForPdf` (enforces `@page` dimensions/margins, `--document-margin`, `-webkit-print-color-adjust: exact`, A4 sheet layout, multi-page `thead` headers, and row page-break safety), `renderHtmlWithHeadlessChrome` (isolated `--user-data-dir` `--headless=new --no-pdf-header-footer --print-to-pdf`), and `renderStructuredPdfKitFallback` (HTML-aware PDFKit fallback for test environments without spawning Chrome unless `forceHtmlPdf: true`).
+  2. **Document Generation, Deep Context Merge & PDF Buffer Cache ([documents.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js))**:
+     - Added `renderedPdfCache` (20-entry / 5-minute TTL) so `POST /generate` -> immediate `GET /:id/download` serves the exact generated PDF bytes without re-rendering twice.
+     - Guarded `templateId !== 'default'`, selected `cp.logo_file_id`, deep-merged nested context keys (`company`, `customers`, `customer`, `invoices`, `invoice`, `document`, `signature`), and passed `db` + `template_orientation` into `generatePdfBuffer`.
+  3. **Preview Context Parity ([templates.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js))**:
+     - Added `cp.logo_file_id` selection, `company_settings.payment_methods` lookup (`bank_*` / `payment_qr_url`), and nested `context` merging to match `POST /documents/generate`.
+  4. **Authenticated Blob Downloads ([InvoiceDetailView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [InvoicesView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx))**:
+     - Replaced unauthenticated anchor `href` downloads with authenticated `fetch(..., { headers: { Authorization: Bearer ... } })` -> `Blob` -> object URL downloads with error status checking.
+  5. **Tests ([pdf_render_parity.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/pdf_render_parity.test.ts))**:
+     - Added unit and integration tests covering `prepareHtmlForPdf`, `inlineHtmlAssetsForPdf`, Headless Chrome `generatePdfBuffer` (`forceHtmlPdf: true`), and `POST /api/v1/documents/generate` deep-merge + `GET /:id/preview-html` + `GET /:id/download`.
+
 
 
 
