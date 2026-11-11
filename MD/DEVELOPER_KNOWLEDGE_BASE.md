@@ -3106,6 +3106,26 @@ Implemented semantic clipboard classification and cursor-container containment i
   3. **Tests ([editor_canvas_space.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/editor_canvas_space.test.ts))**:
      - Added 4 unit tests verifying expanded canvas width calculation, actual `794px` toggle, thermal roll width preservation under zoom, and zoom-unscaled overlay geometry.
 
+---
+
+## 102. Preserve Column Content on Image Upload & Preserve Images on Paste
+
+- **Root Causes Addressed**:
+  1. In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `handleCanvasClick` promoted clicks inside `IMAGE+TEXT`'s `[data-image-uploader="true"]` up to `[data-block="image-text"]`, and `handleSaveImageSettings` (both MODE 2 placeholder replacement and MODE 3 cell insertion) cleared `cell.innerHTML = ''` inside table cells (`<td>`/`<th>`), erasing sibling headings, text, and layout content in that column whenever an image was uploaded.
+  2. In `handlePaste` and `handleCanvasDrop` inside [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), empty-cell detection relied on `targetCell.textContent.trim() === ''` (which is empty for cells containing an `<img>`), multi-line plain-text pastes without tabs triggered grid overwrite (`destCell.textContent = ...`), and `range.deleteContents()` ran on browser-highlighted media selections—each causing existing images to vanish when pasting content next to an image.
+  3. An unclosed brace typo after `[data-canvas-paper] table td img` in `scopedCss` dropped the following table image sizing rules.
+
+- **Key Changes**:
+  1. **Placeholder & Column-Safe Image Replacement ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `hasCellNonPlaceholderContent`, `resolveImagePlaceholderTarget`, and `replaceImagePlaceholderNode`.
+     - Updated `handleCanvasClick`, `handlePlaceholderFileChange`, `handleCanvasDrop`, and `handleSaveImageSettings` so uploading/inserting an image into a column with existing content or `IMAGE+TEXT` replaces only the uploader slot (or inserts at caret) while keeping all sibling content intact.
+     - Fixed the `scopedCss` rule for `[data-canvas-paper] table td img, [data-canvas-paper] table th img`.
+  2. **Image-Safe Paste Handling ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `normalizeRangeToPreserveImages` so pasting with a highlighted media selection or a caret inside `contenteditable="false"` image wrappers collapses after the media node instead of deleting it.
+     - Updated table-cell paste checks (image file, copied table cell, HTML, plain text) to use `hasCellNonPlaceholderContent(targetCell)`, restricted spreadsheet grid spreading strictly to tab-separated (`\t`) text, and preserved newline line breaks (`<br/>`) when pasting multi-line text next to an image in a single column.
+  3. **Tests ([image_column_and_paste_preserve.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/image_column_and_paste_preserve.test.ts))**:
+     - Added 3 unit tests covering `hasCellNonPlaceholderContent`, in-place placeholder replacement inside `image-text` columns, and `normalizeRangeToPreserveImages`.
+
 
 
 
