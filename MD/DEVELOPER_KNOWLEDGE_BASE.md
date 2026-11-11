@@ -2908,6 +2908,50 @@ img.src = finalSrc;
    - **In `InvoicePreviewModal.tsx`**: Added a live Template Selector dropdown in the top action toolbar, allowing instant switching and live re-compilation between all module templates directly inside the preview modal.
    - Passed the selected template ID directly into `/api/v1/documents/generate` to guarantee downloads match the chosen template.
 
+---
+
+## 96. Clipboard Cut & Paste Fix for Template Editor Blocks, Bank Details & Top Canvas Insertion
+
+### Problem
+1. **Cut Bank Details Not Pasting (Appearing as "Nothing Happens")**:
+   - In `RichDocumentEditor.tsx`, `handlePaste` checked `isInTable` using stale React state: `(activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) || (activeTableEl && editableRef.current?.contains(activeTableEl))`.
+   - If the user had previously clicked inside any table cell (e.g. line items grid), `activeTableCellEl` and `activeTableCellRef.current` remained populated indefinitely.
+   - When the user cut a bank detail line (e.g. `Account No: ...` or `${company.bank_account_no}`), placed the caret at the top of the canvas (outside any table), and pasted with `Cmd+V`, `handlePaste` misclassified the event as `isInTable = true`. It routed the paste to the stale table cell down below or aborted when `targetCell.contains(sel.anchorNode)` was false, producing no visual output at the cursor position.
+2. **Missing Canvas Paste Handler for Single Formatted Elements and Plain Text**:
+   - For pastes outside tables, `handlePaste` previously required `hasTable || hasHeadings || hasBlocks` (`hasBlocks` required `children.length > 1`). Single paragraph fragments (`<p><strong>Account No:</strong> ...</p>`) or plain text lines (`Account No: 50200012345678`) matched none of these conditions, falling through to browser native paste.
+   - When the caret was placed at the root level of `editableRef.current` (offset 0 or before the first element), Chrome ignored native paste into the complex contentEditable root, causing paste to silently fail.
+3. **Flex Container Intercepting Text Selection Inside Bank Details**:
+   - In `handleCanvasClick`, the flex container check (`isFlexElement(curr)`) executed before the individual text/heading component check (`textHeading`).
+   - Because Bank Details and Totals have `display: flex`, clicking on a bank detail paragraph (`<p><strong>Bank:</strong> ...</p>`) incorrectly selected the parent container as a `column` component with blue dashed outlines (`data-selected-block="true"`), rather than allowing direct, seamless text editing and caret positioning.
+4. **Stale Table Cell References Not Cleared on Click**:
+   - `saveSelection()` and `handleCanvasClick` did not reset `activeTableCellRef.current` when moving focus outside of tables, preventing subsequent editor actions from recognizing non-table selections.
+5. **DOM Content Not Synced on Cut**:
+   - `onCut` flagged `isDeletingRef.current = true` but did not schedule a deferred `syncDomContent()`, leaving editor state unsynchronized if the browser omitted a subsequent input event.
+
+### Solution
+1. **Strict Target-Based Table Containment (`RichDocumentEditor.tsx`)**:
+   - Restricted table cell detection strictly to the active event target and current selection:
+     ```typescript
+     const targetCell: HTMLTableCellElement | null =
+       (target?.closest('td, th') as HTMLTableCellElement | null) ||
+       (selNode?.closest('td, th') as HTMLTableCellElement | null);
+     ```
+   - Eliminated stale state/ref fallbacks (`activeTableCellEl`, `activeTableEl`, `activeTableCellRef`) from hijacking pastes outside tables.
+   - In `saveSelection()` and `handleCanvasClick`: Explicitly reset `activeTableCellRef.current = null;` and `setActiveTableCellEl(null);` whenever clicking outside a table.
+2. **First-Class Top-of-Canvas & Inline Fragment Paste Support**:
+   - Implemented `isAtTop` detection checking if the caret or target is at root offset 0, at the canvas root, or before the first child block.
+   - When `isAtTop` is true:
+     - Multi-block components and tables are inserted in order at the beginning of `editableRef.current` (`editableRef.current.insertBefore(comp, editableRef.current.firstChild)`).
+     - Single formatted lines, paragraphs (e.g. cut bank details), and plain text are wrapped in clean text blocks (`data-block="text"`) and placed at the very top of the invoice canvas.
+   - When inside an existing text node, paragraph, heading, or span:
+     - Range contents are deleted and the clipboard HTML/text fragment is inserted directly at the caret (`range.insertNode(frag)`), with outer `<p>` tags unwrapped when nesting into inline elements to maintain valid DOM structure.
+3. **Prioritized Direct Text Editing Over Flex Columns**:
+   - Reordered `handleCanvasClick` so that text and heading elements (`p`, `h1`–`h6`, `blockquote`, `[data-block="text"]`) take priority over flex row/column container selection.
+   - Users can effortlessly click, select words, cut, copy, paste, and type inside Bank Details, Totals, and columns without container outlines getting in the way.
+4. **Guaranteed Post-Cut DOM Synchronization**:
+   - Updated `onCut` on `editableRef` to schedule `syncDomContent()` on a 50ms timeout, ensuring cut deletions are immediately tracked in template state and history.
+
+
 
 
 
