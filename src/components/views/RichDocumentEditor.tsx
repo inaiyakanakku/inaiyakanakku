@@ -87,6 +87,7 @@ import {
   Lock,
   Unlock,
   RotateCcw,
+  Minus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1958,6 +1959,77 @@ function isCaretAtLineBoundary(range: Range, lineEl: HTMLElement, boundary: 'sta
   }
 }
 
+export const EDITOR_ZOOM_PRESETS = [75, 90, 100, 115, 125, 140, 150, 175] as const;
+
+export interface EditorPaperLayout {
+  zoomScale: number;
+  paperWidthPx: number;
+  paperMinHeightPx: number;
+  stageWidthPx: number;
+  stageMinHeightPx: number;
+}
+
+/**
+ * Computes spacious editing canvas paper dimensions and zoom-scaled stage wrapper bounds
+ * while keeping exported template HTML/CSS intact for A4/Letter PDF compilation.
+ */
+export function computeEditorPaperLayout(params: {
+  basePaperWidthPx: number;
+  basePaperMinHeightPx: number;
+  orientation?: string;
+  isThermalRoll: boolean;
+  canvasWidthMode: 'expanded' | 'actual';
+  containerWidthPx: number;
+  zoomPercent: number;
+  measuredPaperHeightPx?: number;
+}): EditorPaperLayout {
+  const zoomScale = Math.max(0.5, Math.min(2, (Number.isFinite(params.zoomPercent) ? params.zoomPercent : 100) / 100));
+  const isExpanded = !params.isThermalRoll && params.canvasWidthMode === 'expanded';
+  const maxExpandedWidthPx = params.orientation === 'LANDSCAPE' ? 1520 : 1280;
+
+  let paperWidthPx = params.basePaperWidthPx;
+  if (isExpanded) {
+    const targetUnscaledWidth =
+      params.containerWidthPx > 0
+        ? Math.floor((params.containerWidthPx - 20) / zoomScale)
+        : 1040;
+    paperWidthPx = Math.max(params.basePaperWidthPx, Math.min(maxExpandedWidthPx, targetUnscaledWidth));
+  }
+
+  const rawHeight = Math.max(
+    params.basePaperMinHeightPx,
+    params.measuredPaperHeightPx && params.measuredPaperHeightPx > 0
+      ? params.measuredPaperHeightPx
+      : params.basePaperMinHeightPx
+  );
+
+  return {
+    zoomScale,
+    paperWidthPx,
+    paperMinHeightPx: params.basePaperMinHeightPx,
+    stageWidthPx: Math.round(paperWidthPx * zoomScale),
+    stageMinHeightPx: Math.round(rawHeight * zoomScale),
+  };
+}
+
+/**
+ * Converts a viewport DOMRect relative to paperBounds into unscaled local CSS coordinates
+ * inside [data-canvas-paper] when CSS transform scale is active.
+ */
+export function unscaleRectByZoom(
+  elRect: { top: number; left: number; width: number; height: number },
+  paperBounds: { top: number; left: number },
+  zoomScale: number
+): { top: number; left: number; width: number; height: number } {
+  const z = zoomScale > 0 ? zoomScale : 1;
+  return {
+    top: (elRect.top - paperBounds.top) / z,
+    left: (elRect.left - paperBounds.left) / z,
+    width: elRect.width / z,
+    height: elRect.height / z,
+  };
+}
+
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
@@ -2004,6 +2076,13 @@ export function RichDocumentEditor({
 [data-canvas-paper] {
   box-sizing: border-box !important;
   padding: ${documentPaddingPx}px !important;
+}
+
+/* In Wide editing mode, let sheet wrappers stretch smoothly across the expanded workspace without altering saved CSS */
+[data-canvas-paper][data-expanded-canvas="true"] .swipe-invoice-sheet,
+[data-canvas-paper][data-expanded-canvas="true"] [data-canvas-root] > .swipe-invoice-sheet {
+  max-width: 100% !important;
+  width: 100% !important;
 }
 
 /* Canvas editable root strictly fills width within paper padding boundaries */
@@ -2197,7 +2276,14 @@ export function RichDocumentEditor({
 
   const [viewMode, setViewMode] = useState<'visual' | 'code' | 'split'>('visual');
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState<number>(100);
+  const [zoomLevel, setZoomLevel] = useState<number>(115);
+  const [canvasWidthMode, setCanvasWidthMode] = useState<'expanded' | 'actual'>('expanded');
+  const [zoomDropdownOpen, setZoomDropdownOpen] = useState(false);
+  const [canvasContainerWidth, setCanvasContainerWidth] = useState<number>(0);
+  const [paperMeasuredHeight, setPaperMeasuredHeight] = useState<number>(0);
+  const canvasScrollRef = useRef<HTMLDivElement | null>(null);
+  const zoomScaleRef = useRef<number>(1.15);
+  const paperWidthRef = useRef<number>(794);
 
   // Active Formatting States
   const [currentFont, setCurrentFont] = useState('Segoe UI');
@@ -2761,6 +2847,27 @@ export function RichDocumentEditor({
 
   // Left Sidebar Component Drawer & Drag-and-Drop States
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const scrollEl = canvasScrollRef.current;
+    const paperEl = paperRef.current;
+    const updateMeasurements = () => {
+      if (canvasScrollRef.current) {
+        const w = canvasScrollRef.current.clientWidth;
+        if (w > 0) setCanvasContainerWidth(w);
+      }
+      if (paperRef.current) {
+        const h = paperRef.current.offsetHeight;
+        if (h > 0) setPaperMeasuredHeight(h);
+      }
+    };
+    updateMeasurements();
+    const ro = new ResizeObserver(updateMeasurements);
+    if (scrollEl) ro.observe(scrollEl);
+    if (paperEl) ro.observe(paperEl);
+    return () => ro.disconnect();
+  }, [viewMode, isFullscreen, sidebarCollapsed, pageSize, orientation, zoomLevel, canvasWidthMode]);
   const [draggedComponent, setDraggedComponent] = useState<string | null>(null);
   const draggedCanvasBlockRef = useRef<HTMLElement | null>(null);
   const [rowAddDropdownOpen, setRowAddDropdownOpen] = useState(false);
@@ -3731,9 +3838,10 @@ export function RichDocumentEditor({
       handleEl.setPointerCapture(e.pointerId);
     } catch {}
 
+    const z = zoomScaleRef.current || 1;
     const startX = e.clientX;
-    const totalTableWidth = table.getBoundingClientRect().width;
-    const colStartWidths = firstRowCells.map((c) => c.getBoundingClientRect().width);
+    const totalTableWidth = table.getBoundingClientRect().width / z;
+    const colStartWidths = firstRowCells.map((c) => c.getBoundingClientRect().width / z);
     const sumWidths = colStartWidths.reduce((a, b) => a + b, 0) || totalTableWidth || 1;
     const startPercentages = colStartWidths.map((w) => (w / sumWidths) * 100);
 
@@ -3759,7 +3867,7 @@ export function RichDocumentEditor({
     document.body.style.userSelect = 'none';
 
     const handlePointerMove = (moveEvt: PointerEvent) => {
-      const deltaX = moveEvt.clientX - startX;
+      const deltaX = (moveEvt.clientX - startX) / z;
       const minWidthPx = 40;
 
       if (colIndex < firstRowCells.length - 1) {
@@ -3842,15 +3950,16 @@ export function RichDocumentEditor({
     const targetRow = directRows[rowIndex];
     if (!targetRow) return;
 
+    const z = zoomScaleRef.current || 1;
     const startY = e.clientY;
-    const startRowHeight = targetRow.getBoundingClientRect().height;
+    const startRowHeight = targetRow.getBoundingClientRect().height / z;
 
     setActiveResizingRowIndex(rowIndex);
     document.body.style.cursor = 'row-resize';
     document.body.style.userSelect = 'none';
 
     const handlePointerMove = (moveEvt: PointerEvent) => {
-      const deltaY = moveEvt.clientY - startY;
+      const deltaY = (moveEvt.clientY - startY) / z;
       const minHeightPx = 20;
       const newHeight = Math.max(minHeightPx, Math.round(startRowHeight + deltaY));
 
@@ -5132,7 +5241,7 @@ export function RichDocumentEditor({
     approxWidth: number = 260
   ): number => {
     if (!overlayRect) return 0;
-    const paperWidth = canvasWidthPx || 800;
+    const paperWidth = paperWidthRef.current || canvasWidthPx || 800;
     const halfBar = approxWidth / 2;
     const elementCenter = overlayRect.left + overlayRect.width / 2;
     const clampedCenter = Math.max(halfBar + 12, Math.min(paperWidth - halfBar - 12, elementCenter));
@@ -5151,6 +5260,7 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="align"]')) setAlignDropdownOpen(false);
       if (!target.closest('[data-toolbar-dropdown="margin"]')) setMarginDropdownOpen(false);
       if (!target.closest('[data-toolbar-dropdown="spacing"]')) setToolbarSpacingDropdownOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="zoom"]')) setZoomDropdownOpen(false);
       if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
 
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
@@ -5305,12 +5415,7 @@ export function RichDocumentEditor({
     if (!paperRef.current) return null;
     const paperBounds = paperRef.current.getBoundingClientRect();
     const elBounds = el.getBoundingClientRect();
-    return {
-      top: elBounds.top - paperBounds.top,
-      left: elBounds.left - paperBounds.left,
-      width: elBounds.width,
-      height: elBounds.height,
-    };
+    return unscaleRectByZoom(elBounds, paperBounds, zoomScaleRef.current || 1);
   }, []);
 
   // Helper to mark DOM element selection attributes
@@ -5868,21 +5973,22 @@ export function RichDocumentEditor({
     const parentBlock = (selectedImageEl.closest('[data-block="image"]') as HTMLElement) || (parentCol ? null : selectedImageEl.parentElement);
     const maxConstraintWidth = parentCol ? Math.max(50, parentCol.clientWidth) : paperWidth;
 
+    const z = zoomScaleRef.current || 1;
     const onPointerMove = (moveEvt: PointerEvent) => {
       let deltaX = 0;
       let deltaY = 0;
       if (corner === 'se') {
-        deltaX = moveEvt.clientX - startX;
-        deltaY = moveEvt.clientY - startY;
+        deltaX = (moveEvt.clientX - startX) / z;
+        deltaY = (moveEvt.clientY - startY) / z;
       } else if (corner === 'sw') {
-        deltaX = startX - moveEvt.clientX;
-        deltaY = moveEvt.clientY - startY;
+        deltaX = (startX - moveEvt.clientX) / z;
+        deltaY = (moveEvt.clientY - startY) / z;
       } else if (corner === 'ne') {
-        deltaX = moveEvt.clientX - startX;
-        deltaY = startY - moveEvt.clientY;
+        deltaX = (moveEvt.clientX - startX) / z;
+        deltaY = (startY - moveEvt.clientY) / z;
       } else if (corner === 'nw') {
-        deltaX = startX - moveEvt.clientX;
-        deltaY = startY - moveEvt.clientY;
+        deltaX = (startX - moveEvt.clientX) / z;
+        deltaY = (startY - moveEvt.clientY) / z;
       }
 
       const effectiveDelta = Math.abs(deltaX) >= Math.abs(deltaY) ? deltaX : (deltaY / (aspectRatio || 1));
@@ -6230,12 +6336,13 @@ export function RichDocumentEditor({
       ? parentRow.clientWidth
       : (activeBlockEl.parentElement?.clientWidth || paperRef.current.clientWidth - (documentPaddingPx * 2));
 
+    const z = zoomScaleRef.current || 1;
     const parentContainer = activeBlockEl.parentElement || paperRef.current;
     const containerRect = parentContainer.getBoundingClientRect();
     const blockRect = activeBlockEl.getBoundingClientRect();
     const containerComputed = window.getComputedStyle(parentContainer);
     const padLeft = parseFloat(containerComputed.paddingLeft) || 0;
-    const startLeftOffset = Math.max(0, Math.round(blockRect.left - (containerRect.left + padLeft)));
+    const startLeftOffset = Math.max(0, Math.round((blockRect.left - containerRect.left) / z - padLeft));
 
     const tableTarget =
       (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : ((activeBlockEl.closest('table') || activeBlockEl.querySelector('table')) as HTMLTableElement | null)) ||
@@ -6265,8 +6372,8 @@ export function RichDocumentEditor({
       : 30;
 
     const onPointerMove = (moveEvt: PointerEvent) => {
-      const deltaX = moveEvt.clientX - startX;
-      const deltaY = moveEvt.clientY - startY;
+      const deltaX = (moveEvt.clientX - startX) / z;
+      const deltaY = (moveEvt.clientY - startY) / z;
       lastDeltaY = deltaY;
 
       if (handle !== 's') {
@@ -9788,25 +9895,22 @@ export function RichDocumentEditor({
         pos = relY < height * 0.5 ? 'before' : 'after';
       }
 
+      const z = zoomScaleRef.current || 1;
+      const unscaledPaperHeight = paperBounds.height / z;
       let yPos: number;
       if (pos === 'before') {
-        yPos = rect.top - paperBounds.top;
+        yPos = (rect.top - paperBounds.top) / z;
       } else if (pos === 'after') {
-        yPos = rect.bottom - paperBounds.top;
+        yPos = (rect.bottom - paperBounds.top) / z;
       } else {
-        yPos = rect.top + rect.height / 2 - paperBounds.top;
+        yPos = (rect.top + rect.height / 2 - paperBounds.top) / z;
       }
 
       setDropTargetInfo({
         targetEl: targetBlock,
         position: pos,
-        yOffset: Math.max(12, Math.min(paperBounds.height - 12, yPos)),
-        rect: {
-          top: rect.top - paperBounds.top,
-          left: rect.left - paperBounds.left,
-          width: rect.width,
-          height: rect.height,
-        },
+        yOffset: Math.max(12, Math.min(unscaledPaperHeight - 12, yPos)),
+        rect: unscaleRectByZoom(rect, paperBounds, z),
       });
     }
   };
@@ -11179,6 +11283,31 @@ export function RichDocumentEditor({
     canvasMinHeightPx = temp;
   }
 
+  const editorLayout = computeEditorPaperLayout({
+    basePaperWidthPx: canvasWidthPx,
+    basePaperMinHeightPx: canvasMinHeightPx,
+    orientation,
+    isThermalRoll,
+    canvasWidthMode,
+    containerWidthPx: canvasContainerWidth,
+    zoomPercent: zoomLevel,
+    measuredPaperHeightPx: paperMeasuredHeight,
+  });
+  zoomScaleRef.current = editorLayout.zoomScale;
+  paperWidthRef.current = editorLayout.paperWidthPx;
+
+  const stepZoom = (dir: -1 | 1) => {
+    setZoomLevel((prev) => {
+      if (dir > 0) {
+        const nextPreset = EDITOR_ZOOM_PRESETS.find((z) => z > prev);
+        return nextPreset ?? Math.min(175, prev + 10);
+      }
+      const revPresets = [...EDITOR_ZOOM_PRESETS].reverse();
+      const prevPreset = revPresets.find((z) => z < prev);
+      return prevPreset ?? Math.max(75, prev - 10);
+    });
+  };
+
   return (
     <div
       className={`flex flex-col bg-muted/40 border border-border/80 rounded-xl overflow-hidden transition-all duration-200 ${
@@ -11855,6 +11984,7 @@ export function RichDocumentEditor({
                 saveSelection();
                 setMarginDropdownOpen(!marginDropdownOpen);
                 setToolbarSpacingDropdownOpen(false);
+                setZoomDropdownOpen(false);
                 setAlignDropdownOpen(false);
                 setBlockDropdownOpen(false);
                 setFontDropdownOpen(false);
@@ -11943,6 +12073,7 @@ export function RichDocumentEditor({
                 saveSelection();
                 setToolbarSpacingDropdownOpen(!toolbarSpacingDropdownOpen);
                 setMarginDropdownOpen(false);
+                setZoomDropdownOpen(false);
                 setAlignDropdownOpen(false);
                 setBlockDropdownOpen(false);
                 setFontDropdownOpen(false);
@@ -12052,8 +12183,109 @@ export function RichDocumentEditor({
 
         <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
 
-        {/* Source Code, Fullscreen */}
-        <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+        {/* Editor Space (Wide vs Actual A4), Zoom Controls, Source Code, Fullscreen */}
+        <div className="flex items-center gap-1 shrink-0 ml-auto">
+          {!isThermalRoll && (
+            <button
+              type="button"
+              onClick={() => setCanvasWidthMode((prev) => (prev === 'expanded' ? 'actual' : 'expanded'))}
+              className={`h-7.5 px-2 rounded border text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                canvasWidthMode === 'expanded'
+                  ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                  : 'border-border/60 bg-background hover:bg-muted/50 text-foreground'
+              }`}
+              title={
+                canvasWidthMode === 'expanded'
+                  ? `Wide editing space (${editorLayout.paperWidthPx}px) — click for actual ${pageSize || 'A4'} width (${canvasWidthPx}px)`
+                  : `Actual ${pageSize || 'A4'} width (${canvasWidthPx}px) — click for wide editing space`
+              }
+            >
+              <MoveHorizontal className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{canvasWidthMode === 'expanded' ? 'Wide' : `${pageSize || 'A4'}`}</span>
+            </button>
+          )}
+
+          {/* Zoom Stepper & Presets */}
+          <div className="relative flex items-center bg-muted/40 rounded border border-border/60 shrink-0" data-toolbar-dropdown="zoom">
+            <button
+              type="button"
+              onClick={() => stepZoom(-1)}
+              disabled={zoomLevel <= 75}
+              className="w-6.5 h-7 rounded-l flex items-center justify-center hover:bg-muted text-foreground disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              title="Zoom Out"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setZoomDropdownOpen((prev) => !prev);
+                setMarginDropdownOpen(false);
+                setToolbarSpacingDropdownOpen(false);
+                setAlignDropdownOpen(false);
+                setBlockDropdownOpen(false);
+                setFontDropdownOpen(false);
+                setSizeDropdownOpen(false);
+                setColorPickerOpen(false);
+                setHighlightPickerOpen(false);
+              }}
+              className="h-7 px-1.5 text-[11px] font-mono font-semibold text-foreground hover:bg-muted flex items-center gap-0.5 cursor-pointer border-x border-border/50"
+              title="Adjust Editor Zoom"
+            >
+              <span>{zoomLevel}%</span>
+              <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
+            </button>
+            <button
+              type="button"
+              onClick={() => stepZoom(1)}
+              disabled={zoomLevel >= 175}
+              className="w-6.5 h-7 rounded-r flex items-center justify-center hover:bg-muted text-foreground disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+              title="Zoom In"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+
+            {zoomDropdownOpen && (
+              <div className="absolute top-full right-0 mt-1 w-48 bg-popover border border-border rounded-xl shadow-xl z-50 p-1.5 text-xs animate-in fade-in-50 duration-100">
+                <div className="text-[10px] text-muted-foreground font-semibold uppercase px-2 py-1">Editor Zoom</div>
+                {EDITOR_ZOOM_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setZoomLevel(preset);
+                      setZoomDropdownOpen(false);
+                    }}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between cursor-pointer transition-colors ${
+                      zoomLevel === preset
+                        ? 'bg-blue-600 text-white font-semibold'
+                        : 'hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    <span>
+                      {preset}%
+                      {preset === 100 ? ' (Actual Scale)' : preset === 115 ? ' (Comfortable)' : preset === 140 ? ' (Large)' : ''}
+                    </span>
+                    {zoomLevel === preset && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+                ))}
+                <div className="mt-1 pt-1 border-t border-border">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCanvasWidthMode('expanded');
+                      setZoomLevel(115);
+                      setZoomDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                  >
+                    Reset to Wide (115%)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={handleToggleCodeView}
@@ -12085,10 +12317,10 @@ export function RichDocumentEditor({
           <aside
             className={`shrink-0 bg-slate-50/90 dark:bg-card/70 border-r border-border/80 flex flex-col justify-between select-none overflow-y-auto transition-all duration-200 ${
               sidebarCollapsed
-                ? 'w-12 p-1.5 items-center'
+                ? 'w-11 p-1.5 items-center'
                 : sidebarView === 'backgrounds'
-                ? 'w-60 sm:w-68 p-3'
-                : 'w-52 sm:w-56 p-3'
+                ? 'w-56 sm:w-60 p-2.5'
+                : 'w-44 sm:w-48 p-2.5'
             }`}
           >
             {sidebarCollapsed ? (
@@ -12687,8 +12919,11 @@ export function RichDocumentEditor({
         )}
 
         {/* Center: Responsive Paper Canvas */}
-        <div className="flex-1 min-h-0 min-w-0 overflow-auto p-2 sm:p-4 bg-slate-100/70 dark:bg-muted/20 relative z-10">
-          <div className="min-w-full w-fit flex flex-col items-center py-2">
+        <div
+          ref={canvasScrollRef}
+          className="flex-1 min-h-0 min-w-0 overflow-auto p-1.5 sm:p-2 bg-slate-100/70 dark:bg-muted/20 relative z-10 overscroll-contain"
+        >
+          <div className="min-w-full w-fit flex flex-col items-center py-0.5">
             {/* Hidden file input for image placeholder uploads */}
             <input
               ref={placeholderFileInputRef}
@@ -12698,21 +12933,31 @@ export function RichDocumentEditor({
               onChange={handlePlaceholderFileChange}
             />
 
+            {/* Zoom-Scaled Stage Wrapper (Keeps visual paper surface permanently mounted in DOM) */}
+            <div
+              className={viewMode === 'visual' ? 'block shrink-0' : 'hidden'}
+              style={{
+                width: `${editorLayout.stageWidthPx}px`,
+                minHeight: `${editorLayout.stageMinHeightPx}px`,
+                height: paperMeasuredHeight > 0 && zoomLevel !== 100 ? `${editorLayout.stageMinHeightPx}px` : undefined,
+                position: 'relative',
+              }}
+            >
             {/* Visual Canvas Surface (Kept permanently in DOM so references, styles, and inner elements never get wiped) */}
             <div
               ref={paperRef}
               data-canvas-paper="true"
+              data-expanded-canvas={!isThermalRoll && canvasWidthMode === 'expanded' ? 'true' : undefined}
               onDragOver={handleCanvasDragOver}
               onDragLeave={handleCanvasDragLeave}
               onDrop={handleCanvasDrop}
-              className={`relative bg-white dark:bg-card text-foreground shadow-2xl transition-all border border-slate-200 dark:border-border select-text shrink-0 box-border ${
-                viewMode === 'visual' ? 'block' : 'hidden'
-              }`}
+              className="relative bg-white dark:bg-card text-foreground shadow-2xl transition-colors border border-slate-200 dark:border-border select-text shrink-0 box-border"
                 style={{
-                  width: `${canvasWidthPx}px`,
+                  width: `${editorLayout.paperWidthPx}px`,
                   minHeight: `${canvasMinHeightPx}px`,
                   boxSizing: 'border-box',
-                  transformOrigin: 'top center',
+                  transform: zoomLevel !== 100 ? `scale(${editorLayout.zoomScale})` : undefined,
+                  transformOrigin: 'top left',
                   padding: `${documentPaddingPx}px`,
                   fontFamily: currentFont,
                   lineHeight: 1.5,
@@ -12859,10 +13104,11 @@ export function RichDocumentEditor({
                       }
                     }
                   }}
-                  className="outline-none min-h-[500px] w-full max-w-full box-border"
+                  className="outline-none w-full max-w-full box-border"
                   style={{
                     width: '100%',
                     maxWidth: '100%',
+                    minHeight: `${Math.max(500, canvasMinHeightPx - documentPaddingPx * 2)}px`,
                     boxSizing: 'border-box',
                     margin: 0,
                     padding: 0,
@@ -14124,10 +14370,11 @@ export function RichDocumentEditor({
                   <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
                 )}
               </div>
+            </div>
 
               {/* Raw HTML Code Editor Mode */}
               {viewMode === 'code' && (
-                <div className="w-full max-w-4xl bg-card border border-border/80 rounded-xl overflow-hidden shadow-xl p-4 space-y-4 animate-in fade-in duration-150">
+                <div className="w-full max-w-5xl bg-card border border-border/80 rounded-xl overflow-hidden shadow-xl p-4 space-y-4 animate-in fade-in duration-150">
                   <div className="flex items-center justify-between border-b pb-2">
                     <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
                       <Code className="h-4 w-4 text-primary" />

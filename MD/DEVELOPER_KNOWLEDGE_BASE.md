@@ -3088,6 +3088,24 @@ Implemented semantic clipboard classification and cursor-container containment i
   5. **Tests ([pdf_render_parity.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/pdf_render_parity.test.ts))**:
      - Added unit and integration tests covering `prepareHtmlForPdf`, `inlineHtmlAssetsForPdf`, Headless Chrome `generatePdfBuffer` (`forceHtmlPdf: true`), and `POST /api/v1/documents/generate` deep-merge + `GET /:id/preview-html` + `GET /:id/download`.
 
+---
+
+## 101. Spacious Wide Editing Canvas & Zoom Controls in Template Designer
+
+- **Problem Addressed**:
+  - `[data-canvas-paper]` in [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) was hard-locked to `794px` at fixed `100%` scale, leaving wide empty desk margins on desktop viewports while compressing narrow table columns (such as `#` and `Qty`) and placeholder tokens into multi-line vertical stacks.
+
+- **Key Changes**:
+  1. **Responsive Wide Editing Mode + Default Comfortable Zoom ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `computeEditorPaperLayout`, `unscaleRectByZoom`, and `EDITOR_ZOOM_PRESETS` (`75%`–`175%`), defaulting to `canvasWidthMode = 'expanded'` and `zoomLevel = 115` (`115%`) with live `ResizeObserver` tracking on the canvas viewport and paper surface.
+     - Added toolbar toggle (`Wide` <-> `A4`/`Letter` actual width) and zoom stepper/dropdown (`- | 115% | +` with reset option) without mutating saved `content_html` / `content_css` or A4 PDF output.
+     - Scoped `[data-expanded-canvas="true"] .swipe-invoice-sheet` in editor preview CSS only so `.swipe-invoice-sheet` expands smoothly inside the wide workspace.
+     - Updated `getRelativeRect`, `getClampedToolbarLeft`, table column/row resizing, block resizing, image resizing, and drag-drop coordinate calculations to divide by active zoom scale so all overlays and handles stay pixel-accurate across zoom levels.
+  2. **Maximized Outer Chrome & Drawer Fit ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [TemplateBuilderView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx))**:
+     - Tightened designer wrapper padding in [TemplateBuilderView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), compacted the left Components drawer width, enlarged raw HTML code editor width (`max-w-5xl`), and extended `[data-canvas-root]` `minHeight` to span the full page body.
+  3. **Tests ([editor_canvas_space.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/editor_canvas_space.test.ts))**:
+     - Added 4 unit tests verifying expanded canvas width calculation, actual `794px` toggle, thermal roll width preservation under zoom, and zoom-unscaled overlay geometry.
+
 
 
 

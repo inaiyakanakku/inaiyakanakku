@@ -910,7 +910,7 @@ export function TemplateBuilderView({
       )}
 
       {/* INDEPENDENT SCROLLABLE BODY / DESIGNER CANVAS */}
-      <div className={`flex-1 min-w-0 min-h-0 ${templateViewMode === 'designer' ? 'overflow-hidden flex flex-col p-2 sm:p-3' : 'overflow-y-auto bg-background'}`}>
+      <div className={`flex-1 min-w-0 min-h-0 ${templateViewMode === 'designer' ? 'overflow-hidden flex flex-col p-0.5 sm:p-1' : 'overflow-y-auto bg-background'}`}>
         <div className={templateViewMode === 'designer' ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden' : 'p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200'}>
 
       {/* Alert Banners */}
