@@ -23,6 +23,32 @@ export function computeChecksum(content) {
 }
 
 /**
+ * Formats line item discount cleanly.
+ * If discount is 0, '0', '0%', 0.00, '-', '-%', or null/undefined, returns an empty string "".
+ * Only returns a formatted string when discount is strictly greater than 0.
+ */
+export function formatLineDiscount(discountVal, discountPercentVal, discountAmountVal) {
+  if (discountAmountVal !== undefined && discountAmountVal !== null && Number(discountAmountVal) > 0) {
+    return `₹${Number(discountAmountVal).toFixed(2)}`;
+  }
+  const raw = (discountVal !== undefined && discountVal !== null && discountVal !== '')
+    ? discountVal
+    : discountPercentVal;
+  if (raw === undefined || raw === null || raw === '' || raw === '-' || raw === '-%') {
+    return '';
+  }
+  const str = String(raw).trim();
+  if (str === '-' || str === '-%' || str === '0' || str === '0%' || str === '0.00' || str === '0.00%' || str === '₹0' || str === '₹0.00') {
+    return '';
+  }
+  const num = parseFloat(str.replace(/[^\d.-]/g, ''));
+  if (isNaN(num) || num <= 0) {
+    return '';
+  }
+  return str.includes('%') ? str : `${str}%`;
+}
+
+/**
  * Converts numbers into standard Indian English words representation.
  * E.g., 744 -> "Seven Hundred And Forty-Four Rupees Only"
  */
@@ -524,7 +550,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       uom: 'PKT',
       unit_price: '80.00',
       tax_rate: '5',
-      discount: '-',
+      discount: '',
       tax_amount: '8.00',
       line_total: '168.00',
     },
@@ -550,7 +576,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       uom: 'KG',
       unit_price: '172.50',
       tax_rate: '0',
-      discount: '-',
+      discount: '',
       tax_amount: '0.00',
       line_total: '172.50',
     },
@@ -603,9 +629,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     const price = line.unit_price !== undefined ? line.unit_price : (line.unitPrice !== undefined ? line.unitPrice : (line.price !== undefined ? line.price : (line.rate !== undefined ? line.rate : '0.00')));
     const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
     const taxRate = line.tax_rate !== undefined ? line.tax_rate : (line.taxRate !== undefined ? line.taxRate : (line.gst_rate !== undefined ? line.gst_rate : (line.taxPercent || '0')));
-    const discStr = line.discount !== undefined
-      ? (String(line.discount).includes('%') ? line.discount : `${line.discount}%`)
-      : (line.discountPercent !== undefined && Number(line.discountPercent) > 0 ? `${line.discountPercent}%` : '-');
+    const discStr = formatLineDiscount(line.discount, line.discountPercent ?? line.discount_percent, line.discountAmount ?? line.discount_amount);
     const taxAmt = line.tax_amount !== undefined
       ? Number(line.tax_amount).toFixed(2)
       : (line.taxAmount !== undefined ? Number(line.taxAmount).toFixed(2) : (line.totalTax !== undefined ? Number(line.totalTax).toFixed(2) : '0.00'));
@@ -848,6 +872,40 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       `<div class="bank-content-flex" style="display: flex; gap: 12px; align-items: flex-start;">$1<div class="bank-qr-col" style="flex-shrink: 0; text-align: center;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /><span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span></div></div>`
     );
   }
+
+  // 3c. Clean, modern totals presentation
+  // A. Hide zero discount row completely: never show "- ₹0.00" or clumsy zero discount
+  const numDiscount = parseFloat(String(discountTotal || '0').replace(/[^\d.-]/g, '')) || 0;
+  if (numDiscount <= 0) {
+    compiled = compiled.replace(/<div\b(?:(?!<\/?div\b)[\s\S])*?Discount:?(?:(?!<\/?div\b)[\s\S])*?(?:-\s*₹?\s*0(?:\.00)?|₹0(?:\.00)?|0\.00)(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi, '');
+  }
+
+  // B. Include Tax/GST breakdown when taxes are present (> 0) so Subtotal + Tax = Net Total is completely transparent
+  const numTax = parseFloat(String(taxTotal || '0').replace(/[^\d.-]/g, '')) || 0;
+  if (
+    numTax > 0 &&
+    !compiled.includes('document.cgst_total') &&
+    !compiled.includes('document.tax_total') &&
+    !compiled.includes('Taxes (GST)') &&
+    !compiled.includes('Tax (GST)') &&
+    !compiled.includes('CGST') &&
+    (compiled.includes('Net total:') || compiled.includes('Grand Total:') || compiled.includes('Net total') || compiled.includes('Grand Total'))
+  ) {
+    const taxRowHtml = `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxes (GST):</span><span style="font-weight: 600; color: #1e293b;">₹${taxTotal}</span></div>`;
+    compiled = compiled.replace(/(<div\b(?:(?!<\/?div\b)[\s\S])*?<span>(?:Net total|Grand Total):?<\/span>)/i, `${taxRowHtml}\n$1`);
+  }
+
+  // C. Replace clumsy dashed borders with sleek, subtle solid dividers
+  compiled = compiled.replace(/border-bottom:\s*1px\s+dashed\s+(?:#cbd5e1|rgb\(203,\s*213,\s*225\))/gi, 'border-bottom: 1px solid #f1f5f9');
+
+  // D. Normalize Net Total border: clean dark top line, remove double railroad bottom border
+  compiled = compiled.replace(/border-top:\s*2px\s+solid\s+[^;]+;\s*border-bottom:\s*2px\s+solid\s+[^;]+/gi, 'border-top: 1.5px solid #0f172a; border-bottom: none');
+
+  // E. Modern Amount in words typography
+  compiled = compiled.replace(
+    /<p\b[^>]*><em>Amount in words:\s*([\s\S]*?)<\/em><\/p>/gi,
+    '<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> $1</div>'
+  );
 
   // 4. Wrap in standard printable HTML envelope
   const fullDocument = `<!DOCTYPE html>

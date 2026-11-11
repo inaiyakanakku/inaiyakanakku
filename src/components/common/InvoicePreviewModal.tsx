@@ -299,11 +299,20 @@ export function InvoicePreviewModal({
     const rate = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? 0);
     const qty = Number(it.quantity ?? it.qty ?? 1);
     const unit = it.unit || 'PCS';
-    const discountStr = it.discountPercent
-      ? `${it.discountPercent}%`
-      : it.discount
-      ? (String(it.discount).includes('%') ? it.discount : `${it.discount}%`)
-      : (it.discountAmount ? `₹${it.discountAmount}` : '-');
+    let discountStr = '';
+    if (it.discountAmount && Number(it.discountAmount) > 0) {
+      discountStr = `₹${Number(it.discountAmount).toFixed(2)}`;
+    } else if (it.discountPercent && Number(it.discountPercent) > 0) {
+      discountStr = `${it.discountPercent}%`;
+    } else if (it.discount !== undefined && it.discount !== null && it.discount !== '' && it.discount !== '-' && it.discount !== '-%') {
+      const s = String(it.discount).trim();
+      if (s !== '-' && s !== '-%' && s !== '0' && s !== '0%' && s !== '0.00' && s !== '0.00%' && s !== '₹0' && s !== '₹0.00') {
+        const num = parseFloat(s.replace(/[^\d.-]/g, ''));
+        if (!isNaN(num) && num > 0) {
+          discountStr = s.includes('%') ? s : `${s}%`;
+        }
+      }
+    }
     const lineDiscountAmount = Number(
       it.discountAmount ??
       (it.discountPercent ? (rate * qty * it.discountPercent) / 100 : 0)
@@ -403,6 +412,21 @@ export function InvoicePreviewModal({
               .replace(/<\/body>/gi, '</div>')
               .replace(/\bbody\s*\{/gi, '.invoice-template-render-container, .invoice-template-body-wrap {')
               .replace(/\bbody\s*,/gi, '.invoice-template-render-container, .invoice-template-body-wrap,');
+
+            // Clean up clumsy totals formatting:
+            // 1. Remove zero discount row so "- ₹0.00" never appears
+            if (totalDiscount <= 0) {
+              scoped = scoped.replace(/<div\b(?:(?!<\/?div\b)[\s\S])*?Discount:?(?:(?!<\/?div\b)[\s\S])*?(?:-\s*₹?\s*0(?:\.00)?|₹0(?:\.00)?|0\.00)(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi, '');
+            }
+            // 2. Convert dashed lines in totals to subtle solid lines
+            scoped = scoped.replace(/border-bottom:\s*1px\s+dashed\s+(?:#cbd5e1|rgb\(203,\s*213,\s*225\))/gi, 'border-bottom: 1px solid #f1f5f9');
+            // 3. Remove double railroad border around Net Total
+            scoped = scoped.replace(/border-top:\s*2px\s+solid\s+[^;]+;\s*border-bottom:\s*2px\s+solid\s+[^;]+/gi, 'border-top: 1.5px solid #0f172a; border-bottom: none');
+            // 4. Modernize Amount in words
+            scoped = scoped.replace(
+              /<p\b[^>]*><em>Amount in words:\s*([\s\S]*?)<\/em><\/p>/gi,
+              '<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> $1</div>'
+            );
 
             // Inject authoritative A4 margins, 100% table widths, and end-of-page space
             const extraA4Css = `

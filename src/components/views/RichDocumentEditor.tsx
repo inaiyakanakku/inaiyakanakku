@@ -4076,19 +4076,19 @@ export function RichDocumentEditor({
         : ''
     }
     <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
-      <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px; color: #334155;">
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;">
         <span>Total:</span>
-        <span style="font-weight: 600;">₹\${document.subtotal}</span>
+        <span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span>
       </div>
-      <div style="display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px; color: #334155;">
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;">
         <span>Discount:</span>
-        <span style="font-weight: 600; color: #dc2626;">- ₹\${document.discount_total}</span>
+        <span style="font-weight: 600;">- ₹\${document.discount_total}</span>
       </div>
-      <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; border-bottom: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
+      <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
         <span>Net total:</span>
-        <span>₹\${document.grand_total}</span>
+        <span style="font-size: 15px;">₹\${document.grand_total}</span>
       </div>
-      ${includeWords ? `<p style="font-size: 11px; color: #64748b; margin: 6px 0 0;"><em>Amount in words: \${document.amount_in_words}</em></p>` : ''}
+      ${includeWords ? `<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>` : ''}
     </div>
   </div>`;
       } else {
@@ -4116,14 +4116,14 @@ export function RichDocumentEditor({
         : ''
     }
     <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
-      <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Subtotal (Taxable):</span><span style="font-weight: 600;">₹\${document.subtotal}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Discount:</span><span style="color: #dc2626;">- ₹\${document.discount_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; border-bottom: 2px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
-        <span>Net total:</span><span>₹\${document.grand_total}</span>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Subtotal (Taxable):</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${curTheme.bg === 'transparent' ? '#0f172a' : curTheme.bg}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
+        <span>Net total:</span><span style="font-size: 15px;">₹\${document.grand_total}</span>
       </div>
-      ${includeWords ? `<p style="font-size: 11px; color: #64748b; margin: 6px 0 0;"><em>Amount in words: \${document.amount_in_words}</em></p>` : ''}
+      ${includeWords ? `<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>` : ''}
     </div>
   </div>`;
       }
@@ -10259,13 +10259,13 @@ export function RichDocumentEditor({
     <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
   </div>
   <div style="flex: 0 0 48%; width: 48%; max-width: 48%; box-sizing: border-box; margin-left: auto;">
-    <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>Taxable Value:</span><span>₹\${document.subtotal}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed #cbd5e1; font-size: 12px;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 8px 0; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; margin-top: 6px; font-size: 15px; font-weight: 700; color: #0f172a;">
-      <span>Grand Total:</span><span>₹\${document.grand_total}</span>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Value:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid #0f172a; margin-top: 6px; font-size: 15px; font-weight: 700; color: #0f172a;">
+      <span>Grand Total:</span><span style="font-size: 16px;">₹\${document.grand_total}</span>
     </div>
-    <p style="font-size: 11px; color: #64748b; margin: 6px 0 0;"><em>Amount in words: \${document.amount_in_words}</em></p>
+    <div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>
   </div>
 </div>`;
     } else if (sectionType === 'SIGNATURE_BLOCK') {

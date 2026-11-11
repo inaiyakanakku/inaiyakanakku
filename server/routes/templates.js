@@ -7,6 +7,7 @@ import {
   computeChecksum,
   getMergeFieldsForModule,
   numberToWords,
+  formatLineDiscount,
 } from '../services/documentEngine.js';
 
 // Extracts large Base64 data URIs from template HTML and replaces them with clean server asset URLs (/api/v1/templates/images/:id)
@@ -651,7 +652,7 @@ export function createTemplatesRouter(db, authenticate) {
           uom: 'PKT',
           unit_price: '80.00',
           tax_rate: '5',
-          discount: '-',
+          discount: '',
           tax_amount: '8.00',
           line_total: '168.00',
         },
@@ -677,7 +678,7 @@ export function createTemplatesRouter(db, authenticate) {
           uom: 'KG',
           unit_price: '172.50',
           tax_rate: '0',
-          discount: '-',
+          discount: '',
           tax_amount: '0.00',
           line_total: '172.50',
         },
@@ -728,9 +729,7 @@ export function createTemplatesRouter(db, authenticate) {
               const price = it.unit_price !== undefined ? it.unit_price : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : 0)));
               const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
               const taxRate = it.tax_rate !== undefined ? it.tax_rate : (it.taxRate !== undefined ? it.taxRate : (it.gst_rate !== undefined ? it.gst_rate : (it.taxPercent || 0)));
-              const discStr = it.discount !== undefined
-                ? (String(it.discount).includes('%') ? it.discount : `${it.discount}%`)
-                : (it.discountPercent !== undefined && Number(it.discountPercent) > 0 ? `${it.discountPercent}%` : '-');
+              const discStr = formatLineDiscount(it.discount, it.discountPercent ?? it.discount_percent, it.discountAmount ?? it.discount_amount);
               const taxAmt = it.tax_amount !== undefined
                 ? Number(it.tax_amount).toFixed(2)
                 : (it.taxAmount !== undefined ? Number(it.taxAmount).toFixed(2) : (it.totalTax !== undefined ? Number(it.totalTax).toFixed(2) : '0.00'));

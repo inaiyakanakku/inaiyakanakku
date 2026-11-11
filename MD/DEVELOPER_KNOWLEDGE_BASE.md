@@ -2951,6 +2951,69 @@ img.src = finalSrc;
 4. **Guaranteed Post-Cut DOM Synchronization**:
    - Updated `onCut` on `editableRef` to schedule `syncDomContent()` on a 50ms timeout, ensuring cut deletions are immediately tracked in template state and history.
 
+---
+
+## 97. Invoice Totals Clumsy Layout Redesign & Line Item Zero Discount Empty Rendering
+
+### Problem
+1. **Line Item Discount Showing `-%` on Print & PDF Invoices**:
+   - In `server/routes/documents.js`, `server/services/documentEngine.js`, `server/routes/templates.js`, and `src/components/common/InvoicePreviewModal.tsx`, line discount formatting evaluated:
+     ```javascript
+     const discStr = it.discount !== undefined
+       ? (String(it.discount).includes('%') ? it.discount : `${it.discount}%`)
+       : (it.discountPercent !== undefined && Number(it.discountPercent) > 0 ? `${it.discountPercent}%` : '-');
+     ```
+   - When line items had no discount or were initialized with `discount = '-'`, appending `%` blindly generated `-%` in print, PDF generation, and live modal previews.
+   - For line items with 0 discount, `0%` or `0.00%` was displayed, cluttering the table.
+2. **Clumsy Invoice Totals Summary Section**:
+   - **Perforated Coupon Aesthetics**: Totals rows utilized `border-bottom: 1px dashed #cbd5e1;` on every single row, creating a messy, cluttered receipt appearance.
+   - **Zero Discount Rendered in Red**: When an invoice had no overall discount, the template statically rendered `Discount: - ₹0.00` in bright red text (`#dc2626`), drawing negative attention to zero discount.
+   - **Railroad Border Clamping**: The `Net total:` row was trapped between double thick horizontal borders (`border-top: 2px solid ...; border-bottom: 2px solid ...;`).
+   - **Missing Tax/GST Breakdown**: Invoices with taxes (e.g., Subtotal ₹530.00 + GST ₹10.00 = Net Total ₹540.00) lacked an explicit tax row in the template totals box, making the jump from ₹530.00 to ₹540.00 appear mathematically incorrect.
+   - **Italicized Squeezed Amount in Words**: `<em>Amount in words: ...</em>` was squeezed beneath the net total in grey italic text.
+
+### Solution
+1. **Authoritative `formatLineDiscount` Utility**:
+   - Added and exported `formatLineDiscount(discountVal, discountPercentVal, discountAmountVal)` in `server/services/documentEngine.js`:
+     ```javascript
+     export function formatLineDiscount(discountVal, discountPercentVal, discountAmountVal) {
+       if (discountAmountVal !== undefined && discountAmountVal !== null && Number(discountAmountVal) > 0) {
+         return `₹${Number(discountAmountVal).toFixed(2)}`;
+       }
+       const raw = (discountVal !== undefined && discountVal !== null && discountVal !== '')
+         ? discountVal
+         : discountPercentVal;
+       if (raw === undefined || raw === null || raw === '' || raw === '-' || raw === '-%') {
+         return '';
+       }
+       const str = String(raw).trim();
+       if (str === '-' || str === '-%' || str === '0' || str === '0%' || str === '0.00' || str === '0.00%' || str === '₹0' || str === '₹0.00') {
+         return '';
+       }
+       const num = parseFloat(str.replace(/[^\d.-]/g, ''));
+       if (isNaN(num) || num <= 0) {
+         return '';
+       }
+       return str.includes('%') ? str : `${str}%`;
+     }
+     ```
+   - Integrated across:
+     - `server/routes/documents.js`: PDF/document snapshot generation route.
+     - `server/services/documentEngine.js`: `renderLineBlock` and default sample lines.
+     - `server/routes/templates.js`: Template preview compilation route and default sample lines.
+     - `src/components/common/InvoicePreviewModal.tsx`: `normalizedItems` calculation, PDF download payload, and fallback table preview.
+   - When a line item has no discount or 0 discount, the cell renders completely blank (`""`), displaying a percentage only when discount > 0.
+2. **Clean Modern Invoice Totals Block**:
+   - **Zero Discount Suppression**: In `compileTemplateHtml` and `InvoicePreviewModal.tsx`, whenever `discount_total <= 0`, any discount row in the totals block is strictly stripped out via non-crossing leaf DOM regex `/<div\b(?:(?!<\/?div\b)[\s\S])*?Discount:?(?:(?!<\/?div\b)[\s\S])*?(?:-\s*₹?\s*0(?:\.00)?|₹0(?:\.00)?|0\.00)(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi`. The row is only shown if an actual positive discount was applied.
+   - **Tax/GST Transparency**: When `tax_total > 0` and the template totals section lacks tax rows, automatically inserts `Taxes (GST): ₹...` directly above Net Total so the sum `Subtotal + Tax = Net Total` is crystal clear.
+   - **Subtle Solid Dividers**: Replaced all `border-bottom: 1px dashed #cbd5e1;` with clean, subtle solid dividers (`border-bottom: 1px solid #f1f5f9;`).
+   - **Clean Net Total**: Eliminated the double railroad border in favor of a single crisp dark top border (`border-top: 1.5px solid #0f172a; border-bottom: none;`), with bold 14px/15px typography.
+   - **Modern Amount in Words**: Replaced italicized grey text with a clean, structured label: `<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> ...</div>`.
+   - **Template & Editor Synchronization**:
+     - Updated template generator blocks in `src/components/views/RichDocumentEditor.tsx` (lines 4078-4093, 4118-4127, and 10261-10270).
+     - Directly updated database template `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` (`Standard Tax Invoice`) `content_html` in PostgreSQL.
+
+
 
 
 
