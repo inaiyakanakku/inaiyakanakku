@@ -2764,6 +2764,10 @@ img.src = finalSrc;
      This completely eliminates raw SVG text dumps on exported invoices and previews.
 
 
+---
+
+## 91. Column Drag & Drop Placeholders, In-Column Dropping & Table Vertical Resizing Clamping
+
 ### Problem
 1. **Inability to Drop Images or Image+Text Components Inside Columns**:
    - When dropping components onto a multi-column flex row (`data-block="columns"`), `handleCanvasDrop` forcefully rewrote `target = rowContainer` and climbed all parent nodes to `editableRef.current`, causing dropped elements to always escape out of columns and land as top-level canvas blocks.
@@ -2796,5 +2800,49 @@ img.src = finalSrc;
    - Updated `handleFitContentHeight` to reset all row and cell heights on table elements on double-click.
 4. **Bottom Floating Action Bar Placement for Tables**:
    - Positioned the table floating action bar at `top: ${blockOverlayRect.height + 14}px`, leaving the top of the table completely open and unobstructed for column deletion (`Trash2`), column addition (`+`), and column vertical alignment (`AlignStartVertical`) buttons.
+
+---
+
+## 93. List View Invoice Preview PDF Modal with Multi-Copy Selection, One-Click Downloads, and Customer Data Enrichment
+
+### Problem
+1. **List View "View" Button Opened Full-Page Editor Instead of PDF Preview**:
+   - In `InvoicesView.tsx`, clicking the table row "View" button or clicking the table row `<tr>` triggered `openInvoiceDetail(inv)` (full-page editing form) instead of opening the user-facing PDF preview modal (`InvoicePreviewModal`).
+   - Users wanted to immediately inspect the authentic invoice sheet, pick copies (Customer, Transport, Supplier, Delivery Challan), and download or print with a single click directly from the list view.
+2. **Missing Customer Billing Address, Phone, and GSTIN on Invoice Fetch**:
+   - `invoices` table records do not redundantly store customer addresses, phones, or tax IDs.
+   - In `server/routes/invoices.js`, `GET /api/v1/invoices` and `GET /api/v1/invoices/:id` performed simple `SELECT * FROM invoices`, returning `billing_address: undefined` and `customer_phone: undefined`.
+   - Consequently, the preview sheet rendered fallback strings (`Chennai, TAMIL NADU`) rather than the customer's actual billing address and telephone number.
+3. **Inconsistent Line Item Property Resolution**:
+   - Seeded invoices, quick-bill orders, and billing terminal carts serialize items using varied naming conventions (`productName`, `unitPrice`, `lineTotal`, `taxRate`, `discountPercent`).
+   - `InvoicePreviewModal` only resolved `it.item_name` and `it.rate`, causing seeded and modern items to fall back to generic placeholder items or omit product descriptions.
+4. **Missing Visual Company Logo & Signature Graphic**:
+   - The preview modal header rendered an inline hardcoded circle SVG rather than the company's official brand logo (`/ak-millet-snacks-logo.png`).
+   - The totals box did not display total discounts or authorized signatory styling matching the reference A4 layout.
+
+### Solution
+1. **Direct PDF Preview from List View (`InvoicesView.tsx`)**:
+   - Connected the list view table row "View" button and table row click directly to `handleOpenPreview(inv)`.
+   - Opens `InvoicePreviewModal` with copy selection (`Customer`, `Transport`, `Supplier`, `Delivery Challan`), top PDF toolbar, zoom controls, download dropdown (individual copy, combined all 4 copies, CSV, JSON), Email, WhatsApp, and Print.
+   - Retained the "Edit" button inside `InvoicePreviewModal`, the invoice number cell click, customer name click, and `...` dropdown menu for accessing full-page editing when needed.
+2. **Customer Metadata Enrichment (`server/routes/invoices.js`)**:
+   - Joined `customers c ON c.id = inv.customer_id` in both `GET /api/v1/invoices` and `GET /api/v1/invoices/:id`.
+   - Automatically populates `customer_phone`, `customer_email`, `customer_gstin`, `billing_address`, and `shipping_address` with multi-line street and pincode fallback resolution.
+3. **Comprehensive Line Item Normalization (`InvoicePreviewModal.tsx`)**:
+   - Normalized line item properties across all schema variants:
+     ```ts
+     const name = it.productName || it.product_name || it.item_name || it.description;
+     const hsn = it.hsnSac || it.hsn_sac || it.hsn || '';
+     const rate = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? 0);
+     const qty = Number(it.quantity ?? it.qty ?? 1);
+     const discountStr = it.discountPercent ? `${it.discountPercent}%` : it.discount ? `${it.discount}` : '-';
+     const lineTotal = Number(it.lineTotal ?? it.amount ?? it.total ?? (rate * qty));
+     ```
+   - Accurately computes `subtotalAmount`, `totalDiscount`, and `grandTotal` for both screen rendering and client-side printable generation.
+4. **Authentic A4 Layout, Logo & Signature Integration**:
+   - Added `companyLogo` state fetching `/api/v1/companies/:companyId/logo` with fallback to `/ak-millet-snacks-logo.png`.
+   - Rendered standard company banking details (`Indian Bank`, `788368647`, `Karunakaran Srinivasan`, `IDIB000R053`, `RAJAKILPAKKAM`, `9841788855`).
+   - Integrated dynamic signature graphics (`invoice.signature_image_url` or smooth SVG signature) with `Authorized Signatory` caption.
+   - Displayed semi-transparent diagonal `SWIPE` watermark across the document sheet.
 
 

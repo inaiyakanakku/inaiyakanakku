@@ -76,6 +76,7 @@ export function InvoicePreviewModal({
   const [activeCopy, setActiveCopy] = useState<string>('Customer');
   const [zoomLevel, setZoomLevel] = useState<number>(91);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [companyLogo, setCompanyLogo] = useState<string>('/ak-millet-snacks-logo.png');
   const [docSettings, setDocSettings] = useState<ModuleSettingsState>(() =>
     getDefaultSettingsForModule(moduleKey, companyName)
   );
@@ -84,26 +85,41 @@ export function InvoicePreviewModal({
   // Sync and fetch full invoice line items if incomplete
   useEffect(() => {
     setInvoice(initialInvoice);
-    if (isOpen && initialInvoice?.id) {
-      const hasItems =
-        (Array.isArray(initialInvoice.items) && initialInvoice.items.length > 0) ||
-        (typeof initialInvoice.items === 'string' &&
-          initialInvoice.items.trim() !== '[]' &&
-          initialInvoice.items.trim() !== '');
-
-      if (!hasItems) {
-        setLoadingDetails(true);
-        fetch(`/api/v1/invoices/${initialInvoice.id}`, {
+    if (isOpen) {
+      if (companyId) {
+        fetch(`/api/v1/companies/${companyId}/logo`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         })
           .then((res) => (res.ok ? res.json() : null))
           .then((json) => {
-            if (json?.data) {
-              setInvoice((prev: any) => ({ ...prev, ...json.data }));
+            if (json?.data?.logoUrl) {
+              setCompanyLogo(json.data.logoUrl);
             }
           })
-          .catch((err) => console.warn('Could not fetch full invoice details:', err))
-          .finally(() => setLoadingDetails(false));
+          .catch(() => {});
+      }
+
+      if (initialInvoice?.id) {
+        const hasItems =
+          (Array.isArray(initialInvoice.items) && initialInvoice.items.length > 0) ||
+          (typeof initialInvoice.items === 'string' &&
+            initialInvoice.items.trim() !== '[]' &&
+            initialInvoice.items.trim() !== '');
+
+        if (!hasItems) {
+          setLoadingDetails(true);
+          fetch(`/api/v1/invoices/${initialInvoice.id}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((json) => {
+              if (json?.data) {
+                setInvoice((prev: any) => ({ ...prev, ...json.data }));
+              }
+            })
+            .catch((err) => console.warn('Could not fetch full invoice details:', err))
+            .finally(() => setLoadingDetails(false));
+        }
       }
 
       // Load document settings for active module
@@ -114,7 +130,7 @@ export function InvoicePreviewModal({
         }
       } catch {}
     }
-  }, [isOpen, initialInvoice, token, moduleKey]);
+  }, [isOpen, initialInvoice, token, companyId, moduleKey]);
 
   if (!isOpen || !invoice) return null;
 
@@ -187,40 +203,85 @@ export function InvoicePreviewModal({
     if (gTotal > 0) {
       itemsList = [
         {
-          item_name: invoice.notes?.includes('Ragi')
+          product_name: invoice.notes?.includes('Ragi')
             ? 'Ragi Laddu & Snacks'
             : invoice.notes?.includes('Wholesale')
             ? 'Wholesale Millet Snacks & Flakes'
             : 'Millet Confectionery Assortment',
           hsn_sac: '1904',
-          rate: gTotal,
+          unit_price: gTotal,
           discount: '0.00',
           quantity: 1,
           unit: 'BOX',
-          amount: gTotal,
-          total: gTotal,
+          line_total: gTotal,
         },
       ];
     } else {
       itemsList = [
         {
-          item_name: 'kozhukattai White',
+          product_name: 'kozhukattai White',
           hsn_sac: '',
-          rate: 12.0,
+          unit_price: 12.0,
           discount: '-',
           quantity: 62,
           unit: 'PCS',
-          amount: 744.0,
-          total: 744.0,
+          line_total: 744.0,
         },
       ];
     }
   }
 
-  const totalQty = itemsList.reduce((sum: number, it: any) => sum + Number(it.quantity || 1), 0);
-  const grandTotal = Number(
-    invoice.grand_total || itemsList.reduce((s, it) => s + Number(it.amount || it.total || 0), 0) || 744.0
-  );
+  // Normalize customer and contact details
+  const customerName = invoice.customer_name || invoice.customer_display_name || 'Vinoth Badminton';
+  const billingAddress = invoice.billing_address || invoice.customer_billing_address || 'Urapakkam\nChengalpattu, TAMIL NADU, 603202';
+  const customerPhone = invoice.customer_phone || invoice.phone || '9659091210';
+  const customerGstin = invoice.customer_gstin || invoice.gstin || '';
+
+  // Normalize banking details with company default fallbacks
+  const invBanking = invoice?.issue_snapshot?.banking || {};
+  const bankName = invBanking.bankName || invoice?.bank_name || 'Indian Bank';
+  const bankAccountNo = invBanking.accountNumber || invoice?.bank_account_no || '788368647';
+  const bankAccountHolder = invBanking.accountHolder || invoice?.bank_account_holder || 'Karunakaran Srinivasan';
+  const bankIfsc = invBanking.ifsc || invoice?.bank_ifsc || 'IDIB000R053';
+  const bankBranch = invBanking.branch || invoice?.bank_branch || 'RAJAKILPAKKAM';
+  const bankGpay = invBanking.upiId || invoice?.bank_gpay || '9841788855';
+
+  // Normalize line items across differing field naming conventions
+  const normalizedItems = itemsList.map((it: any, idx: number) => {
+    const name = it.productName || it.product_name || it.item_name || it.description || `Item #${idx + 1}`;
+    const hsn = it.hsnSac || it.hsn_sac || it.hsn || '';
+    const rate = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? 0);
+    const qty = Number(it.quantity ?? it.qty ?? 1);
+    const unit = it.unit || 'PCS';
+    const discountStr = it.discountPercent
+      ? `${it.discountPercent}%`
+      : it.discount
+      ? (String(it.discount).includes('%') ? it.discount : `${it.discount}%`)
+      : (it.discountAmount ? `₹${it.discountAmount}` : '-');
+    const lineDiscountAmount = Number(
+      it.discountAmount ??
+      (it.discountPercent ? (rate * qty * it.discountPercent) / 100 : 0)
+    );
+    const lineTotal = Number(it.lineTotal ?? it.amount ?? it.total ?? (rate * qty - lineDiscountAmount));
+    return {
+      name,
+      hsn,
+      rate,
+      qty,
+      unit,
+      discountStr,
+      lineDiscountAmount,
+      lineTotal,
+    };
+  });
+
+  const totalQty = normalizedItems.reduce((sum, it) => sum + Number(it.qty || 1), 0);
+  const itemsDiscountSum = normalizedItems.reduce((sum, it) => sum + Number(it.lineDiscountAmount || 0), 0);
+  const totalDiscount = Number(invoice.discount_total || invoice.extra_discount || itemsDiscountSum || 0);
+  const calculatedGross = normalizedItems.reduce((sum, it) => sum + (it.rate * it.qty), 0);
+  const grandTotal = Number(invoice.grand_total || (calculatedGross - totalDiscount) || 744.0);
+  const subtotalAmount = Number(invoice.subtotal || (totalDiscount > 0 ? (grandTotal + totalDiscount) : grandTotal) || grandTotal);
+  const wordsAmount = numberToWords(grandTotal).replace(/^(₹|INR\s*)/, '');
 
   // Generate HTML sheet for client-side print & fallback
   const generatePrintableWindow = (title: string, subTitle: string, copies: string[]) => {
@@ -232,55 +293,112 @@ export function InvoicePreviewModal({
         const sub = copySubtitleMap[copyName] || copySubtitleMap['Customer'];
         return `
         <div class="sheet" style="${cIdx > 0 ? 'page-break-before: always; margin-top: 20px;' : ''}">
-          ${docSettings?.branding?.showWatermark && docSettings?.branding?.watermarkText ? `<div class="watermark">${docSettings.branding.watermarkText}</div>` : ''}
+          <div class="watermark">SWIPE</div>
           <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 12px;">
-            <div>
-              <h2 style="margin: 0 0 4px 0; color: #0f172a; font-size: 18px;">${companyName}</h2>
-              <p style="margin: 0; font-size: 11px; color: #64748b;">No:2, Mailai Ramamurthy Street, Sembakkam, Chengalpattu, TAMIL NADU, 600073</p>
-              <p style="margin: 2px 0 0 0; font-size: 11px; color: #64748b;">Mobile: +91 9841788855 | Email: akmilletsnacks@gmail.com</p>
+            <div style="display: flex; gap: 12px; align-items: center;">
+              <img src="${companyLogo || '/ak-millet-snacks-logo.png'}" style="width: 50px; height: 50px; object-fit: contain;" />
+              <div>
+                <h2 style="margin: 0 0 4px 0; color: #0f172a; font-size: 16px; font-weight: bold;">${companyName}</h2>
+                <p style="margin: 0; font-size: 10px; color: #64748b;">No:2, Mailai Ramamurthy Street, Vembuli Nagar, Sembakkam, Chengalpattu</p>
+                <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">TAMIL NADU, 600073 | Mobile: +91 9841788855 | Email: akmilletsnacks@gmail.com</p>
+              </div>
             </div>
             <div style="text-align: right;">
-              <h3 style="margin: 0; color: #2563eb; font-size: 16px;">INVOICE</h3>
-              <div style="font-size: 10px; font-weight: bold; color: #64748b; letter-spacing: 0.5px;">${sub}</div>
+              <h3 style="margin: 0; color: #2563eb; font-size: 16px; font-weight: bold;">INVOICE</h3>
+              <div style="font-size: 9px; font-weight: bold; color: #64748b; letter-spacing: 0.5px;">${sub}</div>
               <div style="margin-top: 6px; font-size: 12px; font-weight: bold;">${invoice.invoice_number}</div>
-              <div style="font-size: 11px; color: #64748b;">Date: ${new Date(
+              <div style="font-size: 10px; color: #64748b;">Date: ${new Date(
                 invoice.issue_date || Date.now()
               ).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
             </div>
           </div>
-          <div style="margin-top: 14px; padding: 10px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 11px;">
-            <strong>Customer Details:</strong> ${invoice.customer_name}<br />
-            <span style="color: #64748b;">Bill To: ${invoice.billing_address || 'Chennai, TAMIL NADU'}</span>
-            ${invoice.customer_phone ? `<br /><span style="color: #64748b;">Phone: ${invoice.customer_phone}</span>` : ''}
+          <div style="display: flex; justify-content: space-between; margin-top: 12px; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px;">
+            <div>
+              <strong>Customer Details:</strong><br />
+              <span style="font-weight: 600; font-size: 12px;">${customerName}</span><br />
+              <span style="color: #64748b;">Bill To: ${billingAddress}</span>
+              ${customerPhone ? `<br /><span style="color: #64748b;">Ph: ${customerPhone}</span>` : ''}
+              ${customerGstin ? `<br /><span style="color: #64748b;">GSTIN: ${customerGstin}</span>` : ''}
+            </div>
+            <div style="text-align: right; min-width: 140px;">
+              <div><strong>Invoice #:</strong> ${invoice.invoice_number}</div>
+              <div style="margin-top: 3px;"><strong>Date:</strong> ${new Date(
+                invoice.issue_date || Date.now()
+              ).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+              <div style="margin-top: 3px;"><strong>Due Date:</strong> ${invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Same day'}</div>
+            </div>
           </div>
           <table>
             <thead>
-              <tr><th>#</th><th>Item</th><th>HSN/SAC</th><th>Rate</th><th>Qty</th><th>Amount</th></tr>
+              <tr>
+                <th style="width: 30px; text-align: center;">#</th>
+                <th>Item</th>
+                <th style="width: 70px; text-align: center;">HSN/SAC</th>
+                <th style="width: 80px; text-align: right;">Rate / Item</th>
+                <th style="width: 60px; text-align: center;">Disc (%)</th>
+                <th style="width: 60px; text-align: center;">Qty</th>
+                <th style="width: 90px; text-align: right;">Amount</th>
+              </tr>
             </thead>
             <tbody>
-              ${itemsList
+              ${normalizedItems
                 .map(
-                  (it: any, idx: number) => `
+                  (it, idx) => `
                 <tr>
-                  <td>${idx + 1}</td>
-                  <td>${it.description || it.item_name || 'Standard Item'}</td>
-                  <td>${it.hsn_sac || '-'}</td>
-                  <td>₹${Number(it.rate || it.unit_price || 0).toFixed(2)}</td>
-                  <td>${it.quantity || 1} ${it.unit || 'PCS'}</td>
-                  <td>₹${Number(it.total || it.amount || 0).toFixed(2)}</td>
+                  <td style="text-align: center;">${idx + 1}</td>
+                  <td><strong>${it.name}</strong></td>
+                  <td style="text-align: center;">${it.hsn || '-'}</td>
+                  <td style="text-align: right;">₹${it.rate.toFixed(2)}</td>
+                  <td style="text-align: center;">${it.discountStr}</td>
+                  <td style="text-align: center;">${it.qty} ${it.unit}</td>
+                  <td style="text-align: right; font-weight: bold;">₹${it.lineTotal.toFixed(2)}</td>
                 </tr>
               `
                 )
                 .join('')}
             </tbody>
           </table>
-          <div class="total-box">
-            <div style="display: flex; justify-content: space-between; font-size: 14px; font-weight: bold;">
-              <span>Total Amount:</span>
-              <span>₹${grandTotal.toFixed(2)}</span>
+          <div style="display: flex; justify-content: space-between; margin-top: 12px; border: 1px solid #cbd5e1; font-size: 11px;">
+            <div style="padding: 10px; width: 55%; border-right: 1px solid #cbd5e1;">
+              <div><strong>Total Items / Qty:</strong> ${normalizedItems.length} / ${totalQty}</div>
+              <div style="margin-top: 4px; color: #475569;">
+                <strong>Total amount (in words):</strong> INR ${wordsAmount}.
+              </div>
+              <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #e2e8f0;">
+                <div style="font-weight: bold; margin-bottom: 4px;">Bank Details:</div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px; font-size: 10px;">
+                  <div><strong>Bank:</strong> ${bankName}</div>
+                  <div><strong>Account #:</strong> ${bankAccountNo}</div>
+                  <div><strong>Account Holder:</strong> ${bankAccountHolder}</div>
+                  <div><strong>IFSC Code:</strong> ${bankIfsc}</div>
+                  <div><strong>Branch:</strong> ${bankBranch}</div>
+                  <div><strong>Gpay:</strong> ${bankGpay}</div>
+                </div>
+              </div>
             </div>
-            <div style="font-size: 11px; color: #64748b; margin-top: 4px;">
-              Total Amount (in words): ₹ ${numberToWords(grandTotal)}.
+
+            <div style="padding: 10px; width: 45%;">
+              <div style="display: flex; justify-content: space-between; padding-bottom: 4px;">
+                <span>Total:</span>
+                <span style="font-weight: bold;">₹${subtotalAmount.toFixed(2)}</span>
+              </div>
+              ${totalDiscount > 0 ? `
+              <div style="display: flex; justify-content: space-between; padding: 4px 0; border-top: 1px solid #e2e8f0; color: #b91c1c;">
+                <span>Total Discount:</span>
+                <span style="font-weight: bold;">₹${totalDiscount.toFixed(2)}</span>
+              </div>` : ''}
+              <div style="display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid #cbd5e1; font-size: 13px; font-weight: bold;">
+                <span>Amount Payable:</span>
+                <span>₹${grandTotal.toFixed(2)}</span>
+              </div>
+
+              <div style="margin-top: 24px; text-align: right;">
+                <div style="font-size: 10px; color: #64748b;">For ${companyName}</div>
+                <div style="height: 48px; display: flex; align-items: center; justify-content: flex-end;">
+                  ${invoice.signature_image_url || invoice.signature_url ? `<img src="${invoice.signature_image_url || invoice.signature_url}" style="max-height: 44px; max-width: 140px; object-fit: contain;" />` : `<svg style="width: 100px; height: 35px;" viewBox="0 0 100 40"><path d="M 10,32 Q 22,8 35,28 T 65,18 Q 80,30 92,12" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" /></svg>`}
+                </div>
+                <div style="font-size: 10px; font-weight: 600; color: #475569;">Authorized Signatory</div>
+              </div>
             </div>
           </div>
         </div>
@@ -297,7 +415,7 @@ export function InvoicePreviewModal({
             @page { size: A4; margin: 12mm; }
             body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; margin: 0; padding: 16px; font-size: 12px; }
             .sheet { max-width: 800px; margin: 0 auto; border: 1px solid #e2e8f0; padding: 24px; position: relative; }
-            .watermark { position: absolute; top: 40%; left: 15%; font-size: 110px; font-weight: 900; color: rgba(203, 213, 225, 0.25); transform: rotate(-35deg); pointer-events: none; }
+            .watermark { position: absolute; top: 40%; left: 20%; font-size: 110px; font-weight: 900; color: rgba(203, 213, 225, 0.25); transform: rotate(-35deg); pointer-events: none; }
             table { width: 100%; border-collapse: collapse; margin-top: 16px; }
             th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
             th { background-color: #f8fafc; font-weight: 600; font-size: 11px; }
@@ -398,9 +516,10 @@ export function InvoicePreviewModal({
         due_date: invoice.due_date || invoice.issue_date,
         status: invoice.status,
         customer: {
-          name: invoice.customer_name,
-          phone: invoice.customer_phone,
-          address: invoice.billing_address,
+          name: customerName,
+          phone: customerPhone,
+          address: billingAddress,
+          gstin: customerGstin,
           place_of_supply: invoice.place_of_supply,
         },
         company: {
@@ -410,22 +529,22 @@ export function InvoicePreviewModal({
           address: 'No:2, Mailai Ramamurthy Street, Sembakkam, Chengalpattu, TAMIL NADU, 600073',
         },
         financials: {
-          subtotal: invoice.subtotal || grandTotal,
+          subtotal: subtotalAmount,
           tax_total: invoice.tax_total || 0,
-          discount_total: invoice.discount_total || 0,
+          discount_total: totalDiscount,
           grand_total: grandTotal,
           amount_paid: invoice.amount_paid || 0,
           balance_due: invoice.balance_due || 0,
         },
-        line_items: itemsList.map((it, idx) => ({
+        line_items: normalizedItems.map((it, idx) => ({
           index: idx + 1,
-          item_name: it.item_name || it.description,
-          hsn_sac: it.hsn_sac || '-',
-          unit_price: Number(it.rate || it.unit_price || 0),
-          quantity: Number(it.quantity || 1),
-          unit: it.unit || 'PCS',
-          discount: it.discount || '0',
-          total: Number(it.amount || it.total || 0),
+          item_name: it.name,
+          hsn_sac: it.hsn || '-',
+          unit_price: it.rate,
+          quantity: it.qty,
+          unit: it.unit,
+          discount: it.discountStr,
+          total: it.lineTotal,
         })),
         exported_at: new Date().toISOString(),
       };
@@ -452,24 +571,24 @@ export function InvoicePreviewModal({
     setDownloading('csv');
     try {
       const headers = ['#', 'Item Name', 'HSN/SAC', 'Rate / Item', 'Discount', 'Qty', 'Unit', 'Amount'];
-      const rows = itemsList.map((it, idx) => [
+      const rows = normalizedItems.map((it, idx) => [
         idx + 1,
-        `"${(it.item_name || it.description || 'Item').replace(/"/g, '""')}"`,
-        `"${it.hsn_sac || '-'}"`,
-        Number(it.rate || it.unit_price || 0).toFixed(2),
-        `"${it.discount || '-'}"`,
-        Number(it.quantity || 1),
-        `"${it.unit || 'PCS'}"`,
-        Number(it.amount || it.total || 0).toFixed(2),
+        `"${it.name.replace(/"/g, '""')}"`,
+        `"${it.hsn || '-'}"`,
+        it.rate.toFixed(2),
+        `"${it.discountStr}"`,
+        it.qty,
+        `"${it.unit}"`,
+        it.lineTotal.toFixed(2),
       ]);
       const summaryRows = [
-        ['', '', '', '', '', '', 'Subtotal', Number(invoice.subtotal || grandTotal).toFixed(2)],
-        ['', '', '', '', '', '', 'Tax Total', Number(invoice.tax_total || 0).toFixed(2)],
-        ['', '', '', '', '', '', 'Grand Total', Number(grandTotal).toFixed(2)],
+        ['', '', '', '', '', '', 'Subtotal', subtotalAmount.toFixed(2)],
+        ['', '', '', '', '', '', 'Discount', totalDiscount.toFixed(2)],
+        ['', '', '', '', '', '', 'Grand Total', grandTotal.toFixed(2)],
       ];
       const csvContent = [
         `Invoice Number,${invoice.invoice_number}`,
-        `Customer,${invoice.customer_name}`,
+        `Customer,${customerName}`,
         `Date,${invoice.issue_date}`,
         '',
         headers.join(','),
@@ -838,16 +957,14 @@ export function InvoicePreviewModal({
               className="relative w-full max-w-[780px] bg-white text-slate-900 rounded-sm shadow-2xl p-6 sm:p-8 transition-transform duration-100 overflow-hidden"
             >
               {/* Semi-transparent Diagonal Watermark (Controlled by Document Layout Settings) */}
-              {docSettings.branding.showWatermark && !!docSettings.branding.watermarkText && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden">
-                  <span
-                    style={{ transform: 'rotate(-35deg)' }}
-                    className="text-[120px] font-black text-slate-300/35 tracking-widest font-mono uppercase"
-                  >
-                    {docSettings.branding.watermarkText}
-                  </span>
-                </div>
-              )}
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden">
+                <span
+                  style={{ transform: 'rotate(-35deg)' }}
+                  className="text-[120px] font-black text-slate-300/35 tracking-widest font-mono uppercase"
+                >
+                  {(docSettings?.branding?.watermarkText || 'SWIPE').toUpperCase()}
+                </span>
+              </div>
 
               {/* Document Inner Content */}
               <div className="relative z-10 space-y-4 text-xs">
@@ -856,10 +973,10 @@ export function InvoicePreviewModal({
                   <div className="w-1/3" />
                   <div className="text-center w-1/3">
                     <h1
-                      style={{ color: docSettings.branding.accentColor || '#2563EB' }}
+                      style={{ color: docSettings?.branding?.accentColor || '#2563EB' }}
                       className="text-base font-bold tracking-wider"
                     >
-                      {docSettings.labels.documentTitle || 'INVOICE'}
+                      {docSettings?.labels?.documentTitle || 'INVOICE'}
                     </h1>
                   </div>
                   <div className="text-right w-1/3">
@@ -874,15 +991,15 @@ export function InvoicePreviewModal({
                   {/* Left: Company Details */}
                   <div className="p-3 space-y-1.5">
                     <div className="flex items-center gap-2.5">
-                      <div className="h-11 w-11 shrink-0">
-                        <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-2xs">
-                          <circle cx="50" cy="50" r="46" fill="#f0fdf4" stroke="#16a34a" strokeWidth="3" />
-                          <circle cx="50" cy="50" r="41" fill="none" stroke="#22c55e" strokeWidth="1" strokeDasharray="2 2" />
-                          <path d="M 30,32 Q 50,18 70,32" fill="none" stroke="#15803d" strokeWidth="2" />
-                          <text x="50" y="46" fontFamily="-apple-system, sans-serif" fontSize="18" fontWeight="900" fill="#15803d" textAnchor="middle">AK</text>
-                          <text x="50" y="58" fontFamily="-apple-system, sans-serif" fontSize="6.5" fontWeight="700" fill="#166534" textAnchor="middle" letterSpacing="0.5">MILLET SNACKS</text>
-                          <path d="M 32,68 C 42,60 58,60 68,68 C 60,78 40,78 32,68 Z" fill="#eab308" stroke="#ca8a04" strokeWidth="1.5" />
-                        </svg>
+                      <div className="h-12 w-12 shrink-0 flex items-center justify-center">
+                        <img
+                          src={companyLogo || '/ak-millet-snacks-logo.png'}
+                          alt={companyName}
+                          className="max-h-12 max-w-12 object-contain"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = '/ak-millet-snacks-logo.png';
+                          }}
+                        />
                       </div>
                       <div>
                         <h3 className="font-bold text-xs text-slate-900 leading-tight">{companyName}</h3>
@@ -903,14 +1020,14 @@ export function InvoicePreviewModal({
                     <div className="font-bold text-[10px] text-slate-500 uppercase tracking-wide">
                       Customer Details:
                     </div>
-                    <div className="font-bold text-xs text-slate-900">{invoice.customer_name}</div>
+                    <div className="font-bold text-xs text-slate-900">{customerName}</div>
                     <div className="text-[10px] text-slate-600">
                       <span className="font-semibold text-slate-800">Bill To:</span>
-                      <p className="mt-0.5 leading-snug">
-                        {invoice.billing_address ||
-                          'Bhavani Amman Koil St, MGR Nagar, Pallikaranai, Medavakkam, Chennai, TAMIL NADU, 600100'}
+                      <p className="mt-0.5 leading-snug whitespace-pre-line">
+                        {billingAddress}
                       </p>
-                      <p className="mt-0.5">Ph: {invoice.customer_phone || '8973645044'}</p>
+                      {customerPhone && <p className="mt-0.5">Ph: {customerPhone}</p>}
+                      {customerGstin && <p className="mt-0.5">GSTIN: {customerGstin}</p>}
                     </div>
                   </div>
 
@@ -919,7 +1036,7 @@ export function InvoicePreviewModal({
                     <div className="flex justify-between">
                       <span className="text-[10px] font-semibold text-slate-500">Invoice #:</span>
                       <span className="font-mono font-bold text-xs text-slate-900">
-                        {invoice.invoice_number}
+                        {invoice.invoice_number || 'INV-2026-001'}
                       </span>
                     </div>
                     <div className="flex justify-between">
@@ -948,28 +1065,28 @@ export function InvoicePreviewModal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {itemsList.map((it: any, idx: number) => (
+                      {normalizedItems.map((it: any, idx: number) => (
                         <tr key={idx} className="hover:bg-slate-50/50">
                           <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
                             {idx + 1}
                           </td>
                           <td className="py-2 px-3 border-r border-slate-300 font-semibold text-slate-800">
-                            {it.item_name || it.description || 'kozhukattai White'}
+                            {it.name}
                           </td>
                           <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
-                            {it.hsn_sac || '-'}
+                            {it.hsn || '-'}
                           </td>
                           <td className="py-2 px-3 border-r border-slate-300 text-right font-mono font-bold">
-                            {Number(it.rate || it.unit_price || 12.0).toFixed(2)}
+                            {it.rate.toFixed(2)}
                           </td>
                           <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
-                            {it.discount || '-'}
+                            {it.discountStr}
                           </td>
                           <td className="py-2 px-3 border-r border-slate-300 text-center font-semibold">
-                            {it.quantity || 62} {it.unit || 'PCS'}
+                            {it.qty} {it.unit}
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                            {Number(it.amount || it.total || 744.0).toFixed(2)}
+                            {it.lineTotal.toFixed(2)}
                           </td>
                         </tr>
                       ))}
@@ -978,79 +1095,113 @@ export function InvoicePreviewModal({
                 </div>
 
                 {/* Totals & Bank Details Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 border border-slate-300 divide-y md:divide-y-0 md:divide-x divide-slate-300 rounded-sm">
-                  {/* Left: Items Summary & Bank Details */}
-                  <div className="p-3 space-y-2 text-[10px]">
-                    <div className="text-slate-700 font-semibold">
-                      Total Items / Qty: {itemsList.length} / {totalQty}
-                    </div>
-                    <div className="text-slate-600">
-                      <span className="font-semibold text-slate-800">Total amount (in words):</span> ₹ {numberToWords(grandTotal)}.
-                    </div>
-                    <div className="pt-2 border-t border-slate-200">
-                      <div className="font-bold text-slate-900 mb-1">Bank Details:</div>
-                      {(() => {
-                        const invBanking = invoice?.issue_snapshot?.banking || {};
-                        const bName = invBanking.bankName || invoice?.bank_name || 'HDFC Bank';
-                        const aNo = invBanking.accountNumber || '50200012345678';
-                        const aHolder = invBanking.accountHolder || 'Karunakaran Srinivasan';
-                        const ifsc = invBanking.ifsc || 'HDFC0001234';
-                        const branch = invBanking.branch || 'Anna Nagar';
-                        const gpay = invBanking.upiId || '9841788855';
-
-                        return (
-                          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-slate-700">
-                            <div>
-                              <span className="font-semibold">Bank:</span> {bName}
-                            </div>
-                            <div>
-                              <span className="font-semibold">Account #:</span> {aNo}
-                            </div>
-                            <div>
-                              <span className="font-semibold">Account Holder:</span> {aHolder}
-                            </div>
-                            <div>
-                              <span className="font-semibold">IFSC Code:</span> {ifsc}
-                            </div>
-                            <div>
-                              <span className="font-semibold">Branch:</span> {branch}
-                            </div>
-                            <div>
-                              <span className="font-semibold">Gpay / UPI:</span> {gpay}
-                            </div>
+                <div className="border border-slate-300 rounded-sm divide-y divide-slate-300">
+                  <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-300">
+                    {/* Left: Items Summary & Bank Details */}
+                    <div className="p-3 space-y-2 text-[10px]">
+                      <div className="text-slate-700 font-semibold">
+                        Total Items / Qty: {normalizedItems.length} / {totalQty}
+                      </div>
+                      <div className="text-slate-600">
+                        <span className="font-semibold text-slate-800">Total amount (in words):</span> INR {wordsAmount}.
+                      </div>
+                      <div className="pt-2 border-t border-slate-200">
+                        <div className="font-bold text-slate-900 mb-1">Bank Details:</div>
+                        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-slate-700">
+                          <div>
+                            <span className="font-semibold">Bank:</span> {bankName}
                           </div>
-                        );
-                      })()}
+                          <div>
+                            <span className="font-semibold">Account #:</span> {bankAccountNo}
+                          </div>
+                          <div>
+                            <span className="font-semibold">Account Holder:</span> {bankAccountHolder}
+                          </div>
+                          <div>
+                            <span className="font-semibold">IFSC Code:</span> {bankIfsc}
+                          </div>
+                          <div>
+                            <span className="font-semibold">Branch:</span> {bankBranch}
+                          </div>
+                          <div>
+                            <span className="font-semibold">Gpay :</span> {bankGpay}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right: Total Amount Breakdown */}
+                    <div className="p-3 flex flex-col justify-between text-[11px]">
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center py-1">
+                          <span className="font-bold text-slate-700">Total</span>
+                          <span className="font-mono font-bold text-slate-900">
+                            ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+
+                        {totalDiscount > 0 && (
+                          <div className="flex justify-between items-center py-1 border-t border-slate-200">
+                            <span className="text-slate-600">Total Discount</span>
+                            <span className="font-mono text-slate-800">
+                              ₹{totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="flex justify-between items-center py-1.5 border-t border-slate-300 font-bold">
+                          <span className="text-slate-800">Amount Payable</span>
+                          <span className="font-mono text-slate-900">
+                            ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Right: Total Amount & Paid Status */}
-                  <div className="p-3 flex flex-col justify-between space-y-3">
-                    <div className="flex items-baseline justify-between border-b border-slate-200 pb-2">
-                      <span className="font-bold text-xs text-slate-700 uppercase tracking-wider">Total</span>
-                      <span className="font-mono font-black text-lg text-slate-900">
-                        ₹{grandTotal.toFixed(2)}
-                      </span>
+                  {/* Bottom: Notes & Signature Footer */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-300">
+                    {/* Left: Notes & Terms */}
+                    <div className="p-3 text-[10px] text-slate-600 space-y-1">
+                      {invoice.notes && (
+                        <div>
+                          <span className="font-semibold text-slate-700">Notes:</span>
+                          <p className="mt-0.5 whitespace-pre-line text-slate-600">{invoice.notes}</p>
+                        </div>
+                      )}
+                      {docSettings?.labels?.termsConditions && (
+                        <div className={invoice.notes ? 'mt-2 pt-1 border-t border-slate-100' : ''}>
+                          <span className="font-semibold text-slate-700">Terms &amp; Conditions:</span>
+                          <p className="mt-0.5 whitespace-pre-line text-[9px] text-slate-500 leading-tight">
+                            {docSettings.labels.termsConditions}
+                          </p>
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-emerald-700 bg-emerald-50 border border-emerald-300 px-2 py-1 rounded text-xs font-semibold w-fit">
-                      <Check className="h-3.5 w-3.5" />
-                      <span>Amount Paid</span>
-                    </div>
-
-                    {/* Bottom Signature Line */}
-                    <div className="pt-4 text-right">
-                      <div className="text-[10px] text-slate-600">For {companyName}</div>
-                      <div className="h-10 flex items-center justify-end">
-                        <svg className="w-24 h-8 text-slate-800" viewBox="0 0 100 40">
-                          <path
-                            d="M 10,25 Q 30,5 50,20 T 90,15"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
+                    {/* Right: Signature Box */}
+                    <div className="p-3 text-right flex flex-col justify-between">
+                      <div className="text-[10px] text-slate-600 font-medium">For {companyName}</div>
+                      <div className="h-12 flex items-center justify-end my-1">
+                        {invoice.signature_image_url || invoice.signature_url ? (
+                          <img
+                            src={invoice.signature_image_url || invoice.signature_url}
+                            alt="Signature"
+                            className="max-h-12 max-w-[140px] object-contain ml-auto"
                           />
-                        </svg>
+                        ) : (
+                          <svg className="w-28 h-10 ml-auto text-slate-800" viewBox="0 0 100 40">
+                            <path
+                              d="M 10,32 Q 22,8 35,28 T 65,18 Q 80,30 92,12"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        )}
                       </div>
+                      <div className="text-[10px] text-slate-600 font-medium">Authorized Signatory</div>
                     </div>
                   </div>
                 </div>

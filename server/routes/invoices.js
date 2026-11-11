@@ -57,8 +57,18 @@ export function createInvoicesRouter(db, authenticate) {
       const { status, search } = req.query;
 
       let query = `
-        SELECT inv.*
+        SELECT 
+          inv.*,
+          COALESCE(c.display_name, inv.customer_name) as customer_name,
+          COALESCE(c.phone, '') as customer_phone,
+          COALESCE(c.email, '') as customer_email,
+          COALESCE(c.gstin, '') as customer_gstin,
+          COALESCE(
+            c.billing_address,
+            CONCAT_WS(', ', NULLIF(c.billing_address_line1, ''), NULLIF(c.billing_city, ''), NULLIF(c.billing_state, ''), NULLIF(c.billing_pincode, ''))
+          ) as billing_address
         FROM invoices inv
+        LEFT JOIN customers c ON c.id = inv.customer_id
         WHERE inv.company_id = $1
       `;
       const params = [companyId];
@@ -92,7 +102,23 @@ export function createInvoicesRouter(db, authenticate) {
       const { id } = req.params;
 
       const result = await db.query(
-        `SELECT * FROM invoices WHERE company_id = $1 AND id = $2;`,
+        `SELECT 
+          inv.*,
+          COALESCE(c.display_name, inv.customer_name) as customer_display_name,
+          COALESCE(c.phone, '') as customer_phone,
+          COALESCE(c.email, '') as customer_email,
+          COALESCE(c.gstin, '') as customer_gstin,
+          COALESCE(
+            c.billing_address,
+            CONCAT_WS(', ', NULLIF(c.billing_address_line1, ''), NULLIF(c.billing_city, ''), NULLIF(c.billing_state, ''), NULLIF(c.billing_pincode, ''))
+          ) as customer_billing_address,
+          COALESCE(
+            c.shipping_address,
+            CONCAT_WS(', ', NULLIF(c.shipping_address_line1, ''), NULLIF(c.shipping_city, ''), NULLIF(c.shipping_state, ''), NULLIF(c.shipping_pincode, ''))
+          ) as customer_shipping_address
+        FROM invoices inv
+        LEFT JOIN customers c ON c.id = inv.customer_id
+        WHERE inv.company_id = $1 AND inv.id = $2;`,
         [companyId, id]
       );
 
@@ -100,7 +126,18 @@ export function createInvoicesRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      const row = result.rows[0];
+      if (!row.billing_address && row.customer_billing_address) {
+        row.billing_address = row.customer_billing_address;
+      }
+      if (!row.customer_phone && row.phone) {
+        row.customer_phone = row.phone;
+      }
+      if (!row.customer_name && row.customer_display_name) {
+        row.customer_name = row.customer_display_name;
+      }
+
+      return res.status(200).json({ data: row });
     } catch (err) {
       console.error('[InvoicesRoute] Error fetching invoice:', err);
       return res.status(500).json({ error: { code: 'INVOICE_FETCH_ERROR', message: 'Failed to fetch invoice.' } });

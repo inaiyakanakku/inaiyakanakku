@@ -2152,7 +2152,7 @@ export function InvoicesView({
                   return (
                     <tr
                       key={inv.id}
-                      onClick={() => openInvoiceDetail(inv)}
+                      onClick={() => handleOpenPreview(inv)}
                       className={`transition-colors group cursor-pointer ${
                         isSelected
                           ? 'bg-blue-50/60 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/30'
@@ -2176,12 +2176,12 @@ export function InvoicesView({
                       {/* Row Actions */}
                       <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* View Button -> Opens Full Page Invoice Detail */}
+                          {/* View Button -> Opens PDF Invoice Preview Modal */}
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() => openInvoiceDetail(inv)}
+                            onClick={() => handleOpenPreview(inv)}
                             className="h-7 px-2.5 text-[11px] font-semibold gap-1 text-foreground cursor-pointer"
                           >
                             <Eye className="h-3 w-3 text-muted-foreground" />
