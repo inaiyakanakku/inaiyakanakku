@@ -1678,6 +1678,141 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
   return modified;
 }
 
+const INLINE_PASTE_TAGS = new Set([
+  'STRONG', 'B', 'EM', 'I', 'U', 'S', 'STRIKE', 'SPAN', 'A', 'CODE',
+  'SMALL', 'SUB', 'SUP', 'FONT', 'MARK', 'BR', 'LABEL', 'BIG', 'ABBR',
+  'CITE', 'Q', 'TIME', 'VAR', 'SAMP', 'KBD',
+]);
+
+const BLOCK_PASTE_TAGS = new Set([
+  'P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI',
+  'BLOCKQUOTE', 'PRE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER',
+  'ASIDE', 'NAV', 'MAIN', 'TABLE', 'HR', 'FIGURE', 'FIGCAPTION', 'ADDRESS',
+]);
+
+const STRUCTURAL_PASTE_BLOCKS = new Set([
+  'line-items', 'columns', 'totals', 'table', 'spacer', 'button',
+  'image-text', 'image', 'image-placeholder', 'divider', 'signature',
+]);
+
+export interface ClipboardHtmlAnalysis {
+  hasTable: boolean;
+  hasStructuralBlock: boolean;
+  isInlineOnly: boolean;
+  shouldSplitAsRootComponents: boolean;
+}
+
+/**
+ * Classifies sanitized clipboard HTML body so inline snippets, bank details lines,
+ * and rich paragraphs paste directly at the active cursor without escaping into root blocks.
+ */
+export function classifyClipboardHtml(
+  body: HTMLElement,
+  options: { isAtTop?: boolean; hasCursorInCanvas?: boolean } = {}
+): ClipboardHtmlAnalysis {
+  const hasTable = !!body.querySelector('table');
+
+  const structuralBlockEls = Array.from(body.querySelectorAll('[data-block]'));
+  const hasStructuralBlock =
+    !!body.querySelector('[data-line-items="true"], [data-col="true"], hr, button') ||
+    structuralBlockEls.some((el) => {
+      const db = (el.getAttribute('data-block') || '').toLowerCase();
+      if (STRUCTURAL_PASTE_BLOCKS.has(db)) return true;
+      if (db === 'block') {
+        return !!el.querySelector('table, [data-block]');
+      }
+      return false;
+    });
+
+  const allDescendants = Array.from(body.querySelectorAll('*'));
+  const isInlineOnly =
+    !hasStructuralBlock &&
+    !hasTable &&
+    allDescendants.every((el) => INLINE_PASTE_TAGS.has((el.tagName || '').toUpperCase()));
+
+  const topBlockCount = Array.from(body.children || []).filter((el) =>
+    BLOCK_PASTE_TAGS.has((el.tagName || '').toUpperCase())
+  ).length;
+
+  const hasMultiTopBlocks = topBlockCount > 1;
+  const shouldSplitAsRootComponents =
+    hasTable ||
+    hasStructuralBlock ||
+    (!isInlineOnly && hasMultiTopBlocks && !options.hasCursorInCanvas);
+
+  return {
+    hasTable,
+    hasStructuralBlock,
+    isInlineOnly,
+    shouldSplitAsRootComponents,
+  };
+}
+
+const LEAF_LINE_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'PRE']);
+
+/**
+ * Finds the nearest editable leaf line element (<p>, <h1-h6>, <li>, or bare line <div>)
+ * around a selection node, stopping before structural containers such as Bank Details cards,
+ * flex columns, or totals panes so multi-line pastes remain cleanly inside the container.
+ */
+export function findCaretLeafLine(node: Node | null, root: HTMLElement | null): HTMLElement | null {
+  if (!node || !root) return null;
+  let curr: HTMLElement | null = (node.nodeType === 1 ? node : node.parentElement) as HTMLElement | null;
+  while (curr && curr !== root) {
+    const tag = (curr.tagName || '').toUpperCase();
+    if (LEAF_LINE_TAGS.has(tag)) {
+      return curr;
+    }
+    if (tag === 'DIV') {
+      const hasBlockChildren = !!curr.querySelector?.('p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote');
+      const styleStr = ((curr.getAttribute?.('style') || '') + '').toLowerCase();
+      const parentStyleStr = ((curr.parentElement?.getAttribute?.('style') || '') + '').toLowerCase();
+      const parentDisplay = curr.parentElement?.style?.display || '';
+      const ownDisplay = curr.style?.display || '';
+      const parentIsFlex =
+        parentDisplay === 'flex' ||
+        parentDisplay === 'inline-flex' ||
+        parentStyleStr.includes('display: flex') ||
+        parentStyleStr.includes('display:flex');
+      const ownDataBlock = curr.getAttribute?.('data-block');
+      const cls = curr.getAttribute?.('class') || '';
+      const isProtectedContainer =
+        curr.hasAttribute?.('data-col') ||
+        (!!ownDataBlock && ownDataBlock !== 'text') ||
+        ownDisplay === 'flex' ||
+        ownDisplay === 'inline-flex' ||
+        styleStr.includes('display: flex') ||
+        styleStr.includes('display:flex') ||
+        styleStr.includes('background') ||
+        styleStr.includes('border') ||
+        parentIsFlex ||
+        /\b(bank-details-box|bank-subgrid|bank-content-flex|left-pane|right-pane|company-text|footer-left-notes|footer-sign-box|grid-col|swipe-invoice-sheet)\b/.test(cls);
+      if (!hasBlockChildren && !isProtectedContainer) {
+        return curr;
+      }
+      return null;
+    }
+    curr = curr.parentElement;
+  }
+  return null;
+}
+
+function isCaretAtLineBoundary(range: Range, lineEl: HTMLElement, boundary: 'start' | 'end'): boolean {
+  try {
+    if (typeof document === 'undefined' || typeof document.createRange !== 'function') return false;
+    const testRange = document.createRange();
+    testRange.selectNodeContents(lineEl);
+    if (boundary === 'start') {
+      testRange.setEnd(range.startContainer, range.startOffset);
+    } else {
+      testRange.setStart(range.endContainer, range.endOffset);
+    }
+    return testRange.toString().length === 0 && !testRange.cloneContents().querySelector('img, button, svg');
+  } catch {
+    return false;
+  }
+}
+
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
@@ -6996,8 +7131,8 @@ export function RichDocumentEditor({
       if (pastedHtml) {
         const parser = new DOMParser();
         const doc = parser.parseFromString(pastedHtml, 'text/html');
-        // Clean up metadata tags added by browsers or office suites
-        doc.body.querySelectorAll('meta, style, link').forEach((m) => m.remove());
+        // Clean up metadata and transient clipboard markers added by browsers or office suites
+        doc.body.querySelectorAll('meta, style, link, title, script, br.Apple-interchange-newline').forEach((m) => m.remove());
         const copiedTable = doc.body.querySelector('table');
 
         // If a table was copied (e.g. from Excel, Google Sheets, or another table)
@@ -7213,14 +7348,22 @@ export function RichDocumentEditor({
     // Determine if cursor / selection is at the top of the canvas
     const isAtTop = (() => {
       if (!editableRef.current) return false;
-      if (target === editableRef.current) return true;
-      if (sel && sel.rangeCount > 0) {
+      if (sel && sel.rangeCount > 0 && editableRef.current.contains(sel.anchorNode)) {
         const range = sel.getRangeAt(0);
-        if (range.startContainer === editableRef.current && range.startOffset === 0) return true;
+        if (range.startContainer === editableRef.current) {
+          return range.startOffset === 0;
+        }
         const firstChild = editableRef.current.firstElementChild;
         if (firstChild) {
           if (range.startContainer === firstChild && range.startOffset === 0) return true;
-          if (firstChild.contains(range.startContainer) && range.startOffset === 0) {
+          const anchorParentEl =
+            range.startContainer instanceof HTMLElement
+              ? range.startContainer
+              : range.startContainer.parentElement;
+          const insideSubContainer = anchorParentEl?.closest(
+            '[data-col="true"], .grid-col, td, th, [data-block="line-items"], [data-block="totals"]'
+          );
+          if (!insideSubContainer && firstChild.contains(range.startContainer) && range.startOffset === 0) {
             let n: Node | null = range.startContainer;
             let atStart = true;
             while (n && n !== firstChild) {
@@ -7233,9 +7376,37 @@ export function RichDocumentEditor({
             if (atStart) return true;
           }
         }
+        return false;
       }
-      return false;
+      return target === editableRef.current;
     })();
+
+    const hasCursorInCanvas = !!(sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode));
+
+    const stripEmptyPlaceholderBr = (el: HTMLElement) => {
+      if (!el.textContent?.trim() && !el.querySelector('img, button, svg, table')) {
+        Array.from(el.childNodes).forEach((ch) => {
+          if (ch instanceof HTMLElement && ch.tagName === 'BR') {
+            ch.remove();
+          }
+        });
+      }
+    };
+
+    const setCaretAtEndOfNode = (targetNode: Node) => {
+      if (!sel) return;
+      const newRange = document.createRange();
+      if (targetNode.nodeType === Node.ELEMENT_NODE) {
+        newRange.selectNodeContents(targetNode);
+        newRange.collapse(false);
+      } else {
+        newRange.setStartAfter(targetNode);
+        newRange.collapse(true);
+      }
+      sel.removeAllRanges();
+      sel.addRange(newRange);
+      savedSelectionRef.current = newRange.cloneRange();
+    };
 
     // 2. HTML paste on canvas (e.g. copied components, tables, headings, sections, bank details)
     const pastedHtml = e.clipboardData.getData('text/html');
@@ -7244,16 +7415,22 @@ export function RichDocumentEditor({
       const doc = parser.parseFromString(pastedHtml, 'text/html');
       const body = doc.body;
 
-      // Clean up metadata tags added by browsers or office suites
-      body.querySelectorAll('meta, style, link').forEach((el) => el.remove());
+      // Clean up metadata and transient browser markers added during copy/cut
+      body.querySelectorAll('meta, style, link, title, script, br.Apple-interchange-newline').forEach((el) => el.remove());
+      Array.from(body.childNodes).forEach((n) => {
+        if (n.nodeType === Node.COMMENT_NODE) n.remove();
+      });
 
-      const hasTable = !!body.querySelector('table');
-      const hasHeadings = !!body.querySelector('h1, h2, h3, h4, h5, h6');
-      const hasMultiBlocks = !!body.querySelector('[data-block]') || body.children.length > 1;
+      const { hasTable, shouldSplitAsRootComponents } = classifyClipboardHtml(body, {
+        isAtTop,
+        hasCursorInCanvas,
+      });
 
-      // 2.1 Multi-component or Table Block Paste
-      if (hasTable || (hasHeadings && body.children.length > 1) || hasMultiBlocks) {
+      // 2.1 Structural component or Table Block Paste
+      if (shouldSplitAsRootComponents) {
         e.preventDefault();
+        flushPendingTyping();
+        isDeletingRef.current = false;
 
         // Drill down through single outer wrappers
         let container: HTMLElement = body;
@@ -7300,29 +7477,40 @@ export function RichDocumentEditor({
           }
         });
 
+        const hasFullRowBlock = hasTable || splitComponents.some((c) => {
+          const db = (c.getAttribute('data-block') || '').toLowerCase();
+          return ['columns', 'line-items', 'totals'].includes(db);
+        });
+
         if (isAtTop && editableRef.current) {
           splitComponents.slice().reverse().forEach((comp) => {
             editableRef.current?.insertBefore(comp, editableRef.current.firstChild);
           });
         } else {
           let targetEl: HTMLElement | null = null;
-          if (activeBlockEl && editableRef.current?.contains(activeBlockEl)) {
-            let curr: HTMLElement = activeBlockEl;
-            while (curr.parentElement && curr.parentElement !== editableRef.current && !curr.parentElement.hasAttribute('data-canvas-root')) {
-              curr = curr.parentElement;
-            }
-            targetEl = curr;
-          } else if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
+          if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
             let currNode: Node | null = sel.anchorNode;
-            while (currNode && currNode.parentElement !== editableRef.current && currNode.parentElement && !currNode.parentElement.hasAttribute('data-canvas-root')) {
+            while (
+              currNode &&
+              currNode.parentElement !== editableRef.current &&
+              currNode.parentElement &&
+              !currNode.parentElement.hasAttribute('data-canvas-root') &&
+              (hasFullRowBlock || currNode.parentElement.getAttribute('data-col') !== 'true')
+            ) {
               currNode = currNode.parentElement;
             }
             if (currNode instanceof HTMLElement) {
               targetEl = currNode;
             }
+          } else if (activeBlockEl && editableRef.current?.contains(activeBlockEl)) {
+            let curr: HTMLElement = activeBlockEl;
+            while (curr.parentElement && curr.parentElement !== editableRef.current && !curr.parentElement.hasAttribute('data-canvas-root')) {
+              curr = curr.parentElement;
+            }
+            targetEl = curr;
           }
 
-          if (targetEl && targetEl.parentNode) {
+          if (targetEl && targetEl !== editableRef.current && targetEl.parentNode) {
             let curr = targetEl;
             splitComponents.forEach((comp) => {
               const tbl = (comp.tagName === 'TABLE' ? comp : comp.querySelector('table')) as HTMLTableElement | null;
@@ -7361,22 +7549,64 @@ export function RichDocumentEditor({
         return;
       }
 
-      // 2.2 Formatted text, single paragraph, bank detail line, or token snippet
+      // 2.2 Formatted text, bank details lines, inline snippets, or rich paragraphs
       if (body.innerHTML.trim()) {
         e.preventDefault();
+        flushPendingTyping();
+        isDeletingRef.current = false;
 
-        // Strip data-block to avoid nesting errors
+        // Strip data-block & synthetic ids to avoid invalid nesting inside containers/cards
         body.querySelectorAll('[data-block]').forEach((el) => el.removeAttribute('data-block'));
+        body.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
 
-        const firstChild = body.firstElementChild as HTMLElement | null;
-        const isSingleP = body.children.length === 1 && firstChild && ['P', 'DIV'].includes(firstChild.tagName);
-        const cleanSnippet = body.innerHTML;
+        // Unwrap redundant non-card outer container divs (or Google Docs <b style="font-weight:normal"> wrappers) around copied blocks
+        const getMeaningfulChildCount = (el: HTMLElement) =>
+          Array.from(el.childNodes).filter(
+            (n) => n.nodeType !== Node.TEXT_NODE || (n.textContent || '').trim().length > 0
+          ).length;
+
+        let contentRoot: HTMLElement = body;
+        while (
+          contentRoot.children.length === 1 &&
+          getMeaningfulChildCount(contentRoot) === 1 &&
+          (contentRoot.firstElementChild?.tagName === 'DIV' || contentRoot.firstElementChild?.tagName === 'B')
+        ) {
+          const onlyWrapper = contentRoot.firstElementChild as HTMLElement;
+          const styleStr = (onlyWrapper.getAttribute('style') || '').toLowerCase();
+          const isStyledCardOrFlex =
+            styleStr.includes('background') ||
+            styleStr.includes('border') ||
+            styleStr.includes('display: flex') ||
+            styleStr.includes('display:flex') ||
+            onlyWrapper.classList.contains('bank-details-box');
+          if (isStyledCardOrFlex || !onlyWrapper.querySelector('p, div, h1, h2, h3, h4, h5, h6')) {
+            break;
+          }
+          contentRoot = onlyWrapper;
+        }
+
+        const firstChild = contentRoot.firstElementChild as HTMLElement | null;
+        const hasNestedBlocksInsideFirst = !!(
+          firstChild && firstChild.querySelector('p, div, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, table')
+        );
+        const isSingleP =
+          contentRoot.children.length === 1 &&
+          getMeaningfulChildCount(contentRoot) === 1 &&
+          !!firstChild &&
+          ['P', 'DIV'].includes(firstChild.tagName) &&
+          !hasNestedBlocksInsideFirst;
+        const containsBlockElements = Array.from(contentRoot.children).some((el) =>
+          ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE'].includes(el.tagName)
+        );
+        const cleanSnippet = contentRoot.innerHTML;
 
         if (isAtTop && editableRef.current) {
           const topBlock = document.createElement('div');
           topBlock.setAttribute('data-block', 'text');
           topBlock.style.cssText = 'margin: 6px 0; font-size: 13px; color: #334155; line-height: 1.5; width: 100%; box-sizing: border-box;';
-          topBlock.innerHTML = isSingleP ? firstChild.outerHTML : `<p style="margin: 2px 0;">${cleanSnippet}</p>`;
+          topBlock.innerHTML = containsBlockElements
+            ? cleanSnippet
+            : `<p style="margin: 2px 0;">${cleanSnippet}</p>`;
           editableRef.current.insertBefore(topBlock, editableRef.current.firstChild);
           setActiveBlockEl(topBlock);
           setActiveBlockType('text');
@@ -7385,38 +7615,230 @@ export function RichDocumentEditor({
           return;
         }
 
-        // Inside text / paragraph / heading
-        if (sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode)) {
+        // Cursor-aware paste directly inside Bank Details, columns, paragraphs, headings, or containers
+        if (hasCursorInCanvas && sel && editableRef.current) {
           const range = sel.getRangeAt(0);
-          range.deleteContents();
-          const div = document.createElement('div');
-          const anchorNode = sel.anchorNode;
-          const parentTextNode = (anchorNode instanceof HTMLElement ? anchorNode : anchorNode?.parentElement)?.closest('p, h1, h2, h3, h4, h5, h6, span, strong, em');
-          div.innerHTML = (parentTextNode && isSingleP) ? firstChild.innerHTML : cleanSnippet;
-          const frag = document.createDocumentFragment();
-          let node;
-          let lastNode;
-          while ((node = div.firstChild)) {
-            lastNode = frag.appendChild(node);
+          let caretLine = findCaretLeafLine(range.startContainer, editableRef.current);
+          const isCaretLineEmpty = !!(
+            caretLine &&
+            !caretLine.textContent?.trim() &&
+            !caretLine.querySelector('img, button, svg, table')
+          );
+
+          if (!containsBlockElements || isSingleP) {
+            // Single line (<p>/<div>) pasted into an empty line placeholder -> swap line cleanly
+            if (isCaretLineEmpty && caretLine && isSingleP && firstChild && caretLine.tagName !== 'LI') {
+              const pastedNode = firstChild.cloneNode(true) as HTMLElement;
+              caretLine.replaceWith(pastedNode);
+              if (pastedNode.parentElement === editableRef.current) {
+                pastedNode.setAttribute('data-block', 'text');
+              }
+              setCaretAtEndOfNode(pastedNode);
+              if (activeBlockEl && editableRef.current.contains(activeBlockEl)) {
+                setBlockOverlayRect(getRelativeRect(activeBlockEl));
+              }
+              syncDomContent();
+              showEditorToast('Content pasted!', true);
+              return;
+            }
+
+            range.deleteContents();
+
+            if (isCaretLineEmpty && caretLine) {
+              stripEmptyPlaceholderBr(caretLine);
+              // If user pressed Enter inside a bold heading (e.g. <h4>Bank Details for Payment:</h4>) inside a card with <p> rows
+              // and pasted inline formatted Bank Details text, replace the empty heading shell with a <p> so normal text stays unbolded
+              const hasParagraphSiblings = !!(
+                caretLine.parentElement?.querySelector('p') ||
+                caretLine.nextElementSibling?.querySelector('p')
+              );
+              const hasFormattedInline = !!body.querySelector('strong, b, span') && !body.querySelector('h1, h2, h3, h4, h5, h6');
+              if (/^H[1-6]$/.test(caretLine.tagName) && hasParagraphSiblings && hasFormattedInline) {
+                const replacementP = document.createElement('p');
+                replacementP.style.cssText = 'margin: 2px 0;';
+                caretLine.replaceWith(replacementP);
+                caretLine = replacementP;
+              }
+              range.setStart(caretLine, 0);
+              range.collapse(true);
+            } else if (!caretLine) {
+              const caretContainerEl = (
+                range.startContainer instanceof HTMLElement
+                  ? range.startContainer
+                  : range.startContainer.parentElement
+              ) as HTMLElement | null;
+              if (
+                caretContainerEl &&
+                caretContainerEl !== editableRef.current &&
+                !caretContainerEl.textContent?.trim() &&
+                !caretContainerEl.querySelector('img, button, svg, table')
+              ) {
+                stripEmptyPlaceholderBr(caretContainerEl);
+                range.setStart(caretContainerEl, 0);
+                range.collapse(true);
+              }
+            }
+
+            const div = document.createElement('div');
+            const anchorNode = range.startContainer;
+            const anchorEl = anchorNode instanceof HTMLElement ? anchorNode : anchorNode?.parentElement;
+            const parentTextNode = anchorEl?.closest('p, h1, h2, h3, h4, h5, h6, li, blockquote, span, strong, em');
+
+            if (range.startContainer === editableRef.current) {
+              if (isSingleP && firstChild) {
+                const clone = firstChild.cloneNode(true) as HTMLElement;
+                clone.setAttribute('data-block', 'text');
+                div.appendChild(clone);
+              } else {
+                const p = document.createElement('p');
+                p.setAttribute('data-block', 'text');
+                p.style.cssText = 'margin: 6px 0; font-size: 13px; color: #334155; line-height: 1.5;';
+                p.innerHTML = cleanSnippet;
+                div.appendChild(p);
+              }
+            } else if (parentTextNode || caretLine) {
+              div.innerHTML = isSingleP && firstChild ? firstChild.innerHTML : cleanSnippet;
+            } else {
+              // Directly inside a container <div> (e.g. Bank Card or lines container after deleting lines)
+              div.innerHTML = isSingleP ? cleanSnippet : `<p style="margin: 2px 0;">${cleanSnippet}</p>`;
+            }
+
+            const frag = document.createDocumentFragment();
+            let node: ChildNode | null;
+            let lastNode: ChildNode | null = null;
+            while ((node = div.firstChild)) {
+              lastNode = frag.appendChild(node);
+            }
+            range.insertNode(frag);
+            if (lastNode) {
+              setCaretAtEndOfNode(lastNode);
+            }
+            if (activeBlockEl && editableRef.current.contains(activeBlockEl)) {
+              setBlockOverlayRect(getRelativeRect(activeBlockEl));
+            }
+            syncDomContent();
+            showEditorToast('Content pasted!', true);
+            return;
           }
-          range.insertNode(frag);
-          if (lastNode) {
-            range.setStartAfter(lastNode);
-            range.collapse(true);
-            sel.removeAllRanges();
-            sel.addRange(range);
+
+          // Multi-line rich HTML paste (e.g., multiple Bank Details <p> rows or headings + paragraphs) inside cursor container
+          const nodesToInsert: HTMLElement[] = [];
+          let pendingInlineGroup: Node[] = [];
+          const flushInlineGroup = () => {
+            const hasMeaningful = pendingInlineGroup.some(
+              (n) => (n.textContent || '').trim().length > 0 || n instanceof HTMLElement
+            );
+            if (hasMeaningful) {
+              const wrapP = document.createElement('p');
+              wrapP.style.cssText = 'margin: 2px 0;';
+              pendingInlineGroup.forEach((n) => wrapP.appendChild(n));
+              nodesToInsert.push(wrapP);
+            }
+            pendingInlineGroup = [];
+          };
+
+          Array.from(contentRoot.childNodes).forEach((child) => {
+            if (child instanceof HTMLElement && BLOCK_PASTE_TAGS.has(child.tagName)) {
+              flushInlineGroup();
+              nodesToInsert.push(child);
+            } else if (child.nodeType === Node.TEXT_NODE && !(child.textContent || '').trim()) {
+              if (pendingInlineGroup.length > 0) pendingInlineGroup.push(child);
+            } else {
+              pendingInlineGroup.push(child);
+            }
+          });
+          flushInlineGroup();
+
+          if (nodesToInsert.length > 0) {
+            const tagAsRootBlocks = (els: HTMLElement[]) => {
+              els.forEach((el) => {
+                if (/^H[1-6]$/.test(el.tagName)) {
+                  el.setAttribute('data-block', el.tagName.toLowerCase());
+                } else if (!el.hasAttribute('data-block')) {
+                  el.setAttribute('data-block', 'text');
+                }
+              });
+            };
+
+            if (caretLine) {
+              const isRootLevel = caretLine.parentElement === editableRef.current;
+              if (isRootLevel) tagAsRootBlocks(nodesToInsert);
+
+              if (isCaretLineEmpty) {
+                caretLine.replaceWith(...nodesToInsert);
+              } else {
+                range.deleteContents();
+                if (isCaretAtLineBoundary(range, caretLine, 'start')) {
+                  caretLine.before(...nodesToInsert);
+                } else if (isCaretAtLineBoundary(range, caretLine, 'end')) {
+                  caretLine.after(...nodesToInsert);
+                } else {
+                  let trailingFrag: DocumentFragment | null = null;
+                  try {
+                    const tailRange = document.createRange();
+                    tailRange.setStart(range.endContainer, range.endOffset);
+                    tailRange.setEnd(caretLine, caretLine.childNodes.length);
+                    trailingFrag = tailRange.extractContents();
+                  } catch {
+                    trailingFrag = null;
+                  }
+                  caretLine.after(...nodesToInsert);
+                  const lastInserted = nodesToInsert[nodesToInsert.length - 1];
+                  if (
+                    trailingFrag &&
+                    ((trailingFrag.textContent || '').trim().length > 0 ||
+                      !!trailingFrag.querySelector('img, button, svg'))
+                  ) {
+                    const tailEl = caretLine.cloneNode(false) as HTMLElement;
+                    tailEl.removeAttribute('id');
+                    tailEl.appendChild(trailingFrag);
+                    lastInserted.after(tailEl);
+                  }
+                  if (!caretLine.textContent?.trim() && !caretLine.querySelector('img, button, svg, table')) {
+                    caretLine.remove();
+                  }
+                }
+              }
+            } else {
+              range.deleteContents();
+              const caretContainerEl = (
+                range.startContainer instanceof HTMLElement
+                  ? range.startContainer
+                  : range.startContainer.parentElement
+              ) as HTMLElement | null;
+              if (caretContainerEl && caretContainerEl !== editableRef.current) {
+                stripEmptyPlaceholderBr(caretContainerEl);
+              }
+              if (range.startContainer === editableRef.current) {
+                tagAsRootBlocks(nodesToInsert);
+              }
+              const frag = document.createDocumentFragment();
+              nodesToInsert.forEach((el) => frag.appendChild(el));
+              range.insertNode(frag);
+            }
+
+            const lastInserted = nodesToInsert[nodesToInsert.length - 1];
+            setCaretAtEndOfNode(lastInserted);
+            if (activeBlockEl && editableRef.current.contains(activeBlockEl)) {
+              setBlockOverlayRect(getRelativeRect(activeBlockEl));
+            }
+            syncDomContent();
+            showEditorToast('Content pasted!', true);
+            return;
           }
-          syncDomContent();
-          showEditorToast('Content pasted!', true);
-          return;
         }
 
-        // Insert after activeBlockEl or append
+        // Insert after activeBlockEl or append when no active canvas selection exists
+        const fallbackHtml = containsBlockElements
+          ? cleanSnippet
+          : isSingleP && firstChild
+          ? firstChild.outerHTML
+          : `<p style="margin: 2px 0;">${cleanSnippet}</p>`;
         if (activeBlockEl && activeBlockEl.parentNode && editableRef.current?.contains(activeBlockEl)) {
           const block = document.createElement('div');
           block.setAttribute('data-block', 'text');
           block.style.cssText = 'margin: 6px 0; font-size: 13px; color: #334155; line-height: 1.5; width: 100%; box-sizing: border-box;';
-          block.innerHTML = isSingleP ? firstChild.outerHTML : `<p style="margin: 2px 0;">${cleanSnippet}</p>`;
+          block.innerHTML = fallbackHtml;
           activeBlockEl.after(block);
           setActiveBlockEl(block);
           setActiveBlockType('text');
@@ -7424,7 +7846,7 @@ export function RichDocumentEditor({
           const block = document.createElement('div');
           block.setAttribute('data-block', 'text');
           block.style.cssText = 'margin: 6px 0; font-size: 13px; color: #334155; line-height: 1.5; width: 100%; box-sizing: border-box;';
-          block.innerHTML = isSingleP ? firstChild.outerHTML : `<p style="margin: 2px 0;">${cleanSnippet}</p>`;
+          block.innerHTML = fallbackHtml;
           editableRef.current.appendChild(block);
           setActiveBlockEl(block);
           setActiveBlockType('text');
@@ -7439,6 +7861,9 @@ export function RichDocumentEditor({
     const pastedText = e.clipboardData.getData('text/plain');
     if (pastedText) {
       e.preventDefault();
+      flushPendingTyping();
+      isDeletingRef.current = false;
+
       if (pastedText.includes('\t') || (pastedText.includes('\n') && pastedText.trim().split('\n').length > 1)) {
         const lines = pastedText.trim().split(/\r?\n/).filter((l) => l.trim().length > 0);
         if (lines.length > 0 && lines.some((l) => l.includes('\t'))) {
@@ -7473,12 +7898,38 @@ export function RichDocumentEditor({
       } else if (sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode)) {
         const range = sel.getRangeAt(0);
         range.deleteContents();
-        const textNode = document.createTextNode(pastedText);
-        range.insertNode(textNode);
-        range.setStartAfter(textNode);
-        range.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(range);
+        const caretLine = findCaretLeafLine(range.startContainer, editableRef.current);
+        if (caretLine && !caretLine.textContent?.trim() && !caretLine.querySelector('img, button, svg, table')) {
+          stripEmptyPlaceholderBr(caretLine);
+          range.setStart(caretLine, 0);
+          range.collapse(true);
+        }
+
+        if (pastedText.includes('\n')) {
+          const lines = pastedText.split(/\r?\n/);
+          const frag = document.createDocumentFragment();
+          let lastNode: Node | null = null;
+          lines.forEach((line, idx) => {
+            if (idx > 0) {
+              lastNode = frag.appendChild(document.createElement('br'));
+            }
+            if (line.length > 0) {
+              lastNode = frag.appendChild(document.createTextNode(line));
+            }
+          });
+          range.insertNode(frag);
+          if (lastNode) {
+            setCaretAtEndOfNode(lastNode);
+          }
+        } else {
+          const textNode = document.createTextNode(pastedText);
+          range.insertNode(textNode);
+          range.setStartAfter(textNode);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          savedSelectionRef.current = range.cloneRange();
+        }
       } else if (activeBlockEl && activeBlockEl.parentNode && editableRef.current?.contains(activeBlockEl)) {
         const p = document.createElement('p');
         p.setAttribute('data-block', 'text');
@@ -7495,6 +7946,9 @@ export function RichDocumentEditor({
         editableRef.current.appendChild(p);
         setActiveBlockEl(p);
         setActiveBlockType('text');
+      }
+      if (activeBlockEl && editableRef.current?.contains(activeBlockEl)) {
+        setBlockOverlayRect(getRelativeRect(activeBlockEl));
       }
       syncDomContent();
       showEditorToast('Text pasted!', true);

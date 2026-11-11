@@ -3013,6 +3013,34 @@ img.src = finalSrc;
      - Updated template generator blocks in `src/components/views/RichDocumentEditor.tsx` (lines 4078-4093, 4118-4127, and 10261-10270).
      - Directly updated database template `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` (`Standard Tax Invoice`) `content_html` in PostgreSQL.
 
+---
+
+## 98. Visual Template Studio — Nested Container & Bank Details Paste Containment
+
+### Problem
+When cutting or copying content from the **Bank Details** card (inside `[data-block="line-items"]` / `[data-block="totals"]` or `.bank-details-box`) and pasting back into Bank Details (e.g., on an empty line pressed under `Bank Details for Payment:`):
+1. **Inline Fragments Triggered Multi-Component Root Paste (`2.1`)**:
+   - Browser `contentEditable` clipboard serialization emits inline sibling tags (e.g., `<strong>A/C Holder:</strong><span> ${company.bank_account_holder}</span>`, `<span class="b-lbl">...</span><span class="b-val">...</span>`, or `<p>...</p><br class="Apple-interchange-newline">`).
+   - `handlePaste` checked `body.children.length > 1` as `hasMultiBlocks`, misclassifying inline spans and multi-line paragraphs as separate root-level layout components and displaying *"Components pasted as individual blocks!"*.
+2. **Root-Climbing Escaped Outside the Table & Totals Block**:
+   - Branch `2.1` ignored the active blinking cursor (`sel` / `range`) inside Bank Details, took `activeBlockEl` (`<div data-block="line-items">`), climbed to the canvas root, and ran `curr.after(comp)`—inserting `<strong data-block="block">` / `<span data-block="block">` inline text outside and below the entire table/line-items component.
+3. **Unsafe `isAtTop` Fallback**:
+   - Checking `if (target === editableRef.current) return true;` without inspecting `range.startOffset === 0` or nested header columns could misroute cursor pastes inside template sub-containers to the top of the canvas.
+
+### Solution
+Implemented semantic clipboard classification and cursor-container containment in [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **`classifyClipboardHtml` Helper**:
+   - Strips `<meta>`, `<style>`, `<link>`, `<title>`, `<script>`, `br.Apple-interchange-newline`, and comment fragments before classification.
+   - Evaluates whether the HTML actually contains a `<table>` or genuine layout widget (`line-items`, `columns`, `totals`, `table`, `spacer`, `button`, `image-text`, `image`, `image-placeholder`, `divider`, `signature`, `[data-col="true"]`, `hr`).
+   - Ensures inline-only fragments (`INLINE_PASTE_TAGS`) and rich paragraphs/text blocks (`!hasTable && !hasStructuralBlock && hasCursorInCanvas`) stay in cursor-aware paste (`2.2`) rather than escaping to root block splitting (`2.1`).
+2. **`findCaretLeafLine` & Cursor-Scoped Insertion (`2.2`)**:
+   - Resolves the nearest editable leaf line (`p`, `h1-h6`, `li`, `blockquote`, `pre`, or unstyled line `div`) while stopping at protected structural containers (`[data-col]`, flex cards/rows, `.bank-details-box`, `.bank-subgrid`, `[data-block="totals"]`, `[data-block="line-items"]`) so flex wrappers are never destroyed if emptied.
+   - Replaces empty placeholder lines (`<p><br></p>`, `<div><br></div>`, or heading-Enter placeholders inside paragraph cards) cleanly in place inside Bank Details, preserving unbolded value styling.
+   - Handles mid-line, line-boundary, and multi-paragraph HTML pastes strictly within the active container without leaving the card or table block, updates `[data-block-resize-overlay]` geometry, and flushes pending typing history before pasting.
+3. **Browser Testing & Regression Coverage**:
+   - Added unit tests in [bank_details_paste.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/bank_details_paste.test.ts) covering `classifyClipboardHtml` and `findCaretLeafLine` across inline Bank Details fragments, multi-paragraph lines, grid template bank entries, structural blocks, and Enter-created placeholder lines.
+
+
 
 
 
