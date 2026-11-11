@@ -10,8 +10,17 @@ export function generateToken() {
 
 export function createAuthMiddleware(db) {
   return async function authenticate(req, res, next) {
+    let token = null;
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.substring(7).trim();
+    } else if (req.query?.token && typeof req.query.token === 'string') {
+      token = req.query.token.trim();
+    } else if (req.query?.auth_token && typeof req.query.auth_token === 'string') {
+      token = req.query.auth_token.trim();
+    }
+
+    if (!token) {
       return res.status(401).json({
         error: {
           code: 'UNAUTHORIZED',
@@ -20,7 +29,6 @@ export function createAuthMiddleware(db) {
       });
     }
 
-    const token = authHeader.substring(7).trim();
     const tokenHash = hashToken(token);
 
     try {

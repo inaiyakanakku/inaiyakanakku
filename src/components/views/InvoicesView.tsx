@@ -37,11 +37,20 @@ import {
   ArrowDown,
   Trash2,
   Edit,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
@@ -419,8 +428,26 @@ export function InvoicesView({
     }
   };
 
+  // Available templates for pre-preview selection
+  const [availableTemplates, setAvailableTemplates] = useState<Array<{ id: string; name: string; is_default?: boolean }>>([]);
+  const [previewTemplateId, setPreviewTemplateId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    fetch('/api/v1/templates?module=invoices', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (Array.isArray(json?.data)) {
+          setAvailableTemplates(json.data);
+        }
+      })
+      .catch(() => {});
+  }, [token]);
+
   // Open invoice preview modal and fetch complete line items if needed
-  const handleOpenPreview = async (inv: Invoice) => {
+  const handleOpenPreview = async (inv: Invoice, targetTemplateId?: string) => {
+    setPreviewTemplateId(targetTemplateId);
     setPreviewInvoice(inv);
     try {
       const res = await fetch(`/api/v1/invoices/${inv.id}`, {
@@ -2176,17 +2203,57 @@ export function InvoicesView({
                       {/* Row Actions */}
                       <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* View Button -> Opens PDF Invoice Preview Modal */}
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleOpenPreview(inv)}
-                            className="h-7 px-2.5 text-[11px] font-semibold gap-1 text-foreground cursor-pointer"
-                          >
-                            <Eye className="h-3 w-3 text-muted-foreground" />
-                            <span>View</span>
-                          </Button>
+                          {/* View Button & Template Selection Dropdown */}
+                          <div className="inline-flex items-center">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenPreview(inv)}
+                              className={`h-7 px-2.5 text-[11px] font-semibold gap-1 text-foreground cursor-pointer ${
+                                availableTemplates.length > 0 ? 'rounded-r-none border-r-0' : ''
+                              }`}
+                              title="Quick preview with default template"
+                            >
+                              <Eye className="h-3 w-3 text-muted-foreground" />
+                              <span>View</span>
+                            </Button>
+                            {availableTemplates.length > 0 && (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 w-5 p-0 text-muted-foreground hover:text-foreground cursor-pointer rounded-l-none"
+                                    title="Choose template to preview & download"
+                                  >
+                                    <ChevronDown className="h-3 w-3" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuLabel className="text-[10px] font-bold text-muted-foreground uppercase">
+                                    Choose Template
+                                  </DropdownMenuLabel>
+                                  {availableTemplates.map((tmpl) => (
+                                    <DropdownMenuItem
+                                      key={tmpl.id}
+                                      onClick={() => handleOpenPreview(inv, tmpl.id)}
+                                      className="text-xs cursor-pointer flex items-center justify-between"
+                                    >
+                                      <div className="flex items-center gap-1.5 truncate">
+                                        <Sparkles className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                                        <span className="truncate">{tmpl.name}</span>
+                                      </div>
+                                      {tmpl.is_default && (
+                                        <span className="text-[10px] text-muted-foreground font-semibold ml-2">Default</span>
+                                      )}
+                                    </DropdownMenuItem>
+                                  ))}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            )}
+                          </div>
 
                           {/* Send Button */}
                           <button
@@ -2627,8 +2694,12 @@ export function InvoicesView({
       {previewInvoice && (
         <InvoicePreviewModal
           isOpen={Boolean(previewInvoice)}
-          onClose={() => setPreviewInvoice(null)}
+          onClose={() => {
+            setPreviewInvoice(null);
+            setPreviewTemplateId(undefined);
+          }}
           invoice={previewInvoice}
+          templateId={previewTemplateId}
           companyName={companyName}
           token={token}
           companyId={companyId}

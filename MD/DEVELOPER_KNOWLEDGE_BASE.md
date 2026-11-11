@@ -2877,5 +2877,37 @@ img.src = finalSrc;
    - Propagated the selected template ID (`selectedTemplateId || undefined`) from the record view's template selector dropdown directly into `InvoicePreviewModal`.
    - Updated `generatePreview()` in the record view's preview tab to also support `selectedTemplateId || 'default'`.
 
+---
+
+## 95. A4 Physical Sizing, 100% Table Width, End-of-Page Whitespace, Template Pre-Selection & In-Memory Blob PDF Downloads
+
+### Problem
+1. **PDF Download Aborted with "File wasn't available on site"**:
+   - When users clicked "Download", `InvoicePreviewModal` triggered a top-level `<a href="/api/v1/documents/:id/download">.click()`.
+   - In modern browsers, top-level anchor navigation does not transmit custom HTTP `Authorization: Bearer <token>` headers.
+   - The backend `authenticate` middleware rejected the download request with HTTP 401 Unauthorized, prompting Chrome to terminate the download with the error: *"File wasn't available on site"*.
+2. **Page Margins and Table Widths Not Matching A4 PDF Format**:
+   - In `InvoicePreviewModal.tsx`, the document canvas had no explicit height or A4 aspect ratio, causing the sheet to terminate immediately below the signature box (~500px) instead of maintaining full A4 page dimensions (1123px / 297mm).
+   - Custom templates (e.g. `Standard Tax Invoice`) lacked A4 page margins (38px/42px padding) when rendered inside `p-0` containers.
+   - Certain tables (e.g. top 3-column company/customer table) had hardcoded widths like `width: 760px; margin: 16px auto 16px 0px;`, preventing them from stretching to 100% of the printable canvas width.
+3. **No Option to Choose Templates Before or During Preview**:
+   - Users were forced to view only the system default template in `InvoicePreviewModal`, with no dropdown inside the preview modal or list view row actions to preview and download alternative templates (`Standard Tax Invoice`, `Clean Grid Tax Invoice`, etc.).
+
+### Solution
+1. **Authenticated In-Memory Blob Download (`InvoicePreviewModal.tsx` & `server/middleware/auth.js`)**:
+   - Refactored `handleDownloadPdf` to fetch binary PDF bytes as an authorized `Blob` via `fetch(downloadUrl, { headers: { Authorization: 'Bearer ...' } })`.
+   - Converts the blob to a local `URL.createObjectURL(blob)` for instant local disk saving, completely eliminating browser 401 errors.
+   - Updated `server/middleware/auth.js` to accept `req.query.token` and `req.query.auth_token` as fallback credentials for direct download URLs.
+2. **Authentic A4 Geometry, 100% Table Widths & Trailing Whitespace**:
+   - Pinned the preview canvas to standard A4 dimensions: `width: 794px`, `minHeight: 1123px` at 96 DPI (`210mm × 297mm`).
+   - Injected scoped layout rules enforcing `padding: 38px 42px !important` on standard document templates (and `padding: 0 !important` on `.swipe-invoice-sheet`).
+   - Forced all tables, line items grids, headers, totals boxes, and footers to `width: 100% !important; max-width: 100% !important; min-width: 100% !important; box-sizing: border-box !important; table-layout: fixed !important;`.
+   - Configured `flex-direction: column` and `min-height: 1123px` so that whenever invoice line items are few (e.g. 1-3 items), clean empty space naturally fills the bottom of the A4 page before the footer, mirroring an authentic printed PDF sheet.
+3. **Template Selection Before & During Preview**:
+   - **In `InvoicesView.tsx`**: Added a split-button dropdown on each table row's "View" button (`<ChevronDown />`), enabling users to choose any available template (`Default Invoice for orders`, `Standard Tax Invoice`, etc.) *before* opening the preview modal.
+   - **In `InvoicePreviewModal.tsx`**: Added a live Template Selector dropdown in the top action toolbar, allowing instant switching and live re-compilation between all module templates directly inside the preview modal.
+   - Passed the selected template ID directly into `/api/v1/documents/generate` to guarantee downloads match the chosen template.
+
+
 
 

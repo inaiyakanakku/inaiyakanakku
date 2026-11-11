@@ -73,6 +73,9 @@ export function InvoicePreviewModal({
 }: InvoicePreviewModalProps) {
   const [invoice, setInvoice] = useState(initialInvoice);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  // Available templates and active template selection
+  const [availableTemplates, setAvailableTemplates] = useState<Array<{ id: string; name: string; is_default?: boolean }>>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(templateId || 'default');
   // Dynamic template rendering
   const [templateHtml, setTemplateHtml] = useState<string | null>(null);
   const [rawTemplateHtml, setRawTemplateHtml] = useState<string | null>(null);
@@ -87,6 +90,43 @@ export function InvoicePreviewModal({
     getDefaultSettingsForModule(moduleKey, companyName)
   );
   const documentSheetRef = useRef<HTMLDivElement>(null);
+
+  // Synchronize incoming templateId
+  useEffect(() => {
+    if (templateId) {
+      setSelectedTemplateId(templateId);
+    }
+  }, [templateId]);
+
+  // Fetch available templates for this module so user can switch before and during preview
+  useEffect(() => {
+    if (!isOpen) return;
+    const fetchTemplates = async () => {
+      try {
+        const mod = (moduleKey || 'invoices').toLowerCase();
+        const res = await fetch(`/api/v1/templates?module=${mod}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.data) && json.data.length > 0) {
+            setAvailableTemplates(json.data);
+            if (!templateId) {
+              const def = json.data.find((t: any) => t.is_default);
+              if (def) {
+                setSelectedTemplateId(def.id);
+              } else {
+                setSelectedTemplateId(json.data[0].id);
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Could not fetch template list for preview modal:', err);
+      }
+    };
+    fetchTemplates();
+  }, [isOpen, moduleKey, token, templateId]);
 
   // Sync and fetch full invoice line items if incomplete
   useEffect(() => {
@@ -289,7 +329,7 @@ export function InvoicePreviewModal({
   const subtotalAmount = Number(invoice.subtotal || (totalDiscount > 0 ? (grandTotal + totalDiscount) : grandTotal) || grandTotal);
   const wordsAmount = numberToWords(grandTotal).replace(/^(₹|INR\s*)/, '');
 
-  // Fetch module's default template (or specified templateId) compiled with live invoice context
+  // Fetch selected template (or module default) compiled with live invoice context
   useEffect(() => {
     if (!isOpen || !invoice) return;
 
@@ -297,7 +337,7 @@ export function InvoicePreviewModal({
     const fetchTemplatePreview = async () => {
       setLoadingTemplate(true);
       try {
-        const targetTemplateId = templateId || 'default';
+        const targetTemplateId = selectedTemplateId || 'default';
         const mod = (moduleKey || 'invoices').toLowerCase();
         const copyTitle = copySubtitleMap[primaryCopy] || 'ORIGINAL FOR RECIPIENT';
 
@@ -333,6 +373,7 @@ export function InvoicePreviewModal({
               lines: normalizedItems.map((it: any, idx: number) => ({
                 item_number: idx + 1,
                 product_name: it.name,
+                description: it.description,
                 hsn_code: it.hsn || '-',
                 quantity: it.qty,
                 uom: it.unit,
@@ -351,7 +392,8 @@ export function InvoicePreviewModal({
           if (isMounted && (json.data?.html || json.data?.rendered_html)) {
             const raw = json.data.rendered_html || json.data.html;
             setRawTemplateHtml(raw);
-            const scoped = raw
+            const isSwipeSheet = raw.includes('swipe-invoice-sheet');
+            let scoped = raw
               .replace(/<!DOCTYPE html>/gi, '')
               .replace(/<html[^>]*>/gi, '')
               .replace(/<\/html>/gi, '')
@@ -361,7 +403,65 @@ export function InvoicePreviewModal({
               .replace(/<\/body>/gi, '</div>')
               .replace(/\bbody\s*\{/gi, '.invoice-template-render-container, .invoice-template-body-wrap {')
               .replace(/\bbody\s*,/gi, '.invoice-template-render-container, .invoice-template-body-wrap,');
-            setTemplateHtml(scoped);
+
+            // Inject authoritative A4 margins, 100% table widths, and end-of-page space
+            const extraA4Css = `
+              <style>
+                .invoice-template-render-container {
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  min-height: 1123px !important;
+                  display: flex !important;
+                  flex-direction: column !important;
+                  justify-content: flex-start !important;
+                  box-sizing: border-box !important;
+                  ${isSwipeSheet ? 'padding: 0 !important;' : 'padding: 38px 42px !important;'}
+                  background-color: #ffffff !important;
+                  position: relative !important;
+                }
+                .invoice-template-body-wrap {
+                  width: 100% !important;
+                  min-height: ${isSwipeSheet ? '1123px' : '1043px'} !important;
+                  display: flex !important;
+                  flex-direction: column !important;
+                  justify-content: flex-start !important;
+                  box-sizing: border-box !important;
+                  flex: 1 0 auto !important;
+                }
+                .invoice-template-render-container .swipe-invoice-sheet {
+                  min-height: 1123px !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                  display: flex !important;
+                  flex-direction: column !important;
+                  justify-content: space-between !important;
+                  margin: 0 auto !important;
+                }
+                .invoice-template-render-container table,
+                .invoice-template-render-container [data-block="table"],
+                .invoice-template-render-container [data-block="line-items"],
+                .invoice-template-render-container [data-block="totals"],
+                .invoice-template-render-container .header-grid,
+                .invoice-template-render-container .items-grid-table,
+                .invoice-template-render-container .totals-bank-grid,
+                .invoice-template-render-container .footer-sign-row {
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  min-width: 100% !important;
+                  box-sizing: border-box !important;
+                  table-layout: fixed !important;
+                }
+                .invoice-template-render-container table td,
+                .invoice-template-render-container table th {
+                  box-sizing: border-box !important;
+                }
+                .invoice-template-render-container [data-block="text"] {
+                  box-sizing: border-box !important;
+                }
+              </style>
+            `;
+            setTemplateHtml(extraA4Css + scoped);
           }
         } else {
           console.warn('Failed to load compiled template preview from server');
@@ -380,7 +480,7 @@ export function InvoicePreviewModal({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, invoice?.id, templateId, primaryCopy, moduleKey, token]);
+  }, [isOpen, invoice?.id, selectedTemplateId, primaryCopy, moduleKey, token]);
 
   // Generate HTML sheet for client-side print & fallback
   const generatePrintableWindow = (title: string, subTitle: string, copies: string[]) => {
@@ -559,7 +659,7 @@ export function InvoicePreviewModal({
           entityId: invoice.id,
           documentNumber: invoice.invoice_number,
           filename: targetFilename,
-          templateId: templateId || undefined,
+          templateId: selectedTemplateId && selectedTemplateId !== 'default' ? selectedTemplateId : undefined,
           data: {
             document: {
               copy_title: targetSubtitle,
@@ -571,15 +671,24 @@ export function InvoicePreviewModal({
       if (res.ok) {
         const json = await res.json();
         if (json.data?.downloadUrl) {
-          const downloadUrlWithFilename = `${json.data.downloadUrl}?filename=${encodeURIComponent(targetFilename)}`;
-          const link = document.createElement('a');
-          link.href = downloadUrlWithFilename;
-          link.download = targetFilenameWithExt;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          notifySuccess(`Downloaded: ${targetFilenameWithExt}`);
-          return;
+          const downloadUrl = `${json.data.downloadUrl}?filename=${encodeURIComponent(targetFilename)}${token ? `&token=${encodeURIComponent(token)}` : ''}`;
+          // Fetch binary blob with authorization to guarantee reliable download across all browsers
+          const fileRes = await fetch(downloadUrl, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+          if (fileRes.ok) {
+            const blob = await fileRes.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = blobUrl;
+            link.download = targetFilenameWithExt;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+            notifySuccess(`Downloaded: ${targetFilenameWithExt}`);
+            return;
+          }
         }
       }
 
@@ -587,6 +696,8 @@ export function InvoicePreviewModal({
       generatePrintableWindow(targetFilename, targetSubtitle, [targetCopy]);
       notifySuccess(`Downloaded: ${targetFilenameWithExt}`);
     } catch (err: any) {
+      console.warn('Server PDF download error, activating printable fallback:', err);
+      generatePrintableWindow(targetFilename, targetSubtitle, [targetCopy]);
       notifySuccess(`Saved: ${targetFilenameWithExt}`);
     } finally {
       setDownloading(null);
@@ -811,8 +922,29 @@ export function InvoicePreviewModal({
 
         {/* Action Toolbar & Copy Selectors */}
         <div className="px-5 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-3 bg-card">
-          {/* Checkboxes: Customer, Transport, Supplier, Delivery Challan */}
-          <div className="flex items-center gap-4 text-xs font-medium text-foreground">
+          {/* Left: Template Selector & Copy Checkboxes */}
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Template Selector Dropdown */}
+            {availableTemplates.length > 0 && (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-muted/40 text-xs shadow-2xs">
+                <Sparkles className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                <span className="font-semibold text-muted-foreground whitespace-nowrap">Template:</span>
+                <select
+                  value={selectedTemplateId}
+                  onChange={(e) => setSelectedTemplateId(e.target.value)}
+                  className="bg-transparent font-bold text-foreground text-xs focus:outline-none cursor-pointer max-w-[180px] sm:max-w-[240px] truncate"
+                >
+                  {availableTemplates.map((tmpl) => (
+                    <option key={tmpl.id} value={tmpl.id} className="bg-card text-foreground">
+                      {tmpl.name} {tmpl.is_default ? '(Default)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Checkboxes: Customer, Transport, Supplier, Delivery Challan */}
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-foreground">
             {[
               { id: 'Customer', label: 'Customer' },
               { id: 'Transport', label: 'Transport' },
@@ -851,6 +983,7 @@ export function InvoicePreviewModal({
                 <span>Loading items...</span>
               </span>
             )}
+            </div>
           </div>
 
           {/* Action Buttons: Edit, Email, Whatsapp, Download (with dropdown options), Print */}
@@ -1061,27 +1194,32 @@ export function InvoicePreviewModal({
           </div>
 
           {/* PDF Viewer Document Body Area */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center items-start bg-slate-700/60">
-            {/* The A4 Invoice Sheet (Dynamic Module Template with High-Fidelity Fallback) */}
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center items-start bg-slate-700/60 min-h-0">
+            {/* The A4 Invoice Sheet (794px × 1123px standard A4 geometry) */}
             <div
               ref={documentSheetRef}
-              style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: 'top center' }}
-              className={`relative w-full max-w-[820px] bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 overflow-hidden ${
-                templateHtml ? 'p-0' : 'p-6 sm:p-8'
-              }`}
+              style={{
+                transform: `scale(${zoomLevel / 100})`,
+                transformOrigin: 'top center',
+                width: '794px',
+                minWidth: '794px',
+                maxWidth: '794px',
+                minHeight: '1123px',
+              }}
+              className="relative bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 flex flex-col justify-start overflow-hidden"
             >
               {loadingTemplate ? (
-                <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[450px]">
+                <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[500px] my-auto">
                   <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-                  <span className="text-xs font-medium">Rendering default template layout...</span>
+                  <span className="text-xs font-medium">Rendering selected template layout...</span>
                 </div>
               ) : templateHtml ? (
                 <div
-                  className="invoice-template-render-container w-full bg-white text-slate-900"
+                  className="invoice-template-render-container w-full bg-white text-slate-900 flex-1 flex flex-col justify-start"
                   dangerouslySetInnerHTML={{ __html: templateHtml }}
                 />
               ) : (
-                <>
+                <div className="p-8 sm:p-10 flex-1 flex flex-col justify-between text-xs space-y-4">
                   {/* Semi-transparent Diagonal Watermark (Controlled by Document Layout Settings) */}
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden">
                     <span
@@ -1339,7 +1477,7 @@ export function InvoicePreviewModal({
                   </div>
                 )}
               </div>
-              </>
+              </div>
               )}
             </div>
           </div>
