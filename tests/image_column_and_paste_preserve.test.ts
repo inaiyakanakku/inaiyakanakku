@@ -1,9 +1,14 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   hasCellNonPlaceholderContent,
+  hasNonPlaceholderContent,
   normalizeRangeToPreserveImages,
   resolveImagePlaceholderTarget,
   replaceImagePlaceholderNode,
+  findEnclosingMediaNode,
+  findEnclosingColumnContainer,
 } from '../src/components/views/RichDocumentEditor';
 
 class DomMockNode {
@@ -199,6 +204,108 @@ describe('Column Image Upload & Paste Preservation', () => {
     expect(collapseCalls).toEqual([false, true]);
     expect(normalized.collapsed).toBe(true);
     expect(startAfterNode).toBe(imgBlock);
+  });
+
+  it('preserves images inside mixed text+media selections (e.g. double-clicked table cells) and moves bare-img carets', () => {
+    const bareImg = new DomMockNode('img', { src: '/logo.png' });
+    expect(findEnclosingMediaNode(bareImg as unknown as Node)).toBe(bareImg);
+
+    const colPlaceholderCell = new DomMockNode('td');
+    colPlaceholderCell.appendChild(new DomMockNode('div', { 'data-column-placeholder': 'true' }, 'Column 1 Drop Area'));
+    expect(hasNonPlaceholderContent(colPlaceholderCell as unknown as HTMLElement)).toBe(false);
+
+    // Simulate mixed selection over <td><img />Old Text</td> with TreeWalker + intersectsNode
+    const td = new DomMockNode('td');
+    const imgBlock = new DomMockNode('div', { 'data-block': 'image', contenteditable: 'false' });
+    const img = new DomMockNode('img', { src: '/logo.png' });
+    imgBlock.appendChild(img);
+    const textNode: any = {
+      nodeType: 3,
+      data: 'Old Text',
+      isConnected: true,
+      parentNode: td,
+      parentElement: td,
+      get textContent() {
+        return this.data;
+      },
+      set textContent(v: string) {
+        this.data = v;
+      },
+    };
+    td.appendChild(imgBlock);
+    td.childNodes.push(textNode);
+
+    const prevDoc = (globalThis as any).document;
+    (globalThis as any).document = {
+      createTreeWalker: () => {
+        const list = [textNode];
+        let idx = 0;
+        return { nextNode: () => list[idx++] || null };
+      },
+    };
+    try {
+      let startTarget: any = null;
+      let startOff = -1;
+      const mixedRange: any = {
+        collapsed: false,
+        commonAncestorContainer: td,
+        startContainer: td,
+        startOffset: 0,
+        endContainer: td,
+        endOffset: 2,
+        intersectsNode: (n: any) => n === imgBlock || n === img || n === textNode,
+        cloneContents: () => {
+          const frag = new DomMockNode('div');
+          frag.appendChild(imgBlock.cloneNode(true));
+          frag.appendChild(new DomMockNode('span', {}, 'Old Text'));
+          return frag;
+        },
+        collapse: () => {
+          mixedRange.collapsed = true;
+        },
+        setStart: (node: any, off: number) => {
+          startTarget = node;
+          startOff = off;
+        },
+        setStartAfter: (node: any) => {
+          startTarget = node;
+        },
+      };
+
+      const res = normalizeRangeToPreserveImages(mixedRange as Range);
+      expect(res.collapsed).toBe(true);
+      // Selected text was cleared while imgBlock stayed intact in td
+      expect(textNode.textContent).toBe('');
+      expect(td.querySelector('img')).toBeTruthy();
+      expect(startTarget).toBe(textNode);
+      expect(startOff).toBe(0);
+    } finally {
+      (globalThis as any).document = prevDoc;
+    }
+  });
+
+  it('detects both explicit and flex-based column containers without dropping column text', () => {
+    const flexRow = new DomMockNode('div');
+    flexRow.attributes.style = 'display: flex; gap: 16px;';
+    (flexRow as any).style = { display: 'flex' };
+    const col1 = new DomMockNode('div');
+    const col2 = new DomMockNode('div');
+    const img = new DomMockNode('img', { src: '/logo.png' });
+    col1.appendChild(img);
+    col1.appendChild(new DomMockNode('p', {}, 'Column 1 Details'));
+    flexRow.appendChild(col1);
+    flexRow.appendChild(col2);
+
+    const detected = findEnclosingColumnContainer(img as unknown as HTMLElement, null);
+    expect(detected).toBe(col1);
+
+    const src = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/views/RichDocumentEditor.tsx'),
+      'utf8'
+    );
+    expect(src).toContain('!hasNonPlaceholderContent(directCol)');
+    expect(src).toContain('if (copiedImg && copiedBodyText.length === 0)');
+    expect(src).toContain('clearTimeout(debounceTimerRef.current)');
   });
 });
 

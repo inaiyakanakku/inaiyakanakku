@@ -3145,6 +3145,27 @@ Implemented semantic clipboard classification and cursor-container containment i
   3. **Tests ([font_selection_apply.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/font_selection_apply.test.ts))**:
      - Added 4 unit tests covering `resolveCssFontFamily`, Google Font links in `index.html`, partial text splitting/inline wrapping, and single-child span reuse.
 
+---
+
+## 104. Follow-Up Hardening: Flex Column Content Preservation, Clicked-Image & Mixed-Selection Paste, and Drop/Upload Safety
+
+- **Additional Root Causes Discovered & Fixed in Live Browser Testing**:
+  1. **Column Text Deleted on Image Settings / Full-Row Action (`extractToStandaloneFullRow`, `openImageSettingsForElement`, `handleSetImageFullRow`)**:
+     - `openImageSettingsForElement` auto-selected `imagePlacementMode = 'full'` for `width: 100%` images even when inside flex/grid columns or table cells, and `extractToStandaloneFullRow` only checked `[data-block="columns"]` before calling `directCol.remove()`, wiping any sibling paragraphs/headings inside flex columns (`display: flex` / `.grid-col`) and dropping sibling content inside `[data-block="image-text"]` or `<td>`/`<th>`.
+  2. **Mixed Text+Media Paste Deletion & Clicked-Image Misrouting (`normalizeRangeToPreserveImages`, `handlePaste`, `handleCanvasClick`, `handleBeforeInput`)**:
+     - `normalizeRangeToPreserveImages` previously skipped protection whenever `selectedText.length > 0` (such as double-clicking a table cell or selecting text alongside an image), causing `range.deleteContents()` to delete the image.
+     - Clicking an `<img>` or `<div data-block="image" contenteditable="false">` left `sel.anchorNode` on `editableRef.current` (or empty) and left `activeTableCellRef.current` unsynchronized, causing `handlePaste` to miss `targetCell`, treat `target === editableRef.current` as `isAtTop = true`, and paste content at the top of the document instead of next to the image inside its table cell, `[data-col="true"]`, or `[data-block="image-text"]` block.
+     - Single-wrapper HTML pastes containing both `<img>` and text matched `doc.body.children.length === 1`, discarding all pasted text.
+  3. **File Drop in Columns, Typing Debounce Race & Small Image Submit Lock**:
+     - External image file drops onto `[data-col="true"]` lacked `position === 'inside'` and `targetCol` snapshot handling; `syncDomContent` / `execCmd` / `insertHtmlAtCursor` did not clear pending 250ms `debouncedOnChange` timers; and `imageWidthVal` auto-sizing allowed `< 10px` dimensions that blocked HTML5 `min="10"` form submission.
+
+- **Key Changes ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+  1. Exported `findEnclosingMediaNode`, `findEnclosingColumnContainer`, and `hasNonPlaceholderContent`, upgraded `hasCellNonPlaceholderContent`, and hardened `extractToStandaloneFullRow`, `handleSetImageFullRow`, `openImageSettingsForElement`, and `handleSaveImageModal` so sibling column content is preserved across table cells, multi-column blocks, `image-text` blocks, and flex/grid columns.
+  2. Upgraded `normalizeRangeToPreserveImages` and `handleBeforeInput` to strip only non-media selected text while keeping every existing `<img>` / media wrapper intact in DOM, and synced `handleCanvasClick` + `handlePaste` (`resolveFallbackRangeNextToMedia`) so pasting after clicking or double-clicking near an image stays inside the same column/cell/block without jumping to top or discarding mixed image+text HTML.
+  3. Updated `handleCanvasDrop` for column file drops, cleared pending `debounceTimerRef.current` in `syncDomContent`/`execCmd`/`insertHtmlAtCursor`, normalized `initialHtml`/`initialCss` comparison, reset `imageSourceMode` on modal open, and clamped auto-sized modal preview dimensions to at least `10px`.
+  4. Expanded [image_column_and_paste_preserve.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/image_column_and_paste_preserve.test.ts) and verified end-to-end flows in headless Chrome.
+
+
 
 
 

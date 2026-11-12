@@ -2114,43 +2114,162 @@ export function isCaretAtLineBoundary(range: Range, lineEl: HTMLElement, boundar
   }
 }
 
+const MEDIA_PRESERVE_SELECTOR = 'img, [data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]';
+const COLUMN_CONTAINER_SELECTOR = 'td, th, [data-col="true"], [data-block="columns"] > div, [data-block="image-text"] > div, .grid-col, .company-col, .customer-col, .invoice-meta-col, .left-pane, .right-pane';
+
 /**
- * Checks whether a table cell contains real content (text or non-placeholder media)
- * other than empty whitespace, "Data X,Y" stub labels, or image upload placeholders.
- * Prevents pastes and uploads inside one column from wiping sibling images or text.
+ * Resolves the outermost media element/wrapper surrounding a node (or the node itself if an image).
  */
-export function hasCellNonPlaceholderContent(cell: HTMLElement): boolean {
-  if (!cell) return false;
-  const clone = cell.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('[data-block="image-placeholder"], [data-image-uploader="true"]').forEach((el) => el.remove());
+export function findEnclosingMediaNode(node: Node | null): HTMLElement | null {
+  if (!node) return null;
+  const el = (node.nodeType === 1 ? node : node.parentElement) as HTMLElement | null;
+  if (!el) return null;
+  if (el.tagName === 'IMG' && !el.closest?.('[data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]')) {
+    return el;
+  }
+  return (el.closest?.('[data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]') as HTMLElement | null) || null;
+}
+
+/**
+ * Finds whether an element lives inside a column or table cell (including flex-based grid columns).
+ */
+export function findEnclosingColumnContainer(el: HTMLElement | null, root?: HTMLElement | null): HTMLElement | null {
+  if (!el || typeof el.closest !== 'function') return null;
+  const explicitCol = el.closest(COLUMN_CONTAINER_SELECTOR) as HTMLElement | null;
+  if (explicitCol && (!root || (root.contains(explicitCol) && explicitCol !== root))) {
+    return explicitCol;
+  }
+  let curr: HTMLElement | null = el;
+  while (curr && curr !== root) {
+    const parent: HTMLElement | null = curr.parentElement;
+    if (parent && parent !== root) {
+      const styleAttr = ((parent.getAttribute?.('style') || '') + '').toLowerCase();
+      const disp = parent.style?.display || '';
+      const isFlexParent = disp === 'flex' || disp === 'inline-flex' || styleAttr.includes('display: flex') || styleAttr.includes('display:flex') || parent.getAttribute?.('data-layout') === 'row';
+      if (isFlexParent && parent.children.length > 1) {
+        return curr;
+      }
+    }
+    curr = parent;
+  }
+  return null;
+}
+
+/**
+ * Checks whether an element or container holds meaningful content (real text or non-placeholder elements).
+ */
+export function hasNonPlaceholderContent(container: HTMLElement | null): boolean {
+  if (!container) return false;
+  const clone = container.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('[data-block="image-placeholder"], [data-image-uploader="true"], [data-column-placeholder="true"]').forEach((el) => el.remove());
   const remainingText = (clone.textContent || '').replace(/\u00a0/g, ' ').trim();
-  if (remainingText.length > 0 && !/^Data\s*\d+,\d+$/i.test(remainingText)) {
+  if (
+    remainingText.length > 0 &&
+    !/^Data\s*\d+,\d+$/i.test(remainingText) &&
+    !/^Column(?:\s+\d+)?\s+Drop\s+Area$/i.test(remainingText)
+  ) {
     return true;
   }
   return !!clone.querySelector('img, svg, table, button, input, iframe, a');
 }
 
 /**
+ * Checks whether a table cell contains real content (text or non-placeholder media)
+ * other than empty whitespace, "Data X,Y" stub labels, or image upload placeholders.
+ * Prevents pastes and uploads inside one column from wiping sibling images or text.
+ */
+export function hasCellNonPlaceholderContent(cell: HTMLElement): boolean {
+  return hasNonPlaceholderContent(cell);
+}
+
+/**
  * Ensures pasting next to or onto a selected image never deletes the image via deleteContents()
- * and moves carets trapped inside non-editable media slots directly after the media element.
+ * (even when the selection spans both text and media) and moves carets trapped inside media directly after it.
  */
 export function normalizeRangeToPreserveImages(range: Range): Range {
   if (!range) return range;
   if (!range.collapsed) {
+    let hasMedia = false;
+    let selectedText = '';
     try {
       const frag = range.cloneContents();
-      const selectedText = (frag.textContent || '').replace(/\u00a0/g, ' ').trim();
-      const hasMedia = !!frag.querySelector?.('img, [data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]');
-      if (hasMedia && selectedText.length === 0) {
-        range.collapse(false);
-      }
+      selectedText = (frag.textContent || '').replace(/\u00a0/g, ' ').trim();
+      hasMedia = !!frag.querySelector?.(MEDIA_PRESERVE_SELECTOR);
     } catch {
-      // Ignore range inspection errors
+      hasMedia = false;
+    }
+
+    if (hasMedia) {
+      if (selectedText.length === 0 || typeof document === 'undefined' || typeof range.intersectsNode !== 'function') {
+        range.collapse(false);
+      } else {
+        // Mixed text + media selection (e.g., double-clicked table cell or Ctrl+A):
+        // Delete only non-media text nodes within the selection so existing images are preserved in-place.
+        const ancestor = range.commonAncestorContainer;
+        const rootNode = ancestor.nodeType === 1 ? ancestor : ancestor.parentNode;
+        if (rootNode && typeof document.createTreeWalker === 'function') {
+          const isInsideMedia = (n: Node | null): boolean => {
+            if (!n) return false;
+            const el = (n.nodeType === 1 ? n : n.parentElement) as HTMLElement | null;
+            return !!(el && (el.tagName === 'IMG' || el.closest?.(MEDIA_PRESERVE_SELECTOR)));
+          };
+
+          const walker = document.createTreeWalker(rootNode, typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4);
+          const matchingTextNodes: Text[] = [];
+          let currNode: Node | null;
+          while ((currNode = walker.nextNode())) {
+            try {
+              if (!isInsideMedia(currNode) && range.intersectsNode(currNode)) {
+                matchingTextNodes.push(currNode as Text);
+              }
+            } catch {
+              // Ignore cross-node errors
+            }
+          }
+
+          let caretNode: Text | null = null;
+          let caretOffset = 0;
+
+          for (const tn of matchingTextNodes) {
+            const val = tn.textContent || '';
+            const startOff = tn === range.startContainer ? range.startOffset : 0;
+            const endOff = tn === range.endContainer ? range.endOffset : val.length;
+            const nextVal = val.slice(0, startOff) + val.slice(endOff);
+            tn.textContent = nextVal;
+            if (!caretNode && nextVal.length > 0 && tn.isConnected) {
+              caretNode = tn;
+              caretOffset = Math.min(startOff, nextVal.length);
+            } else if (!caretNode && tn.isConnected) {
+              caretNode = tn;
+              caretOffset = 0;
+            }
+          }
+
+          if (caretNode !== null && caretNode.isConnected) {
+            range.setStart(caretNode, caretOffset);
+            range.collapse(true);
+          } else {
+            const ancestorEl = rootNode as HTMLElement;
+            const mediaNodes = Array.from(ancestorEl.querySelectorAll?.(MEDIA_PRESERVE_SELECTOR) || [])
+              .filter((m) => range.intersectsNode(m as Node));
+            const lastMedia = mediaNodes[mediaNodes.length - 1] as HTMLElement | undefined;
+            const lastOuterMedia = lastMedia ? (findEnclosingMediaNode(lastMedia) || lastMedia) : null;
+            if (lastOuterMedia && lastOuterMedia.parentNode) {
+              range.setStartAfter(lastOuterMedia);
+              range.collapse(true);
+            } else {
+              range.collapse(false);
+            }
+          }
+        } else {
+          range.collapse(false);
+        }
+      }
     }
   }
+
   const startNode = range.startContainer;
-  const startEl = (startNode.nodeType === 1 ? startNode : startNode.parentElement) as HTMLElement | null;
-  const mediaWrapper = startEl?.closest?.('[data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]') as HTMLElement | null;
+  const mediaWrapper = findEnclosingMediaNode(startNode);
   if (mediaWrapper && mediaWrapper.parentNode) {
     range.setStartAfter(mediaWrapper);
     range.collapse(true);
@@ -3397,8 +3516,8 @@ export function RichDocumentEditor({
   // Synchronize incoming html ONLY on genuine external changes (e.g. preset selection or template switch)
   useEffect(() => {
     if (
-      initialHtml === lastEmittedHtmlRef.current &&
-      initialCss === lastEmittedCssRef.current
+      (initialHtml || '') === (lastEmittedHtmlRef.current || '') &&
+      (initialCss || '') === (lastEmittedCssRef.current || '')
     ) {
       return;
     }
@@ -5578,6 +5697,10 @@ export function RichDocumentEditor({
 
   // Synchronize internal DOM HTML directly to state and parent onChange
   const syncDomContent = (skipHistory = false) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     if (editableRef.current) {
       isInternalEditRef.current = true;
       const updated = getCleanHtml(editableRef.current);
@@ -5602,7 +5725,8 @@ export function RichDocumentEditor({
             }
           })
         ).then(() => {
-          if (editableRef.current) {
+          if (editableRef.current && editableRef.current.isConnected) {
+            isInternalEditRef.current = true;
             const cleanUpdated = getCleanHtml(editableRef.current);
             lastLoadedHtmlRef.current = cleanUpdated;
             setHtmlContent(cleanUpdated);
@@ -6022,6 +6146,23 @@ export function RichDocumentEditor({
                       (targetEl.closest('[data-block]') as HTMLElement) ||
                       targetEl;
 
+    // Never extract an image out of a table cell: 100% full row inside a cell means 100% of cell width!
+    const tableCell = targetEl.closest('td, th') as HTMLTableCellElement | null;
+    if (tableCell && editableRef.current?.contains(tableCell)) {
+      const img = targetEl.tagName === 'IMG' ? targetEl : targetEl.querySelector('img');
+      if (img) {
+        img.style.width = '100%';
+        img.style.maxWidth = '100%';
+        img.style.height = 'auto';
+        img.style.aspectRatio = 'auto';
+        img.style.objectFit = 'contain';
+        img.style.display = 'block';
+        img.style.boxSizing = 'border-box';
+        img.style.margin = '0 auto';
+      }
+      return (targetEl.closest('[data-block="image"]') as HTMLElement) || targetEl;
+    }
+
     // 1. Check if inside a row container (columns, image-text, layout=row, or display:flex)
     const rowContainer = getActiveRowContainer(targetEl);
     if (rowContainer && rowContainer.parentNode) {
@@ -6031,6 +6172,7 @@ export function RichDocumentEditor({
       if (rowBlockType === 'image-text') {
         // Extract the other column's contents (usually text/paragraph)
         const cols = (Array.from(rowContainer.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+        const imgCol = cols.find((c) => c.contains(targetEl)) || null;
         const textCol = cols.find((c) => !c.contains(targetEl));
 
         // Create clean standalone imgBlock
@@ -6055,13 +6197,30 @@ export function RichDocumentEditor({
 
         rowContainer.before(standaloneImgBlock);
 
-        // If there was text, convert it to a clean standalone text block
-        if (textCol && textCol.textContent?.trim()) {
+        // Preserve any extra non-image sibling content accidentally placed in the image column
+        let anchorAfter: HTMLElement = standaloneImgBlock;
+        if (imgCol) {
+          const emptyImgSlot = imgCol.querySelector('[data-block="image"]');
+          if (emptyImgSlot && !hasNonPlaceholderContent(emptyImgSlot as HTMLElement)) {
+            emptyImgSlot.remove();
+          }
+          if (hasNonPlaceholderContent(imgCol)) {
+            const extraTextBlock = document.createElement('div');
+            extraTextBlock.setAttribute('data-block', 'text');
+            extraTextBlock.style.cssText = 'width: 100%; max-width: 100%; min-width: 0px; box-sizing: border-box; margin: 12px 0; clear: both;';
+            extraTextBlock.innerHTML = imgCol.innerHTML;
+            anchorAfter.after(extraTextBlock);
+            anchorAfter = extraTextBlock;
+          }
+        }
+
+        // Preserve the companion text column (even if it contains non-text blocks/SVGs/buttons)
+        if (textCol && hasNonPlaceholderContent(textCol)) {
           const textBlock = document.createElement('div');
           textBlock.setAttribute('data-block', 'text');
           textBlock.style.cssText = 'width: 100%; max-width: 100%; min-width: 0px; box-sizing: border-box; margin: 12px 0; clear: both;';
           textBlock.innerHTML = textCol.innerHTML;
-          standaloneImgBlock.after(textBlock);
+          anchorAfter.after(textBlock);
         }
 
         rowContainer.remove();
@@ -6093,10 +6252,6 @@ export function RichDocumentEditor({
         directCol = directCol.parentElement;
       }
 
-      if (directCol.parentElement === rowContainer && rowBlockType !== 'columns') {
-        directCol.remove();
-      }
-
       // Prepare standalone image block
       const standaloneImgBlock = document.createElement('div');
       standaloneImgBlock.setAttribute('data-block', 'image');
@@ -6104,6 +6259,7 @@ export function RichDocumentEditor({
       standaloneImgBlock.style.cssText = 'width: 100%; max-width: 100%; min-width: 0px; box-sizing: border-box; display: block; margin: 14px 0; padding: 0; text-align: center; clear: both;';
 
       const img = targetEl.tagName === 'IMG' ? targetEl : targetEl.querySelector('img');
+      const imgWrapper = img?.closest('[data-block="image"]') as HTMLElement | null;
       if (img) {
         img.style.width = '100%';
         img.style.maxWidth = '100%';
@@ -6117,7 +6273,16 @@ export function RichDocumentEditor({
         standaloneImgBlock.appendChild(img);
       }
 
+      if (imgWrapper && imgWrapper !== directCol && !hasNonPlaceholderContent(imgWrapper)) {
+        imgWrapper.remove();
+      }
+
       rowContainer.before(standaloneImgBlock);
+
+      // Remove directCol ONLY if it no longer holds any remaining content after extracting the image
+      if (directCol.parentElement === rowContainer && rowBlockType !== 'columns' && !hasNonPlaceholderContent(directCol)) {
+        directCol.remove();
+      }
 
       // Clean up remaining columns in rowContainer
       const remainingCols = (Array.from(rowContainer.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
@@ -6180,8 +6345,8 @@ export function RichDocumentEditor({
     if (!imgEl && !activeBlockEl) return;
     const target = imgEl || activeBlockEl!;
 
-    // If inside a column, 100% means 100% of the containing column! Never remove or delete the column!
-    const parentCol = (target.closest('[data-block="columns"] > div, [data-col="true"]') as HTMLElement | null);
+    // If inside a column or table cell, 100% means 100% of the containing column! Never remove or delete the column!
+    const parentCol = (target.closest('[data-block="columns"] > div, [data-col="true"], td, th') as HTMLElement | null);
     if (parentCol) {
       target.style.width = '100%';
       target.style.maxWidth = '100%';
@@ -7217,6 +7382,10 @@ export function RichDocumentEditor({
 
   // Helper to execute document commands safely without losing caret
   const execCmd = (cmd: string, val: string | undefined = undefined) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     flushPendingTyping();
     restoreSelection();
     document.execCommand(cmd, false, val);
@@ -7233,11 +7402,15 @@ export function RichDocumentEditor({
 
   // Insert arbitrary HTML fragment at cursor position
   const insertHtmlAtCursor = (htmlSnippet: string) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     flushPendingTyping();
     restoreSelection();
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      const range = sel.getRangeAt(0);
+    if (sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode)) {
+      const range = normalizeRangeToPreserveImages(sel.getRangeAt(0));
       const ancestor = range.commonAncestorContainer;
       const targetEl = (ancestor.nodeType === Node.ELEMENT_NODE ? ancestor : ancestor.parentElement) as HTMLElement | null;
       const tableAncestor = targetEl?.closest('table');
@@ -7267,7 +7440,7 @@ export function RichDocumentEditor({
         const firstChild = divWrap.firstElementChild as HTMLElement;
         if (firstChild) {
           const outerBlock = (textBlockAncestor.closest('[data-block="text"]') as HTMLElement) || textBlockAncestor;
-          const isEmptyBlock = !outerBlock.textContent?.trim() && !outerBlock.querySelector('img, button, svg, table');
+          const isEmptyBlock = !hasNonPlaceholderContent(outerBlock);
 
           // If the text block was resized (not 100%), preserve its width/alignment on the inserted table so the layout is harmonious
           const parentW = outerBlock.style.width;
@@ -7333,7 +7506,14 @@ export function RichDocumentEditor({
         savedSelectionRef.current = range.cloneRange();
       }
     } else if (editableRef.current) {
-      editableRef.current.innerHTML += htmlSnippet;
+      const el = document.createElement('div');
+      el.innerHTML = htmlSnippet;
+      const frag = document.createDocumentFragment();
+      let node;
+      while ((node = el.firstChild)) {
+        frag.appendChild(node);
+      }
+      editableRef.current.appendChild(frag);
     }
     if (editableRef.current) {
       isInternalEditRef.current = true;
@@ -7472,21 +7652,40 @@ export function RichDocumentEditor({
     }, 400);
   };
 
-  // Guard against browser native range deletion deleting adjacent table elements during typing / replacement
+  // Guard against browser native range deletion deleting adjacent table elements or images during typing / replacement
   const handleBeforeInput = (e: React.FormEvent<HTMLDivElement>) => {
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0 && !sel.getRangeAt(0).collapsed && editableRef.current?.contains(sel.anchorNode)) {
       const range = sel.getRangeAt(0);
       try {
         const cloned = range.cloneContents();
-        if (cloned.querySelector('table')) {
+        if (cloned.querySelector('table') || cloned.querySelector(MEDIA_PRESERVE_SELECTOR)) {
           e.preventDefault();
           const inputEvt = e.nativeEvent as InputEvent;
           const insertedText = inputEvt?.data || '';
-          const anchor = sel.anchorNode instanceof HTMLElement ? sel.anchorNode : sel.anchorNode?.parentElement;
-          const textParent = anchor?.closest('p, h1, h2, h3, h4, h5, h6, span, td, th');
-          if (textParent && !textParent.matches('table')) {
-            textParent.textContent = insertedText;
+          const safeRange = normalizeRangeToPreserveImages(range.cloneRange());
+          const anchorEl = (safeRange.startContainer.nodeType === 1 ? safeRange.startContainer : safeRange.startContainer.parentElement) as HTMLElement | null;
+          if (!cloned.querySelector('table')) {
+            if (insertedText) {
+              const tn = document.createTextNode(insertedText);
+              safeRange.insertNode(tn);
+              safeRange.setStartAfter(tn);
+              safeRange.collapse(true);
+            }
+            sel.removeAllRanges();
+            sel.addRange(safeRange);
+          } else {
+            const textParent = anchorEl?.closest('p, h1, h2, h3, h4, h5, h6, span, td, th') as HTMLElement | null;
+            if (textParent && !textParent.matches('table') && !textParent.querySelector(MEDIA_PRESERVE_SELECTOR)) {
+              textParent.textContent = insertedText;
+            } else if (insertedText) {
+              const tn = document.createTextNode(insertedText);
+              safeRange.insertNode(tn);
+              safeRange.setStartAfter(tn);
+              safeRange.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(safeRange);
+            }
           }
           syncDomContent();
         }
@@ -7852,12 +8051,25 @@ export function RichDocumentEditor({
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    // 0. Resolve if paste is occurring inside a table cell / column
+    // 0. Resolve if paste is occurring inside a table cell / column / next to a selected image
     const sel = window.getSelection();
     const selNode = sel && sel.anchorNode
       ? (sel.anchorNode instanceof HTMLElement ? sel.anchorNode : sel.anchorNode.parentElement)
       : null;
     const target = e.target as HTMLElement | null;
+    const selInCanvas = !!(sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode));
+    const selOnRootOnly = !!(selInCanvas && sel?.anchorNode === editableRef.current && (!sel.anchorOffset || sel.isCollapsed));
+    const mediaSelectionEl: HTMLElement | null =
+      (selectedImageEl && editableRef.current?.contains(selectedImageEl) ? selectedImageEl : null) ||
+      (activeBlockEl && editableRef.current?.contains(activeBlockEl) && activeBlockEl.matches(MEDIA_PRESERVE_SELECTOR) ? activeBlockEl : null);
+    const savedAnchorNode =
+      savedSelectionRef.current && editableRef.current?.contains(savedSelectionRef.current.startContainer)
+        ? savedSelectionRef.current.startContainer
+        : null;
+    const savedAnchorEl = savedAnchorNode
+      ? (savedAnchorNode.nodeType === 1 ? (savedAnchorNode as HTMLElement) : savedAnchorNode.parentElement)
+      : null;
+    const shouldUseMediaOrSavedFallback = !selInCanvas || selOnRootOnly || !!findEnclosingMediaNode(sel?.anchorNode || null);
 
     const setCaretAtEndOfNode = (targetNode: Node) => {
       if (!sel) return;
@@ -7874,13 +8086,62 @@ export function RichDocumentEditor({
       savedSelectionRef.current = newRange.cloneRange();
     };
 
-    // Strict containment: targetCell is ONLY valid if the user target or active selection range is inside a td/th
+    const resolveFallbackRangeNextToMedia = (): Range | null => {
+      if (!editableRef.current) return null;
+      if (mediaSelectionEl) {
+        const imageTextRow = mediaSelectionEl.closest('[data-block="image-text"]') as HTMLElement | null;
+        if (imageTextRow && editableRef.current.contains(imageTextRow)) {
+          const cols = (Array.from(imageTextRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
+          const contentCol = cols.find((c) => !c.contains(mediaSelectionEl));
+          if (contentCol) {
+            const r = document.createRange();
+            r.selectNodeContents(contentCol);
+            r.collapse(false);
+            return r;
+          }
+        }
+        const outerMedia = findEnclosingMediaNode(mediaSelectionEl) || mediaSelectionEl;
+        if (outerMedia.parentNode && editableRef.current.contains(outerMedia.parentNode)) {
+          const r = document.createRange();
+          r.setStartAfter(outerMedia);
+          r.collapse(true);
+          return r;
+        }
+      }
+      if (savedSelectionRef.current && editableRef.current.contains(savedSelectionRef.current.startContainer)) {
+        return normalizeRangeToPreserveImages(savedSelectionRef.current.cloneRange());
+      }
+      return null;
+    };
+
+    // Strict containment: resolve td/th from event target, live selection, or active clicked image inside the cell
     const targetCell: HTMLTableCellElement | null =
       (target?.closest('td, th') as HTMLTableCellElement | null) ||
-      (selNode?.closest('td, th') as HTMLTableCellElement | null);
+      (selNode && selNode !== editableRef.current ? (selNode.closest('td, th') as HTMLTableCellElement | null) : null) ||
+      (shouldUseMediaOrSavedFallback
+        ? ((mediaSelectionEl?.closest('td, th') as HTMLTableCellElement | null) ||
+           (savedAnchorEl?.closest('td, th') as HTMLTableCellElement | null))
+        : null);
 
     // A. STRICT TABLE CELL CONTAINMENT: If pasting inside a table cell, keep ALL pasted values strictly inside the cell / columns
     if (targetCell && editableRef.current?.contains(targetCell)) {
+      const insertAfterMediaOrAppendInCell = (fragmentOrNode: Node) => {
+        const directMediaChild = mediaSelectionEl && targetCell.contains(mediaSelectionEl)
+          ? (() => {
+              let curr: HTMLElement = findEnclosingMediaNode(mediaSelectionEl) || mediaSelectionEl;
+              while (curr.parentElement && curr.parentElement !== targetCell) {
+                curr = curr.parentElement;
+              }
+              return curr.parentElement === targetCell ? curr : null;
+            })()
+          : null;
+        if (directMediaChild) {
+          directMediaChild.after(fragmentOrNode);
+        } else {
+          targetCell.appendChild(fragmentOrNode);
+        }
+      };
+
       // A1. Image file paste inside table cell
       if (e.clipboardData.files && e.clipboardData.files.length > 0) {
         const file = e.clipboardData.files[0];
@@ -7945,7 +8206,13 @@ export function RichDocumentEditor({
               while (div.firstChild) frag.appendChild(div.firstChild);
               range.insertNode(frag);
             } else {
-              targetCell.insertAdjacentHTML('beforeend', (hasExistingCellContent ? '<br/>' : '') + cleanContent);
+              const div = document.createElement('div');
+              div.innerHTML = cleanContent;
+              const frag = document.createDocumentFragment();
+              let lastNode: ChildNode | null = null;
+              while (div.firstChild) lastNode = frag.appendChild(div.firstChild);
+              insertAfterMediaOrAppendInCell(frag);
+              if (lastNode) setCaretAtEndOfNode(lastNode);
             }
             syncDomContent();
             showEditorToast('Value pasted into table column!', true);
@@ -7973,7 +8240,11 @@ export function RichDocumentEditor({
                         tempDiv.querySelectorAll('table').forEach((t) => t.remove());
                         cellHtml = tempDiv.innerHTML;
                       }
-                      destCell.innerHTML = cellHtml;
+                      if (destCell.querySelector(MEDIA_PRESERVE_SELECTOR) && hasCellNonPlaceholderContent(destCell)) {
+                        destCell.insertAdjacentHTML('beforeend', (destCell.textContent?.trim() ? '<br/>' : '') + cellHtml);
+                      } else {
+                        destCell.innerHTML = cellHtml;
+                      }
                     }
                   });
                 }
@@ -7985,9 +8256,10 @@ export function RichDocumentEditor({
           }
         }
 
-        // If an image tag was copied in HTML
+        // If ONLY an image (without non-whitespace text) was copied in HTML
         const copiedImg = doc.body.querySelector('img');
-        if (copiedImg && (!doc.body.innerText.trim() || doc.body.children.length === 1)) {
+        const copiedBodyText = (doc.body.textContent || '').replace(/\u00a0/g, ' ').trim();
+        if (copiedImg && copiedBodyText.length === 0) {
           e.preventDefault();
           if (!hasCellNonPlaceholderContent(targetCell)) {
             targetCell.innerHTML = '';
@@ -8036,9 +8308,19 @@ export function RichDocumentEditor({
             range.collapse(true);
             sel.removeAllRanges();
             sel.addRange(range);
+            savedSelectionRef.current = range.cloneRange();
           }
         } else {
-          targetCell.insertAdjacentHTML('beforeend', (hasExistingCellContent ? '<br/>' : '') + cleanHtml);
+          const div = document.createElement('div');
+          div.innerHTML = cleanHtml;
+          const frag = document.createDocumentFragment();
+          let node;
+          let lastNode: ChildNode | null = null;
+          while ((node = div.firstChild)) {
+            lastNode = frag.appendChild(node);
+          }
+          insertAfterMediaOrAppendInCell(frag);
+          if (lastNode) setCaretAtEndOfNode(lastNode);
         }
         syncDomContent();
         showEditorToast('Value pasted into table column!', true);
@@ -8065,7 +8347,11 @@ export function RichDocumentEditor({
                 colValues.forEach((val, cIdx) => {
                   const destCell = destRow.cells[startCellIdx + cIdx];
                   if (destCell) {
-                    destCell.textContent = val.trim();
+                    if (destCell.querySelector(MEDIA_PRESERVE_SELECTOR) && hasCellNonPlaceholderContent(destCell)) {
+                      destCell.appendChild(document.createTextNode((destCell.textContent?.trim() ? ' ' : '') + val.trim()));
+                    } else {
+                      destCell.textContent = val.trim();
+                    }
                   }
                 });
               }
@@ -8108,12 +8394,11 @@ export function RichDocumentEditor({
             range.collapse(true);
             sel.removeAllRanges();
             sel.addRange(range);
+            savedSelectionRef.current = range.cloneRange();
           }
         } else {
-          const prefix = hasExistingCellContent && targetCell.lastChild && targetCell.lastChild.nodeName !== 'BR' ? '<br/>' : '';
-          targetCell.insertAdjacentHTML('beforeend', prefix);
           const { frag, lastNode } = buildPlainTextFragment(pastedText);
-          targetCell.appendChild(frag);
+          insertAfterMediaOrAppendInCell(frag);
           if (lastNode) setCaretAtEndOfNode(lastNode);
         }
         syncDomContent();
@@ -8152,11 +8437,31 @@ export function RichDocumentEditor({
       }
     }
 
+    // If selection is missing or trapped on editableRef after clicking an image, synthesize an in-place range adjacent to the image
+    let effectiveSelRange: Range | null =
+      selInCanvas && !selOnRootOnly && sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    if (!effectiveSelRange && shouldUseMediaOrSavedFallback) {
+      const fallbackRange = resolveFallbackRangeNextToMedia();
+      if (fallbackRange && sel) {
+        sel.removeAllRanges();
+        sel.addRange(fallbackRange);
+        effectiveSelRange = fallbackRange;
+      }
+    } else if (!effectiveSelRange && sel && sel.rangeCount > 0 && selInCanvas) {
+      effectiveSelRange = sel.getRangeAt(0);
+    }
+
     // Determine if cursor / selection is at the top of the canvas
     const isAtTop = (() => {
       if (!editableRef.current) return false;
-      if (sel && sel.rangeCount > 0 && editableRef.current.contains(sel.anchorNode)) {
-        const range = sel.getRangeAt(0);
+      if (mediaSelectionEl || (activeBlockEl && editableRef.current.contains(activeBlockEl) && activeBlockEl !== editableRef.current)) {
+        // Never jump paste to top of canvas when an image or block (e.g. inside a column) is actively selected
+        if (!effectiveSelRange || effectiveSelRange.startContainer === editableRef.current) {
+          return false;
+        }
+      }
+      if (effectiveSelRange && editableRef.current.contains(effectiveSelRange.startContainer)) {
+        const range = effectiveSelRange;
         if (range.startContainer === editableRef.current) {
           return range.startOffset === 0;
         }
@@ -8185,13 +8490,13 @@ export function RichDocumentEditor({
         }
         return false;
       }
-      return target === editableRef.current;
+      return target === editableRef.current && !mediaSelectionEl && !activeBlockEl && !savedAnchorEl;
     })();
 
-    const hasCursorInCanvas = !!(sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode));
+    const hasCursorInCanvas = !!(effectiveSelRange && editableRef.current?.contains(effectiveSelRange.startContainer));
 
     const stripEmptyPlaceholderBr = (el: HTMLElement) => {
-      if (!el.textContent?.trim() && !el.querySelector('img, button, svg, table')) {
+      if (!el.textContent?.trim() && !el.querySelector('img, button, svg, table, [data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]')) {
         Array.from(el.childNodes).forEach((ch) => {
           if (ch instanceof HTMLElement && ch.tagName === 'BR') {
             ch.remove();
@@ -8280,14 +8585,23 @@ export function RichDocumentEditor({
           });
         } else {
           let targetEl: HTMLElement | null = null;
-          if (sel && sel.anchorNode && editableRef.current?.contains(sel.anchorNode)) {
-            let currNode: Node | null = sel.anchorNode;
+          let targetColContainer: HTMLElement | null = null;
+          const anchorStart = effectiveSelRange?.startContainer || sel?.anchorNode;
+          if (anchorStart && editableRef.current?.contains(anchorStart)) {
+            let currNode: Node | null = anchorStart;
+            if (!hasFullRowBlock) {
+              const colEl = (currNode instanceof HTMLElement ? currNode : currNode.parentElement)?.closest('[data-col="true"]') as HTMLElement | null;
+              if (colEl && editableRef.current.contains(colEl)) {
+                targetColContainer = colEl;
+              }
+            }
             while (
               currNode &&
               currNode.parentElement !== editableRef.current &&
               currNode.parentElement &&
               !currNode.parentElement.hasAttribute('data-canvas-root') &&
-              (hasFullRowBlock || currNode.parentElement.getAttribute('data-col') !== 'true')
+              (hasFullRowBlock || currNode.parentElement.getAttribute('data-col') !== 'true') &&
+              (hasFullRowBlock || !(currNode instanceof HTMLElement && currNode.getAttribute('data-col') === 'true'))
             ) {
               currNode = currNode.parentElement;
             }
@@ -8302,7 +8616,11 @@ export function RichDocumentEditor({
             targetEl = curr;
           }
 
-          if (targetEl && targetEl !== editableRef.current && targetEl.parentNode) {
+          if (targetColContainer && targetEl === targetColContainer) {
+            splitComponents.forEach((comp) => {
+              targetColContainer!.appendChild(comp);
+            });
+          } else if (targetEl && targetEl !== editableRef.current && targetEl.parentNode) {
             let curr = targetEl;
             splitComponents.forEach((comp) => {
               const tbl = (comp.tagName === 'TABLE' ? comp : comp.querySelector('table')) as HTMLTableElement | null;
@@ -8408,13 +8726,13 @@ export function RichDocumentEditor({
         }
 
         // Cursor-aware paste directly inside Bank Details, columns, paragraphs, headings, or containers
-        if (hasCursorInCanvas && sel && editableRef.current) {
-          const range = normalizeRangeToPreserveImages(sel.getRangeAt(0));
+        if (hasCursorInCanvas && effectiveSelRange && sel && editableRef.current) {
+          const range = normalizeRangeToPreserveImages(effectiveSelRange.cloneRange());
           let caretLine = findCaretLeafLine(range.startContainer, editableRef.current);
           const isCaretLineEmpty = !!(
             caretLine &&
             !caretLine.textContent?.trim() &&
-            !caretLine.querySelector('img, button, svg, table')
+            !caretLine.querySelector('img, button, svg, table, [data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]')
           );
 
           if (!containsBlockElements || isSingleP) {
@@ -8463,7 +8781,7 @@ export function RichDocumentEditor({
                 caretContainerEl &&
                 caretContainerEl !== editableRef.current &&
                 !caretContainerEl.textContent?.trim() &&
-                !caretContainerEl.querySelector('img, button, svg, table')
+                !caretContainerEl.querySelector('img, button, svg, table, [data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]')
               ) {
                 stripEmptyPlaceholderBr(caretContainerEl);
                 range.setStart(caretContainerEl, 0);
@@ -8687,11 +9005,11 @@ export function RichDocumentEditor({
         editableRef.current.insertBefore(p, editableRef.current.firstChild);
         setActiveBlockEl(p);
         setActiveBlockType('text');
-      } else if (sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode)) {
-        const range = normalizeRangeToPreserveImages(sel.getRangeAt(0));
+      } else if (hasCursorInCanvas && effectiveSelRange && sel && editableRef.current) {
+        const range = normalizeRangeToPreserveImages(effectiveSelRange.cloneRange());
         range.deleteContents();
         const caretLine = findCaretLeafLine(range.startContainer, editableRef.current);
-        if (caretLine && !caretLine.textContent?.trim() && !caretLine.querySelector('img, button, svg, table')) {
+        if (caretLine && !caretLine.textContent?.trim() && !caretLine.querySelector('img, button, svg, table, [data-block="image"], [data-block="image-placeholder"], [data-image-uploader="true"]')) {
           stripEmptyPlaceholderBr(caretLine);
           range.setStart(caretLine, 0);
           range.collapse(true);
@@ -8799,17 +9117,13 @@ export function RichDocumentEditor({
       setActiveBlockType('image-placeholder');
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
-      setActiveTableEl(null);
+      const inCell = targetPlaceholder.closest('td, th') as HTMLTableCellElement | null;
+      const inTable = inCell?.closest('table') as HTMLTableElement | null;
+      setActiveTableEl(inTable || null);
+      setActiveTableCellEl(inCell || null);
+      activeTableCellRef.current = inCell || null;
       setSelectedImageEl(null);
       updateElementSelectionAttrs(null, null, targetPlaceholder);
-
-      // Check if placeholder is inside a table cell
-      const inCell = targetPlaceholder.closest('td, th') as HTMLTableCellElement | null;
-      if (inCell) {
-        activeTableCellRef.current = inCell;
-      } else {
-        activeTableCellRef.current = null;
-      }
 
       // Open image modal properties popup (same modal that currently opens)
       openImageModalForInsert(targetPlaceholder);
@@ -8817,19 +9131,44 @@ export function RichDocumentEditor({
       return;
     }
 
-    // 1. Check if clicked an image inside canvas
-    const img = target.closest('img');
+    // 1. Check if clicked an image (or image block wrapper) inside canvas
+    const imageBlockTarget = target.closest('[data-block="image"]') as HTMLElement | null;
+    const img = (target.closest('img') as HTMLImageElement | null) || (imageBlockTarget?.querySelector('img') as HTMLImageElement | null);
     if (img && editableRef.current?.contains(img)) {
       setSelectedImageEl(img);
       const imgBlock = (img.closest('[data-block="image-text"], [data-block="image"]') as HTMLElement) || img;
+      const imgCell = img.closest('td, th') as HTMLTableCellElement | null;
+      const imgTable = imgCell?.closest('table') as HTMLTableElement | null;
       setActiveBlockEl(imgBlock);
       setActiveBlockType('image');
-      setActiveTableEl(null);
-      setActiveTableCellEl(null);
+      setActiveTableEl(imgTable || null);
+      setActiveTableCellEl(imgCell || null);
+      activeTableCellRef.current = imgCell || null;
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
       updateElementSelectionAttrs(null, null, imgBlock);
       saveSelection();
+      // Record a safe fallback range right next to the image when browser selection is empty or on canvas root
+      try {
+        const outerMedia = findEnclosingMediaNode(img) || img;
+        if (outerMedia.parentNode && editableRef.current?.contains(outerMedia.parentNode)) {
+          const nextRange = document.createRange();
+          const imageTextRow = outerMedia.closest('[data-block="image-text"]') as HTMLElement | null;
+          const contentCol = imageTextRow
+            ? (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c.nodeType === 1 && !c.contains(outerMedia))
+            : null;
+          if (contentCol) {
+            nextRange.selectNodeContents(contentCol);
+            nextRange.collapse(false);
+          } else {
+            nextRange.setStartAfter(outerMedia);
+            nextRange.collapse(true);
+          }
+          savedSelectionRef.current = nextRange;
+        }
+      } catch {
+        // Ignore range computation errors
+      }
       return;
     }
     if (!target.closest('[data-image-overlay="true"]') && !target.closest('[data-block-resize-overlay="true"]')) {
@@ -10225,7 +10564,15 @@ export function RichDocumentEditor({
         const file = e.dataTransfer.files[0];
         if (file.type.startsWith('image/')) {
           const target = e.target as HTMLElement;
-          const targetCell = target.closest('td, th') as HTMLTableCellElement | null;
+          const dropSnapshot = dropTargetInfo ? { ...dropTargetInfo } : null;
+          const targetCell = (target.closest('td, th') as HTMLTableCellElement | null) ||
+            (dropSnapshot?.targetEl?.closest?.('td, th') as HTMLTableCellElement | null);
+          const placeholder = resolveImagePlaceholderTarget(target);
+          const targetCol = !targetCell && !placeholder
+            ? ((target.closest('[data-col="true"], .grid-col') as HTMLElement | null) ||
+               (dropSnapshot?.targetEl?.closest?.('[data-col="true"], .grid-col') as HTMLElement | null))
+            : null;
+
           if (targetCell && editableRef.current?.contains(targetCell)) {
             (async () => {
               const dataUrl = await compressImageFile(file);
@@ -10239,7 +10586,11 @@ export function RichDocumentEditor({
               img.src = finalSrc;
               img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Table Image';
               img.style.cssText = 'width: 100%; max-width: 100%; height: auto; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer; object-fit: contain;';
-              targetCell.appendChild(img);
+              if (placeholder && targetCell.contains(placeholder)) {
+                replaceImagePlaceholderNode(placeholder, img);
+              } else {
+                targetCell.appendChild(img);
+              }
               setSelectedImageEl(img);
               setImageOverlayRect(getRelativeRect(img));
               syncDomContent();
@@ -10250,7 +10601,6 @@ export function RichDocumentEditor({
             return;
           }
 
-          const placeholder = (target.closest('[data-block="image-placeholder"]') || target.closest('[data-image-uploader="true"]')) as HTMLElement | null;
           (async () => {
             const dataUrl = await compressImageFile(file);
             if (!dataUrl) return;
@@ -10277,27 +10627,27 @@ export function RichDocumentEditor({
               else if (h > 0) squareSize = h;
             }
 
-            const isInCol = !!(placeholder && placeholder.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]'));
+            const isInCol = !!(placeholder?.closest('[data-block="columns"], [data-block="image-text"], [data-col="true"]') || targetCol);
             const imgBlock = document.createElement('div');
             imgBlock.setAttribute('data-block', 'image');
             imgBlock.setAttribute('contenteditable', 'false');
             imgBlock.style.textAlign = isInCol ? 'left' : 'center';
             imgBlock.style.margin = isInCol ? '0' : '8px 0';
-            imgBlock.style.width = `${squareSize}px`;
-            imgBlock.style.height = `${squareSize}px`;
-            imgBlock.style.minWidth = `${squareSize}px`;
-            imgBlock.style.minHeight = `${squareSize}px`;
-            imgBlock.style.maxWidth = `${squareSize}px`;
-            imgBlock.style.maxHeight = `${squareSize}px`;
+            imgBlock.style.width = targetCol ? '100%' : `${squareSize}px`;
+            imgBlock.style.height = targetCol ? 'auto' : `${squareSize}px`;
+            imgBlock.style.minWidth = targetCol ? '0px' : `${squareSize}px`;
+            imgBlock.style.minHeight = targetCol ? '0px' : `${squareSize}px`;
+            imgBlock.style.maxWidth = targetCol ? '100%' : `${squareSize}px`;
+            imgBlock.style.maxHeight = targetCol ? 'none' : `${squareSize}px`;
             imgBlock.style.aspectRatio = 'auto';
-            imgBlock.style.display = 'inline-block';
+            imgBlock.style.display = targetCol ? 'block' : 'inline-block';
             imgBlock.style.boxSizing = 'border-box';
 
             const img = document.createElement('img');
             img.src = finalSrc;
             img.alt = file.name.replace(/\.[^/.]+$/, '') || 'Document Image';
             img.style.width = '100%';
-            img.style.height = '100%';
+            img.style.height = targetCol ? 'auto' : '100%';
             img.style.aspectRatio = 'auto';
             img.style.objectFit = 'contain';
             img.style.maxWidth = '100%';
@@ -10312,19 +10662,29 @@ export function RichDocumentEditor({
             imgBlock.appendChild(img);
 
             if (placeholder && placeholder.parentNode) {
-              if (placeholder.getAttribute('data-block') === 'image-placeholder') {
-                placeholder.parentNode.replaceChild(imgBlock, placeholder);
-              } else if (uploader && uploader.parentNode) {
-                uploader.parentNode.replaceChild(imgBlock, uploader);
+              replaceImagePlaceholderNode(placeholder, imgBlock);
+            } else if (targetCol && editableRef.current?.contains(targetCol)) {
+              const emptyColPlaceholder = targetCol.querySelector('[data-column-placeholder="true"]');
+              if (emptyColPlaceholder) {
+                emptyColPlaceholder.replaceWith(imgBlock);
+              } else if (dropSnapshot?.targetEl && targetCol.contains(dropSnapshot.targetEl) && dropSnapshot.targetEl !== targetCol) {
+                if (dropSnapshot.position === 'before') dropSnapshot.targetEl.before(imgBlock);
+                else dropSnapshot.targetEl.after(imgBlock);
+              } else {
+                targetCol.appendChild(imgBlock);
               }
-            } else if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
-              const targetEl = dropTargetInfo.targetEl;
-              if (dropTargetInfo.position === 'before') {
+            } else if (dropSnapshot && dropSnapshot.targetEl && dropSnapshot.targetEl.parentNode) {
+              const targetEl = dropSnapshot.targetEl;
+              if (dropSnapshot.position === 'before') {
                 targetEl.before(imgBlock);
-              } else if (dropTargetInfo.position === 'after') {
+              } else if (dropSnapshot.position === 'after') {
                 targetEl.after(imgBlock);
-              } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
-                insertSideBySide(targetEl, imgBlock, dropTargetInfo.position);
+              } else if (dropSnapshot.position === 'inside') {
+                targetEl.appendChild(imgBlock);
+              } else if (dropSnapshot.position === 'left' || dropSnapshot.position === 'right') {
+                insertSideBySide(targetEl, imgBlock, dropSnapshot.position);
+              } else {
+                targetEl.after(imgBlock);
               }
             } else if (editableRef.current) {
               editableRef.current.appendChild(imgBlock);
@@ -10646,8 +11006,12 @@ export function RichDocumentEditor({
   const openImageModalForInsert = (placeholder?: HTMLElement | null) => {
     if (placeholder !== undefined) {
       activePlaceholderRef.current = placeholder;
+    } else if (!activePlaceholderRef.current && activeBlockEl && editableRef.current?.contains(activeBlockEl)) {
+      const resolved = resolveImagePlaceholderTarget(activeBlockEl);
+      if (resolved) activePlaceholderRef.current = resolved;
     }
     setImageModalMode('insert');
+    setImageSourceMode('upload');
     editingImageElRef.current = null;
     setImageUrl('');
     setOriginalImageUrl('');
@@ -10683,12 +11047,14 @@ export function RichDocumentEditor({
     if (!img) return;
     editingImageElRef.current = img;
     setImageModalMode('edit');
+    setImageSourceMode('upload');
     setImageUrl(img.src || '');
     setOriginalImageUrl(img.src || '');
     setImageAlt(img.alt || 'Document Image');
 
     const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || img.parentElement;
-    const isFull = img.style.width === '100%' && (!parentBlock || parentBlock.style.width === '100%' || parentBlock.offsetWidth > 450);
+    const insideAnyColumn = !!findEnclosingColumnContainer(img, editableRef.current);
+    const isFull = !insideAnyColumn && img.style.width === '100%' && (!parentBlock || parentBlock.style.width === '100%' || parentBlock.offsetWidth > 450);
     setImagePlacementMode(isFull ? 'full' : 'standard');
 
     const rawW = img.style.width || (parentBlock ? parentBlock.style.width : '240px');
@@ -11097,7 +11463,9 @@ export function RichDocumentEditor({
         return;
       }
 
-      const insideCol = (img.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], td, th') as HTMLElement | null);
+      const insideCol =
+        (img.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], .grid-col, td, th') as HTMLElement | null) ||
+        findEnclosingColumnContainer(img, editableRef.current);
 
       if (isFull) {
         if (insideCol) {
@@ -11194,7 +11562,11 @@ export function RichDocumentEditor({
     }
 
     // MODE 2: Replace active image placeholder (from drop or insert with plus icon)
-    const targetPlaceholder = activePlaceholderRef.current;
+    const fallbackPlaceholder =
+      activeBlockEl && editableRef.current?.contains(activeBlockEl)
+        ? resolveImagePlaceholderTarget(activeBlockEl)
+        : null;
+    const targetPlaceholder = activePlaceholderRef.current || fallbackPlaceholder;
     if (targetPlaceholder && targetPlaceholder.parentNode && editableRef.current?.contains(targetPlaceholder)) {
       const cell = targetPlaceholder.closest('td, th') as HTMLTableCellElement | null;
       const isInsideImageText = !!targetPlaceholder.closest('[data-block="image-text"]');
@@ -14359,13 +14731,11 @@ export function RichDocumentEditor({
                           } else if (activeBlockType === 'image' || activeBlockType === 'image-placeholder') {
                             const img = selectedImageEl || activeBlockEl.querySelector('img') || (activeBlockEl.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
                             if (img) openImageSettingsForElement(img);
-                            else openImageModalForInsert();
+                            else openImageModalForInsert(resolveImagePlaceholderTarget(activeBlockEl) || activeBlockEl);
                           } else if (activeBlockType === 'spacer') {
                             setSpacerModalOpen(true);
                           } else if (activeBlockType === 'columns') {
                             openColumnsModalForEdit(activeBlockEl);
-                          } else if (activeBlockType === 'image') {
-                            setImageModalOpen(true);
                           } else if (activeBlockType === 'text' || activeBlockType === 'p' || /^h[1-6]$/i.test(activeBlockType)) {
                             openTextSettingsForElement(activeBlockEl);
                           } else {
@@ -17689,11 +18059,11 @@ export function RichDocumentEditor({
                           setOriginalImageUrl(imageUrl);
                         }
                         if (imageModalMode === 'insert' && (imageWidthVal === 180 || imageWidthVal === 220 || imageWidthVal === 240)) {
-                          const defaultW = Math.min(natW, 260);
+                          const defaultW = Math.max(10, Math.min(natW || 240, 260));
                           setImageWidthVal(defaultW);
                           setImageWidth(`${defaultW}px`);
                           if (natW > 0 && natH > 0) {
-                            const calcH = Math.round(defaultW * (natH / natW));
+                            const calcH = Math.max(10, Math.round(defaultW * (natH / natW)));
                             setImageHeightVal(calcH);
                             setImageHeight(`${calcH}px`);
                           }
