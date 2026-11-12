@@ -1668,6 +1668,58 @@ const MONO_FONT_SET = new Set([
   'Roboto Mono',
 ]);
 
+export const EDITOR_FONT_PRESET_SIZES = [
+  '6 pt',
+  '7 pt',
+  '8 pt',
+  '9 pt',
+  '10 pt',
+  '11 pt',
+  '12 pt',
+  '13 pt',
+  '14 pt',
+  '15 pt',
+  '16 pt',
+  '18 pt',
+  '20 pt',
+  '22 pt',
+  '24 pt',
+  '26 pt',
+  '28 pt',
+  '32 pt',
+  '36 pt',
+  '48 pt',
+  '72 pt',
+];
+
+/**
+ * Parses user input or CSS strings into a numeric font size in points (pt).
+ * Accepts raw numbers, "11", "11pt", "13px", etc.
+ */
+export function parseFontSizePt(input: string | number | null | undefined): number | null {
+  if (input === null || input === undefined) return null;
+  if (typeof input === 'number') {
+    return isNaN(input) || input <= 0 || input > 200 ? null : Math.round(input * 10) / 10;
+  }
+  const clean = String(input).trim().toLowerCase().replace('pt', '').replace('px', '').trim();
+  const num = parseFloat(clean);
+  if (isNaN(num) || num <= 0 || num > 200) return null;
+  return Math.round(num * 10) / 10;
+}
+
+/**
+ * Maps a numeric pt font size to closest legacy execCommand 1-7 level for browser compatibility.
+ */
+export function mapPtToExecCommandLevel(pt: number): string {
+  if (pt <= 9) return '1';
+  if (pt <= 10) return '2';
+  if (pt <= 12) return '3';
+  if (pt <= 14) return '4';
+  if (pt <= 18) return '5';
+  if (pt <= 24) return '6';
+  return '7';
+}
+
 /**
  * Formats an editor font choice into a valid CSS font-family stack with proper
  * quoting for multi-word font names and crisp fallback families.
@@ -1793,8 +1845,10 @@ export function applyInlineStyleToRange(
         if (!firstApplied) firstApplied = txt;
         lastApplied = txt;
       } else if (txt.parentNode) {
-        if (parent && parent.tagName === 'FONT' && cssProp === 'fontFamily') {
-          parent.removeAttribute('face');
+        if (parent && parent.tagName === 'FONT') {
+          if (cssProp === 'fontFamily') parent.removeAttribute('face');
+          if (cssProp === 'fontSize') parent.removeAttribute('size');
+          if (cssProp === 'color') parent.removeAttribute('color');
         }
         const span = ownerDoc.createElement('span');
         (span.style as any)[cssProp] = cssValue;
@@ -2767,6 +2821,14 @@ export function RichDocumentEditor({
   // Active Formatting States
   const [currentFont, setCurrentFont] = useState('Segoe UI');
   const [currentFontSize, setCurrentFontSize] = useState('12 pt');
+  const [fontSizeInput, setFontSizeInput] = useState('12');
+
+  useEffect(() => {
+    const pt = parseFontSizePt(currentFontSize);
+    if (pt !== null) {
+      setFontSizeInput(String(pt));
+    }
+  }, [currentFontSize]);
   const [currentBlock, setCurrentBlock] = useState('Paragraph');
   const [currentAlign, setCurrentAlign] = useState<'left' | 'center' | 'right' | 'justify'>('left');
   const [textColor, setTextColor] = useState('#1e293b');
@@ -5870,6 +5932,18 @@ export function RichDocumentEditor({
             setActiveTableCellEl(cell);
             const tbl = cell.closest('table');
             if (tbl) setActiveTableEl(tbl);
+          }
+          if (document.activeElement?.getAttribute('aria-label') !== 'Font size in points') {
+            try {
+              const inlineFontSize = el.style?.fontSize || el.closest('[style*="font-size"]')?.getAttribute('style')?.match(/font-size:\s*([^;!]+)/i)?.[1];
+              if (inlineFontSize) {
+                const pt = parseFontSizePt(inlineFontSize);
+                if (pt !== null) {
+                  setCurrentFontSize(`${pt} pt`);
+                  setFontSizeInput(String(pt));
+                }
+              }
+            } catch {}
           }
         }
       }
@@ -9884,11 +9958,31 @@ export function RichDocumentEditor({
     applyTypographyStyle('fontFamily', fontStack, 'fontName', fontStack, `Font changed to ${font}!`);
   };
 
-  const handleFontSize = (sizePt: string, sizeLevel: string) => {
-    setCurrentFontSize(sizePt);
+  const handleFontSize = (sizePt: string, sizeLevel?: string) => {
+    const pt = parseFontSizePt(sizePt) || 12;
+    const formatted = `${pt} pt`;
+    setCurrentFontSize(formatted);
+    setFontSizeInput(String(pt));
     setSizeDropdownOpen(false);
-    const cssSize = sizePt.replace(/\s+/g, '');
-    applyTypographyStyle('fontSize', cssSize, 'fontSize', sizeLevel, `Font size set to ${sizePt}!`);
+    const cssSize = `${pt}pt`;
+    const level = sizeLevel || mapPtToExecCommandLevel(pt);
+    applyTypographyStyle('fontSize', cssSize, 'fontSize', level, `Font size set to ${formatted}!`);
+  };
+
+  const handleStepFontSize = (delta: number) => {
+    const curr = parseFontSizePt(fontSizeInput) || parseFontSizePt(currentFontSize) || 12;
+    const next = Math.max(4, Math.min(144, Math.round((curr + delta) * 10) / 10));
+    handleFontSize(`${next} pt`);
+  };
+
+  const handleCommitFontSizeInput = () => {
+    const parsed = parseFontSizePt(fontSizeInput);
+    if (parsed !== null && parsed >= 4 && parsed <= 144) {
+      handleFontSize(`${parsed} pt`);
+    } else {
+      const fallback = parseFontSizePt(currentFontSize) || 12;
+      setFontSizeInput(String(fallback));
+    }
   };
 
   const handleTextColor = (color: string) => {
@@ -12384,8 +12478,75 @@ export function RichDocumentEditor({
           )}
         </div>
 
-        {/* Font Size Dropdown */}
-        <div className="relative shrink-0" data-toolbar-dropdown="size">
+        {/* User-Editable Font Size with Direct Numeric Input, Steppers (- / +) & Preset Dropdown */}
+        <div className="relative shrink-0 flex items-center bg-background border border-border/60 rounded shadow-2xs h-7.5" data-toolbar-dropdown="size">
+          {/* Step Down Button (-) */}
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              saveSelection();
+            }}
+            onClick={() => handleStepFontSize(-1)}
+            className="w-6 h-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-l transition-colors cursor-pointer"
+            title="Decrease font size (-)"
+            aria-label="Decrease font size"
+          >
+            <Minus className="h-3 w-3" />
+          </button>
+
+          {/* Direct User Editable Font Size Input */}
+          <input
+            type="text"
+            inputMode="numeric"
+            value={fontSizeInput}
+            onMouseDown={() => {
+              saveSelection();
+            }}
+            onFocus={(e) => {
+              saveSelection();
+              e.target.select();
+            }}
+            onChange={(e) => {
+              setFontSizeInput(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleCommitFontSizeInput();
+                (e.target as HTMLElement).blur();
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                handleStepFontSize(1);
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                handleStepFontSize(-1);
+              }
+            }}
+            onBlur={() => {
+              handleCommitFontSizeInput();
+            }}
+            className="w-8 sm:w-9 h-full text-center text-xs font-semibold bg-transparent border-x border-border/40 outline-none focus:bg-muted/40 focus:text-primary transition-colors select-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            title="Enter font size (e.g. 11, 12, 13, 14, 15 pt)"
+            aria-label="Font size in points"
+          />
+
+          {/* Step Up Button (+) */}
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              saveSelection();
+            }}
+            onClick={() => handleStepFontSize(1)}
+            className="w-6 h-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer"
+            title="Increase font size (+)"
+            aria-label="Increase font size"
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+
+          {/* Dropdown Chevron Trigger */}
           <button
             type="button"
             onMouseDown={(e) => {
@@ -12400,35 +12561,38 @@ export function RichDocumentEditor({
               setAlignDropdownOpen(false);
               setBlockDropdownOpen(false);
             }}
-            className="h-7.5 px-2 rounded border border-border/60 bg-background hover:bg-muted/50 text-xs font-medium flex items-center gap-1 w-[68px] justify-between shadow-2xs cursor-pointer shrink-0"
-            title={`Font Size: ${currentFontSize}`}
+            className="w-5 h-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-r border-l border-border/40 transition-colors cursor-pointer"
+            title="Choose font size preset"
+            aria-label="Choose font size preset"
           >
-            <span>{currentFontSize}</span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+            <ChevronDown className="h-3 w-3" />
           </button>
 
           {sizeDropdownOpen && (
-            <div className="absolute top-full left-0 mt-1 w-28 bg-popover border border-border rounded-lg shadow-xl z-50 py-1 text-xs">
-              {[
-                { label: '9 pt', val: '1' },
-                { label: '10 pt', val: '2' },
-                { label: '12 pt', val: '3' },
-                { label: '14 pt', val: '4' },
-                { label: '18 pt', val: '5' },
-                { label: '24 pt', val: '6' },
-                { label: '32 pt', val: '7' },
-              ].map((s) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => handleFontSize(s.label, s.val)}
-                  className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer"
-                >
-                  <span>{s.label}</span>
-                  {currentFontSize === s.label && <Check className="h-3 w-3 text-primary" />}
-                </button>
-              ))}
+            <div className="absolute top-full left-0 mt-1 w-32 max-h-64 overflow-y-auto bg-popover border border-border rounded-lg shadow-xl z-50 py-1 text-xs divide-y divide-border/30 scrollbar-thin">
+              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground select-none">
+                Presets (pt)
+              </div>
+              <div className="py-0.5">
+                {EDITOR_FONT_PRESET_SIZES.map((preset) => {
+                  const pt = parseFontSizePt(preset);
+                  const isSelected = parseFontSizePt(currentFontSize) === pt;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handleFontSize(preset)}
+                      className={`w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer transition-colors ${
+                        isSelected ? 'bg-primary/10 text-primary font-semibold' : 'text-foreground'
+                      }`}
+                    >
+                      <span>{preset}</span>
+                      {isSelected && <Check className="h-3 w-3 text-primary shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

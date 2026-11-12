@@ -3,7 +3,10 @@ import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   EDITOR_FONT_GROUPS,
+  EDITOR_FONT_PRESET_SIZES,
   resolveCssFontFamily,
+  parseFontSizePt,
+  mapPtToExecCommandLevel,
   applyInlineStyleToRange,
 } from '../src/components/views/RichDocumentEditor';
 
@@ -293,5 +296,92 @@ describe('Toolbar Font Family & Inline Selection Formatting', () => {
     expect(fontSection).toContain('[data-canvas-paper]');
     expect(fontSection).toContain('[contenteditable]');
     expect(fontSection).toContain('[style*="font-family"]');
+  });
+
+  it('parses user-entered custom font size numbers cleanly and handles odd and decimal numbers', () => {
+    expect(parseFontSizePt(11)).toBe(11);
+    expect(parseFontSizePt('11')).toBe(11);
+    expect(parseFontSizePt('11 pt')).toBe(11);
+    expect(parseFontSizePt('13pt')).toBe(13);
+    expect(parseFontSizePt('15 px')).toBe(15);
+    expect(parseFontSizePt('10.5')).toBe(10.5);
+    expect(parseFontSizePt(' 17 pt ')).toBe(17);
+    expect(parseFontSizePt('0')).toBe(null);
+    expect(parseFontSizePt('-5')).toBe(null);
+    expect(parseFontSizePt('abc')).toBe(null);
+    expect(parseFontSizePt(null)).toBe(null);
+    expect(parseFontSizePt(250)).toBe(null);
+  });
+
+  it('provides preset sizes including odd and even numbers (7, 9, 11, 13, 15 pt)', () => {
+    expect(EDITOR_FONT_PRESET_SIZES).toContain('7 pt');
+    expect(EDITOR_FONT_PRESET_SIZES).toContain('9 pt');
+    expect(EDITOR_FONT_PRESET_SIZES).toContain('11 pt');
+    expect(EDITOR_FONT_PRESET_SIZES).toContain('13 pt');
+    expect(EDITOR_FONT_PRESET_SIZES).toContain('15 pt');
+    expect(EDITOR_FONT_PRESET_SIZES).toContain('12 pt');
+    expect(EDITOR_FONT_PRESET_SIZES).toContain('14 pt');
+    expect(EDITOR_FONT_PRESET_SIZES).toContain('16 pt');
+  });
+
+  it('maps numeric pt sizes to legacy execCommand level appropriately', () => {
+    expect(mapPtToExecCommandLevel(8)).toBe('1');
+    expect(mapPtToExecCommandLevel(10)).toBe('2');
+    expect(mapPtToExecCommandLevel(11)).toBe('3');
+    expect(mapPtToExecCommandLevel(12)).toBe('3');
+    expect(mapPtToExecCommandLevel(13)).toBe('4');
+    expect(mapPtToExecCommandLevel(15)).toBe('5');
+    expect(mapPtToExecCommandLevel(20)).toBe('6');
+    expect(mapPtToExecCommandLevel(32)).toBe('7');
+  });
+
+  it('applies custom user-entered odd font size (e.g. 11pt, 13pt) to selected text inside a table column', () => {
+    const doc = {
+      createElement: (tag: string) => new MockElem(tag, doc),
+    };
+    const root = new MockElem('div', doc);
+    const table = new MockElem('table', doc);
+    const tbody = new MockElem('tbody', doc);
+    const tr = new MockElem('tr', doc);
+    const td = new MockElem('td', doc);
+    const fontTag = new MockElem('font', doc);
+    fontTag.attributes['size'] = '2';
+    const textNode = new MockTextNode('Adhirasam 250g');
+
+    fontTag.appendChild(textNode);
+    td.appendChild(fontTag);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    table.appendChild(tbody);
+    root.appendChild(table);
+
+    const range: any = {
+      collapsed: false,
+      startContainer: textNode,
+      startOffset: 0,
+      endContainer: textNode,
+      endOffset: 14,
+      commonAncestorContainer: textNode,
+      intersectsNode: (node: any) => node === textNode,
+      setStart: (n: any, o: number) => {
+        range.startContainer = n;
+        range.startOffset = o;
+      },
+      setEnd: (n: any, o: number) => {
+        range.endContainer = n;
+        range.endOffset = o;
+      },
+    };
+
+    const applied = applyInlineStyleToRange(range as Range, root as unknown as HTMLElement, 'fontSize', '13pt');
+
+    expect(applied).toBe(true);
+    expect(fontTag.hasAttribute('size')).toBe(false);
+    expect(fontTag.childNodes.length).toBe(1);
+    const span = fontTag.childNodes[0] as MockElem;
+    expect(span.tagName).toBe('SPAN');
+    expect(span.style.fontSize).toBe('13pt');
+    expect(span.style['__priority_font-size']).toBe('important');
+    expect(span.textContent).toBe('Adhirasam 250g');
   });
 });

@@ -3275,3 +3275,28 @@ Implemented semantic clipboard classification and cursor-container containment i
   4. **Cell & Table Fallback Typography Styling ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**: In `applyTypographyStyle`, resolved `targetCell` fallback via `activeTableCellEl || activeTableCellRef.current || activeRange?.commonAncestorContainer.closest('td, th')` and applied `setProperty(..., 'important')` across cells and table children.
   5. **Tests**: Added tests in [font_selection_apply.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/font_selection_apply.test.ts) verifying table column text selection font-family wrapping, `!important` priority application, and CSS canvas token isolation.
 
+---
+
+## 110. User-Entered Font Size with Direct Input, Steppers & Expanded Odd/Even Presets
+
+- **Root Causes**:
+  1. Font size in [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) was implemented solely as a static dropdown menu containing only 7 preset options (`9, 10, 12, 14, 18, 24, 32 pt`) inherited from legacy `document.execCommand('fontSize', false, '1'..'7')`.
+  2. Because there was no text input field, users could not type custom font sizes (e.g. `11 pt`, `13 pt`, `15 pt`, `17 pt`, etc.).
+  3. Most standard odd numbers (such as 11pt, 13pt, 15pt) were completely absent from the dropdown, leading users to believe odd font sizes were unsupported or disallowed.
+
+- **Key Changes**:
+  1. **Direct User-Entered Font Size Input ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Introduced an editable numeric input (`aria-label="Font size in points"`) directly in the toolbar rule bar.
+     - Supports free-form typing of any custom font size (e.g. `11`, `13`, `15`, `17`, `21`, or decimals like `10.5`), committing on `Enter`, `onBlur`, or arrow keys (`ArrowUp`/`ArrowDown`).
+     - Added `-` and `+` step buttons to smoothly decrement and increment font size by 1 pt across both odd and even numbers (10 -> 11 -> 12 -> 13 -> 14 -> 15 pt).
+     - Selection is preserved across focus/blur events using `saveSelection()` and `restoreSelection()`.
+  2. **Comprehensive Odd & Even Preset List ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Exported `EDITOR_FONT_PRESET_SIZES` featuring all standard typographic sizes from 6 pt to 72 pt, explicitly including odd sizes (`7 pt`, `9 pt`, `11 pt`, `13 pt`, `15 pt`) as well as even sizes (`6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 48, 72 pt`).
+     - Added `parseFontSizePt` utility to robustly parse pt/px strings and numbers.
+     - Added `mapPtToExecCommandLevel` mapping arbitrary pt sizes to closest 1-7 levels for legacy command fallback.
+  3. **Selection Font Size Inspection ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In `handleDocumentSelectionChange`, inspected the clicked/selected element's computed or inline font size and synced `currentFontSize` and `fontSizeInput` without interrupting active input typing.
+     - Enhanced `applyInlineStyleToRange` to strip legacy `<font size>` and `<font color>` attributes when applying styles.
+  4. **Tests**: Added tests in [font_selection_apply.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/font_selection_apply.test.ts) validating `parseFontSizePt` with odd and decimal numbers, preset inclusion of odd numbers (7, 9, 11, 13, 15 pt), `mapPtToExecCommandLevel`, and applying custom odd font sizes (13 pt) to table column cells.
+
+
