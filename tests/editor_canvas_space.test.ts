@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   EDITOR_ZOOM_PRESETS,
@@ -83,5 +85,9 @@ describe('Template Editor Canvas Space & Zoom Scaling', () => {
 
     const scoped = scopeCssToCanvas('.swipe-invoice-sheet { max-width: 800px; }', '[data-canvas-paper]');
     expect(scoped).toContain('[data-canvas-paper] .swipe-invoice-sheet');
+
+    const editorSrc = fs.readFileSync(path.resolve('src/components/views/RichDocumentEditor.tsx'), 'utf8');
+    expect(editorSrc).toContain('const [zoomLevel, setZoomLevel] = useState<number>(100);');
+    expect(editorSrc).toContain('Reset to Wide (100%)');
   });
 });

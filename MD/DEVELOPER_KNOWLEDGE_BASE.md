@@ -3207,6 +3207,7 @@ Implemented semantic clipboard classification and cursor-container containment i
   4. **Direct Serverless HTML-to-PDF Handoff & Logo Embedding Hardening ([clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [documents.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
      - `POST /api/v1/documents/generate` now returns `pdfRenderer` and `renderedHtml` (with `inlineHtmlAssetsForPdf` already resolved) when server Chromium is unavailable, avoiding extra round-trips on stateless serverless hosts.
      - `renderHtmlSnapshotToPdfBlob` now injects `<base href>`, removes `visibility: hidden` (uses `opacity: 0.001`), strips empty QR `SCAN TO PAY` slots, converts SVG/same-origin images cleanly before capture with `allowTaint: false` (plus off-screen `<div>` fallback), and `renderStructuredPdfKitFallback` embeds inline PNG/JPEG logo images cleanly alongside company details.
+  5. **Template Editor Default Zoom (`100%`)**: Updated `RichDocumentEditor.tsx` default `zoomLevel` state and "Reset to Wide" action from `115%` to `100%`.
 
 
 

@@ -2737,7 +2737,7 @@ export function RichDocumentEditor({
 
   const [viewMode, setViewMode] = useState<'visual' | 'code' | 'split'>('visual');
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState<number>(115);
+  const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [canvasWidthMode, setCanvasWidthMode] = useState<'expanded' | 'actual'>('expanded');
   const [zoomDropdownOpen, setZoomDropdownOpen] = useState(false);
   const [canvasContainerWidth, setCanvasContainerWidth] = useState<number>(0);
@@ -13015,7 +13015,7 @@ export function RichDocumentEditor({
                   >
                     <span>
                       {preset}%
-                      {preset === 100 ? ' (Actual Scale)' : preset === 115 ? ' (Comfortable)' : preset === 140 ? ' (Large)' : ''}
+                      {preset === 100 ? ' (Default)' : preset === 115 ? ' (Comfortable)' : preset === 140 ? ' (Large)' : ''}
                     </span>
                     {zoomLevel === preset && <Check className="h-3.5 w-3.5 shrink-0" />}
                   </button>
@@ -13025,12 +13025,12 @@ export function RichDocumentEditor({
                     type="button"
                     onClick={() => {
                       setCanvasWidthMode('expanded');
-                      setZoomLevel(115);
+                      setZoomLevel(100);
                       setZoomDropdownOpen(false);
                     }}
                     className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
                   >
-                    Reset to Wide (115%)
+                    Reset to Wide (100%)
                   </button>
                 </div>
               </div>
