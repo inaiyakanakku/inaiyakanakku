@@ -3320,6 +3320,55 @@ export function RichDocumentEditor({
 
   // Left Sidebar Component Drawer & Drag-and-Drop States
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number | null>(() => {
+    try {
+      const saved = localStorage.getItem('layro_template_editor_sidebar_width');
+      if (saved) {
+        const parsed = parseInt(saved, 10);
+        if (!isNaN(parsed) && parsed >= 220 && parsed <= 600) {
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    return null;
+  });
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const sidebarResizeStartXRef = useRef<number>(0);
+  const sidebarResizeStartWidthRef = useRef<number>(0);
+  const sidebarAsideRef = useRef<HTMLElement | null>(null);
+
+  const handleSidebarResizeStart = (e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsResizingSidebar(true);
+    sidebarResizeStartXRef.current = e.clientX;
+    const currentWidth = sidebarAsideRef.current?.offsetWidth || 280;
+    sidebarResizeStartWidthRef.current = currentWidth;
+    try {
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    } catch (_) {}
+  };
+
+  const handleSidebarResizeMove = (e: React.PointerEvent) => {
+    if (!isResizingSidebar) return;
+    const deltaX = e.clientX - sidebarResizeStartXRef.current;
+    const maxAllowedWidth = Math.max(360, Math.floor((window.innerWidth || 1200) * 0.42));
+    const nextWidth = Math.min(Math.max(220, Math.round(sidebarResizeStartWidthRef.current + deltaX)), maxAllowedWidth);
+    setSidebarWidth(nextWidth);
+  };
+
+  const handleSidebarResizeEnd = (e: React.PointerEvent) => {
+    if (!isResizingSidebar) return;
+    setIsResizingSidebar(false);
+    try {
+      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch (_) {}
+    if (sidebarWidth) {
+      try {
+        localStorage.setItem('layro_template_editor_sidebar_width', String(sidebarWidth));
+      } catch (_) {}
+    }
+  };
 
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return;
@@ -3340,7 +3389,7 @@ export function RichDocumentEditor({
     if (scrollEl) ro.observe(scrollEl);
     if (paperEl) ro.observe(paperEl);
     return () => ro.disconnect();
-  }, [viewMode, isFullscreen, sidebarCollapsed, pageSize, orientation, zoomLevel, canvasWidthMode]);
+  }, [viewMode, isFullscreen, sidebarCollapsed, sidebarWidth, pageSize, orientation, zoomLevel, canvasWidthMode]);
   const [draggedComponent, setDraggedComponent] = useState<string | null>(null);
   const draggedCanvasBlockRef = useRef<HTMLElement | null>(null);
   const [rowAddDropdownOpen, setRowAddDropdownOpen] = useState(false);
@@ -10428,8 +10477,8 @@ export function RichDocumentEditor({
       return;
     }
     if (type === 'BACKGROUND') {
+      setSidebarView('backgrounds');
       handleSelectBgTargetScope('document');
-      setBackgroundModalOpen(true);
       return;
     }
     if (type === 'TABLE') {
@@ -13066,12 +13115,20 @@ export function RichDocumentEditor({
         {/* Left Sidebar: All Components (Matching Reference & Video) */}
         {showAllComponentsSidebar && (
           <aside
-            className={`shrink-0 bg-slate-50/90 dark:bg-card/70 border-r border-border/80 flex flex-col justify-between select-none overflow-y-auto transition-all duration-200 ${
+            ref={sidebarAsideRef}
+            style={
+              !sidebarCollapsed && sidebarWidth
+                ? { width: `${sidebarWidth}px` }
+                : undefined
+            }
+            className={`shrink-0 bg-slate-50/90 dark:bg-card/70 border-r border-border/80 flex flex-col justify-between select-none overflow-y-auto relative ${
+              isResizingSidebar ? 'transition-none select-none' : 'transition-all duration-200'
+            } ${
               sidebarCollapsed
                 ? 'w-11 p-1.5 items-center'
-                : sidebarView === 'backgrounds'
-                ? 'w-56 sm:w-64 p-3'
-                : 'w-52 sm:w-56 p-3'
+                : sidebarWidth
+                ? 'p-3 sm:p-3.5'
+                : 'w-64 sm:w-72 md:w-80 lg:w-84 xl:w-92 2xl:w-96 p-3 sm:p-3.5'
             }`}
           >
             {sidebarCollapsed ? (
@@ -13096,6 +13153,7 @@ export function RichDocumentEditor({
                   { type: 'TABLE', icon: <Table className="h-4 w-4" />, label: 'Table' },
                   { type: 'LINE_ITEMS', icon: <Receipt className="h-4 w-4" />, label: 'Items' },
                   { type: 'BACKGROUND', icon: <PaintBucket className="h-4 w-4" />, label: 'Bg' },
+                  { type: 'PAGE_BREAK', icon: <Split className="h-4 w-4" />, label: 'Page Break' },
                 ].map((item) => (
                   <div
                     key={item.type}
@@ -13128,31 +13186,48 @@ export function RichDocumentEditor({
                     <Layers className="h-4 w-4 text-primary" />
                     <span className="text-xs font-bold text-foreground tracking-tight">All Components</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSidebarCollapsed(true)}
-                    className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                    title="Collapse to maximize editor space"
-                  >
-                    <PanelLeftClose className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {sidebarWidth && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidebarWidth(null);
+                          try {
+                            localStorage.removeItem('layro_template_editor_sidebar_width');
+                          } catch (_) {}
+                        }}
+                        className="px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted rounded transition-colors cursor-pointer"
+                        title="Reset to default responsive width"
+                      >
+                        Auto
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSidebarCollapsed(true)}
+                      className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      title="Collapse to maximize editor space"
+                    >
+                      <PanelLeftClose className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* 2-Column Component Cards Grid */}
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
                   {/* 1. TEXT */}
                   <div
                     draggable
                     onDragStart={(e) => handleComponentDragStart(e, 'TEXT')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('TEXT')}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert text"
                   >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
-                      <span className="font-serif font-black text-lg text-slate-800 dark:text-slate-100 group-hover:text-blue-600 transition-colors">T</span>
+                    <div className="h-8 flex items-center justify-center mb-1">
+                      <span className="font-serif font-black text-xl text-slate-800 dark:text-slate-100 group-hover:text-blue-600 transition-colors">T</span>
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">TEXT</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">TEXT</span>
                   </div>
 
                   {/* 2. IMAGE */}
@@ -13161,13 +13236,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'IMAGE')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('IMAGE')}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert image"
                   >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
+                    <div className="h-8 flex items-center justify-center mb-1">
                       <ImageIcon className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">IMAGE</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">IMAGE</span>
                   </div>
 
                   {/* 3. SPACER */}
@@ -13176,13 +13251,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'SPACER')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('SPACER')}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert configurable spacer"
                   >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
+                    <div className="h-8 flex items-center justify-center mb-1">
                       <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">SPACER</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">SPACER</span>
                   </div>
 
                   {/* 4. IMAGE+TEXT */}
@@ -13191,14 +13266,14 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'IMAGE+TEXT')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('IMAGE+TEXT')}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert media block"
                   >
-                    <div className="h-7 flex items-center justify-center gap-1 mb-0.5">
-                      <ImageIcon className="h-4 w-4 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
-                      <span className="font-serif font-black text-xs text-slate-800 dark:text-slate-100 group-hover:text-blue-600 transition-colors">T</span>
+                    <div className="h-8 flex items-center justify-center gap-1.5 mb-1">
+                      <ImageIcon className="h-4.5 w-4.5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                      <span className="font-serif font-black text-sm text-slate-800 dark:text-slate-100 group-hover:text-blue-600 transition-colors">T</span>
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">IMAGE+TEXT</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">IMAGE+TEXT</span>
                   </div>
 
                   {/* 5. BUTTON */}
@@ -13207,13 +13282,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'BUTTON')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('BUTTON')}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert button"
                   >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
+                    <div className="h-8 flex items-center justify-center mb-1">
                       <RectangleHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">BUTTON</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">BUTTON</span>
                   </div>
 
                   {/* 6. COLUMNS */}
@@ -13222,13 +13297,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'COLUMNS')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('COLUMNS')}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert columns"
                   >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
+                    <div className="h-8 flex items-center justify-center mb-1">
                       <Columns className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">COLUMNS</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">COLUMNS</span>
                   </div>
 
                   {/* 7. TABLE */}
@@ -13237,13 +13312,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'TABLE')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('TABLE')}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert table"
                   >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
+                    <div className="h-8 flex items-center justify-center mb-1">
                       <Table className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">TABLE</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">TABLE</span>
                   </div>
 
                   {/* 8. LINE ITEMS */}
@@ -13252,13 +13327,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'LINE_ITEMS')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('LINE_ITEMS')}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to customize line items table"
                   >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
+                    <div className="h-8 flex items-center justify-center mb-1">
                       <Receipt className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">LINE ITEMS</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">LINE ITEMS</span>
                   </div>
 
                   {/* 9. BACKGROUND */}
@@ -13266,17 +13341,29 @@ export function RichDocumentEditor({
                     draggable
                     onDragStart={(e) => handleComponentDragStart(e, 'BACKGROUND')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
-                    onClick={() => {
-                      setSidebarView('backgrounds');
-                      handleSelectBgTargetScope('document');
-                    }}
-                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    onClick={() => handleInsertComponentTile('BACKGROUND')}
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Browse 24 background pattern themes and colors"
                   >
-                    <div className="h-7 flex items-center justify-center mb-0.5">
+                    <div className="h-8 flex items-center justify-center mb-1">
                       <PaintBucket className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">BACKGROUND</span>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">BACKGROUND</span>
+                  </div>
+
+                  {/* 10. PAGE BREAK */}
+                  <div
+                    draggable
+                    onDragStart={(e) => handleComponentDragStart(e, 'PAGE_BREAK')}
+                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
+                    onClick={() => handleInsertComponentTile('PAGE_BREAK')}
+                    className="relative group min-w-0 overflow-hidden border border-slate-200/90 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
+                    title="Drag onto canvas or click to insert page break"
+                  >
+                    <div className="h-8 flex items-center justify-center mb-1">
+                      <Split className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
+                    </div>
+                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">PAGE BREAK</span>
                   </div>
                 </div>
               </div>
@@ -13664,6 +13751,34 @@ export function RichDocumentEditor({
                     <Maximize2 className="h-4 w-4" />
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Interactive Drag Resize Splitter on Right Border */}
+            {!sidebarCollapsed && (
+              <div
+                onPointerDown={handleSidebarResizeStart}
+                onPointerMove={handleSidebarResizeMove}
+                onPointerUp={handleSidebarResizeEnd}
+                onPointerCancel={handleSidebarResizeEnd}
+                onDoubleClick={() => {
+                  setSidebarWidth(null);
+                  try {
+                    localStorage.removeItem('layro_template_editor_sidebar_width');
+                  } catch (_) {}
+                }}
+                className={`absolute top-0 -right-1.5 bottom-0 w-3 cursor-col-resize z-40 group flex items-center justify-center select-none ${
+                  isResizingSidebar ? 'bg-blue-600/20' : 'hover:bg-blue-500/15'
+                }`}
+                title="Drag to resize All Components panel (Double-click to reset to auto)"
+              >
+                <div
+                  className={`w-[2px] h-10 rounded-full transition-colors ${
+                    isResizingSidebar
+                      ? 'bg-blue-600 shadow-sm'
+                      : 'bg-transparent group-hover:bg-blue-500'
+                  }`}
+                />
               </div>
             )}
           </aside>

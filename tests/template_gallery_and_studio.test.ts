@@ -743,4 +743,36 @@ describe('Layro Pro Template Gallery & Studio Engine', () => {
     expect(mockImg.style.aspectRatio).toBe('1 / 1');
     expect(mockImg.style.objectFit).toBe('contain');
   });
+
+  it('provides spacious responsive width classes, drag-to-resize handle, and 10 component cards for All Components sidebar', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const editorSrc = fs.readFileSync(path.resolve('src/components/views/RichDocumentEditor.tsx'), 'utf8');
+
+    // Sidebar spacious responsive classes
+    expect(editorSrc).toContain('w-64 sm:w-72 md:w-80 lg:w-84 xl:w-92 2xl:w-96');
+    expect(editorSrc).toContain('handleSidebarResizeStart');
+    expect(editorSrc).toContain('handleSidebarResizeMove');
+    expect(editorSrc).toContain('handleSidebarResizeEnd');
+    expect(editorSrc).toContain('cursor-col-resize');
+    expect(editorSrc).toContain('layro_template_editor_sidebar_width');
+
+    // All 10 components are present in the 2-column grid and mini rail
+    const expectedComponents = [
+      'TEXT',
+      'IMAGE',
+      'SPACER',
+      'IMAGE+TEXT',
+      'BUTTON',
+      'COLUMNS',
+      'TABLE',
+      'LINE_ITEMS',
+      'BACKGROUND',
+      'PAGE_BREAK',
+    ];
+
+    for (const comp of expectedComponents) {
+      expect(editorSrc).toContain(`handleInsertComponentTile('${comp}')`);
+    }
+  });
 });

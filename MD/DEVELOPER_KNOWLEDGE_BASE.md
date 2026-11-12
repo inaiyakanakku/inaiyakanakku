@@ -3235,3 +3235,25 @@ Implemented semantic clipboard classification and cursor-container containment i
   2. **Sentinel-Based Empty Contact/GSTIN Omission ([documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**: `compileTemplateHtml` strips preceding `GSTIN:` / `GST No:` / `Tax ID:` labels (including inline `<strong>`/`<b>`/`<span>` wrappers) whenever their token evaluates blank, omits empty address/contact slots (including any lingering `'Address not specified'`), and collapses only the resulting empty wrappers/`<br>`/`|` separators without disturbing intentional spacer paragraphs.
   3. **Client Preview & Detail Fallback Guards ([InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [InvoiceDetailView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx))**: Removed hardcoded customer address/phone/GSTIN fallback strings and conditionally rendered `Bill To:`, `Ph:`, and `GSTIN:` only when non-empty.
   4. **Tests**: Extended [preview_spacing_and_pdf_parity.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/preview_spacing_and_pdf_parity.test.ts) with unit and PGlite API integration coverage for empty vs. populated customer/company address and GSTIN rendering.
+
+---
+
+## 108. Template Editor Left Component Responsive Width & Drag-to-Resize
+
+- **Root Causes**:
+  1. The "All Components" left sidebar in [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) had a fixed narrow width (`w-52 sm:w-56` = 208px - 224px).
+  2. On widescreen displays and standard desktop monitors (1280px–1920px+), this compressed the 2-column component card grid into 88px–96px per card, causing text labels (`IMAGE+TEXT`, `LINE ITEMS`, `BACKGROUND`) to squeeze tightly against borders while leaving excessive unused empty horizontal space on the canvas margins.
+  3. The 9-card component layout left `BACKGROUND` as an orphaned single item on the 5th row without a balanced pair.
+
+- **Key Changes**:
+  1. **Responsive Base Width Scaling ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**: Upgraded default expanded sidebar width to adapt dynamically to available screen width using responsive breakpoints (`w-64 sm:w-72 md:w-80 lg:w-84 xl:w-92 2xl:w-96`, from 256px up to 384px), ensuring component cards have ample breathing room (~120px–170px per card).
+  2. **Interactive Drag-to-Resize Handle ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added an interactive vertical splitter on the right edge of the `<aside>` panel (`cursor-col-resize`), allowing users to smoothly drag and customize the left component width between `220px` and `42vw` based on available screen space.
+     - Persisted user-adjusted width in `localStorage` (`layro_template_editor_sidebar_width`).
+     - Added double-click to reset back to auto-responsive width, plus an "Auto" badge button in the header toolbar when a custom width is active.
+     - Wired `ResizeObserver` on `canvasScrollRef` to recalculate canvas stage and paper scaling instantly without page jumps.
+  3. **Balanced 10-Component Card Grid & Card Sizing ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `PAGE BREAK` as the 10th tile to pair cleanly with `BACKGROUND`, completing 5 balanced rows of 2 cards.
+     - Upgraded card padding (`px-2 py-3`), icon container height (`h-8`), and typography (`text-[11px] sm:text-xs font-bold`) for crisp readability and comfortable click/drag targets.
+     - Unified `handleInsertComponentTile('BACKGROUND')` across both collapsed rail and expanded drawer.
+  4. **Tests**: Added coverage in [template_gallery_and_studio.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/template_gallery_and_studio.test.ts) verifying responsive classes, drag handlers, localStorage key, and all 10 component insertion handlers.
