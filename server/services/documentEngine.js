@@ -925,14 +925,61 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   };
   Object.assign(flatDict, invoiceAliases);
 
-  // 3. Replace all remaining ${category.field} tokens
+  const SENTINEL = '\u0000';
+  const isGstinTokenName = (name) => /^(?:.*?\.)?(?:gstin|tax\s*id)$/i.test(String(name || '').trim());
+  const isOmittableContactTokenName = (name) =>
+    /^(?:customers?|company)\.(?:address|billing_address|shipping_address|address_line1|address_line2|city|state_name|postal_code|phone|contact_phone)$/i.test(String(name || '').trim())
+    || /^Customer\.(?:Billing Address|Shipping Address)$/i.test(String(name || '').trim());
+  const isBlankTokenValue = (name) => {
+    if (flatDict[name] === undefined || flatDict[name] === null) return true;
+    const trimmed = String(flatDict[name]).trim();
+    if (!trimmed) return true;
+    if (isOmittableContactTokenName(name) && /^address not specified$/i.test(trimmed)) return true;
+    return false;
+  };
+
+  // 3a. Omit GSTIN labels cleanly when their token value is empty so templates don't print dangling "GSTIN:"
+  compiled = compiled.replace(
+    /<(strong|b|span)\b[^>]*>\s*(?:GSTIN|GST\s*(?:No\.?|Number)|Tax\s*ID)\s*:?(?:\s|&nbsp;)*\$\{([a-zA-Z0-9_. &/-]+)\}\s*<\/\1>/gi,
+    (full, _tag, tokenName) => (isGstinTokenName(tokenName) && isBlankTokenValue(tokenName) ? SENTINEL : full)
+  );
+  compiled = compiled.replace(
+    /(?:<(strong|b|span)\b[^>]*>\s*(?:GSTIN|GST\s*(?:No\.?|Number)|Tax\s*ID)\s*:?\s*<\/\1>|(?:GSTIN|GST\s*(?:No\.?|Number)|Tax\s*ID)\s*:?)(?:\s|&nbsp;)*<(strong|b|span)\b[^>]*>\s*\$\{([a-zA-Z0-9_. &/-]+)\}\s*<\/\2>/gi,
+    (full, _tag1, _tag2, tokenName) => (isGstinTokenName(tokenName) && isBlankTokenValue(tokenName) ? SENTINEL : full)
+  );
+  compiled = compiled.replace(
+    /(?:<(strong|b|span)\b[^>]*>\s*(?:GSTIN|GST\s*(?:No\.?|Number)|Tax\s*ID)\s*:?\s*<\/\1>|(?:GSTIN|GST\s*(?:No\.?|Number)|Tax\s*ID)\s*:?)(?:\s|&nbsp;)*\$\{([a-zA-Z0-9_. &/-]+)\}/gi,
+    (full, _tag, tokenName) => (isGstinTokenName(tokenName) && isBlankTokenValue(tokenName) ? SENTINEL : full)
+  );
+
+  // Mark empty contact/address tokens so their empty line/block collapses without leaving blank gaps or placeholder text
   compiled = compiled.replace(/\$\{([a-zA-Z0-9_. &/-]+)\}/g, (match, tokenName) => {
+    if ((isGstinTokenName(tokenName) || isOmittableContactTokenName(tokenName)) && isBlankTokenValue(tokenName)) {
+      return SENTINEL;
+    }
     if (flatDict[tokenName] !== undefined) {
       return escapeHtml(flatDict[tokenName]);
     }
     // Fail-closed for unknown tokens: render blank or sanitized string
     return '';
   });
+
+  // Clean up separators, <br>, and blocks that only contained omitted contact/GSTIN sentinels
+  if (compiled.includes(SENTINEL)) {
+    compiled = compiled.replace(/\u0000\s*,/g, SENTINEL);
+    compiled = compiled.replace(/,\s*\u0000/g, SENTINEL);
+    compiled = compiled.replace(/(\s*\|\s*)(?:\u0000\s*)+(?:\s*\|\s*)/g, '$1');
+    compiled = compiled.replace(/\s*\|\s*(?:\u0000\s*)+/g, SENTINEL);
+    compiled = compiled.replace(/(?:\u0000\s*)+\s*\|\s*/g, SENTINEL);
+    compiled = compiled.replace(
+      /<(p|div)\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>|<\/?(?:strong|b|em|i|span)\b[^>]*>|\u0000)*\u0000(?:\s|&nbsp;|<br\s*\/?>|<\/?(?:strong|b|em|i|span)\b[^>]*>|\u0000)*<\/\1>/gi,
+      ''
+    );
+    compiled = compiled.replace(/(<br\s*\/?>)(?:\s|\u0000)+(?=<br\s*\/?>)/gi, '$1');
+    compiled = compiled.replace(/<br\s*\/?>\s*(?:\u0000\s*)+(?=$|<\/(?:p|div|td|th|li)>)/gi, '');
+    compiled = compiled.replace(/(?:<p\b[^>]*>|<div\b[^>]*>|<td\b[^>]*>)\s*(?:\u0000\s*)+<br\s*\/?>/gi, (m) => m.replace(/(?:\u0000\s*)+<br\s*\/?>/i, ''));
+    compiled = compiled.replace(/\u0000/g, '');
+  }
 
   // 3b. Automatic payment QR code rendering alongside bank details if present
   const qrUrl = ctx.company.payment_qr_url || ctx.company.payment_qr || ctx.company.qr_code_url;

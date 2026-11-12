@@ -289,7 +289,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 <div class="header">
                   <div>
                     <h2>${activeCompany?.displayName || 'AK Enterprises'}</h2>
-                    <p style="font-size:12px;color:#64748b;">GSTIN: ${activeCompany?.gstin || '33AABCO9999Z1Z5'}</p>
+                    ${activeCompany?.gstin ? `<p style="font-size:12px;color:#64748b;">GSTIN: ${activeCompany.gstin}</p>` : ''}
                   </div>
                   <div style="text-align:right;">
                     <h3>TAX INVOICE</h3>
@@ -934,7 +934,9 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     )}
                     <div>
                       <h2 className="text-2xl font-bold text-slate-900">{activeCompany?.displayName || 'AK Enterprises'}</h2>
-                      <p className="text-xs text-slate-500 mt-1">GSTIN: {activeCompany?.gstin || '33AABCO9999Z1Z5'}</p>
+                      {activeCompany?.gstin && (
+                        <p className="text-xs text-slate-500 mt-1">GSTIN: {activeCompany.gstin}</p>
+                      )}
                       <p className="text-xs text-slate-500">128 Industrial Estate, Guindy, Chennai - 600032</p>
                     </div>
                   </div>
@@ -956,7 +958,9 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   <div>
                     <span className="text-slate-400 font-semibold uppercase">Billed Customer:</span>
                     <div className="font-bold text-sm text-slate-900 mt-0.5">{invoice.customer_name}</div>
-                    <div className="text-slate-600 mt-0.5">GSTIN: {invoice.customer_gstin || 'Unregistered'}</div>
+                    {invoice.customer_gstin && (
+                      <div className="text-slate-600 mt-0.5">GSTIN: {invoice.customer_gstin}</div>
+                    )}
                     <div className="text-slate-600">{invoice.customer_email || 'client@business.in'}</div>
                   </div>
                   <div className="text-right">

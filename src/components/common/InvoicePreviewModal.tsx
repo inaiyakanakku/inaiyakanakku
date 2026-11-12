@@ -279,10 +279,10 @@ export function InvoicePreviewModal({
   }
 
   // Normalize customer and contact details
-  const customerName = invoice.customer_name || invoice.customer_display_name || 'Vinoth Badminton';
-  const billingAddress = invoice.billing_address || invoice.customer_billing_address || 'Urapakkam\nChengalpattu, TAMIL NADU, 603202';
-  const customerPhone = invoice.customer_phone || invoice.phone || '9659091210';
-  const customerGstin = invoice.customer_gstin || invoice.gstin || '';
+  const customerName = invoice.customer_name || invoice.customer_display_name || 'Customer';
+  const billingAddress = (invoice.billing_address || invoice.customer_billing_address || '').trim();
+  const customerPhone = (invoice.customer_phone || invoice.phone || '').trim();
+  const customerGstin = (invoice.customer_gstin || invoice.gstin || '').trim();
 
   // Normalize banking details with company default fallbacks
   const invBanking = invoice?.issue_snapshot?.banking || {};
@@ -556,8 +556,8 @@ export function InvoicePreviewModal({
           <div style="display: flex; justify-content: space-between; margin-top: 12px; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px;">
             <div>
               <strong>Customer Details:</strong><br />
-              <span style="font-weight: 600; font-size: 12px;">${customerName}</span><br />
-              <span style="color: #64748b;">Bill To: ${billingAddress}</span>
+              <span style="font-weight: 600; font-size: 12px;">${customerName}</span>
+              ${billingAddress ? `<br /><span style="color: #64748b;">Bill To: ${billingAddress}</span>` : ''}
               ${customerPhone ? `<br /><span style="color: #64748b;">Ph: ${customerPhone}</span>` : ''}
               ${customerGstin ? `<br /><span style="color: #64748b;">GSTIN: ${customerGstin}</span>` : ''}
             </div>
@@ -1306,14 +1306,20 @@ export function InvoicePreviewModal({
                       Customer Details:
                     </div>
                     <div className="font-bold text-xs text-slate-900">{customerName}</div>
-                    <div className="text-[10px] text-slate-600">
-                      <span className="font-semibold text-slate-800">Bill To:</span>
-                      <p className="mt-0.5 leading-snug whitespace-pre-line">
-                        {billingAddress}
-                      </p>
-                      {customerPhone && <p className="mt-0.5">Ph: {customerPhone}</p>}
-                      {customerGstin && <p className="mt-0.5">GSTIN: {customerGstin}</p>}
-                    </div>
+                    {(billingAddress || customerPhone || customerGstin) && (
+                      <div className="text-[10px] text-slate-600">
+                        {billingAddress && (
+                          <>
+                            <span className="font-semibold text-slate-800">Bill To:</span>
+                            <p className="mt-0.5 leading-snug whitespace-pre-line">
+                              {billingAddress}
+                            </p>
+                          </>
+                        )}
+                        {customerPhone && <p className="mt-0.5">Ph: {customerPhone}</p>}
+                        {customerGstin && <p className="mt-0.5">GSTIN: {customerGstin}</p>}
+                      </div>
+                    )}
                   </div>
 
                   {/* Right: Invoice #, Dates */}

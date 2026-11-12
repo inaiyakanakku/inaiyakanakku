@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { runMigrations } from '../server/db/migrate.js';
+import { createApp } from '../server/app.js';
 import {
   compileTemplateHtml,
   prepareHtmlForPdf,
@@ -240,5 +243,183 @@ describe('Preview Line-Items Spacing & Serverless/Client PDF Parity', () => {
     expect(modalSrc).toContain('justify-content: flex-start !important');
     expect(editorSrc).toContain('Space Before Table');
     expect(editorSrc).toContain('Space After Table');
+  });
+
+  it('omits empty address and GSTIN labels while preserving non-empty address and GSTIN', () => {
+    const templateHtml = `
+      <table><tbody><tr>
+        <td>
+          <p>\${company.legal_name}</p>
+          <p>\${company.address_line1}, \${company.city}</p>
+          <p><strong>GSTIN:</strong> \${company.gstin}</p>
+        </td>
+        <td>
+          <p><strong>Customer Details:</strong></p>
+          <p>\${customers.customer_name}</p>
+          <p>\${customers.address}</p>
+          <p>GSTIN: \${customers.gstin}</p>
+        </td>
+        <td>
+          <div>Customer Details:<br>\${customers.customer_name}<br>\${customers.address}<br>GSTIN: \${customers.gstin}</div>
+          <p>\${customers.customer_name} | \${customers.address} | GSTIN: \${customers.gstin} | Ph: \${customers.phone}</p>
+        </td>
+      </tr></tbody></table>
+    `;
+
+    const blankCompiled = compileTemplateHtml(templateHtml, '', {
+      company: {
+        legal_name: 'AK MILLET SNACKS',
+        address_line1: '306B, Green lakes apartment',
+        city: 'Urapakkam',
+        gstin: '',
+      },
+      customers: {
+        customer_name: 'bakesh',
+        address: '',
+        gstin: '',
+        phone: '9876543210',
+      },
+    });
+
+    expect(blankCompiled).toContain('bakesh');
+    expect(blankCompiled).toContain('Ph: 9876543210');
+    expect(blankCompiled).not.toContain('Address not specified');
+    expect(blankCompiled).not.toContain('GSTIN:');
+    expect(blankCompiled).not.toContain('|  |');
+    expect(blankCompiled).not.toContain('<br><br>');
+
+    const filledCompiled = compileTemplateHtml(templateHtml, '', {
+      company: {
+        legal_name: 'AK MILLET SNACKS',
+        address_line1: '306B, Green lakes apartment',
+        city: 'Urapakkam',
+        gstin: '33AABCA1234F1Z8',
+      },
+      customers: {
+        customer_name: 'bakesh',
+        address: '42 Gandhi Road, Chennai',
+        gstin: '33AABCU9999K1Z2',
+        phone: '',
+      },
+    });
+
+    expect(filledCompiled).toContain('42 Gandhi Road, Chennai');
+    expect(filledCompiled).toContain('GSTIN: 33AABCU9999K1Z2');
+    expect(filledCompiled).toContain('<strong>GSTIN:</strong> 33AABCA1234F1Z8');
+  });
+});
+
+async function invokeApp(app: any, method: string, url: string, { body, headers = {} }: any = {}) {
+  const normalizedHeaders: Record<string, string> = { 'content-type': 'application/json' };
+  for (const [k, v] of Object.entries(headers)) {
+    normalizedHeaders[k.toLowerCase()] = String(v);
+  }
+  const req: any = {
+    method,
+    url,
+    originalUrl: url,
+    path: url.split('?')[0],
+    headers: normalizedHeaders,
+    body: body || {},
+    query: Object.fromEntries(new URLSearchParams(url.includes('?') ? url.split('?')[1] : '')),
+    ip: '127.0.0.1',
+  };
+  let statusCode = 200;
+  const responseHeaders: Record<string, string> = {};
+  return new Promise<{ status: number; headers: Record<string, string>; body: any }>((resolve, reject) => {
+    const res: any = {
+      setHeader(k: string, v: string) { responseHeaders[k.toLowerCase()] = v; },
+      status(code: number) { statusCode = code; return this; },
+      json(data: any) { resolve({ status: statusCode, headers: responseHeaders, body: data }); },
+      send(data: any) { resolve({ status: statusCode, headers: responseHeaders, body: data }); },
+      end(data: any) { resolve({ status: statusCode, headers: responseHeaders, body: data }); },
+    };
+    app.handle(req, res, (err: any) => {
+      if (err) reject(err);
+      else resolve({ status: 404, headers: responseHeaders, body: { error: 'Not Found' } });
+    });
+  });
+}
+
+describe('Invoice Preview & Document Generation API - Empty Address and GSTIN', () => {
+  let db: any;
+  let app: any;
+  let token = '';
+  let emptyCustomerInvoiceId = '';
+
+  beforeAll(async () => {
+    db = new PGlite();
+    await db.waitReady;
+    await runMigrations(db);
+    app = createApp(db);
+
+    const login = await invokeApp(app, 'POST', '/api/v1/auth/login', {
+      body: { email: 'admin@akmillets.com', password: 'Password123!' },
+    });
+    token = login.body.data.token;
+
+    // Create a customer without address or GSTIN
+    const custRes = await invokeApp(app, 'POST', '/api/v1/customers', {
+      headers: { Authorization: `Bearer ${token}` },
+      body: {
+        displayName: 'bakesh',
+        billingAddress: '',
+        shippingAddress: '',
+        gstin: '',
+      },
+    });
+    expect(custRes.status).toBe(201);
+    const customerId = custRes.body.data.id;
+
+    // Create an invoice for that customer
+    const invRes = await invokeApp(app, 'POST', '/api/v1/invoices', {
+      headers: { Authorization: `Bearer ${token}` },
+      body: {
+        customerId,
+        customerName: 'bakesh',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [
+          { name: 'Millet Laddu', quantity: 1, unitPrice: 200, unit: 'BOX', taxRate: 5 },
+        ],
+      },
+    });
+    expect(invRes.status).toBe(201);
+    emptyCustomerInvoiceId = invRes.body.data.id;
+
+    // Clear company GSTIN to verify company GSTIN label is also omitted when blank
+    await db.query(`UPDATE company_gst_profiles SET gstin = NULL`);
+  });
+
+  afterAll(async () => {
+    if (db) await db.close();
+  });
+
+  it('shows only customer name and omits empty GSTIN in preview and generate endpoints', async () => {
+    const previewRes = await invokeApp(app, 'POST', '/api/v1/templates/default/preview', {
+      headers: { Authorization: `Bearer ${token}` },
+      body: { entityId: emptyCustomerInvoiceId, moduleApiName: 'invoices' },
+    });
+    expect(previewRes.status).toBe(200);
+    const previewHtml = previewRes.body.data.html || previewRes.body.data.rendered_html;
+    expect(previewHtml).toContain('bakesh');
+    expect(previewHtml).not.toContain('Address not specified');
+    expect(previewHtml).not.toContain('GSTIN:');
+    expect(previewHtml).not.toContain('33AABCA1234F1Z8');
+
+    const genRes = await invokeApp(app, 'POST', '/api/v1/documents/generate', {
+      headers: { Authorization: `Bearer ${token}` },
+      body: {
+        entityId: emptyCustomerInvoiceId,
+        documentNumber: 'INV-NO-ADDR-001',
+        moduleApiName: 'invoices',
+        outputFormat: 'html',
+      },
+    });
+    expect([200, 201]).toContain(genRes.status);
+    const genHtml = genRes.body.data.renderedHtml || genRes.body.data.html;
+    expect(genHtml).toContain('bakesh');
+    expect(genHtml).not.toContain('Address not specified');
+    expect(genHtml).not.toContain('GSTIN:');
+    expect(genHtml).not.toContain('33AABCA1234F1Z8');
   });
 });

@@ -754,8 +754,8 @@ export function createTemplatesRouter(db, authenticate) {
             });
 
             const custName = inv.customer_display_name || inv.customer_name || 'Customer';
-            const custAddress = inv.billing_address || inv.shipping_address || 'Address not specified';
-            const custGstin = inv.customer_gstin || inv.gstin || '';
+            const custAddress = (inv.billing_address || inv.shipping_address || '').trim();
+            const custGstin = (inv.customer_gstin || inv.gstin || '').trim();
             const custPhone = inv.customer_phone || inv.phone || '';
             const custEmail = inv.customer_email || inv.email || '';
             const invNotes = inv.notes || inv.terms_conditions || '';
@@ -1031,7 +1031,7 @@ export function createTemplatesRouter(db, authenticate) {
         legal_name: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
         display_name: companyProfile.display_name || 'AK Millet Snacks',
         logo_url: companyProfile.logo_file_id || '',
-        gstin: companyProfile.gstin || '33AABCA1234F1Z8',
+        gstin: (companyProfile.gstin || '').trim(),
         address_line1: companyProfile.address_line1 || 'Plot 42, SIDCO Industrial Estate',
         address_line2: companyProfile.address_line2 || 'Kappalur',
         city: companyProfile.city || 'Madurai',

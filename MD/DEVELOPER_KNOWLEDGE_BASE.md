@@ -3220,3 +3220,18 @@ Implemented semantic clipboard classification and cursor-container containment i
 
 
 
+
+---
+
+## 107. Empty Customer/Company Address & GSTIN Clean Omission
+
+- **Root Causes**:
+  1. [documents.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js) and [templates.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js) injected `'Address not specified'` when `billing_address` / `shipping_address` were blank, and fell back empty `companyProfile.gstin` to hardcoded `'33AABCA1234F1Z8'`.
+  2. [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) (`compileTemplateHtml`) substituted empty GSTIN tokens with `''` while leaving literal `"GSTIN:"` / `"<strong>GSTIN:</strong>"` labels and empty `<p>` / `<br>` / `|` separators intact.
+  3. [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) and [InvoiceDetailView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) had hardcoded sample customer addresses/phones/GSTINs (`'Urapakkam...'`, `'9659091210'`, `'Unregistered'`, `'33AABCO9999Z1Z5'`).
+
+- **Key Changes**:
+  1. **Route Fallbacks Removed ([documents.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), [templates.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js))**: Empty `billing_address`/`shipping_address` and empty `companyProfile.gstin` now pass through as `''` instead of `'Address not specified'` or `'33AABCA1234F1Z8'`.
+  2. **Sentinel-Based Empty Contact/GSTIN Omission ([documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**: `compileTemplateHtml` strips preceding `GSTIN:` / `GST No:` / `Tax ID:` labels (including inline `<strong>`/`<b>`/`<span>` wrappers) whenever their token evaluates blank, omits empty address/contact slots (including any lingering `'Address not specified'`), and collapses only the resulting empty wrappers/`<br>`/`|` separators without disturbing intentional spacer paragraphs.
+  3. **Client Preview & Detail Fallback Guards ([InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [InvoiceDetailView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx))**: Removed hardcoded customer address/phone/GSTIN fallback strings and conditionally rendered `Bill To:`, `Ph:`, and `GSTIN:` only when non-empty.
+  4. **Tests**: Extended [preview_spacing_and_pdf_parity.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/preview_spacing_and_pdf_parity.test.ts) with unit and PGlite API integration coverage for empty vs. populated customer/company address and GSTIN rendering.

@@ -329,8 +329,8 @@ export function createDocumentsRouter(db, authenticate) {
       });
 
       const custName = dbInvoice?.customer_display_name || dbInvoice?.customer_name || 'Customer';
-      const custAddress = dbInvoice?.billing_address || dbInvoice?.shipping_address || 'Address not specified';
-      const custGstin = dbInvoice?.customer_gstin || dbInvoice?.gstin || '';
+      const custAddress = (dbInvoice?.billing_address || dbInvoice?.shipping_address || '').trim();
+      const custGstin = (dbInvoice?.customer_gstin || dbInvoice?.gstin || '').trim();
       const custPhone = dbInvoice?.customer_phone || dbInvoice?.phone || '';
       const custEmail = dbInvoice?.customer_email || dbInvoice?.email || '';
       const invNotes = dbInvoice?.notes || dbInvoice?.terms_conditions || '';
@@ -355,7 +355,7 @@ export function createDocumentsRouter(db, authenticate) {
           legal_name: companyProfile.legal_name || 'AK ENTERPRISES',
           display_name: companyProfile.display_name || 'AK ENTERPRISES',
           logo_url: companyProfile.logo_file_id || '',
-          gstin: companyProfile.gstin || '33AABCA1234F1Z8',
+          gstin: (companyProfile.gstin || '').trim(),
           address_line1: companyProfile.address_line1 || 'No:2, Mailai Ramamurthy Street , Vembuli Nagar,- Sembakkam, Chengalpattu',
           address_line2: companyProfile.address_line2 || '',
           city: companyProfile.city || 'Chengalpattu',
