@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -459,8 +460,22 @@ export function InvoicePreviewModal({
                   box-sizing: border-box !important;
                   display: flex !important;
                   flex-direction: column !important;
-                  justify-content: space-between !important;
+                  justify-content: flex-start !important;
                   margin: 0 auto !important;
+                }
+                .invoice-template-render-container .swipe-invoice-sheet .footer-sign-row {
+                  margin-top: auto !important;
+                }
+                .invoice-template-render-container p:not([style*="margin"]),
+                .invoice-template-render-container h1:not([style*="margin"]),
+                .invoice-template-render-container h2:not([style*="margin"]),
+                .invoice-template-render-container h3:not([style*="margin"]),
+                .invoice-template-render-container h4:not([style*="margin"]) {
+                  margin: 0;
+                }
+                .invoice-template-render-container p:empty {
+                  display: none !important;
+                  margin: 0 !important;
                 }
                 .invoice-template-render-container table,
                 .invoice-template-render-container [data-block="table"],
@@ -674,49 +689,27 @@ export function InvoicePreviewModal({
     const targetFilenameWithExt = `${targetFilename}.pdf`;
 
     try {
-      // 1. Try server-side document snapshot generation
-      const res = await fetch('/api/v1/documents/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      // 1. Generate durable snapshot and download styled PDF (Chrome server PDF or high-DPI browser capture)
+      const result = await downloadGeneratedDocumentPdf({
+        token,
+        filename: targetFilename,
+        generatePayload: {
           moduleApiName: (moduleKey || 'invoices').toLowerCase(),
           entityId: invoice.id,
           documentNumber: invoice.invoice_number,
-          filename: targetFilename,
           templateId: selectedTemplateId && selectedTemplateId !== 'default' ? selectedTemplateId : undefined,
           data: {
             document: {
               copy_title: targetSubtitle,
             },
           },
-        }),
+        },
+        orientation: docSettings?.pdfOrientation === 'landscape' ? 'LANDSCAPE' : 'PORTRAIT',
       });
 
-      if (res.ok) {
-        const json = await res.json();
-        if (json.data?.downloadUrl) {
-          const downloadUrl = `${json.data.downloadUrl}?filename=${encodeURIComponent(targetFilename)}${token ? `&token=${encodeURIComponent(token)}` : ''}`;
-          // Fetch binary blob with authorization to guarantee reliable download across all browsers
-          const fileRes = await fetch(downloadUrl, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-          });
-          if (fileRes.ok) {
-            const blob = await fileRes.blob();
-            const blobUrl = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = blobUrl;
-            link.download = targetFilenameWithExt;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-            notifySuccess(`Downloaded: ${targetFilenameWithExt}`);
-            return;
-          }
-        }
+      if (result.ok) {
+        notifySuccess(`Downloaded: ${targetFilenameWithExt}`);
+        return;
       }
 
       // Fallback: Client-side printable PDF generation with correct document title

@@ -5,7 +5,8 @@ import {
   escapeHtml,
   compileTemplateHtml,
   computeChecksum,
-  generatePdfBuffer,
+  generatePdfResult,
+  inlineHtmlAssetsForPdf,
   numberToWords,
   formatLineDiscount,
 } from '../services/documentEngine.js';
@@ -16,22 +17,26 @@ export function createDocumentsRouter(db, authenticate) {
 
   // Short-lived in-memory cache so POST /generate -> immediate GET /:id/download avoids re-spawning Chrome
   const renderedPdfCache = new Map();
-  const cachePdfBuffer = (docId, buffer) => {
-    if (!docId || !buffer) return;
+  const cachePdfBuffer = (docId, pdfResult) => {
+    if (!docId || !pdfResult) return;
+    const normalized = Buffer.isBuffer(pdfResult)
+      ? { buffer: pdfResult, renderer: 'chromium' }
+      : pdfResult;
+    if (!normalized.buffer) return;
     if (renderedPdfCache.size >= 20) {
       const oldestKey = renderedPdfCache.keys().next().value;
       if (oldestKey) renderedPdfCache.delete(oldestKey);
     }
-    renderedPdfCache.set(docId, { buffer, expiresAt: Date.now() + 5 * 60 * 1000 });
+    renderedPdfCache.set(docId, { ...normalized, expiresAt: Date.now() + 5 * 60 * 1000 });
   };
-  const getCachedPdfBuffer = (docId) => {
+  const getCachedPdfResult = (docId) => {
     const entry = renderedPdfCache.get(docId);
     if (!entry) return null;
     if (Date.now() > entry.expiresAt) {
       renderedPdfCache.delete(docId);
       return null;
     }
-    return entry.buffer;
+    return { buffer: entry.buffer, renderer: entry.renderer };
   };
 
   // 1. GET /api/v1/documents - List generated documents with filters
@@ -504,13 +509,14 @@ export function createDocumentsRouter(db, authenticate) {
       const checksum = computeChecksum(compiledHtml);
 
       // 7. Render high-fidelity PDF bytes from compiled HTML
-      const pdfBuffer = await generatePdfBuffer(compiledHtml, {
+      const pdfResult = await generatePdfResult(compiledHtml, {
         pageSize: finalPageSize,
         orientation: template.orientation || 'PORTRAIT',
         documentNumber: documentNumber.trim(),
         companyName: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
         db,
       });
+      const pdfBuffer = pdfResult.buffer;
 
       // 8. Store immutable snapshot in PostgreSQL
       const insRes = await db.query(
@@ -540,7 +546,7 @@ export function createDocumentsRouter(db, authenticate) {
       );
 
       const document = insRes.rows[0];
-      cachePdfBuffer(document.id, pdfBuffer);
+      cachePdfBuffer(document.id, pdfResult);
 
       return res.status(201).json({
         data: {
@@ -624,8 +630,9 @@ export function createDocumentsRouter(db, authenticate) {
         return res.status(404).send('Document not found');
       }
 
+      const resolvedHtml = await inlineHtmlAssetsForPdf(docRes.rows[0].content_snapshot_html, db);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      return res.send(docRes.rows[0].content_snapshot_html);
+      return res.send(resolvedHtml);
     } catch (err) {
       next(err);
     }
@@ -668,17 +675,18 @@ export function createDocumentsRouter(db, authenticate) {
       }
 
       // Stream cached PDF buffer if recently generated, otherwise render from compiled HTML snapshot
-      let pdfBuffer = getCachedPdfBuffer(doc.id);
-      if (!pdfBuffer) {
-        pdfBuffer = await generatePdfBuffer(doc.content_snapshot_html, {
+      let pdfResult = getCachedPdfResult(doc.id);
+      if (!pdfResult) {
+        pdfResult = await generatePdfResult(doc.content_snapshot_html, {
           pageSize: doc.page_size,
           orientation: doc.template_orientation || 'PORTRAIT',
           documentNumber: doc.document_number,
           companyName: doc.company_name || 'AK Millet Snacks Private Limited',
           db,
         });
-        cachePdfBuffer(doc.id, pdfBuffer);
+        cachePdfBuffer(doc.id, pdfResult);
       }
+      const pdfBuffer = pdfResult.buffer;
 
       const downloadName = requestedFilename
         ? (requestedFilename.toLowerCase().endsWith('.pdf') ? requestedFilename : `${requestedFilename}.pdf`)
@@ -691,6 +699,8 @@ export function createDocumentsRouter(db, authenticate) {
       );
       res.setHeader('Content-Length', pdfBuffer.length);
       res.setHeader('X-Document-Checksum', doc.checksum_sha256);
+      res.setHeader('X-Pdf-Renderer', pdfResult.renderer || 'pdfkit-fallback');
+      res.setHeader('Access-Control-Expose-Headers', 'X-Pdf-Renderer, X-Document-Checksum');
       return res.end(pdfBuffer);
     } catch (err) {
       next(err);

@@ -3165,6 +3165,48 @@ Implemented semantic clipboard classification and cursor-container containment i
   3. Updated `handleCanvasDrop` for column file drops, cleared pending `debounceTimerRef.current` in `syncDomContent`/`execCmd`/`insertHtmlAtCursor`, normalized `initialHtml`/`initialCss` comparison, reset `imageSourceMode` on modal open, and clamped auto-sized modal preview dimensions to at least `10px`.
   4. Expanded [image_column_and_paste_preserve.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/image_column_and_paste_preserve.test.ts) and verified end-to-end flows in headless Chrome.
 
+---
+
+## 105. Line-Items Preview Spacing Controls & Serverless-Safe Styled PDF Downloads
+
+- **Root Causes**:
+  1. **Unwanted Gaps Before/After Line Items & Non-Working Spacing Controls**:
+     - `.swipe-invoice-sheet` applied `justify-content: space-between !important` over a tall `min-height: 1123px`, forcing huge empty vertical gaps above and below the line-items table on shorter invoices.
+     - Orphaned whitespace `{{#lines}} {{/lines}}` paragraphs and bare `<p>` elements (which have `margin: 0` via Tailwind Preflight in the editor, but default `1em` UA browser margins in Preview/PDF) created 32px+ ghost bands around line items.
+     - In `RichDocumentEditor`, `handleAdjustBlockSpacing` used `parseInt(...) || 12` (so `0px` snapped back to `12px`), `handleSetBlockSpacing` / `handleSetDocumentUniformSpacing` stopped at outer wrappers or missed inner `table[data-line-items="true"]` / `[data-block="totals"]` hardcoded margins (`16px` / `20px` / `24px`), and the Line Items Customizer modal lacked explicit **Space Before Table** / **Space After Table** controls (and capped filler height at `40px` minimum).
+  2. **Unformatted PDF Download in Serverless Environments**:
+     - On Vercel Serverless (where Chrome/Chromium is not installed), `generatePdfBuffer` fell back to `renderStructuredPdfKitFallback`, which stripped HTML tags via `stripHtmlTagsClean` (`<title>Document Printout</title>` + `|` cell delimiters) and produced plain text lines instead of formatted tables and styling.
+
+- **Key Changes**:
+  1. **Preview & Compiler Spacing Parity ([InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+     - Switched `.swipe-invoice-sheet` to `justify-content: flex-start !important` with `.footer-sign-row { margin-top: auto !important; }`.
+     - Stripped orphaned whitespace `{{#lines}} {{/lines}}` paragraphs during `compileTemplateHtml` and added bare `<p>` / heading `margin: 0` + `p:empty { display: none }` Preflight parity in both Preview and PDF stylesheets.
+  2. **Working Spacing Controls & Explicit Line-Items Margin Options ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Exported `isEmptySpacerParagraph`, `resolveSpacingTargetBlock`, and `applyVerticalSpacingToBlock` so spacing adjustments cascade across `[data-block="line-items"]`, inner `table[data-line-items="true"]`, `[data-line-items-cards="true"]`, `[data-block="totals"]`, and adjacent empty `<p>` spacer nodes when zeroed (`0px`), and replaced `|| 12` with finite numeric parsing + caret block fallback.
+     - Added **Space Before Table** and **Space After Table** (`0px`–`32px`) controls plus `16px`/`24px` bottom filler height options to the Line Items Customizer modal, synced via `data-space-before` / `data-space-after`.
+  3. **High-Fidelity PDF Fallback & Client Upgrade ([clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [documents.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+     - Exported `generatePdfResult` returning `{ buffer, renderer }`, added `X-Pdf-Renderer` response header (`chromium` vs `pdfkit-fallback`), inlined template assets on `GET /:id/preview-html`, and upgraded `renderStructuredPdfKitFallback` to draw bordered/striped PDFKit tables without `Document Printout` or `|` pipes.
+     - Added shared `downloadGeneratedDocumentPdf` (`html2canvas-pro` + `jspdf`) across `InvoicePreviewModal`, `InvoiceDetailView`, and `InvoicesView` so serverless deployments lacking Chromium automatically capture and download the exact styled HTML snapshot as a multi-page `.pdf`.
+  4. **Tests**: Added [preview_spacing_and_pdf_parity.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/preview_spacing_and_pdf_parity.test.ts).
+
+---
+
+## 106. Cross-System CSS Clarity, Button/Input Sizing & Production Chunk Integrity
+
+- **Root Causes**:
+  1. **Production Chunk Initialization Order ([vite.config.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/vite.config.ts))**:
+     - `manualChunks` placed `lucide-react` inside `vendor-icons` separately from `vendor` while creating a circular chunk cycle (`invoices-view -> vendor -> invoices-view`), triggering `TypeError: Cannot read properties of undefined (reading 'createContext')` in production builds (`vite preview`).
+  2. **Washed-Out Hairline Borders, Thin Buttons & Windows Font Overflow ([layro.css](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/styles/layro.css), [index.css](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css), [button.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/button.tsx), [input.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/input.tsx), [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [App.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+     - `layro.css` used low-opacity `oklch(0 0 0 / 0.09)`/`0.15` tokens with unbundled `"Geist"` fallback, and `Button`/`Input` relied on `ring-1 ring-inset` and thin `h-7.5`/`h-8` heights + experimental `[corner-shape:squircle]`, which rendered washed-out borders and cramped/thin controls across non-Retina Windows displays.
+     - On Windows `Segoe UI`, the `All Components` drawer (`w-44 sm:w-48`) caused `IMAGE+TEXT` and `BACKGROUND` labels to overflow/collide, and `pr-8` on the header search input collided with the `Ctrl+K` `<kbd>` badge.
+
+- **Key Changes**:
+  1. Removed circular `vendor`/`vendor-icons` splitting in `vite.config.ts` and isolated only optional chart/PDF bundles (`vendor-charts`, `vendor-pdf`).
+  2. Replaced fragile `oklch` hairline tokens in `layro.css` with crisp hex/rgba palette values (`#e2e8f0` border, `#cbd5e1` input) and aligned `--font-sans` with loaded `"Inter"`.
+  3. Upgraded `Button` (`min-h-8 h-8.5` small / `min-h-9 h-9.5` default, real `border border-input` on `outline`) and `Input`, upgraded `.btn-save`/`.btn-cancel` contrast & height in `index.css`, normalized `h-9` action buttons in `TemplateBuilderView` and `SettingsView`, widened the `All Components` sidebar with `overflow-hidden`/`truncate`, and increased header search right padding (`pr-16`).
+
+
+
 
 
 

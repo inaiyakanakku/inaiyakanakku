@@ -19,7 +19,7 @@ import { extendTailwindMerge } from "tailwind-merge";
  * iOS and Figma draw them. Progressive: browsers without `corner-shape` fall
  * back to the plain rounded corner the radius already specifies.
  */
-const SQUIRCLE = "[corner-shape:squircle]";
+const SQUIRCLE = "";
 
 /**
  * Control sizes shared by every form control and button, so a Button, an
@@ -27,24 +27,23 @@ const SQUIRCLE = "[corner-shape:squircle]";
  * lining them up by hand.
  */
 const CONTROL = {
-  sm: "h-8 rounded-[9px] px-2.5 text-[13px]",
-  md: "h-9 rounded-[10px] px-3 text-[13px]",
-  lg: "h-10 rounded-[11px] px-3.5 text-[14px]",
+  sm: "h-8.5 rounded-[8px] px-2.5 text-xs",
+  md: "h-9.5 rounded-[9px] px-3 text-[13px]",
+  lg: "h-10.5 rounded-[10px] px-3.5 text-[14px]",
 } as const;
 
 type ControlSize = keyof typeof CONTROL;
 
 /**
- * The field surface: a card-coloured well with an inset hairline that darkens
- * on hover and becomes the focus ring on keyboard focus. `aria-invalid` turns
- * it red, so an error state needs no extra prop on the control itself.
+ * The field surface: a card-coloured well with a crisp border that darkens
+ * on hover and becomes the focus ring on keyboard focus.
  */
 const FIELD =
-  "bg-card text-foreground ring-1 ring-inset ring-input outline-none transition-[box-shadow,background-color] " +
-  "placeholder:text-muted-foreground hover:ring-foreground/25 " +
-  "focus-visible:ring-2 focus-visible:ring-ring " +
-  "aria-invalid:ring-destructive/60 aria-invalid:focus-visible:ring-destructive/50 " +
-  "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:ring-input";
+  "bg-card text-foreground border border-input shadow-2xs outline-none transition-[box-shadow,border-color,background-color] " +
+  "placeholder:text-muted-foreground hover:border-foreground/30 " +
+  "focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40 " +
+  "aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/30 " +
+  "disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
  * Join class names, and let a later Tailwind class win over an earlier one.
@@ -125,9 +124,9 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
         }
       }}
       className={cn(
-        "flex w-full min-w-0 cursor-text items-center gap-2 bg-card text-foreground ring-1 ring-inset ring-input transition-[box-shadow]",
-        "hover:ring-foreground/25 has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring",
-        "has-[input[aria-invalid=true]]:ring-destructive/60 has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50",
+        "flex w-full min-w-0 cursor-text items-center gap-2 bg-card text-foreground border border-input shadow-2xs transition-[box-shadow,border-color]",
+        "hover:border-foreground/30 has-[input:focus-visible]:border-primary has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring/40",
+        "has-[input[aria-invalid=true]]:border-destructive has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50",
         "[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
         CONTROL[size],
         SQUIRCLE,

@@ -1342,7 +1342,7 @@ export function TemplateBuilderView({
                 variant="outline"
                 size="sm"
                 onClick={() => setPdfPreviewModalOpen(true)}
-                className="h-7.5 px-2.5 text-xs cursor-pointer"
+                className="h-9 px-3.5 text-xs cursor-pointer"
               >
                 <Eye className="h-3.5 w-3.5 mr-1" />
                 <span>Preview</span>
@@ -1353,7 +1353,7 @@ export function TemplateBuilderView({
                 size="sm"
                 onClick={() => handleSaveTemplate()}
                 disabled={!canSaveTemplate || savingTemplate}
-                className="btn-save h-7.5 px-3 text-xs font-semibold shadow-2xs cursor-pointer disabled:opacity-50"
+                className="btn-save h-9 px-4 text-xs font-semibold shadow-xs cursor-pointer disabled:opacity-65"
               >
                 <span>{savingTemplate ? 'Saving...' : 'Save Template'}</span>
               </Button>
@@ -1363,7 +1363,7 @@ export function TemplateBuilderView({
                 variant="outline"
                 size="sm"
                 onClick={() => handleExitDesigner(false)}
-                className="h-7.5 px-2.5 text-xs cursor-pointer"
+                className="h-9 px-3.5 text-xs cursor-pointer"
               >
                 Cancel
               </Button>

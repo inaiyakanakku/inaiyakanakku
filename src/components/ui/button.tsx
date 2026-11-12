@@ -19,7 +19,7 @@ import { extendTailwindMerge } from "tailwind-merge";
  * iOS and Figma draw them. Progressive: browsers without `corner-shape` fall
  * back to the plain rounded corner the radius already specifies.
  */
-const SQUIRCLE = "[corner-shape:squircle]";
+const SQUIRCLE = "";
 
 /**
  * The focus ring. Applied on `:focus-visible` only, so a mouse click never
@@ -34,9 +34,9 @@ const FOCUS =
  * lining them up by hand.
  */
 const CONTROL = {
-  sm: "h-8 rounded-[9px] px-2.5 text-[13px]",
-  md: "h-9 rounded-[10px] px-3 text-[13px]",
-  lg: "h-10 rounded-[11px] px-3.5 text-[14px]",
+  sm: "min-h-8 h-8.5 rounded-[8px] px-3 text-xs",
+  md: "min-h-9 h-9.5 rounded-[9px] px-3.5 text-[13px]",
+  lg: "min-h-10 h-10.5 rounded-[10px] px-4 text-[14px]",
 } as const;
 
 type ControlSize = keyof typeof CONTROL;
@@ -85,12 +85,12 @@ function cn(...inputs: ClassValue[]) {
    ========================================================================== */
 
 const VARIANT = {
-  primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-  secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80 dark:hover:bg-secondary/70",
-  outline: "bg-card text-foreground ring-1 ring-inset ring-input hover:bg-accent",
+  primary: "bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90",
+  secondary: "bg-secondary text-secondary-foreground border border-border/60 hover:bg-secondary/80 dark:hover:bg-secondary/70",
+  outline: "bg-card text-foreground border border-input shadow-2xs hover:bg-accent hover:border-foreground/25",
   ghost: "text-foreground hover:bg-accent",
-  destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:bg-destructive/60 dark:hover:bg-destructive/70",
-  link: "h-auto! px-0! text-foreground underline-offset-4 hover:underline",
+  destructive: "bg-destructive text-destructive-foreground shadow-2xs hover:bg-destructive/90 dark:bg-destructive/60 dark:hover:bg-destructive/70",
+  link: "h-auto! min-h-0! px-0! text-foreground underline-offset-4 hover:underline",
   save: "btn-save font-semibold shadow-xs cursor-pointer",
   cancel: "btn-cancel font-medium cursor-pointer",
 } as const;

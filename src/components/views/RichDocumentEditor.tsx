@@ -2278,6 +2278,116 @@ export function normalizeRangeToPreserveImages(range: Range): Range {
 }
 
 /**
+ * Checks whether an element is an empty spacer paragraph (<p></p>, <p><br></p>, <p>&nbsp;</p>)
+ * or an orphaned whitespace-only {{#lines}} {{/lines}} paragraph that produces unwanted gaps.
+ */
+export function isEmptySpacerParagraph(el: Element | null | undefined): boolean {
+  if (!el || el.tagName !== 'P') return false;
+  if (el.querySelector('img, svg, table, input, button, [data-block]')) return false;
+  const rawText = (el.textContent || '').replace(/[\u00a0\s]+/g, '');
+  if (!rawText) return true;
+  return /^\{\{#(?:lines|items)\}\}\{\{\/(?:lines|items)\}\}$/i.test(rawText);
+}
+
+/**
+ * Resolves the authoritative block element for vertical spacing adjustments, promoting
+ * inner line-items tables/totals up to [data-block="line-items"] when wrapped.
+ */
+export function resolveSpacingTargetBlock(target: HTMLElement | null): HTMLElement | null {
+  if (!target) return null;
+  const outerLineItems = target.closest('[data-block="line-items"]') as HTMLElement | null;
+  if (outerLineItems) return outerLineItems;
+  return (
+    (target.closest(
+      '[data-block="image"], [data-block="columns"], [data-block="table"], [data-block="line-items"], [data-block="totals"], [data-block="spacer"], [data-block="button"], [data-block="text"], table'
+    ) as HTMLElement | null) || target
+  );
+}
+
+/**
+ * Applies top/bottom vertical spacing consistently to a block element and its internal
+ * line-items sub-blocks (table, card list, totals, and adjacent empty spacer paragraphs when zeroed).
+ */
+export function applyVerticalSpacingToBlock(
+  blockEl: HTMLElement,
+  topPx: number | null,
+  botPx: number | null
+): void {
+  const isLineItems =
+    blockEl.getAttribute('data-block') === 'line-items' ||
+    blockEl.getAttribute('data-line-items') === 'true' ||
+    !!blockEl.querySelector('[data-line-items="true"]');
+
+  if (topPx !== null) {
+    blockEl.style.marginTop = `${topPx}px`;
+    if (isLineItems) blockEl.setAttribute('data-space-before', String(topPx));
+  }
+  if (botPx !== null) {
+    blockEl.style.marginBottom = `${botPx}px`;
+    if (isLineItems) blockEl.setAttribute('data-space-after', String(botPx));
+  }
+
+  if (isLineItems) {
+    const innerTable = (
+      blockEl.tagName === 'TABLE'
+        ? blockEl
+        : blockEl.querySelector('table[data-line-items="true"], table')
+    ) as HTMLElement | null;
+    const innerCards = blockEl.querySelector('[data-line-items-cards="true"]') as HTMLElement | null;
+    const innerTotals = blockEl.querySelector('[data-block="totals"]') as HTMLElement | null;
+
+    if (innerTable) {
+      if (topPx !== null && blockEl !== innerTable) innerTable.style.marginTop = '0px';
+      else if (topPx !== null) innerTable.style.marginTop = `${topPx}px`;
+      if (botPx !== null) {
+        innerTable.style.marginBottom = `${botPx}px`;
+        innerTable.setAttribute('data-space-after', String(botPx));
+      }
+      if (topPx !== null) innerTable.setAttribute('data-space-before', String(topPx));
+    }
+    if (innerCards && botPx !== null) {
+      innerCards.style.marginBottom = `${botPx}px`;
+      innerCards.setAttribute('data-space-after', String(botPx));
+    }
+    if (innerTotals && botPx !== null) {
+      innerTotals.style.marginTop = `${botPx}px`;
+      innerTotals.style.marginBottom = `${botPx}px`;
+    }
+  }
+
+  if (blockEl.getAttribute('data-block') === 'spacer' && topPx !== null && botPx !== null) {
+    const spacerH = Math.max(2, Math.round((topPx + botPx) / 2));
+    blockEl.style.height = `${spacerH}px`;
+  }
+
+  if (topPx === 0) {
+    let prev = blockEl.previousElementSibling;
+    while (prev && isEmptySpacerParagraph(prev)) {
+      const toRemove = prev;
+      prev = prev.previousElementSibling;
+      toRemove.remove();
+    }
+  }
+  if (botPx === 0) {
+    let next = blockEl.nextElementSibling;
+    while (next && isEmptySpacerParagraph(next)) {
+      const toRemove = next;
+      next = next.nextElementSibling;
+      toRemove.remove();
+    }
+  }
+
+  if (topPx !== null && topPx <= 4 && botPx !== null && botPx <= 4 && !isLineItems) {
+    blockEl.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((c) => {
+      if (c instanceof HTMLElement) {
+        c.style.marginTop = '0px';
+        c.style.marginBottom = `${botPx}px`;
+      }
+    });
+  }
+}
+
+/**
  * Resolves the clicked image uploader placeholder itself rather than promoting
  * up to parent containers like [data-block="image-text"].
  */
@@ -2776,7 +2886,9 @@ export function RichDocumentEditor({
   const [lineItemsRowBgColor, setLineItemsRowBgColor] = useState('#ffffff');
   const [lineItemsAltRowBgColor, setLineItemsAltRowBgColor] = useState('#f1f5f9');
   const [lineItemsIncludeFillerRow, setLineItemsIncludeFillerRow] = useState(false);
-  const [lineItemsFillerHeight, setLineItemsFillerHeight] = useState<number>(80);
+  const [lineItemsFillerHeight, setLineItemsFillerHeight] = useState<number>(40);
+  const [lineItemsSpaceBefore, setLineItemsSpaceBefore] = useState<number>(8);
+  const [lineItemsSpaceAfter, setLineItemsSpaceAfter] = useState<number>(8);
   const [lineItemsIncludeTotals, setLineItemsIncludeTotals] = useState(true);
   const [lineItemsIncludeWords, setLineItemsIncludeWords] = useState(true);
   const [lineItemsIncludeBank, setLineItemsIncludeBank] = useState(false);
@@ -2971,8 +3083,18 @@ export function RichDocumentEditor({
       }
       if (attrFillerHeight) {
         const parsedH = parseInt(attrFillerHeight, 10);
-        if (!isNaN(parsedH) && parsedH > 0) setLineItemsFillerHeight(parsedH);
+        if (!isNaN(parsedH) && parsedH >= 0) setLineItemsFillerHeight(parsedH);
       }
+
+      // Restore before/after vertical spacing around Line Items
+      const attrBefore = el.getAttribute('data-space-before') ?? metaSource.getAttribute('data-space-before');
+      const attrAfter = el.getAttribute('data-space-after') ?? metaSource.getAttribute('data-space-after');
+      const parsedBefore = attrBefore !== null ? parseInt(attrBefore, 10) : parseInt(el.style.marginTop || '8', 10);
+      const parsedAfter = attrAfter !== null
+        ? parseInt(attrAfter, 10)
+        : parseInt(tableEl?.style.marginBottom || el.style.marginBottom || '8', 10);
+      setLineItemsSpaceBefore(Number.isFinite(parsedBefore) && parsedBefore >= 0 ? parsedBefore : 8);
+      setLineItemsSpaceAfter(Number.isFinite(parsedAfter) && parsedAfter >= 0 ? parsedAfter : 8);
 
       // Reconstruct column selection, ordering, labels & alignment from existing <thead>/<tbody>
       if (tableEl) {
@@ -4896,6 +5018,8 @@ export function RichDocumentEditor({
       altRowBgColor?: string;
       includeFillerRow?: boolean;
       fillerHeight?: number;
+      spaceBefore?: number;
+      spaceAfter?: number;
     } = {}
   ): string => {
     const borderStyle = formatting.borderStyle ?? lineItemsBorderStyle;
@@ -4908,6 +5032,8 @@ export function RichDocumentEditor({
     const altRowBgColor = formatting.altRowBgColor ?? lineItemsAltRowBgColor;
     const includeFillerRow = formatting.includeFillerRow ?? lineItemsIncludeFillerRow;
     const fillerHeight = formatting.fillerHeight ?? lineItemsFillerHeight;
+    const spaceBefore = formatting.spaceBefore ?? lineItemsSpaceBefore;
+    const spaceAfter = formatting.spaceAfter ?? lineItemsSpaceAfter;
 
     const { curTheme, lineColor, tableBorderCss, getThBorder, getTdBorder, toCssStr } = buildLineItemsTableBorders({
       headerTheme: theme,
@@ -4940,7 +5066,7 @@ export function RichDocumentEditor({
   </div>
 
   <!-- Repeating Items -->
-  <div data-line-items-cards="true" data-header-theme="${theme}" data-density="${density}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" style="border: ${cardOuterBorder}; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; background-color: ${rowBgColor}; margin-bottom: 20px;">
+  <div data-line-items-cards="true" data-header-theme="${theme}" data-density="${density}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="border: ${cardOuterBorder}; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; background-color: ${rowBgColor}; margin-top: 0; margin-bottom: ${includeTotals ? spaceAfter : 0}px;">
     {{#lines}}
     <div style="display: flex; justify-content: space-between; align-items: center; padding: ${padding}; border-bottom: ${cardRowDivider}; background-color: ${rowBgColor};">
       <div style="flex: 1; min-width: 0; padding-right: 16px;">
@@ -5012,7 +5138,7 @@ export function RichDocumentEditor({
         : '';
 
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" style="width: 100%; border-collapse: collapse; border: ${tableBorderCss}; margin-bottom: 20px; font-size: ${fontSize}; background-color: ${rowBgColor};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; border-collapse: collapse; border: ${tableBorderCss}; margin-top: 0; margin-bottom: ${includeTotals ? spaceAfter : 0}px; font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}
@@ -5030,12 +5156,7 @@ export function RichDocumentEditor({
 
     let totalsHtml = '';
     if (includeTotals) {
-      if (totalsFormat === 'standard-discount' || gstMode === 'without-gst') {
-        // Without GST format: Total -> Discount -> Net total
-        totalsHtml = `
-  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: 16px; margin-bottom: 24px; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
-    ${
-      includeBank
+      const bankCardHtml = includeBank
         ? `<div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
       <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
       <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
@@ -5052,17 +5173,28 @@ export function RichDocumentEditor({
         </div>
       </div>
     </div>`
-        : ''
-    }
-    <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;">
+        : '';
+
+      const isDiscountOnlyFormat = totalsFormat === 'standard-discount' || gstMode === 'without-gst';
+      const summaryRowsHtml = isDiscountOnlyFormat
+        ? `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;">
         <span>Total:</span>
         <span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span>
       </div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;">
         <span>Discount:</span>
         <span style="font-weight: 600;">- ₹\${document.discount_total}</span>
-      </div>
+      </div>`
+        : `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Subtotal (Taxable):</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>`;
+
+      totalsHtml = `
+  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: 0; margin-bottom: 0; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
+    ${bankCardHtml}
+    <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
+      ${summaryRowsHtml}
       <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${accentColor}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
         <span>Net total:</span>
         <span style="font-size: 15px;">₹\${document.grand_total}</span>
@@ -5070,46 +5202,10 @@ export function RichDocumentEditor({
       ${includeWords ? `<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>` : ''}
     </div>
   </div>`;
-      } else {
-        // With GST breakdown
-        totalsHtml = `
-  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: 16px; margin-bottom: 24px; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
-    ${
-      includeBank
-        ? `<div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
-      <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-        <div style="flex: 1; min-width: 0;">
-          <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
-          <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
-          <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
-          <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
-          <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
-        </div>
-        <div style="flex-shrink: 0; text-align: center;">
-          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 54px; height: 54px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
-          <span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span>
-        </div>
-      </div>
-    </div>`
-        : ''
-    }
-    <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Subtotal (Taxable):</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${accentColor}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
-        <span>Net total:</span><span style="font-size: 15px;">₹\${document.grand_total}</span>
-      </div>
-      ${includeWords ? `<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>` : ''}
-    </div>
-  </div>`;
-      }
     }
 
     return `
-<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" style="width: 100%; box-sizing: border-box; margin: 16px 0;">
+<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; box-sizing: border-box; margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;">
   ${itemsContentHtml}
   ${totalsHtml}
 </div>`.trim();
@@ -5127,7 +5223,9 @@ export function RichDocumentEditor({
 
     // 1. In-place edit of existing line items component
     if (editingLineItemTableElRef.current && editableRef.current?.contains(editingLineItemTableElRef.current)) {
-      const oldEl = editingLineItemTableElRef.current;
+      const rawRefEl = editingLineItemTableElRef.current;
+      const outerWrap = rawRefEl.closest('[data-block="line-items"]') as HTMLElement | null;
+      const oldEl = outerWrap && editableRef.current.contains(outerWrap) ? outerWrap : rawRefEl;
       const nextTotals = oldEl.nextElementSibling?.getAttribute('data-block') === 'totals' ? oldEl.nextElementSibling : null;
 
       // Preserve any customized Bank Details box from inside existing [data-block="totals"]
@@ -6658,20 +6756,32 @@ export function RichDocumentEditor({
     showEditorToast(`Component aligned ${align}`, true);
   };
 
+  // Resolve active spacing target from selected block/image or fallback to current text caret block
+  const resolveActiveSpacingTarget = (): HTMLElement | null => {
+    const direct = selectedImageEl || activeBlockEl || activeTableEl;
+    if (direct && editableRef.current?.contains(direct)) {
+      return resolveSpacingTargetBlock(direct);
+    }
+    const sel = window.getSelection();
+    const anchor = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).startContainer : savedSelectionRef.current?.startContainer || null;
+    if (anchor && editableRef.current?.contains(anchor)) {
+      const el = anchor.nodeType === 1 ? (anchor as HTMLElement) : anchor.parentElement;
+      return resolveSpacingTargetBlock(el);
+    }
+    return null;
+  };
+
   // Adjust spacing / vertical margins between components (allows reducing empty space)
   const handleSetBlockSpacing = (topPx: number | null, botPx: number | null) => {
-    const target = selectedImageEl || activeBlockEl;
-    if (!target) return;
-    const blockEl = (target.closest('[data-block="image"], [data-block="columns"], [data-block="table"], [data-block="line-items"], [data-block="spacer"], [data-block="button"], [data-block="text"]') as HTMLElement) || target;
-    if (topPx !== null) blockEl.style.marginTop = `${topPx}px`;
-    if (botPx !== null) blockEl.style.marginBottom = `${botPx}px`;
-    if (topPx === 0 && botPx === 0) {
-      blockEl.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((c) => {
-        if (c instanceof HTMLElement) {
-          c.style.marginTop = '0';
-          c.style.marginBottom = '0';
-        }
-      });
+    const blockEl = resolveActiveSpacingTarget();
+    if (!blockEl) {
+      showEditorToast('Select a block or line-items table first, or use "Apply Document-Wide" in Spacing.', false);
+      return;
+    }
+    applyVerticalSpacingToBlock(blockEl, topPx, botPx);
+    if (blockEl.getAttribute('data-block') === 'line-items' || blockEl.getAttribute('data-line-items') === 'true') {
+      if (topPx !== null) setLineItemsSpaceBefore(topPx);
+      if (botPx !== null) setLineItemsSpaceAfter(botPx);
     }
     syncDomContent();
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
@@ -6681,22 +6791,29 @@ export function RichDocumentEditor({
 
   // Step-adjust spacing (+4px / -4px) to easily reduce or increase space between components
   const handleAdjustBlockSpacing = (deltaPx: number) => {
-    const target = selectedImageEl || activeBlockEl;
-    if (!target) return;
-    const blockEl = (target.closest('[data-block="image"], [data-block="columns"], [data-block="table"], [data-block="line-items"], [data-block="spacer"], [data-block="button"], [data-block="text"]') as HTMLElement) || target;
-    const curTop = parseInt(blockEl.style.marginTop || '12', 10) || 12;
-    const curBot = parseInt(blockEl.style.marginBottom || '12', 10) || 12;
+    const blockEl = resolveActiveSpacingTarget();
+    if (!blockEl) {
+      showEditorToast('Select a block or line-items table first, or use "Apply Document-Wide" in Spacing.', false);
+      return;
+    }
+    const readPx = (inlineVal: string, fallbackAttr: string | null, prop: 'marginTop' | 'marginBottom'): number => {
+      const raw = inlineVal !== '' ? inlineVal : (fallbackAttr ?? '');
+      const n = parseFloat(raw);
+      if (Number.isFinite(n)) return Math.round(n);
+      try {
+        const comp = parseFloat(window.getComputedStyle(blockEl)[prop]);
+        if (Number.isFinite(comp)) return Math.round(comp);
+      } catch {}
+      return 8;
+    };
+    const curTop = readPx(blockEl.style.marginTop, blockEl.getAttribute('data-space-before'), 'marginTop');
+    const curBot = readPx(blockEl.style.marginBottom, blockEl.getAttribute('data-space-after'), 'marginBottom');
     const newTop = Math.max(0, Math.min(64, curTop + deltaPx));
     const newBot = Math.max(0, Math.min(64, curBot + deltaPx));
-    blockEl.style.marginTop = `${newTop}px`;
-    blockEl.style.marginBottom = `${newBot}px`;
-    if (newTop <= 4 && newBot <= 4) {
-      blockEl.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((c) => {
-        if (c instanceof HTMLElement) {
-          c.style.marginTop = '0';
-          c.style.marginBottom = `${newBot}px`;
-        }
-      });
+    applyVerticalSpacingToBlock(blockEl, newTop, newBot);
+    if (blockEl.getAttribute('data-block') === 'line-items' || blockEl.getAttribute('data-line-items') === 'true') {
+      setLineItemsSpaceBefore(newTop);
+      setLineItemsSpaceAfter(newBot);
     }
     syncDomContent();
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
@@ -6707,21 +6824,21 @@ export function RichDocumentEditor({
   // Apply uniform spacing across ALL components in the entire document
   const handleSetDocumentUniformSpacing = (spacingPx: number) => {
     if (!editableRef.current) return;
+    if (spacingPx <= 4) {
+      Array.from(editableRef.current.children).forEach((child) => {
+        if (isEmptySpacerParagraph(child)) {
+          child.remove();
+        }
+      });
+    }
     const blocks = Array.from(editableRef.current.children) as HTMLElement[];
     blocks.forEach((b) => {
       if (b.nodeType === 1) {
-        b.style.marginTop = `${spacingPx}px`;
-        b.style.marginBottom = `${spacingPx}px`;
-        if (spacingPx <= 4) {
-          b.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((c) => {
-            if (c instanceof HTMLElement) {
-              c.style.marginTop = '0';
-              c.style.marginBottom = `${spacingPx}px`;
-            }
-          });
-        }
+        applyVerticalSpacingToBlock(b, spacingPx, spacingPx);
       }
     });
+    setLineItemsSpaceBefore(spacingPx);
+    setLineItemsSpaceAfter(spacingPx);
     syncDomContent();
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
     if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
@@ -12953,8 +13070,8 @@ export function RichDocumentEditor({
               sidebarCollapsed
                 ? 'w-11 p-1.5 items-center'
                 : sidebarView === 'backgrounds'
-                ? 'w-56 sm:w-60 p-2.5'
-                : 'w-44 sm:w-48 p-2.5'
+                ? 'w-56 sm:w-64 p-3'
+                : 'w-52 sm:w-56 p-3'
             }`}
           >
             {sidebarCollapsed ? (
@@ -13029,13 +13146,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'TEXT')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('TEXT')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert text"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <span className="font-serif font-black text-lg text-slate-800 dark:text-slate-100 group-hover:text-blue-600 transition-colors">T</span>
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">TEXT</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">TEXT</span>
                   </div>
 
                   {/* 2. IMAGE */}
@@ -13044,13 +13161,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'IMAGE')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('IMAGE')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert image"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <ImageIcon className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">IMAGE</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">IMAGE</span>
                   </div>
 
                   {/* 3. SPACER */}
@@ -13059,13 +13176,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'SPACER')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('SPACER')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert configurable spacer"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <MoveHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">SPACER</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">SPACER</span>
                   </div>
 
                   {/* 4. IMAGE+TEXT */}
@@ -13074,14 +13191,14 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'IMAGE+TEXT')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('IMAGE+TEXT')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert media block"
                   >
                     <div className="h-7 flex items-center justify-center gap-1 mb-0.5">
                       <ImageIcon className="h-4 w-4 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                       <span className="font-serif font-black text-xs text-slate-800 dark:text-slate-100 group-hover:text-blue-600 transition-colors">T</span>
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">IMAGE+TEXT</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">IMAGE+TEXT</span>
                   </div>
 
                   {/* 5. BUTTON */}
@@ -13090,13 +13207,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'BUTTON')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('BUTTON')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert button"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <RectangleHorizontal className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">BUTTON</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">BUTTON</span>
                   </div>
 
                   {/* 6. COLUMNS */}
@@ -13105,13 +13222,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'COLUMNS')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('COLUMNS')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert columns"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <Columns className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">COLUMNS</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">COLUMNS</span>
                   </div>
 
                   {/* 7. TABLE */}
@@ -13120,13 +13237,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'TABLE')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('TABLE')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to insert table"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <Table className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">TABLE</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">TABLE</span>
                   </div>
 
                   {/* 8. LINE ITEMS */}
@@ -13135,13 +13252,13 @@ export function RichDocumentEditor({
                     onDragStart={(e) => handleComponentDragStart(e, 'LINE_ITEMS')}
                     onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
                     onClick={() => handleInsertComponentTile('LINE_ITEMS')}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Drag onto canvas or click to customize line items table"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <Receipt className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">LINE ITEMS</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">LINE ITEMS</span>
                   </div>
 
                   {/* 9. BACKGROUND */}
@@ -13153,13 +13270,13 @@ export function RichDocumentEditor({
                       setSidebarView('backgrounds');
                       handleSelectBgTargetScope('document');
                     }}
-                    className="relative group border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all p-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none before:absolute before:-bottom-1 before:right-1 before:left-1 before:h-1 before:bg-slate-200/80 dark:before:bg-muted before:rounded-b-lg before:-z-10"
+                    className="relative group min-w-0 overflow-hidden border border-slate-200 dark:border-border rounded-xl bg-white dark:bg-card hover:border-blue-500 hover:shadow-md transition-all px-1.5 py-2.5 flex flex-col items-center justify-center cursor-grab active:cursor-grabbing shadow-2xs select-none"
                     title="Browse 24 background pattern themes and colors"
                   >
                     <div className="h-7 flex items-center justify-center mb-0.5">
                       <PaintBucket className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
-                    <span className="text-[10px] font-bold tracking-wider text-slate-700 dark:text-slate-300">BACKGROUND</span>
+                    <span className="text-[10px] font-bold tracking-normal text-center truncate w-full text-slate-700 dark:text-slate-300">BACKGROUND</span>
                   </div>
                 </div>
               </div>
@@ -16140,7 +16257,7 @@ export function RichDocumentEditor({
                     )}
                   </div>
 
-                  {/* Row Spacing & Filler Row Extension */}
+                  {/* Row Spacing, Outer Section Gaps & Filler Row Extension */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60 items-end">
                     <div className="space-y-1">
                       <label className="text-xs text-muted-foreground font-medium">Row Spacing</label>
@@ -16168,10 +16285,15 @@ export function RichDocumentEditor({
                         {lineItemsIncludeFillerRow && (
                           <select
                             value={lineItemsFillerHeight}
-                            onChange={(e) => setLineItemsFillerHeight(Number(e.target.value) || 80)}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setLineItemsFillerHeight(Number.isFinite(v) && v >= 0 ? v : 40);
+                            }}
                             className="h-7 px-1.5 text-[11px] rounded border border-border bg-background cursor-pointer"
                             title="Filler height extending column lines below items"
                           >
+                            <option value={16}>16px</option>
+                            <option value={24}>24px</option>
                             <option value={40}>40px</option>
                             <option value={80}>80px</option>
                             <option value={120}>120px</option>
@@ -16180,6 +16302,44 @@ export function RichDocumentEditor({
                         )}
                       </div>
                     )}
+                    <div className="space-y-1">
+                      <label className="text-xs text-muted-foreground font-medium">Space Before Table</label>
+                      <select
+                        value={lineItemsSpaceBefore}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setLineItemsSpaceBefore(Number.isFinite(v) && v >= 0 ? v : 0);
+                        }}
+                        className="w-full h-8 px-2 text-xs rounded-lg border border-border bg-background cursor-pointer"
+                      >
+                        <option value={0}>0px (No gap)</option>
+                        <option value={4}>4px (Tight)</option>
+                        <option value={8}>8px (Compact)</option>
+                        <option value={12}>12px (Default)</option>
+                        <option value={16}>16px (Medium)</option>
+                        <option value={24}>24px (Large)</option>
+                        <option value={32}>32px (Extra Large)</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs text-muted-foreground font-medium">Space After Table</label>
+                      <select
+                        value={lineItemsSpaceAfter}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setLineItemsSpaceAfter(Number.isFinite(v) && v >= 0 ? v : 0);
+                        }}
+                        className="w-full h-8 px-2 text-xs rounded-lg border border-border bg-background cursor-pointer"
+                      >
+                        <option value={0}>0px (No gap)</option>
+                        <option value={4}>4px (Tight)</option>
+                        <option value={8}>8px (Compact)</option>
+                        <option value={12}>12px (Default)</option>
+                        <option value={16}>16px (Medium)</option>
+                        <option value={24}>24px (Large)</option>
+                        <option value={32}>32px (Extra Large)</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
 

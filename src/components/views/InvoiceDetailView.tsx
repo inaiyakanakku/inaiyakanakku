@@ -31,6 +31,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
 import {
   evaluateFilenameFormula,
   getSavedFilenameFormula,
@@ -241,26 +242,6 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     setDownloadingPdf(true);
     setStatusMessage('Generating PDF with selected template...');
     try {
-      // Trigger document generation on backend
-      const res = await fetch('/api/v1/documents/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          moduleApiName: 'INVOICES',
-          entityId: invoice.id,
-          documentNumber: invoice.invoice_number,
-          templateId: selectedTemplateId || undefined,
-        }),
-      });
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error?.message || 'Failed to generate document');
-      }
-
       const formula = getSavedFilenameFormula();
       const dateFormat = getSavedDateFormat();
       const computedFilename = evaluateFilenameFormula(
@@ -276,25 +257,18 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         dateFormat
       );
 
-      // Fetch binary PDF with Authorization header and trigger clean file download
-      if (json.data?.downloadUrl) {
-        const downloadUrlWithFilename = `${json.data.downloadUrl}?filename=${encodeURIComponent(computedFilename)}`;
-        const fileRes = await fetch(downloadUrlWithFilename, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (!fileRes.ok) {
-          throw new Error('Failed to download generated PDF file.');
-        }
-        const blob = await fileRes.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = `${computedFilename}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-      } else {
+      const dlResult = await downloadGeneratedDocumentPdf({
+        token,
+        filename: computedFilename,
+        generatePayload: {
+          moduleApiName: 'INVOICES',
+          entityId: invoice.id,
+          documentNumber: invoice.invoice_number,
+          templateId: selectedTemplateId || undefined,
+        },
+      });
+
+      if (!dlResult.ok) {
         // Fallback printable window
         const printWin = window.open('', '_blank');
         if (printWin) {

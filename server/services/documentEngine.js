@@ -717,6 +717,9 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   }
 
   function renderRepeatingLines(templateBlock, sourceStr, matchOffset) {
+    if (!templateBlock || !String(templateBlock).trim()) {
+      return '';
+    }
     const zebraCfg = resolveZebraConfigBeforeOffset(sourceStr, matchOffset);
     return lines
       .map((line, idx) => {
@@ -740,6 +743,12 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       .join('\n');
   }
 
+  // Remove orphaned empty wrapper paragraphs around whitespace-only {{#lines}} {{/lines}} tags
+  compiled = compiled.replace(
+    /<p\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*\{\{#(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*\{\{\/(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*<\/p>/gi,
+    ''
+  );
+
   // 1a. Process repeating blocks: {{#lines}} ... {{/lines}}
   const linesRegex = /\{\{#lines\}\}([\s\S]*?)\{\{\/lines\}\}/g;
   compiled = compiled.replace(linesRegex, (match, templateBlock, offset, fullStr) => {
@@ -751,6 +760,9 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   compiled = compiled.replace(itemsRegex, (match, templateBlock, offset, fullStr) => {
     return renderRepeatingLines(templateBlock, fullStr, offset);
   });
+
+  // Collapse completely empty wrapper paragraphs left behind around repeating sections/line-items
+  compiled = compiled.replace(/<p\b[^>]*>\s*<\/p>/gi, '');
 
   // 1c. Process repeating table rows containing lines.* or items.* tokens that are not inside {{#lines}}
   const repeatingTrRegex = /<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?\$\{(?:lines|items|Invoiced Items)\.(?:(?!<\/tr>)[\s\S])*?<\/tr>/gi;
@@ -1140,12 +1152,20 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         margin: 0 !important;
         display: flex !important;
         flex-direction: column !important;
-        justify-content: space-between !important;
+        justify-content: flex-start !important;
       }
       .swipe-invoice-sheet .footer-sign-row {
         margin-top: auto !important;
       }
       ` : ''}
+      p:not([style*="margin"]),
+      h1:not([style*="margin"]),
+      h2:not([style*="margin"]),
+      h3:not([style*="margin"]),
+      h4:not([style*="margin"]) {
+        margin: 0;
+      }
+      p:empty { display: none !important; margin: 0 !important; }
       [data-block="table"],
       [data-block="line-items"],
       [data-block="totals"],
@@ -1214,14 +1234,10 @@ async function renderHtmlWithHeadlessChrome(chromePath, fullHtml, timeoutMs = 20
   }
 }
 
-function stripHtmlTagsClean(fragment) {
+function decodeHtmlEntitiesClean(fragment) {
   return String(fragment || '')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div|tr|h[1-6]|li)>/gi, '\n')
-    .replace(/<\/(?:td|th)>/gi, '  |  ')
-    .replace(/<[^>]+>/g, '')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -1230,7 +1246,64 @@ function stripHtmlTagsClean(fragment) {
     .replace(/&#39;/gi, "'")
     .replace(/₹/g, 'Rs. ')
     .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
     .trim();
+}
+
+function extractStructuredBlocksForPdfKit(htmlFragment) {
+  // Strip <head>, <title> ("Document Printout"), <style>, <script> completely before parsing body content
+  const bodyOnly = String(htmlFragment || '')
+    .replace(/<head[\s\S]*?<\/head>/gi, '')
+    .replace(/<title[\s\S]*?<\/title>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '');
+
+  const blocks = [];
+  const tableTokenRegex = /<table\b[^>]*>[\s\S]*?<\/table>/gi;
+  let lastIdx = 0;
+  for (const match of bodyOnly.matchAll(tableTokenRegex)) {
+    const start = match.index ?? 0;
+    const beforeHtml = bodyOnly.slice(lastIdx, start);
+    pushTextLines(beforeHtml, blocks);
+
+    const tableHtml = match[0];
+    const rows = [];
+    for (const trMatch of tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+      const cells = [];
+      let isHeaderRow = false;
+      for (const cellMatch of trMatch[1].matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+        if (cellMatch[1].toLowerCase() === 'th') isHeaderRow = true;
+        cells.push(decodeHtmlEntitiesClean(cellMatch[2]));
+      }
+      if (cells.length > 0 && cells.some((c) => c.length > 0)) {
+        rows.push({ isHeaderRow, cells });
+      }
+    }
+    if (rows.length > 0) {
+      blocks.push({ type: 'table', rows });
+    }
+    lastIdx = start + tableHtml.length;
+  }
+  pushTextLines(bodyOnly.slice(lastIdx), blocks);
+  return blocks;
+}
+
+function pushTextLines(htmlChunk, blocks) {
+  const normalized = String(htmlChunk || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|h[1-6]|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/₹/g, 'Rs. ');
+  for (const rawLine of normalized.split(/\r?\n/)) {
+    const clean = rawLine.replace(/[ \t]{2,}/g, ' ').trim();
+    if (clean) blocks.push({ type: 'text', text: clean });
+  }
 }
 
 function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
@@ -1255,10 +1328,11 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       isThermal = true;
     }
 
+    const margin = isThermal ? 10 : 32;
     const doc = new PDFDocument({
       size,
       layout: orientation.toLowerCase() === 'landscape' ? 'landscape' : 'portrait',
-      margin: isThermal ? 10 : 36,
+      margin,
       info: {
         Title: `${companyName} - ${documentNumber}`,
         Author: companyName,
@@ -1271,24 +1345,67 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
     doc.on('end', () => resolve(Buffer.concat(buffers)));
     doc.on('error', (err) => reject(err));
 
-    const plainText = stripHtmlTagsClean(renderedHtml);
-    const lines = plainText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0)
-      .slice(0, 80);
-
-    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isThermal ? 10 : 14).text(companyName);
-    doc.fillColor('#475569').font('Helvetica').fontSize(isThermal ? 8 : 9).text(`Document #: ${documentNumber}`);
-    doc.moveDown(0.5);
-
-    for (const line of lines) {
-      if (doc.y > doc.page.height - 48) {
+    const contentWidth = doc.page.width - margin * 2;
+    const ensureSpace = (needed = 24) => {
+      if (doc.y + needed > doc.page.height - margin) {
         doc.addPage();
       }
-      doc.fillColor('#1e293b').font('Helvetica').fontSize(isThermal ? 7.5 : 9).text(line, {
-        width: doc.page.width - (isThermal ? 20 : 72),
-      });
+    };
+
+    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isThermal ? 10 : 14).text(companyName);
+    doc.fillColor('#475569').font('Helvetica').fontSize(isThermal ? 7.5 : 9).text(`Document #: ${documentNumber}`);
+    doc.moveTo(margin, doc.y + 4).lineTo(margin + contentWidth, doc.y + 4).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
+    doc.y += 10;
+
+    const blocks = extractStructuredBlocksForPdfKit(renderedHtml);
+    const fontSize = isThermal ? 7 : 8.5;
+
+    for (const block of blocks) {
+      if (block.type === 'table') {
+        const colCount = Math.max(...block.rows.map((r) => r.cells.length), 1);
+        const colWidth = contentWidth / colCount;
+        doc.y += 4;
+        for (let rIdx = 0; rIdx < block.rows.length; rIdx++) {
+          const row = block.rows[rIdx];
+          let maxCellH = isThermal ? 14 : 18;
+          doc.font(row.isHeaderRow ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
+          for (let cIdx = 0; cIdx < colCount; cIdx++) {
+            const cellTxt = row.cells[cIdx] || '';
+            const h = doc.heightOfString(cellTxt, { width: Math.max(20, colWidth - 8) }) + 8;
+            if (h > maxCellH) maxCellH = h;
+          }
+          ensureSpace(maxCellH + 4);
+          const rowY = doc.y;
+          const bgFill = row.isHeaderRow ? '#f1f5f9' : rIdx % 2 === 1 ? '#f8fafc' : '#ffffff';
+          doc.rect(margin, rowY, contentWidth, maxCellH).fillAndStroke(bgFill, '#cbd5e1');
+          for (let cIdx = 0; cIdx < colCount; cIdx++) {
+            const cellX = margin + cIdx * colWidth;
+            if (cIdx > 0) {
+              doc.moveTo(cellX, rowY).lineTo(cellX, rowY + maxCellH).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
+            }
+            const cellTxt = row.cells[cIdx] || '';
+            const isNumeric = /^(?:Rs\.|\d|%)/.test(cellTxt) && cIdx > 0;
+            doc
+              .fillColor(row.isHeaderRow ? '#0f172a' : '#1e293b')
+              .font(row.isHeaderRow ? 'Helvetica-Bold' : 'Helvetica')
+              .fontSize(fontSize)
+              .text(cellTxt, cellX + 4, rowY + 4, {
+                width: Math.max(12, colWidth - 8),
+                align: isNumeric && colCount >= 4 ? 'right' : 'left',
+              });
+          }
+          doc.y = rowY + maxCellH;
+        }
+        doc.y += 6;
+      } else {
+        ensureSpace(16);
+        const isBoldLine = /^(?:INVOICE|Total|Net total|Bank Details|Customer Details|Amount Payable|Invoice #)/i.test(block.text);
+        doc
+          .fillColor(isBoldLine ? '#0f172a' : '#334155')
+          .font(isBoldLine ? 'Helvetica-Bold' : 'Helvetica')
+          .fontSize(isThermal ? 7.5 : isBoldLine ? 9.5 : 8.5)
+          .text(block.text, margin, doc.y, { width: contentWidth });
+      }
     }
 
     doc.end();
@@ -1296,11 +1413,10 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
 }
 
 /**
- * Generates high-fidelity PDF document buffer directly from compiled template HTML
- * using Headless Chromium so downloaded PDFs match Print Preview accurately,
- * with a structured PDFKit fallback if Chromium is unavailable.
+ * Generates high-fidelity PDF bytes + renderer metadata ('chromium' or 'pdfkit-fallback')
+ * from compiled template HTML.
  */
-export async function generatePdfBuffer(renderedHtml, options = {}) {
+export async function generatePdfResult(renderedHtml, options = {}) {
   const { db = null, forceHtmlPdf = false } = options;
 
   const shouldUseBrowser = !process.env.VITEST || forceHtmlPdf;
@@ -1310,12 +1426,24 @@ export async function generatePdfBuffer(renderedHtml, options = {}) {
       try {
         const htmlWithAssets = await inlineHtmlAssetsForPdf(renderedHtml, db);
         const printableHtml = prepareHtmlForPdf(htmlWithAssets, options);
-        return await renderHtmlWithHeadlessChrome(chromePath, printableHtml);
+        const buffer = await renderHtmlWithHeadlessChrome(chromePath, printableHtml);
+        return { buffer, renderer: 'chromium' };
       } catch (chromeErr) {
         console.warn('[PDF Engine] Headless Chrome PDF rendering failed, falling back to PDFKit:', chromeErr?.message);
       }
     }
   }
 
-  return renderStructuredPdfKitFallback(renderedHtml, options);
+  const buffer = await renderStructuredPdfKitFallback(renderedHtml, options);
+  return { buffer, renderer: 'pdfkit-fallback' };
+}
+
+/**
+ * Generates high-fidelity PDF document buffer directly from compiled template HTML
+ * using Headless Chromium so downloaded PDFs match Print Preview accurately,
+ * with a structured PDFKit fallback if Chromium is unavailable.
+ */
+export async function generatePdfBuffer(renderedHtml, options = {}) {
+  const result = await generatePdfResult(renderedHtml, options);
+  return result.buffer;
 }

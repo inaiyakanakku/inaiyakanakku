@@ -2118,8 +2118,8 @@ export default function App() {
                     searchInputRef.current?.blur();
                   }
                 }}
-                placeholder="Search invoices, customers, products, settings... (Ctrl + K)"
-                className="w-full h-8.5 pl-9 pr-8 bg-muted/50 hover:bg-muted focus:bg-card border border-border rounded-lg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-2xs"
+                placeholder="Search invoices, customers, products, settings..."
+                className="w-full h-9 pl-9 pr-16 bg-muted/50 hover:bg-muted focus:bg-card border border-border rounded-lg text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-2xs"
               />
               {searchQuery ? (
                 <button

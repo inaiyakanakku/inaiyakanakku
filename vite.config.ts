@@ -52,10 +52,10 @@ export default defineConfig({
             if (id.includes('recharts') || id.includes('d3-')) {
               return 'vendor-charts';
             }
-            if (id.includes('lucide-react')) {
-              return 'vendor-icons';
+            if (id.includes('jspdf') || id.includes('html2canvas-pro')) {
+              return 'vendor-pdf';
             }
-            return 'vendor';
+            return undefined;
           }
           if (id.includes('src/components/views/RichDocumentEditor')) {
             return 'rich-document-editor';
@@ -75,7 +75,7 @@ export default defineConfig({
         },
       },
     },
-    chunkSizeWarningLimit: 600,
+    chunkSizeWarningLimit: 1200,
   },
   preview: {
     port: 5174,

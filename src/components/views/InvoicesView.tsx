@@ -67,6 +67,7 @@ import {
   getSavedDateFormat,
 } from '@/lib/filenameFormula';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
 
 interface Invoice {
   id: string;
@@ -395,41 +396,18 @@ export function InvoicesView({
 
       const finalName = `${computedFilename}.pdf`;
 
-      const res = await fetch('/api/v1/documents/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      const dlResult = await downloadGeneratedDocumentPdf({
+        token,
+        filename: computedFilename,
+        generatePayload: {
           moduleApiName: 'INVOICES',
           entityId: inv.id,
           documentNumber: inv.invoice_number,
-          filename: computedFilename,
-        }),
+        },
       });
-
-      if (res.ok) {
-        const json = await res.json();
-        if (json.data?.downloadUrl) {
-          const fileRes = await fetch(`${json.data.downloadUrl}?filename=${encodeURIComponent(computedFilename)}`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-          });
-          if (!fileRes.ok) {
-            throw new Error('Failed to download generated PDF file.');
-          }
-          const blob = await fileRes.blob();
-          const blobUrl = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = blobUrl;
-          link.download = finalName;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-          notifySuccess(`Downloaded: ${finalName}`);
-          return;
-        }
+      if (dlResult.ok) {
+        notifySuccess(`Downloaded: ${finalName}`);
+        return;
       }
       throw new Error('Failed to generate invoice PDF');
     } catch (err: any) {

@@ -1408,7 +1408,7 @@ export function SettingsView({
                   size="sm"
                   onClick={handleSaveAllCompanyDetails}
                   disabled={savingSettings || !isCompanyDetailsDirty}
-                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="btn-save h-9 px-4 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed"
                 >
                   <Save className="h-3.5 w-3.5" />
                   <span>{savingSettings ? 'Saving...' : 'Save Changes'}</span>
@@ -2165,7 +2165,7 @@ export function SettingsView({
                             variant="outline"
                             size="sm"
                             onClick={() => selectSection('logo')}
-                            className="text-xs cursor-pointer gap-1.5 h-8"
+                            className="text-xs cursor-pointer gap-1.5 h-9 px-3.5"
                           >
                             <Upload className="h-3.5 w-3.5" />
                             <span>Change Logo</span>
@@ -2266,7 +2266,7 @@ export function SettingsView({
                           variant="outline"
                           onClick={handleFetchGSTDetails}
                           loading={gstFetchLoading}
-                          className="h-9 text-xs shrink-0 cursor-pointer px-4 font-semibold text-primary hover:bg-primary/10 border-primary/30 rounded-lg"
+                          className="h-9 text-xs shrink-0 cursor-pointer px-4 font-semibold text-primary hover:bg-primary/10 border border-primary/40 rounded-lg"
                         >
                           Fetch Details
                         </Button>

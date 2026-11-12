@@ -36,101 +36,88 @@
 .light {
   --radius: 0.625rem;
 
-  --background: oklch(0.991 0 0);
-  --foreground: oklch(0.163 0 0);
-  --card: oklch(0.991 0 0);
-  --card-foreground: oklch(0.163 0 0);
-  --popover: oklch(0.991 0 0);
-  --popover-foreground: oklch(0.163 0 0);
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
 
-  --primary: oklch(0.163 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.966 0 0);
-  --secondary-foreground: oklch(0.163 0 0);
-  --muted: oklch(0.966 0 0);
-  --muted-foreground: oklch(0.5 0 0);
-  --accent: oklch(0.966 0 0);
-  --accent-foreground: oklch(0.163 0 0);
+  --primary: #0f172a;
+  --primary-foreground: #f8fafc;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
 
-  /* Hairlines are translucent ink, not a grey: they read the same on a card,
-     on a muted row and on a tinted status panel. */
-  --border: oklch(0 0 0 / 0.09);
-  --input: oklch(0 0 0 / 0.15);
-  --ring: oklch(0.163 0 0 / 0.5);
+  /* Crisp cross-platform hairline borders legible across standard and HiDPI displays */
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: rgba(15, 23, 42, 0.4);
 
-  --destructive: #c0272c; /* #e5484d deepened to pass 4.5:1 for text on white */
-  --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.47 0.13 152);
-  --success-foreground: oklch(0.985 0 0);
-  --warning: oklch(0.525 0.155 48);
-  --warning-fill: oklch(0.769 0.188 70.08);
-  --warning-foreground: oklch(0.205 0 0);
-  --info: oklch(0.51 0.23 262.881);
-  --info-foreground: oklch(0.985 0 0);
+  --destructive: #c0272c;
+  --destructive-foreground: #f8fafc;
+  --success: #15803d;
+  --success-foreground: #f8fafc;
+  --warning: #b45309;
+  --warning-fill: #f59e0b;
+  --warning-foreground: #18181b;
+  --info: #2563eb;
+  --info-foreground: #f8fafc;
 
-  /* Chart series, in fixed order — never cycled: one blue in steps, the
-     same family Breakdown Chart uses, deepest for the first series. The
-     lighter slots sit under 3:1, so charts always carry a legend, a tooltip
-     and a data table. Want another colour? Set --chart-1 … --chart-5 on a
-     parent. */
   --chart-1: var(--info);
-  --chart-2: color-mix(in oklab, var(--info) 72%, var(--card));
-  --chart-3: color-mix(in oklab, var(--info) 50%, var(--card));
-  --chart-4: color-mix(in oklab, var(--info) 34%, var(--card));
-  --chart-5: color-mix(in oklab, var(--info) 22%, var(--card));
+  --chart-2: color-mix(in srgb, var(--info) 72%, var(--card));
+  --chart-3: color-mix(in srgb, var(--info) 50%, var(--card));
+  --chart-4: color-mix(in srgb, var(--info) 34%, var(--card));
+  --chart-5: color-mix(in srgb, var(--info) 22%, var(--card));
 
   color-scheme: light;
 }
 
 .dark {
-  --background: oklch(0.195 0 0);
-  --foreground: oklch(0.96 0 0);
-  --card: oklch(0.223 0 0);
-  --card-foreground: oklch(0.96 0 0);
-  --popover: oklch(0.223 0 0);
-  --popover-foreground: oklch(0.96 0 0);
+  --background: #18181b;
+  --foreground: #f4f4f5;
+  --card: #222226;
+  --card-foreground: #f4f4f5;
+  --popover: #222226;
+  --popover-foreground: #f4f4f5;
 
-  --primary: oklch(0.96 0 0);
-  --primary-foreground: oklch(0.163 0 0);
-  --secondary: oklch(0.27 0 0);
-  --secondary-foreground: oklch(0.96 0 0);
-  --muted: oklch(0.27 0 0);
-  --muted-foreground: oklch(0.68 0 0);
-  --accent: oklch(0.27 0 0);
-  --accent-foreground: oklch(0.96 0 0);
+  --primary: #f4f4f5;
+  --primary-foreground: #18181b;
+  --secondary: #27272a;
+  --secondary-foreground: #f4f4f5;
+  --muted: #27272a;
+  --muted-foreground: #a1a1aa;
+  --accent: #27272a;
+  --accent-foreground: #f4f4f5;
 
-  --border: oklch(1 0 0 / 0.1);
-  --input: oklch(1 0 0 / 0.16);
-  --ring: oklch(1 0 0 / 0.3);
+  --border: rgba(255, 255, 255, 0.14);
+  --input: rgba(255, 255, 255, 0.22);
+  --ring: rgba(255, 255, 255, 0.32);
 
   --destructive: #e5484d;
-  --destructive-foreground: oklch(0.985 0 0);
-  --success: oklch(0.79 0.16 155);
-  --success-foreground: oklch(0.205 0 0);
-  --warning: oklch(0.828 0.189 84.429);
-  --warning-fill: oklch(0.769 0.188 70.08);
-  --warning-foreground: oklch(0.205 0 0);
-  --info: oklch(0.707 0.165 254.624);
-  --info-foreground: oklch(0.205 0 0);
+  --destructive-foreground: #f8fafc;
+  --success: #4ade80;
+  --success-foreground: #18181b;
+  --warning: #fbbf24;
+  --warning-fill: #f59e0b;
+  --warning-foreground: #18181b;
+  --info: #60a5fa;
+  --info-foreground: #18181b;
 
-  /* Chart series, in fixed order — never cycled: one blue in steps, the
-     same family Breakdown Chart uses, deepest for the first series. The
-     lighter slots sit under 3:1, so charts always carry a legend, a tooltip
-     and a data table. Want another colour? Set --chart-1 … --chart-5 on a
-     parent. */
   --chart-1: var(--info);
-  --chart-2: color-mix(in oklab, var(--info) 74%, var(--card));
-  --chart-3: color-mix(in oklab, var(--info) 54%, var(--card));
-  --chart-4: color-mix(in oklab, var(--info) 40%, var(--card));
-  --chart-5: color-mix(in oklab, var(--info) 28%, var(--card));
+  --chart-2: color-mix(in srgb, var(--info) 74%, var(--card));
+  --chart-3: color-mix(in srgb, var(--info) 54%, var(--card));
+  --chart-4: color-mix(in srgb, var(--info) 40%, var(--card));
+  --chart-5: color-mix(in srgb, var(--info) 28%, var(--card));
 
   color-scheme: dark;
 }
 
 @theme {
-  /* The components read the theme font; Layro sets Geist (load it, or your
-     own font, in your app — the stack falls back to the system face). */
-  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 @theme inline {
