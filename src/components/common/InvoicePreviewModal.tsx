@@ -705,6 +705,7 @@ export function InvoicePreviewModal({
           },
         },
         orientation: docSettings?.pdfOrientation === 'landscape' ? 'LANDSCAPE' : 'PORTRAIT',
+        fallbackHtml: rawTemplateHtml || undefined,
       });
 
       if (result.ok) {

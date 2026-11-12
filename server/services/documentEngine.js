@@ -3,6 +3,7 @@ import fs from 'fs';
 import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import PDFDocument from 'pdfkit';
@@ -941,6 +942,11 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       `<div class="bank-content-flex" style="display: flex; gap: 12px; align-items: flex-start;">$1<div class="bank-qr-col" style="flex-shrink: 0; text-align: center;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /><span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span></div></div>`
     );
   }
+  // Remove orphaned QR wrapper + "SCAN TO PAY" label whenever QR image src is blank
+  compiled = compiled.replace(
+    /<div\b[^>]*>(?:(?!<\/div>)[\s\S])*?<img\b[^>]*src=["']\s*["'][^>]*>(?:(?!<\/div>)[\s\S])*?SCAN TO PAY(?:(?!<\/div>)[\s\S])*?<\/div>/gi,
+    ''
+  );
 
   // 3c. Clean, modern totals presentation
   // A. Hide zero discount row completely: never show "- ₹0.00" or clumsy zero discount
@@ -1070,8 +1076,14 @@ export async function inlineHtmlAssetsForPdf(html, db = null) {
     out = out.split(assetUrl).join(dataUri);
   }
 
-  // 2. Resolve static files inside public/ (e.g. src="/ak-millet-snacks-logo.png")
-  const publicDir = path.resolve(process.cwd(), 'public');
+  // 2. Resolve static files inside public/ or dist/ (works locally and in serverless bundles)
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const staticAssetDirs = [
+    path.resolve(process.cwd(), 'public'),
+    path.resolve(process.cwd(), 'dist'),
+    path.resolve(moduleDir, '../../public'),
+    path.resolve(moduleDir, '../../dist'),
+  ];
   const publicUrlRegex = /(src=|url\()\s*(["']?)(\/(?!api\/|\/)[^"')\s>]+)\2/gi;
   const publicReplacements = new Map();
 
@@ -1080,12 +1092,15 @@ export async function inlineHtmlAssetsForPdf(html, db = null) {
     if (publicReplacements.has(relUrl)) continue;
     try {
       const cleanRel = relUrl.split('?')[0].split('#')[0].replace(/^\/+/, '');
-      const absPath = path.resolve(publicDir, cleanRel);
-      if (absPath.startsWith(publicDir + path.sep) && fs.existsSync(absPath)) {
-        const ext = path.extname(absPath).toLowerCase();
-        const mime = PUBLIC_MIME_MAP[ext] || 'image/png';
-        const fileBuf = fs.readFileSync(absPath);
-        publicReplacements.set(relUrl, `data:${mime};base64,${fileBuf.toString('base64')}`);
+      for (const dir of staticAssetDirs) {
+        const absPath = path.resolve(dir, cleanRel);
+        if (absPath.startsWith(dir + path.sep) && fs.existsSync(absPath)) {
+          const ext = path.extname(absPath).toLowerCase();
+          const mime = PUBLIC_MIME_MAP[ext] || 'image/png';
+          const fileBuf = fs.readFileSync(absPath);
+          publicReplacements.set(relUrl, `data:${mime};base64,${fileBuf.toString('base64')}`);
+          break;
+        }
       }
     } catch (_) {}
   }
@@ -1306,6 +1321,18 @@ function pushTextLines(htmlChunk, blocks) {
   }
 }
 
+function extractInlineLogoBuffersForPdfKit(htmlFragment) {
+  const imgs = [];
+  const regex = /<img\b[^>]*src=["'](data:image\/(?:png|jpe?g);base64,([^"']+))["'][^>]*>/gi;
+  for (const m of String(htmlFragment || '').matchAll(regex)) {
+    try {
+      const buf = Buffer.from(m[2], 'base64');
+      if (buf.length > 100) imgs.push(buf);
+    } catch (_) {}
+  }
+  return imgs;
+}
+
 function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
   const {
     pageSize = 'A4',
@@ -1352,12 +1379,30 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       }
     };
 
-    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isThermal ? 10 : 14).text(companyName);
-    doc.fillColor('#475569').font('Helvetica').fontSize(isThermal ? 7.5 : 9).text(`Document #: ${documentNumber}`);
-    doc.moveTo(margin, doc.y + 4).lineTo(margin + contentWidth, doc.y + 4).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
-    doc.y += 10;
+    const inlineLogos = extractInlineLogoBuffersForPdfKit(renderedHtml);
+    const startY = doc.y;
+    let textX = margin;
+    if (inlineLogos.length > 0 && !isThermal) {
+      try {
+        doc.image(inlineLogos[0], margin, startY, { fit: [42, 42] });
+        textX = margin + 52;
+      } catch (_) {}
+    }
 
-    const blocks = extractStructuredBlocksForPdfKit(renderedHtml);
+    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isThermal ? 10 : 14).text(companyName, textX, startY, {
+      width: contentWidth - (textX - margin),
+    });
+    doc.fillColor('#475569').font('Helvetica').fontSize(isThermal ? 7.5 : 9).text(`Document #: ${documentNumber}`, textX, doc.y + 2);
+    const dividerY = Math.max(doc.y + 6, inlineLogos.length > 0 && !isThermal ? startY + 48 : doc.y + 6);
+    doc.moveTo(margin, dividerY).lineTo(margin + contentWidth, dividerY).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
+    doc.y = dividerY + 10;
+
+    // Strip orphaned SCAN TO PAY without QR before extracting blocks
+    const cleanedHtml = String(renderedHtml || '').replace(
+      /<div\b[^>]*>(?:(?!<\/div>)[\s\S])*?<img\b[^>]*src=["']\s*["'][^>]*>(?:(?!<\/div>)[\s\S])*?SCAN TO PAY(?:(?!<\/div>)[\s\S])*?<\/div>/gi,
+      ''
+    );
+    const blocks = extractStructuredBlocksForPdfKit(cleanedHtml);
     const fontSize = isThermal ? 7 : 8.5;
 
     for (const block of blocks) {
@@ -1418,13 +1463,13 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
  */
 export async function generatePdfResult(renderedHtml, options = {}) {
   const { db = null, forceHtmlPdf = false } = options;
+  const htmlWithAssets = await inlineHtmlAssetsForPdf(renderedHtml, db);
 
   const shouldUseBrowser = !process.env.VITEST || forceHtmlPdf;
   if (shouldUseBrowser) {
     const chromePath = findChromiumExecutable();
     if (chromePath) {
       try {
-        const htmlWithAssets = await inlineHtmlAssetsForPdf(renderedHtml, db);
         const printableHtml = prepareHtmlForPdf(htmlWithAssets, options);
         const buffer = await renderHtmlWithHeadlessChrome(chromePath, printableHtml);
         return { buffer, renderer: 'chromium' };
@@ -1434,7 +1479,7 @@ export async function generatePdfResult(renderedHtml, options = {}) {
     }
   }
 
-  const buffer = await renderStructuredPdfKitFallback(renderedHtml, options);
+  const buffer = await renderStructuredPdfKitFallback(htmlWithAssets, options);
   return { buffer, renderer: 'pdfkit-fallback' };
 }
 

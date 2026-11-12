@@ -547,6 +547,8 @@ export function createDocumentsRouter(db, authenticate) {
 
       const document = insRes.rows[0];
       cachePdfBuffer(document.id, pdfResult);
+      const renderedHtmlForClient =
+        pdfResult.renderer === 'chromium' ? undefined : await inlineHtmlAssetsForPdf(compiledHtml, db);
 
       return res.status(201).json({
         data: {
@@ -562,6 +564,8 @@ export function createDocumentsRouter(db, authenticate) {
           templateName: template.name,
           templateVersion: template.version,
           createdAt: document.created_at,
+          pdfRenderer: pdfResult.renderer,
+          ...(renderedHtmlForClient ? { renderedHtml: renderedHtmlForClient } : {}),
           downloadUrl: `/api/v1/documents/${document.id}/download`,
           previewUrl: `/api/v1/documents/${document.id}/preview-html`,
         },

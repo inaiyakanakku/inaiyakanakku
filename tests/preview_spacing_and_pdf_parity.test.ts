@@ -146,8 +146,10 @@ describe('Preview Line-Items Spacing & Serverless/Client PDF Parity', () => {
     expect(out).toContain('p:empty { display: none !important; margin: 0 !important; }');
   });
 
-  it('produces clean structured PDFKit fallback without Document Printout or pipe delimiters', async () => {
+  it('produces clean structured PDFKit fallback with embedded logos and without Document Printout or orphaned SCAN TO PAY', async () => {
     const rendered = `<!DOCTYPE html><html><head><title>Document Printout</title></head><body>
+      <img src="/ak-millet-snacks-logo.png" alt="Logo" />
+      <div class="bank-qr-col"><img src="" alt="QR"/><span>SCAN TO PAY</span></div>
       <h3>INVOICE</h3>
       <table>
         <thead><tr><th>#</th><th>Item</th><th>Amount</th></tr></thead>
@@ -166,6 +168,8 @@ describe('Preview Line-Items Spacing & Serverless/Client PDF Parity', () => {
     const latin = res.buffer.toString('latin1');
     expect(latin).not.toContain('Document Printout');
     expect(latin).not.toContain('  |  ');
+    expect(latin).not.toContain('SCAN TO PAY');
+    expect(latin).toContain('/Subtype /Image');
   });
 
   it('resolves outer line-items container and zeroes outer/inner margins and adjacent empty spacer paragraphs', () => {

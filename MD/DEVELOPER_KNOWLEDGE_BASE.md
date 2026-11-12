@@ -3204,6 +3204,10 @@ Implemented semantic clipboard classification and cursor-container containment i
   1. Removed circular `vendor`/`vendor-icons` splitting in `vite.config.ts` and isolated only optional chart/PDF bundles (`vendor-charts`, `vendor-pdf`).
   2. Replaced fragile `oklch` hairline tokens in `layro.css` with crisp hex/rgba palette values (`#e2e8f0` border, `#cbd5e1` input) and aligned `--font-sans` with loaded `"Inter"`.
   3. Upgraded `Button` (`min-h-8 h-8.5` small / `min-h-9 h-9.5` default, real `border border-input` on `outline`) and `Input`, upgraded `.btn-save`/`.btn-cancel` contrast & height in `index.css`, normalized `h-9` action buttons in `TemplateBuilderView` and `SettingsView`, widened the `All Components` sidebar with `overflow-hidden`/`truncate`, and increased header search right padding (`pr-16`).
+  4. **Direct Serverless HTML-to-PDF Handoff & Logo Embedding Hardening ([clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [documents.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+     - `POST /api/v1/documents/generate` now returns `pdfRenderer` and `renderedHtml` (with `inlineHtmlAssetsForPdf` already resolved) when server Chromium is unavailable, avoiding extra round-trips on stateless serverless hosts.
+     - `renderHtmlSnapshotToPdfBlob` now injects `<base href>`, removes `visibility: hidden` (uses `opacity: 0.001`), strips empty QR `SCAN TO PAY` slots, converts SVG/same-origin images cleanly before capture with `allowTaint: false` (plus off-screen `<div>` fallback), and `renderStructuredPdfKitFallback` embeds inline PNG/JPEG logo images cleanly alongside company details.
+
 
 
 

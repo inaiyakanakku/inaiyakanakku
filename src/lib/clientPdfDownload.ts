@@ -9,6 +9,7 @@ export interface DownloadGeneratedDocumentPdfParams {
   generatePayload: Record<string, any>;
   pageSize?: string;
   orientation?: string;
+  fallbackHtml?: string;
 }
 
 const PDF_PAGE_MM: Record<string, { w: number; h: number }> = {
@@ -52,17 +53,23 @@ export function resolvePdfPageGeometry(pageSize = 'A4', orientation = 'PORTRAIT'
 }
 
 /**
- * Injects print-preview CSS parity overrides into compiled document HTML before client capture.
+ * Injects print-preview CSS parity overrides & same-origin <base> into compiled document HTML before client capture.
  */
 export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfRenderOptions = {}): string {
   const { widthMm, cssWidthPx, isThermal } = resolvePdfPageGeometry(opts.pageSize, opts.orientation);
-  const raw = String(rawHtml || '');
+  // Strip <script> tags during static capture so external/inline script handlers don't interfere
+  const raw = String(rawHtml || '').replace(/<script\b[\s\S]*?<\/script>/gi, '');
   const isSwipeSheet = /swipe-invoice-sheet/i.test(raw);
   let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
   const docMarginMatch = raw.match(/--document-margin\s*:\s*(\d+(?:\.\d+)?px)/i);
   if (docMarginMatch) {
     pageMarginCss = docMarginMatch[1];
   }
+
+  const originBase =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `<base href="${window.location.origin}/">`
+      : '';
 
   const parityCss = `
     <style id="antigravity-client-pdf-parity">
@@ -99,15 +106,123 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
     </style>
   `;
 
-  if (/<\/head>/i.test(raw)) {
-    return raw.replace(/<\/head>/i, `${parityCss}</head>`);
+  if (/<head[^>]*>/i.test(raw) && /<\/head>/i.test(raw)) {
+    return raw.replace(/<head[^>]*>/i, (m) => `${m}${originBase}`).replace(/<\/head>/i, `${parityCss}</head>`);
   }
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">${parityCss}</head><body>${raw}</body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">${originBase}${parityCss}</head><body>${raw}</body></html>`;
 }
 
 /**
- * Renders compiled HTML into a true styled multi-page PDF Blob inside an isolated same-origin iframe
- * when server-side Chromium is unavailable (e.g. serverless deployments).
+ * Normalizes images inside a capture container: removes broken/empty <img> tags (and empty QR slots)
+ * and converts same-origin/SVG images into bitmap PNG data URIs so html2canvas never taints the canvas.
+ */
+async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll('img')) as HTMLImageElement[];
+  await Promise.all(
+    imgs.map(async (img) => {
+      const src = (img.getAttribute('src') || '').trim();
+      if (!src || src === 'undefined' || src === 'null') {
+        const qrCol = img.closest('.bank-qr-col') as HTMLElement | null;
+        if (qrCol) qrCol.style.display = 'none';
+        else img.remove();
+        return;
+      }
+
+      // Wait briefly for decode if still loading
+      if (!img.complete) {
+        await new Promise<void>((res) => {
+          const timer = setTimeout(res, 2000);
+          img.addEventListener('load', () => { clearTimeout(timer); res(); }, { once: true });
+          img.addEventListener('error', () => { clearTimeout(timer); res(); }, { once: true });
+        });
+      }
+
+      if (img.naturalWidth === 0) {
+        // Attempt same-origin fetch -> FileReader data URI for relative paths or try CORS reload
+        try {
+          if (src.startsWith('/') && !src.startsWith('//')) {
+            const resp = await fetch(src);
+            if (resp.ok) {
+              const blob = await resp.blob();
+              const dataUri = await new Promise<string>((resolve, reject) => {
+                const fr = new FileReader();
+                fr.onload = () => resolve(String(fr.result || ''));
+                fr.onerror = () => reject(new Error('FileReader error'));
+                fr.readAsDataURL(blob);
+              });
+              if (dataUri) {
+                img.src = dataUri;
+                await new Promise<void>((res) => {
+                  const timer = setTimeout(res, 1500);
+                  img.addEventListener('load', () => { clearTimeout(timer); res(); }, { once: true });
+                  img.addEventListener('error', () => { clearTimeout(timer); res(); }, { once: true });
+                });
+              }
+            }
+          }
+        } catch {}
+      }
+
+      if (img.naturalWidth === 0) {
+        const qrCol = img.closest('.bank-qr-col') as HTMLElement | null;
+        if (qrCol) qrCol.style.display = 'none';
+        else img.remove();
+        return;
+      }
+
+      // Convert SVG data URIs or cross-origin CORS-safe images to inline bitmap PNG so html2canvas renders cleanly
+      if (src.startsWith('data:image/svg+xml')) {
+        try {
+          const w = Math.max(img.naturalWidth || 120, 64);
+          const h = Math.max(img.naturalHeight || 120, 64);
+          const tmpCanvas = document.createElement('canvas');
+          tmpCanvas.width = w * 2;
+          tmpCanvas.height = h * 2;
+          const ctx = tmpCanvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, w * 2, h * 2);
+            img.src = tmpCanvas.toDataURL('image/png');
+          }
+        } catch {}
+      }
+    })
+  );
+}
+
+async function canvasToPdfBlob(
+  canvas: HTMLCanvasElement,
+  widthMm: number,
+  heightMm: number
+): Promise<Blob> {
+  const { jsPDF } = await import('jspdf');
+  const imgData = canvas.toDataURL('image/png', 0.98);
+  const pdf = new jsPDF({
+    orientation: widthMm > heightMm ? 'landscape' : 'portrait',
+    unit: 'mm',
+    format: [widthMm, heightMm],
+    compress: true,
+  });
+
+  const renderedHeightMm = (canvas.height * widthMm) / canvas.width;
+  let remainingMm = renderedHeightMm;
+  let positionMm = 0;
+
+  pdf.addImage(imgData, 'PNG', 0, positionMm, widthMm, renderedHeightMm, undefined, 'FAST');
+  remainingMm -= heightMm;
+
+  while (remainingMm > 1.5) {
+    positionMm -= heightMm;
+    pdf.addPage([widthMm, heightMm], widthMm > heightMm ? 'landscape' : 'portrait');
+    pdf.addImage(imgData, 'PNG', 0, positionMm, widthMm, renderedHeightMm, undefined, 'FAST');
+    remainingMm -= heightMm;
+  }
+
+  return pdf.output('blob');
+}
+
+/**
+ * Renders compiled HTML into a true styled multi-page PDF Blob inside an isolated same-origin frame
+ * (with direct off-screen DOM capture fallback) when server-side Chromium is unavailable.
  */
 export async function renderHtmlSnapshotToPdfBlob(
   compiledHtml: string,
@@ -115,7 +230,9 @@ export async function renderHtmlSnapshotToPdfBlob(
 ): Promise<Blob> {
   const { widthMm, heightMm, cssWidthPx } = resolvePdfPageGeometry(opts.pageSize, opts.orientation);
   const fullHtml = prepareHtmlForClientPdfCapture(compiledHtml, opts);
+  const { default: html2canvas } = await import('html2canvas-pro');
 
+  // Primary strategy: isolated same-origin iframe (preserves <style> & @page parity cleanly without app Tailwind leakage)
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.style.position = 'fixed';
@@ -124,84 +241,85 @@ export async function renderHtmlSnapshotToPdfBlob(
   iframe.style.width = `${cssWidthPx}px`;
   iframe.style.height = '1400px';
   iframe.style.border = '0';
-  iframe.style.visibility = 'hidden';
+  iframe.style.opacity = '0.001';
   iframe.style.pointerEvents = 'none';
   document.body.appendChild(iframe);
 
   try {
     const doc = iframe.contentDocument;
-    if (!doc) throw new Error('Unable to access isolated print frame');
-    doc.open();
-    doc.write(fullHtml);
-    doc.close();
+    if (doc) {
+      doc.open();
+      doc.write(fullHtml);
+      doc.close();
 
-    // Wait for fonts & embedded/public images (capped cleanly so dead URLs never hang)
-    await Promise.race([
-      Promise.all([
-        doc.fonts?.ready?.catch(() => undefined) ?? Promise.resolve(),
-        ...Array.from(doc.images || []).map((img) =>
-          img.complete
-            ? Promise.resolve()
-            : new Promise<void>((res) => {
-                img.addEventListener('load', () => res(), { once: true });
-                img.addEventListener('error', () => res(), { once: true });
-              })
-        ),
-      ]),
-      new Promise<void>((res) => setTimeout(res, 2500)),
-    ]);
+      await Promise.race([
+        Promise.all([
+          doc.fonts?.ready?.catch(() => undefined) ?? Promise.resolve(),
+          sanitizeImagesForCanvasCapture(doc),
+        ]),
+        new Promise<void>((res) => setTimeout(res, 2500)),
+      ]);
 
-    const captureTarget = doc.body || doc.documentElement;
-    const captureHeight = Math.max(captureTarget.scrollHeight || 0, doc.documentElement.scrollHeight || 0, 400);
-    iframe.style.height = `${captureHeight + 40}px`;
+      const captureTarget = doc.body || doc.documentElement;
+      const captureHeight = Math.max(captureTarget.scrollHeight || 0, doc.documentElement.scrollHeight || 0, 400);
+      iframe.style.height = `${captureHeight + 40}px`;
 
-    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-      import('html2canvas-pro'),
-      import('jspdf'),
-    ]);
+      const canvas = await html2canvas(captureTarget, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: '#ffffff',
+        width: cssWidthPx,
+        windowWidth: cssWidthPx,
+        logging: false,
+      });
 
-    const canvas = await html2canvas(captureTarget, {
+      if (canvas.width > 0 && canvas.height > 0) {
+        return await canvasToPdfBlob(canvas, widthMm, heightMm);
+      }
+    }
+  } catch (iframeErr) {
+    console.warn('Iframe HTML-to-PDF capture fell back to direct container capture:', iframeErr);
+  } finally {
+    iframe.remove();
+  }
+
+  // Fallback strategy: direct off-screen <div> capture in host document
+  const bodyMatch = fullHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  const styleBlocks = [...fullHtml.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map((m) => m[0]).join('\n');
+  const hostDiv = document.createElement('div');
+  hostDiv.style.position = 'fixed';
+  hostDiv.style.left = '-12000px';
+  hostDiv.style.top = '0';
+  hostDiv.style.width = `${cssWidthPx}px`;
+  hostDiv.style.background = '#ffffff';
+  hostDiv.style.padding = /swipe-invoice-sheet/i.test(fullHtml) ? '0px' : '32px';
+  hostDiv.style.opacity = '0.001';
+  hostDiv.style.pointerEvents = 'none';
+  hostDiv.innerHTML = `${styleBlocks}${bodyMatch ? bodyMatch[1] : compiledHtml}`;
+  document.body.appendChild(hostDiv);
+
+  try {
+    await sanitizeImagesForCanvasCapture(hostDiv);
+    const canvas = await html2canvas(hostDiv, {
       scale: 2,
       useCORS: true,
-      allowTaint: true,
+      allowTaint: false,
       backgroundColor: '#ffffff',
       width: cssWidthPx,
       windowWidth: cssWidthPx,
       logging: false,
     });
-
-    const imgData = canvas.toDataURL('image/png', 0.98);
-    const pdf = new jsPDF({
-      orientation: widthMm > heightMm ? 'landscape' : 'portrait',
-      unit: 'mm',
-      format: [widthMm, heightMm],
-      compress: true,
-    });
-
-    const renderedHeightMm = (canvas.height * widthMm) / canvas.width;
-    let remainingMm = renderedHeightMm;
-    let positionMm = 0;
-
-    pdf.addImage(imgData, 'PNG', 0, positionMm, widthMm, renderedHeightMm, undefined, 'FAST');
-    remainingMm -= heightMm;
-
-    while (remainingMm > 1.5) {
-      positionMm -= heightMm;
-      pdf.addPage([widthMm, heightMm], widthMm > heightMm ? 'landscape' : 'portrait');
-      pdf.addImage(imgData, 'PNG', 0, positionMm, widthMm, renderedHeightMm, undefined, 'FAST');
-      remainingMm -= heightMm;
-    }
-
-    return pdf.output('blob');
+    return await canvasToPdfBlob(canvas, widthMm, heightMm);
   } finally {
-    iframe.remove();
+    hostDiv.remove();
   }
 }
 
 /**
  * Generates an immutable document snapshot on the server and downloads a crisp styled PDF.
- * Uses server-side Headless Chromium PDFs when available, and upgrades serverless PDFKit
- * fallbacks automatically using exact client HTML-to-PDF rendering.
+ * Uses server-side Headless Chromium PDFs when available, and renders compiled template HTML
+ * directly in-browser on serverless hosts lacking Chromium.
  */
 export async function downloadGeneratedDocumentPdf({
   token,
@@ -209,6 +327,7 @@ export async function downloadGeneratedDocumentPdf({
   generatePayload,
   pageSize = 'A4',
   orientation = 'PORTRAIT',
+  fallbackHtml,
 }: DownloadGeneratedDocumentPdfParams): Promise<{ usedClientRenderer: boolean; ok: boolean }> {
   const res = await fetch('/api/v1/documents/generate', {
     method: 'POST',
@@ -227,42 +346,76 @@ export async function downloadGeneratedDocumentPdf({
   }
 
   const json = await res.json();
-  const downloadUrl = json.data?.downloadUrl;
+  const data = json.data || {};
+  const targetFilenameWithExt = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const resolvedPageSize = data.pageSize || pageSize;
+
+  // 1. Fast path on serverless hosts without Chromium: POST /generate returns renderedHtml directly
+  if (data.pdfRenderer && data.pdfRenderer !== 'chromium' && data.renderedHtml) {
+    try {
+      const clientBlob = await renderHtmlSnapshotToPdfBlob(data.renderedHtml, {
+        pageSize: resolvedPageSize,
+        orientation,
+      });
+      triggerBlobDownload(clientBlob, targetFilenameWithExt);
+      return { usedClientRenderer: true, ok: true };
+    } catch (fastClientErr) {
+      console.warn('Direct client HTML-to-PDF capture failed, trying preview/download endpoint:', fastClientErr);
+    }
+  }
+
+  const downloadUrl = data.downloadUrl;
   if (!downloadUrl) {
+    if (fallbackHtml) {
+      const blob = await renderHtmlSnapshotToPdfBlob(fallbackHtml, { pageSize: resolvedPageSize, orientation });
+      triggerBlobDownload(blob, targetFilenameWithExt);
+      return { usedClientRenderer: true, ok: true };
+    }
     return { usedClientRenderer: false, ok: false };
   }
 
-  const targetFilenameWithExt = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
-  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const downloadHref = `${downloadUrl}?filename=${encodeURIComponent(filename)}${token ? `&token=${encodeURIComponent(token)}` : ''}`;
-
   const fileRes = await fetch(downloadHref, { headers: authHeaders });
   if (!fileRes.ok) {
     return { usedClientRenderer: false, ok: false };
   }
 
-  const rendererHeader = (fileRes.headers.get('X-Pdf-Renderer') || '').toLowerCase();
+  const rendererHeader = (fileRes.headers.get('X-Pdf-Renderer') || data.pdfRenderer || '').toLowerCase();
   if (rendererHeader === 'chromium') {
     const blob = await fileRes.blob();
     triggerBlobDownload(blob, targetFilenameWithExt);
     return { usedClientRenderer: false, ok: true };
   }
 
-  // Server lacked Chromium (e.g. serverless host): render the exact compiled HTML snapshot in-browser
-  if (json.data?.previewUrl) {
+  // 2. Fallback HTML capture when server used pdfkit-fallback
+  const htmlCandidates: Array<() => Promise<string | null>> = [];
+  if (data.renderedHtml) {
+    htmlCandidates.push(async () => data.renderedHtml);
+  }
+  if (data.previewUrl) {
+    htmlCandidates.push(async () => {
+      const prevHref = `${data.previewUrl}${token ? `${data.previewUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}` : ''}`;
+      const previewRes = await fetch(prevHref, { headers: authHeaders });
+      return previewRes.ok ? await previewRes.text() : null;
+    });
+  }
+  if (fallbackHtml) {
+    htmlCandidates.push(async () => fallbackHtml);
+  }
+
+  for (const getHtml of htmlCandidates) {
     try {
-      const previewRes = await fetch(json.data.previewUrl, { headers: authHeaders });
-      if (previewRes.ok) {
-        const snapshotHtml = await previewRes.text();
-        const clientBlob = await renderHtmlSnapshotToPdfBlob(snapshotHtml, {
-          pageSize: json.data.pageSize || pageSize,
-          orientation,
-        });
-        triggerBlobDownload(clientBlob, targetFilenameWithExt);
-        return { usedClientRenderer: true, ok: true };
-      }
+      const snapshotHtml = await getHtml();
+      if (!snapshotHtml) continue;
+      const clientBlob = await renderHtmlSnapshotToPdfBlob(snapshotHtml, {
+        pageSize: resolvedPageSize,
+        orientation,
+      });
+      triggerBlobDownload(clientBlob, targetFilenameWithExt);
+      return { usedClientRenderer: true, ok: true };
     } catch (clientErr) {
-      console.warn('Client HTML-to-PDF upgrade failed, downloading server fallback:', clientErr);
+      console.warn('Client HTML-to-PDF upgrade attempt failed:', clientErr);
     }
   }
 
