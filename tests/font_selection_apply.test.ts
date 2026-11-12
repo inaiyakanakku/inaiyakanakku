@@ -44,7 +44,7 @@ class MockElem {
   nodeType = 1;
   tagName: string;
   attributes: Record<string, string> = {};
-  style: Record<string, string> = {};
+  style: any = {};
   childNodes: (MockElem | MockTextNode)[] = [];
   parentNode: MockElem | null = null;
   parentElement: MockElem | null = null;
@@ -53,6 +53,16 @@ class MockElem {
   constructor(tagName: string, ownerDoc?: any) {
     this.tagName = tagName.toUpperCase();
     this.ownerDocument = ownerDoc;
+    Object.defineProperty(this.style, 'setProperty', {
+      value: (prop: string, val: string, priority?: string) => {
+        this.style[prop] = val;
+        if (priority) {
+          this.style[`__priority_${prop}`] = priority;
+        }
+      },
+      writable: true,
+      enumerable: false,
+    });
   }
 
   get children(): MockElem[] {
@@ -222,5 +232,66 @@ describe('Toolbar Font Family & Inline Selection Formatting', () => {
     expect(span.style.fontSize).toBe('14pt');
     expect(span.style.fontFamily).toBe('Arial');
     expect(badge.children.length).toBe(0);
+  });
+
+  it('applies font-family to selected text inside a table column value (e.g. td) and preserves it with important priority', () => {
+    const doc = {
+      createElement: (tag: string) => new MockElem(tag, doc),
+    };
+    const root = new MockElem('div', doc);
+    const table = new MockElem('table', doc);
+    const tbody = new MockElem('tbody', doc);
+    const tr = new MockElem('tr', doc);
+    const td = new MockElem('td', doc);
+    const textNode = new MockTextNode('murukku');
+
+    td.appendChild(textNode);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    table.appendChild(tbody);
+    root.appendChild(table);
+
+    const range: any = {
+      collapsed: false,
+      startContainer: textNode,
+      startOffset: 0,
+      endContainer: textNode,
+      endOffset: 7,
+      commonAncestorContainer: textNode,
+      intersectsNode: (node: any) => node === textNode,
+      setStart: (n: any, o: number) => {
+        range.startContainer = n;
+        range.startOffset = o;
+      },
+      setEnd: (n: any, o: number) => {
+        range.endContainer = n;
+        range.endOffset = o;
+      },
+    };
+
+    const outfitStack = resolveCssFontFamily('Outfit');
+    const applied = applyInlineStyleToRange(range as Range, root as unknown as HTMLElement, 'fontFamily', outfitStack);
+
+    expect(applied).toBe(true);
+    expect(td.childNodes.length).toBe(1);
+    const spanWrapper = td.childNodes[0] as MockElem;
+    expect(spanWrapper.tagName).toBe('SPAN');
+    expect(spanWrapper.style.fontFamily).toBe(outfitStack);
+    expect(spanWrapper.style['__priority_font-family']).toBe('important');
+    expect(spanWrapper.textContent).toBe('murukku');
+  });
+
+  it('verifies layro.css does not override canvas or inline font-family styles with !important', () => {
+    const cssPath = path.resolve(process.cwd(), 'src/styles/layro.css');
+    const css = fs.readFileSync(cssPath, 'utf8');
+
+    // Ensure [data-font="..."] selectors do not use !important to force fonts over canvas
+    const fontSection = css.match(/\[data-font="inter"\][\s\S]*?\[data-font="plus-jakarta"\][^}]+}/)?.[0] || '';
+    expect(fontSection).not.toContain('!important');
+
+    // Ensure canvas paper and contenteditable are protected
+    expect(fontSection).toContain('[data-canvas-paper]');
+    expect(fontSection).toContain('[contenteditable]');
+    expect(fontSection).toContain('[style*="font-family"]');
   });
 });

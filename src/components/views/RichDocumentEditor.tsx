@@ -1748,12 +1748,20 @@ export function applyInlineStyleToRange(
         const parentEl = t.parentElement;
         if (parentEl?.closest?.('[contenteditable="false"]')) return;
         if (val.trim() === '' && parentEl && structuralParents.has(parentEl.tagName)) return;
-        if (typeof (range as any).comparePoint === 'function') {
-          const endPos = (range as any).comparePoint(t, val.length);
-          const startPos = (range as any).comparePoint(t, 0);
-          if (endPos > -1 && startPos < 1) textNodes.push(t);
-        } else if (typeof (range as any).intersectsNode === 'function') {
-          if ((range as any).intersectsNode(t)) textNodes.push(t);
+        if (typeof (range as any).intersectsNode === 'function') {
+          try {
+            if ((range as any).intersectsNode(t)) textNodes.push(t);
+          } catch {
+            textNodes.push(t);
+          }
+        } else if (typeof (range as any).comparePoint === 'function') {
+          try {
+            const endPos = (range as any).comparePoint(t, val.length);
+            const startPos = (range as any).comparePoint(t, 0);
+            if (endPos > -1 && startPos < 1) textNodes.push(t);
+          } catch {
+            textNodes.push(t);
+          }
         } else {
           textNodes.push(t);
         }
@@ -1777,6 +1785,11 @@ export function applyInlineStyleToRange(
       const parent = txt.parentElement;
       if (parent && parent.tagName === 'SPAN' && parent.childNodes.length === 1 && !parent.hasAttribute('data-block')) {
         (parent.style as any)[cssProp] = cssValue;
+        if (typeof (parent.style as any).setProperty === 'function') {
+          if (cssProp === 'fontFamily') (parent.style as any).setProperty('font-family', cssValue, 'important');
+          else if (cssProp === 'fontSize') (parent.style as any).setProperty('font-size', cssValue, 'important');
+          else if (cssProp === 'color') (parent.style as any).setProperty('color', cssValue, 'important');
+        }
         if (!firstApplied) firstApplied = txt;
         lastApplied = txt;
       } else if (txt.parentNode) {
@@ -1785,6 +1798,11 @@ export function applyInlineStyleToRange(
         }
         const span = ownerDoc.createElement('span');
         (span.style as any)[cssProp] = cssValue;
+        if (typeof (span.style as any).setProperty === 'function') {
+          if (cssProp === 'fontFamily') (span.style as any).setProperty('font-family', cssValue, 'important');
+          else if (cssProp === 'fontSize') (span.style as any).setProperty('font-size', cssValue, 'important');
+          else if (cssProp === 'color') (span.style as any).setProperty('color', cssValue, 'important');
+        }
         txt.parentNode.insertBefore(span, txt);
         span.appendChild(txt);
         if (!firstApplied) firstApplied = txt;
@@ -5772,7 +5790,14 @@ export function RichDocumentEditor({
       if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
       }
-      if (!target.closest('[data-table-toolbar="true"]') && !target.closest('table') && !editableRef.current?.contains(target)) {
+      const isToolbarClick =
+        target.closest('[data-editor-toolbar="true"]') ||
+        target.closest('[data-toolbar-dropdown]') ||
+        target.closest('[data-table-toolbar="true"]') ||
+        target.closest('[data-toolbar-button]') ||
+        target.closest('[data-radix-popper-content-wrapper]') ||
+        target.closest('.popover');
+      if (!isToolbarClick && !target.closest('table') && !editableRef.current?.contains(target)) {
         setActiveTableEl(null);
         setActiveTableCellEl(null);
       }
@@ -5836,6 +5861,17 @@ export function RichDocumentEditor({
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0 && rootEl.contains(sel.anchorNode)) {
         savedSelectionRef.current = sel.getRangeAt(0).cloneRange();
+        const node = sel.anchorNode;
+        const el = (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement) as HTMLElement | null;
+        if (el && rootEl.contains(el)) {
+          const cell = el.closest('td, th') as HTMLTableCellElement | null;
+          if (cell) {
+            activeTableCellRef.current = cell;
+            setActiveTableCellEl(cell);
+            const tbl = cell.closest('table');
+            if (tbl) setActiveTableEl(tbl);
+          }
+        }
       }
     };
     document.addEventListener('selectionchange', handleDocumentSelectionChange);
@@ -9777,36 +9813,59 @@ export function RichDocumentEditor({
       // fallback
     }
 
-    if (activeTableCellEl && rootEl?.contains(activeTableCellEl)) {
-      (activeTableCellEl.style as any)[cssProp] = cssValue;
-      activeTableCellEl.querySelectorAll('*').forEach((el) => {
-        ((el as HTMLElement).style as any)[cssProp] = cssValue;
+    const applyPropWithImportant = (el: HTMLElement) => {
+      (el.style as any)[cssProp] = cssValue;
+      if (typeof el.style?.setProperty === 'function') {
+        if (cssProp === 'fontFamily') el.style.setProperty('font-family', cssValue, 'important');
+        else if (cssProp === 'fontSize') el.style.setProperty('font-size', cssValue, 'important');
+        else if (cssProp === 'color') el.style.setProperty('color', cssValue, 'important');
+      }
+    };
+
+    const targetCell =
+      (activeTableCellEl && rootEl?.contains(activeTableCellEl) ? activeTableCellEl : null) ||
+      (activeTableCellRef.current && rootEl?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null) ||
+      (activeRange
+        ? (((activeRange.commonAncestorContainer.nodeType === 1
+            ? (activeRange.commonAncestorContainer as HTMLElement)
+            : activeRange.commonAncestorContainer.parentElement
+          )?.closest('td, th') as HTMLTableCellElement | null) || null)
+        : null);
+
+    if (targetCell && rootEl?.contains(targetCell)) {
+      applyPropWithImportant(targetCell);
+      targetCell.querySelectorAll('*').forEach((el) => {
+        applyPropWithImportant(el as HTMLElement);
       });
     } else {
       const targetTable =
         activeTableEl ||
+        (targetCell?.closest('table') as HTMLTableElement | null) ||
         (activeBlockEl?.tagName === 'TABLE'
           ? (activeBlockEl as HTMLTableElement)
           : (activeBlockEl?.querySelector('table') as HTMLTableElement | null));
       if (targetTable && rootEl?.contains(targetTable)) {
-        (targetTable.style as any)[cssProp] = cssValue;
+        applyPropWithImportant(targetTable);
         targetTable.querySelectorAll('td, th').forEach((c) => {
-          ((c as HTMLElement).style as any)[cssProp] = cssValue;
+          applyPropWithImportant(c as HTMLElement);
           if (cssProp === 'fontFamily') {
             c.querySelectorAll('*').forEach((child) => {
-              ((child as HTMLElement).style as any)[cssProp] = cssValue;
+              applyPropWithImportant(child as HTMLElement);
             });
           }
         });
       } else if (activeBlockEl && rootEl?.contains(activeBlockEl) && activeBlockType !== 'table') {
-        (activeBlockEl.style as any)[cssProp] = cssValue;
+        applyPropWithImportant(activeBlockEl);
         if (cssProp !== 'color') {
           activeBlockEl.querySelectorAll('*').forEach((el) => {
-            ((el as HTMLElement).style as any)[cssProp] = cssValue;
+            applyPropWithImportant(el as HTMLElement);
           });
         }
       } else if (rootEl && cssProp === 'fontFamily') {
         rootEl.style.fontFamily = cssValue;
+        if (typeof rootEl.style?.setProperty === 'function') {
+          rootEl.style.setProperty('font-family', cssValue, 'important');
+        }
       }
     }
 
@@ -12175,7 +12234,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           UNIFIED SINGLE TOOLBAR: Complete Rich Document Controls in One Rule Bar
       ========================================================================= */}
-      <div className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center gap-1 select-none text-foreground overflow-visible relative z-40 shadow-xs">
+      <div data-editor-toolbar="true" className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center gap-1 select-none text-foreground overflow-visible relative z-40 shadow-xs">
         {/* History: Undo, Redo */}
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
@@ -13902,6 +13961,7 @@ export function RichDocumentEditor({
                   onInput={handleInput}
                   onKeyDown={handleKeyDown}
                   onKeyUp={handleKeyUp}
+                  onMouseUp={saveSelection}
                   onCut={() => {
                     isDeletingRef.current = true;
                     setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));

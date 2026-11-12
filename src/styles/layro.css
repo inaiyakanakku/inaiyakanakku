@@ -476,16 +476,16 @@
   --sidebar-active-text: #fafafa;
 }
 
-/* Typography Selection Tokens */
+/* Typography Selection Tokens - apply to UI chrome, never override document canvas or explicit element fonts */
 [data-font="inter"],
-[data-font="inter"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide) {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+[data-font="inter"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"]) {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 [data-font="outfit"],
-[data-font="outfit"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide) {
-  font-family: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+[data-font="outfit"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"]) {
+  font-family: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 [data-font="plus-jakarta"],
-[data-font="plus-jakarta"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide) {
-  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+[data-font="plus-jakarta"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"]) {
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
