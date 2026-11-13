@@ -290,26 +290,57 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
           <tr>
             <td>
               <div data-block="image-text">
+                <span style="font-family: Times New Roman;"></span>
                 <div style="flex: 0 0 15%; width: 15%; height: 90px; min-width: 90px;">
                   <img src="test.png" style="width: 100%; float: left; margin: 0 18px 12px 0;" />
                 </div>
+                <span style="font-family: Times New Roman;"></span>
                 <div style="flex: 0 0 85%;">
                   <h3>AK MILLET SNACKS</h3>
+                  <p>306B, Green lakes apartment, Urapakkam</p>
                 </div>
               </div>
             </td>
             <td><h4>Customer Details:</h4><p>bakesh</p></td>
           </tr>
         </table>
+        <div data-block="line-items" data-totals-top-gap="24">
+          <table data-block="table">
+            <thead><tr><th>#</th><th>Description</th></tr></thead>
+            <tbody><tr><td>1</td><td>Test Item</td></tr></tbody>
+          </table>
+          <div data-block="totals" style="margin-top: 24px;">Totals Block</div>
+        </div>
       </div>
     `;
 
     const printable = prepareHtmlForPdf(rawHtml, { pageSize: 'A4', orientation: 'PORTRAIT' });
     expect(printable).toContain('overflow: hidden !important');
     expect(printable).toContain('max-width: 54px !important');
+    expect(printable).toContain('data-image-col="true"');
+    expect(printable).toContain('data-text-col="true"');
+    expect(printable).toContain('white-space: normal !important');
     expect(printable).toContain('page-break-after: avoid !important');
     expect(printable).toContain('min-height: 0 !important');
     expect(printable).toContain('width: 100% !important');
     expect(printable).toContain('table-layout: fixed !important');
+    expect(printable).toContain('margin-top: 16px !important');
+  });
+
+  it('compileTemplateHtml strips orphaned foster-parented {{#lines}} {{/lines}} tags outside table', () => {
+    const htmlWithOrphanLines = `
+      <div>{{#lines}} {{/lines}}</div>
+      <table data-block="table">
+        <tbody>
+          <tr data-line-row="true"><td>\${lines.product_name}</td></tr>
+        </tbody>
+      </table>
+    `;
+    const compiled = compileTemplateHtml(htmlWithOrphanLines, '', {
+      lines: [{ product_name: 'Item A' }],
+    });
+    expect(compiled).not.toContain('{{#lines}}');
+    expect(compiled).not.toContain('{{/lines}}');
+    expect(compiled).toContain('Item A');
   });
 });

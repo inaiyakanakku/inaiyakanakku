@@ -2052,6 +2052,87 @@ export function normalizeTableColumnWidths(table: HTMLElement): boolean {
 export function separateEmbeddedTables(root: HTMLElement): boolean {
   let modified = false;
   if (!root) return modified;
+
+  // Clean up any orphaned {{#lines}} or {{/lines}} empty tags from visual canvas DOM
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const textNodesToRemove: Text[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    const txt = node.nodeValue || '';
+    if (txt.includes('{{#lines}}') || txt.includes('{{/lines}}') || txt.includes('{{#items}}') || txt.includes('{{/items}}')) {
+      const cleaned = txt.replace(/\{\{#(?:lines|items)\}\}/g, '').replace(/\{\{\/(?:lines|items)\}\}/g, '').trim();
+      if (!cleaned) {
+        textNodesToRemove.push(node);
+      } else {
+        node.nodeValue = cleaned;
+        modified = true;
+      }
+    }
+  }
+  textNodesToRemove.forEach((tn) => {
+    const parent = tn.parentElement;
+    tn.remove();
+    if (parent && (parent.tagName === 'P' || parent.tagName === 'SPAN') && !parent.textContent?.trim() && parent !== root) {
+      parent.remove();
+    }
+    modified = true;
+  });
+
+  // Sanitize [data-block="image-text"] blocks to prevent column collision & overlap
+  const imgTextBlocks = Array.from(root.querySelectorAll('[data-block="image-text"]')) as HTMLElement[];
+  for (const block of imgTextBlocks) {
+    // Remove empty/stray font spans directly inside image-text
+    Array.from(block.children).forEach((child) => {
+      if (child.tagName === 'SPAN' && !child.textContent?.trim() && child.children.length === 0) {
+        child.remove();
+        modified = true;
+      }
+    });
+
+    const divs = Array.from(block.querySelectorAll(':scope > div')) as HTMLElement[];
+    if (divs.length >= 2) {
+      const imgDiv = divs.find((d) => d.querySelector('img, [data-image-uploader]')) || divs[0];
+      const textDiv = divs.find((d) => d !== imgDiv) || divs[1];
+
+      if (imgDiv) {
+        imgDiv.setAttribute('data-image-col', 'true');
+        imgDiv.style.flex = '0 0 54px';
+        imgDiv.style.width = '54px';
+        imgDiv.style.maxWidth = '54px';
+        imgDiv.style.minWidth = '0px';
+        imgDiv.style.height = '54px';
+        imgDiv.style.maxHeight = '54px';
+        imgDiv.style.minHeight = '0px';
+        imgDiv.style.boxSizing = 'border-box';
+        imgDiv.style.overflow = 'hidden';
+
+        const img = imgDiv.querySelector('img') as HTMLImageElement | null;
+        if (img) {
+          img.style.maxWidth = '54px';
+          img.style.maxHeight = '54px';
+          img.style.width = 'auto';
+          img.style.height = 'auto';
+          img.style.objectFit = 'contain';
+          img.style.margin = '0';
+          img.style.float = 'none';
+          img.style.display = 'block';
+        }
+      }
+
+      if (textDiv) {
+        textDiv.setAttribute('data-text-col', 'true');
+        textDiv.style.flex = '1 1 0%';
+        textDiv.style.minWidth = '0px';
+        textDiv.style.width = 'auto';
+        textDiv.style.maxWidth = 'calc(100% - 64px)';
+        textDiv.style.boxSizing = 'border-box';
+        textDiv.style.wordBreak = 'break-word';
+        textDiv.style.overflowWrap = 'break-word';
+        textDiv.style.overflow = 'hidden';
+      }
+    }
+  }
+
   const tables = Array.from(root.querySelectorAll('table'));
 
   for (const table of tables) {
@@ -2839,6 +2920,7 @@ export function RichDocumentEditor({
   box-sizing: border-box !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;
+  white-space: normal !important;
   overflow: hidden !important;
   vertical-align: top;
 }
@@ -2886,8 +2968,9 @@ export function RichDocumentEditor({
   box-sizing: border-box !important;
 }
 [data-canvas-paper] .company-logo-wrap,
-[data-canvas-paper] [data-block="image-text"] > div:first-child:has(img),
-[data-canvas-paper] [data-block="image-text"] > div:first-child {
+[data-canvas-paper] [data-block="image-text"] > div:first-of-type,
+[data-canvas-paper] [data-block="image-text"] > div[data-image-col="true"],
+[data-canvas-paper] [data-block="image-text"] > div:has(img) {
   flex: 0 0 54px !important;
   width: 54px !important;
   max-width: 54px !important;
@@ -2911,7 +2994,9 @@ export function RichDocumentEditor({
   display: block !important;
 }
 [data-canvas-paper] .company-text,
-[data-canvas-paper] [data-block="image-text"] > div:last-child {
+[data-canvas-paper] [data-block="image-text"] > div:last-of-type,
+[data-canvas-paper] [data-block="image-text"] > div[data-text-col="true"],
+[data-canvas-paper] [data-block="image-text"] > div:not(:has(img)) {
   flex: 1 1 0% !important;
   min-width: 0 !important;
   max-width: calc(100% - 64px) !important;
@@ -2919,6 +3004,11 @@ export function RichDocumentEditor({
   word-break: break-word !important;
   overflow-wrap: break-word !important;
   overflow: hidden !important;
+}
+[data-canvas-paper] [data-block="totals"],
+[data-canvas-paper] .totals-bank-grid {
+  margin-top: 16px;
+  box-sizing: border-box !important;
 }
 [data-canvas-paper] .company-name,
 [data-canvas-paper] .company-address,
@@ -3157,6 +3247,7 @@ export function RichDocumentEditor({
   const [lineItemsIncludeTotals, setLineItemsIncludeTotals] = useState(true);
   const [lineItemsIncludeWords, setLineItemsIncludeWords] = useState(true);
   const [lineItemsIncludeBank, setLineItemsIncludeBank] = useState(false);
+  const [lineItemsTotalsTopGap, setLineItemsTotalsTopGap] = useState<number>(16);
   const [lineItemsActivePreset, setLineItemsActivePreset] = useState<'gst' | 'simple' | 'detailed' | 'service' | 'non-gst' | 'without-table' | 'custom'>('gst');
   const editingLineItemTableElRef = useRef<HTMLElement | null>(null);
   const pendingLineItemDropRef = useRef<any>(null);
@@ -3379,6 +3470,20 @@ export function RichDocumentEditor({
         : parseInt(tableEl?.style.marginBottom || el.style.marginBottom || '0', 10);
       setLineItemsSpaceBefore(Number.isFinite(parsedBefore) && parsedBefore >= 0 ? parsedBefore : 0);
       setLineItemsSpaceAfter(Number.isFinite(parsedAfter) && parsedAfter >= 0 ? parsedAfter : 0);
+
+      // Restore spacing between line items table and bank details / totals
+      const attrTotalsGap = el.getAttribute('data-totals-top-gap') ?? metaSource.getAttribute('data-totals-top-gap');
+      const existingTotalsBlock = (el.querySelector('[data-block="totals"]') ||
+        (el.nextElementSibling?.getAttribute('data-block') === 'totals' ? el.nextElementSibling : null)) as HTMLElement | null;
+      let parsedTotalsGap = 16;
+      if (attrTotalsGap !== null) {
+        const p = parseInt(attrTotalsGap, 10);
+        if (!isNaN(p) && p >= 0) parsedTotalsGap = p;
+      } else if (existingTotalsBlock?.style.marginTop) {
+        const p = parseInt(existingTotalsBlock.style.marginTop, 10);
+        if (!isNaN(p) && p >= 0) parsedTotalsGap = p;
+      }
+      setLineItemsTotalsTopGap(parsedTotalsGap);
 
       // Reconstruct column selection, ordering, labels & alignment from existing <thead>/<tbody>
       if (tableEl) {
@@ -5355,6 +5460,7 @@ export function RichDocumentEditor({
       fillerHeight?: number;
       spaceBefore?: number;
       spaceAfter?: number;
+      totalsTopGap?: number;
     } = {}
   ): string => {
     const borderStyle = formatting.borderStyle ?? lineItemsBorderStyle;
@@ -5371,6 +5477,7 @@ export function RichDocumentEditor({
     const fillerHeight = formatting.fillerHeight ?? lineItemsFillerHeight;
     const spaceBefore = formatting.spaceBefore ?? lineItemsSpaceBefore;
     const spaceAfter = formatting.spaceAfter ?? lineItemsSpaceAfter;
+    const totalsTopGap = formatting.totalsTopGap ?? lineItemsTotalsTopGap;
 
     const { curTheme, lineColor, tableBorderCss, getThBorder, getTdBorder, toCssStr } = buildLineItemsTableBorders({
       headerTheme: theme,
@@ -5528,7 +5635,7 @@ export function RichDocumentEditor({
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>`;
 
       totalsHtml = `
-  <div data-block="totals" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: 0; margin-bottom: 0; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
+  <div data-block="totals" data-totals-top-gap="${totalsTopGap}" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: ${totalsTopGap}px; margin-bottom: 0; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
     ${bankCardHtml}
     <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
       ${summaryRowsHtml}
@@ -5542,7 +5649,7 @@ export function RichDocumentEditor({
     }
 
     return `
-<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; box-sizing: border-box; margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;">
+<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-totals-top-gap="${totalsTopGap}" style="width: 100%; box-sizing: border-box; margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;">
   ${itemsContentHtml}
   ${totalsHtml}
 </div>`.trim();
@@ -17154,6 +17261,49 @@ export function RichDocumentEditor({
                           />
                           <span>Include Bank Details Box alongside Totals</span>
                         </label>
+
+                        {/* Spacing between line items table and bank details / totals */}
+                        <div className="pt-2 border-t border-border/60 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-foreground">Gap before Bank Details &amp; Totals:</span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={lineItemsTotalsTopGap}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value, 10);
+                                  setLineItemsTotalsTopGap(isNaN(val) ? 0 : Math.max(0, Math.min(100, val)));
+                                }}
+                                className="w-14 h-7 px-1.5 text-center font-mono text-xs border border-border rounded-lg bg-background focus:ring-1 focus:ring-blue-500"
+                              />
+                              <span className="text-xs text-muted-foreground font-mono">px</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {[
+                              { label: 'None', val: 0 },
+                              { label: 'Compact', val: 8 },
+                              { label: 'Normal', val: 16 },
+                              { label: 'Relaxed', val: 24 },
+                              { label: 'Loose', val: 32 },
+                            ].map((preset) => (
+                              <button
+                                key={preset.val}
+                                type="button"
+                                onClick={() => setLineItemsTotalsTopGap(preset.val)}
+                                className={`px-2 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                                  lineItemsTotalsTopGap === preset.val
+                                    ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                    : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                                }`}
+                              >
+                                {preset.label} ({preset.val}px)
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -17369,7 +17519,10 @@ export function RichDocumentEditor({
 
                         {/* Totals & Bank Details Row Preview */}
                         {lineItemsIncludeTotals && (
-                          <div className={`pt-3 border-t border-slate-200 ${lineItemsIncludeBank ? 'flex justify-between items-start gap-4' : 'flex justify-end'}`}>
+                          <div
+                            style={{ marginTop: `${lineItemsTotalsTopGap}px` }}
+                            className={`pt-3 border-t border-slate-200 ${lineItemsIncludeBank ? 'flex justify-between items-start gap-4' : 'flex justify-end'}`}
+                          >
                             {lineItemsIncludeBank && (
                               <div className="flex-1 max-w-[48%] p-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] space-y-0.5 text-slate-700 shadow-2xs">
                                 <span className="font-bold text-[10px] uppercase text-slate-500 tracking-wider block">Bank Details:</span>

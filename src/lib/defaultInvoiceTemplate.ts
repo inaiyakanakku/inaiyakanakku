@@ -256,7 +256,7 @@ body {
 .td-qty { text-align: center; }
 .td-amt { text-align: right; font-weight: 600; }
 .spacer-fill-row td { height: 180px; }
-.totals-bank-grid { display: flex; border-top: 1px solid #000000; border-bottom: 1px solid #000000; position: relative; z-index: 2; }
+.totals-bank-grid { display: flex; margin-top: 16px; border-top: 1px solid #000000; border-bottom: 1px solid #000000; position: relative; z-index: 2; }
 .left-pane { width: 62%; border-right: 1px solid #000000; padding: 8px 12px; }
 .summary-line { font-size: 10.5px; margin-bottom: 4px; color: #0f172a; }
 .summary-line.words-line { color: #334155; font-size: 10px; }

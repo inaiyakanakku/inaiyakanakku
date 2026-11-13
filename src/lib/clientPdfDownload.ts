@@ -133,6 +133,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         box-sizing: border-box !important;
         word-break: break-word !important;
         overflow-wrap: break-word !important;
+        white-space: normal !important;
         overflow: hidden !important;
         vertical-align: top;
       }
@@ -184,8 +185,9 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         box-sizing: border-box !important;
       }
       .company-logo-wrap,
-      [data-block="image-text"] > div:first-child:has(img),
-      [data-block="image-text"] > div:first-child {
+      [data-block="image-text"] > div:first-of-type,
+      [data-block="image-text"] > div[data-image-col="true"],
+      [data-block="image-text"] > div:has(img) {
         flex: 0 0 54px !important;
         width: 54px !important;
         max-width: 54px !important;
@@ -209,7 +211,9 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         display: block !important;
       }
       .company-text,
-      [data-block="image-text"] > div:last-child {
+      [data-block="image-text"] > div:last-of-type,
+      [data-block="image-text"] > div[data-text-col="true"],
+      [data-block="image-text"] > div:not(:has(img)) {
         flex: 1 1 0% !important;
         min-width: 0 !important;
         max-width: calc(100% - 64px) !important;
@@ -217,6 +221,14 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         word-break: break-word !important;
         overflow-wrap: break-word !important;
         overflow: hidden !important;
+      }
+      [data-block="totals"],
+      .totals-bank-grid {
+        margin-top: 16px !important;
+        box-sizing: border-box !important;
+      }
+      [data-totals-top-gap] [data-block="totals"] {
+        margin-top: inherit !important;
       }
       img { max-width: 100%; height: auto; }
       img[src=""] { display: none !important; }
@@ -234,6 +246,41 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
  * and converts same-origin/SVG images into bitmap PNG data URIs so html2canvas never taints the canvas.
  */
 async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Promise<void> {
+  // Sanitize [data-block="image-text"] blocks for html2canvas to prevent column collisions
+  const imgTextBlocks = Array.from(root.querySelectorAll('[data-block="image-text"]')) as HTMLElement[];
+  for (const block of imgTextBlocks) {
+    Array.from(block.children).forEach((child) => {
+      if (child.tagName === 'SPAN' && !child.textContent?.trim() && child.children.length === 0) {
+        child.remove();
+      }
+    });
+    const divs = Array.from(block.querySelectorAll(':scope > div')) as HTMLElement[];
+    if (divs.length >= 2) {
+      const imgDiv = divs.find((d) => d.querySelector('img, [data-image-uploader]')) || divs[0];
+      const textDiv = divs.find((d) => d !== imgDiv) || divs[1];
+      if (imgDiv) {
+        imgDiv.setAttribute('data-image-col', 'true');
+        imgDiv.style.flex = '0 0 54px';
+        imgDiv.style.width = '54px';
+        imgDiv.style.maxWidth = '54px';
+        imgDiv.style.minWidth = '0px';
+        imgDiv.style.height = '54px';
+        imgDiv.style.maxHeight = '54px';
+        imgDiv.style.overflow = 'hidden';
+      }
+      if (textDiv) {
+        textDiv.setAttribute('data-text-col', 'true');
+        textDiv.style.flex = '1 1 0%';
+        textDiv.style.minWidth = '0px';
+        textDiv.style.maxWidth = 'calc(100% - 64px)';
+        textDiv.style.boxSizing = 'border-box';
+        textDiv.style.wordBreak = 'break-word';
+        textDiv.style.overflowWrap = 'break-word';
+        textDiv.style.overflow = 'hidden';
+      }
+    }
+  }
+
   const imgs = Array.from(root.querySelectorAll('img')) as HTMLImageElement[];
   await Promise.all(
     imgs.map(async (img) => {

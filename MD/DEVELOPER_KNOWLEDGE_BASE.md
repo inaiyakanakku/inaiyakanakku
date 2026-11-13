@@ -3457,3 +3457,37 @@ Implemented semantic clipboard classification and cursor-container containment i
   5. **Verification**:
      - All 25 unit tests in `tests/line_items_formatting.test.ts`, `tests/preview_spacing_and_pdf_parity.test.ts`, and `tests/pdf_render_parity.test.ts` passed.
      - Production build `npm run build` and `npx tsc --noEmit` verified with 0 errors.
+
+---
+
+## 116. Custom Spacing before Bank Details & Totals, Header Column Collision Elimination, and Foster-Parented Line Tag Scrubbing
+
+- **Issues Addressed**:
+  1. **Configurable Spacing between Line Items and Bank Details / Totals**:
+     - Users needed customizable breathing room between the line items table/cards and the bank details & summary totals container.
+  2. **Header Text Collision & Column Overlap in Table Headers**:
+     - In user templates containing multi-column header tables, applying font family changes from the toolbar inserted empty `<span style="font-family: ..."></span>` elements directly inside `[data-block="image-text"]`.
+     - Because child 1 and child 5 were `<span>`s, previous CSS selectors `div:first-child` and `div:last-child` failed to match the columns.
+     - As a result, inline styles `flex: 0 0 15%; min-width: 90px;` and text container `flex: 0 0 85%; width: 85%;` remained active. Inside a 35% table cell (`~250px`), the required width exceeded the cell by 60px+, and because standard `<td>` does not clip overflow by default in CSS, the text (`AK MILLET SNACKS`, `306B, Green lakes apartment,`) overflowed across the table border and collided directly with the `Customer Details:` column.
+  3. **Foster-Parented `{{#lines}} {{/lines}}` Displayed Above Table & Column Truncation**:
+     - Browser HTML5 DOM parsers foster-parent any text placed inside `<table>` or `<tbody>` outside the table, placing raw `{{#lines}} {{/lines}}` above the line items header.
+     - Column values like `${lines.quantity}`, `${lines.tax_rate}`, and `${lines.discount}` were clipped in narrow columns due to `overflow: hidden` without explicit `white-space: normal !important`.
+
+- **Key Implementations**:
+  1. **Configurable Spacing Control (`lineItemsTotalsTopGap`) ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `lineItemsTotalsTopGap` state (default 16px) with preset chips: `None (0px)`, `Compact (8px)`, `Normal (16px)`, `Relaxed (24px)`, `Loose (32px)` and numeric input (0–100px) in the Line Items Customization Modal.
+     - Emitted `data-totals-top-gap="${totalsTopGap}"` on `[data-block="line-items"]` and `margin-top: ${totalsTopGap}px;` on `[data-block="totals"]` and `.totals-bank-grid`.
+     - Linked Live Interactive Preview and snippet re-generation to `lineItemsTotalsTopGap`.
+     - Synchronized parity styling in [defaultInvoiceTemplate.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts), [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), and [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts).
+  2. **Balanced-Tag Sanitization & Robust Selector Architecture for `[data-block="image-text"]`**:
+     - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), and [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts):
+       - Scrubbed stray empty `<span>` tags from `[data-block="image-text"]`.
+       - Tagged image containers with `data-image-col="true"` (`flex: 0 0 54px !important; width: 54px !important; max-width: 54px !important; min-width: 0 !important; height: 54px !important; overflow: hidden !important;`).
+       - Tagged text containers with `data-text-col="true"` (`flex: 1 1 0% !important; min-width: 0 !important; max-width: calc(100% - 64px) !important; word-break: break-word !important; overflow-wrap: break-word !important; overflow: hidden !important;`).
+       - Replaced fragile `:first-child` and `:last-child` CSS selectors with `:first-of-type`, `[data-image-col="true"]`, `:last-of-type`, `[data-text-col="true"]`, and `:has(img)` / `:not(:has(img))`.
+  3. **Canvas DOM Cleanup for Foster-Parented Line Tags**:
+     - In `separateEmbeddedTables` in [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), implemented a `TreeWalker` to scrub orphaned `{{#lines}}`, `{{/lines}}`, `{{#items}}`, and `{{/items}}` text nodes and empty wrapper paragraphs.
+     - Enforced `white-space: normal !important; word-break: break-word !important; overflow-wrap: break-word !important;` across all table `td, th` cells so text wraps naturally without truncation.
+  4. **Verification**:
+     - Added comprehensive unit tests in [line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts) covering gap spacing, orphan tag removal, and image-text sanitization.
+     - All 26 unit tests passed, and `npm run build` compiled with 0 errors.

@@ -1191,6 +1191,48 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
   // Normalize legacy .td-item font-weight: 600 so unbolded product names stay normal
   raw = raw.replace(/\.td-item\s*\{([^}]*?)font-weight:\s*600;?/gi, '.td-item {$1font-weight: inherit;');
 
+  // Sanitize [data-block="image-text"] to prevent image overflow and column overlap
+  const marker = 'data-block="image-text"';
+  let pos = 0;
+  while ((pos = raw.indexOf(marker, pos)) !== -1) {
+    const startIdx = raw.lastIndexOf('<div', pos);
+    if (startIdx === -1) break;
+    let depth = 0;
+    let cur = startIdx;
+    let endIdx = -1;
+    while (cur < raw.length) {
+      if (raw.startsWith('<div', cur)) {
+        depth++;
+        cur += 4;
+      } else if (raw.startsWith('</div>', cur)) {
+        depth--;
+        cur += 6;
+        if (depth === 0) {
+          endIdx = cur;
+          break;
+        }
+      } else {
+        cur++;
+      }
+    }
+    if (endIdx === -1) break;
+
+    const blockHtml = raw.slice(startIdx, endIdx);
+    let sanitized = blockHtml.replace(/<span\b[^>]*>\s*<\/span>/gi, '');
+    sanitized = sanitized.replace(/(<div\b(?![^>]*data-image-col)[^>]*)(style="[^"]*")([^>]*>[\s\S]*?<img\b)/i, (m, p, s, suf) => {
+      return `${p}data-image-col="true" style="flex: 0 0 54px !important; width: 54px !important; max-width: 54px !important; min-width: 0 !important; height: 54px !important; max-height: 54px !important; overflow: hidden !important;"${suf}`;
+    });
+    sanitized = sanitized.replace(/(<img\b[^>]*)(style="[^"]*")/gi, (m, p) => {
+      return `${p}style="max-width: 54px !important; max-height: 54px !important; width: auto !important; height: auto !important; object-fit: contain !important; margin: 0 !important; float: none !important; display: block !important;"`;
+    });
+    sanitized = sanitized.replace(/(<div\b(?![^>]*data-image-col)[^>]*)(style="[^"]*")/i, (m, p) => {
+      return `${p}data-text-col="true" style="flex: 1 1 0% !important; min-width: 0 !important; max-width: calc(100% - 64px) !important; box-sizing: border-box !important; word-break: break-word !important; overflow-wrap: break-word !important; overflow: hidden !important;"`;
+    });
+
+    raw = raw.slice(0, startIdx) + sanitized + raw.slice(endIdx);
+    pos = startIdx + sanitized.length;
+  }
+
   const pdfPrintCss = `
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1271,6 +1313,7 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         box-sizing: border-box !important;
         word-break: break-word !important;
         overflow-wrap: break-word !important;
+        white-space: normal !important;
         overflow: hidden !important;
         vertical-align: top;
       }
@@ -1332,8 +1375,9 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         box-sizing: border-box !important;
       }
       .company-logo-wrap,
-      [data-block="image-text"] > div:first-child:has(img),
-      [data-block="image-text"] > div:first-child {
+      [data-block="image-text"] > div:first-of-type,
+      [data-block="image-text"] > div[data-image-col="true"],
+      [data-block="image-text"] > div:has(img) {
         flex: 0 0 54px !important;
         width: 54px !important;
         max-width: 54px !important;
@@ -1357,7 +1401,9 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         display: block !important;
       }
       .company-text,
-      [data-block="image-text"] > div:last-child {
+      [data-block="image-text"] > div:last-of-type,
+      [data-block="image-text"] > div[data-text-col="true"],
+      [data-block="image-text"] > div:not(:has(img)) {
         flex: 1 1 0% !important;
         min-width: 0 !important;
         max-width: calc(100% - 64px) !important;
@@ -1365,6 +1411,14 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         word-break: break-word !important;
         overflow-wrap: break-word !important;
         overflow: hidden !important;
+      }
+      [data-block="totals"],
+      .totals-bank-grid {
+        margin-top: 16px !important;
+        box-sizing: border-box !important;
+      }
+      [data-totals-top-gap] [data-block="totals"] {
+        margin-top: inherit !important;
       }
       .company-name,
       .company-address,
