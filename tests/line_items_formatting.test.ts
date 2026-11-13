@@ -5,7 +5,7 @@ import {
   LINE_ITEMS_BORDER_PRESETS,
   LINE_ITEMS_THEME_STYLES,
 } from '../src/components/views/RichDocumentEditor';
-import { compileTemplateHtml } from '../server/services/documentEngine.js';
+import { compileTemplateHtml, prepareHtmlForPdf } from '../server/services/documentEngine.js';
 
 describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
   it('Vertical Only mode hides horizontal row lines in between while keeping outer frame & column dividers', () => {
@@ -149,5 +149,64 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
 
     expect(compiled).toContain('style="padding: 8px; background-color: #ffffff;"');
     expect(compiled).toContain('style="padding: 8px; background-color: #eff6ff;"');
+  });
+
+  it('buildLineItemsTableBorders respects custom color picker choices for header background and text', () => {
+    const result = buildLineItemsTableBorders({
+      headerTheme: 'custom',
+      ...LINE_ITEMS_BORDER_PRESETS.grid,
+      borderColor: '#065f46',
+      headerBgColor: '#047857',
+      headerTextColor: '#ffffff',
+    });
+
+    expect(result.curTheme.bg).toBe('#047857');
+    expect(result.curTheme.color).toBe('#ffffff');
+    expect(result.lineColor).toBe('#065f46');
+    expect(result.tableBorderCss).toBe('1px solid #065f46');
+  });
+
+  it('compileTemplateHtml removes foster-parented/orphaned {{#lines}} {{/lines}} empty tags completely', () => {
+    const templateHtml = `
+      <div>Customer Info</div>
+      {{#lines}} {{/lines}}
+      <table data-block="table" data-line-items="true">
+        <thead><tr><th>#</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr data-line-row="true">
+            <td>\${lines.item_number}</td>
+            <td>\${lines.product_name}</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const compiled = compileTemplateHtml(templateHtml, '', {
+      lines: [
+        { item_number: 1, product_name: 'Adhirasam 250g' },
+        { item_number: 2, product_name: 'Murukku' },
+      ],
+    });
+
+    expect(compiled).not.toContain('{{#lines}}');
+    expect(compiled).not.toContain('{{/lines}}');
+    expect(compiled).toContain('Adhirasam 250g');
+    expect(compiled).toContain('Murukku');
+  });
+
+  it('prepareHtmlForPdf respects custom --document-margin: 0px and @page margin: 0px', () => {
+    const rawZeroMargin = `
+      <style>:root { --document-margin: 0px; }</style>
+      <div class="invoice-container">Content</div>
+    `;
+    const pdfZero = prepareHtmlForPdf(rawZeroMargin, { pageSize: 'A4' });
+    expect(pdfZero).toContain('margin: 0px !important');
+
+    const rawCustomPage = `
+      <style>@page { margin: 15px; }</style>
+      <div class="invoice-container">Content</div>
+    `;
+    const pdfCustom = prepareHtmlForPdf(rawCustomPage, { pageSize: 'A4' });
+    expect(pdfCustom).toContain('margin: 15px !important');
   });
 });

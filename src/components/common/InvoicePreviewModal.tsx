@@ -403,6 +403,17 @@ export function InvoicePreviewModal({
             const raw = json.data.rendered_html || json.data.html;
             setRawTemplateHtml(raw);
             const isSwipeSheet = raw.includes('swipe-invoice-sheet');
+
+            // Honor explicit document margins from CSS (:root { --document-margin: ... } or @page { margin: ... })
+            let previewPadding = isSwipeSheet ? '0' : '38px 42px';
+            const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
+            const pageMarginMatch = raw.match(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/i);
+            if (docMarginMatch) {
+              previewPadding = docMarginMatch[1].trim();
+            } else if (pageMarginMatch) {
+              previewPadding = pageMarginMatch[1].trim();
+            }
+
             let scoped = raw
               .replace(/<!DOCTYPE html>/gi, '')
               .replace(/<html[^>]*>/gi, '')
@@ -440,13 +451,13 @@ export function InvoicePreviewModal({
                   flex-direction: column !important;
                   justify-content: flex-start !important;
                   box-sizing: border-box !important;
-                  ${isSwipeSheet ? 'padding: 0 !important;' : 'padding: 38px 42px !important;'}
+                  padding: ${previewPadding} !important;
                   background-color: #ffffff !important;
                   position: relative !important;
                 }
                 .invoice-template-body-wrap {
                   width: 100% !important;
-                  min-height: ${isSwipeSheet ? '1123px' : '1043px'} !important;
+                  min-height: ${isSwipeSheet || previewPadding === '0' || previewPadding === '0px' ? '1123px' : '1043px'} !important;
                   display: flex !important;
                   flex-direction: column !important;
                   justify-content: flex-start !important;

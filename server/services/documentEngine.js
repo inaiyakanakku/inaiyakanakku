@@ -744,9 +744,9 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       .join('\n');
   }
 
-  // Remove orphaned empty wrapper paragraphs around whitespace-only {{#lines}} {{/lines}} tags
+  // Remove orphaned empty {{#lines}} {{/lines}} tags (even if bare text outside <p>)
   compiled = compiled.replace(
-    /<p\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*\{\{#(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*\{\{\/(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*<\/p>/gi,
+    /(?:<p\b[^>]*>)?(?:\s|&nbsp;|<br\s*\/?>)*\{\{#(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*\{\{\/(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*(?:<\/p>)?/gi,
     ''
   );
 
@@ -1178,14 +1178,13 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
 
   // Honor explicit custom margin if template CSS configured --document-margin or custom @page margin
   let pageMarginCss = isThermal ? '3mm 3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
-  const docMarginMatch = raw.match(/--document-margin\s*:\s*(\d+(?:\.\d+)?px)/i);
+  const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   if (docMarginMatch) {
-    pageMarginCss = docMarginMatch[1];
+    pageMarginCss = docMarginMatch[1].trim();
   } else {
     const customPageMargins = [...raw.matchAll(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/gi)].map((m) => m[1].trim());
-    const nonZeroMargin = customPageMargins.find((m) => !/^0(?:px|mm|pt|cm|in|%)?$/i.test(m));
-    if (nonZeroMargin) {
-      pageMarginCss = nonZeroMargin;
+    if (customPageMargins.length > 0) {
+      pageMarginCss = customPageMargins[customPageMargins.length - 1];
     }
   }
 

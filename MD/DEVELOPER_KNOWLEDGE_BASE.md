@@ -3299,4 +3299,43 @@ Implemented semantic clipboard classification and cursor-container containment i
      - Enhanced `applyInlineStyleToRange` to strip legacy `<font size>` and `<font color>` attributes when applying styles.
   4. **Tests**: Added tests in [font_selection_apply.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/font_selection_apply.test.ts) validating `parseFontSizePt` with odd and decimal numbers, preset inclusion of odd numbers (7, 9, 11, 13, 15 pt), `mapPtToExecCommandLevel`, and applying custom odd font sizes (13 pt) to table column cells.
 
+---
+
+## 111. Line Items Color Pickers, Duplication Prevention, Zero Default Spacing & Document Margin Parity
+
+- **Root Causes**:
+  1. **Bulky Header Color List**: The Line Items configuration modal displayed a bulky 7-button card grid for header themes (`slate`, `classic`, `navy`, `blue`, etc.) that took substantial vertical space in the modal and restricted users from choosing custom brand colors for header backgrounds and header text.
+  2. **Line Item Component Duplication on Edit**:
+     - When clicking "LINE ITEMS" in the sidebar, `handleInsertComponentTile('LINE_ITEMS')` unconditionally cleared `editingLineItemTableElRef.current` and opened the modal in insert mode, which appended a duplicate line items table even when one already existed on the canvas.
+     - In `handleSaveLineItems`, if the existing table was not already wrapped in `<div data-block="line-items">` or if `editingLineItemTableElRef.current` became detached, saving created a new component while leaving the previous totals block or orphaned table, leading to duplicate totals and repeated line item rows.
+  3. **Foster-Parented `{{#lines}}` & Extra Line Item Spacing**:
+     - `getLineItemsSnippet()` emitted literal `{{#lines}}` and `{{/lines}}` inside `<tbody>`. Per HTML5 parser specifications, any non-`<tr>` text inside `<tbody>` is foster-parented outside the table, placing `{{#lines}} {{/lines}}` above the table header and causing visual clutter and unwanted vertical spacing.
+     - `lineItemsSpaceBefore` and `lineItemsSpaceAfter` defaulted to `8px`, with `<table>` adding another `margin-bottom: ${spaceAfter}px` even when the outer container had margins, compounding unwanted space.
+     - The modal only had `<select>` dropdowns instead of direct numeric input or a zero/none option.
+  4. **Document Padding / Margin Parity (Template -> Preview -> PDF)**:
+     - [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) hardcoded `padding: 38px 42px !important;` on `.invoice-template-render-container`, ignoring the template's `--document-margin` or `@page margin` (such as `0px`).
+     - [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) used `customPageMargins.find(m => !/^0/)`, which discarded explicit `0px` margins and fell back to `10mm 11mm`.
+     - [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) initialized `documentPaddingPx` to 24px without checking `--document-margin` in `initialCss`.
+
+- **Key Changes**:
+  1. **Compact Header Color Pickers & Presets ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Replaced the 7-button card grid with compact native color pickers (`<input type="color">`) and hex inputs for both Header Background and Header Text, allowing users to pick any color while drastically reducing modal settings height.
+     - Added 8 compact quick-preset dots (Slate, White, Navy, Blue, Emerald, Dark, Indigo, Crimson) for 1-click selection.
+     - Updated `buildLineItemsTableBorders` to accept and apply `headerBgColor` and `headerTextColor`.
+     - In `openLineItemSettingsForElement`, extracted existing `data-header-bg`/`data-header-color` and `<thead>` inline or computed styles.
+  2. **Duplication Prevention on Edit and Sidebar Insertion ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In `handleInsertComponentTile('LINE_ITEMS')`, checked if a line items table/block already exists on the canvas and routed to `openLineItemSettingsForElement(existingLineItems)` to edit in place instead of creating a duplicate.
+     - In `handleSaveLineItems`, resolved `existingTarget` via ref fallback, cleaned up preceding foster-parented tags or empty wrapper paragraphs, superseded redundant sibling totals blocks, and replaced the component cleanly in place.
+  3. **Zero Default Spacing, Direct Numeric Padding/Margin & Foster-Parenting Removal ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+     - Defaulted `lineItemsSpaceBefore` and `lineItemsSpaceAfter` to `0` (None: 0px).
+     - Replaced `<select>` dropdowns with numeric `<input type="number" min={0} max={100}>` plus quick preset buttons (`None (0px)`, `4px`, `8px`, `12px`).
+     - Removed `{{#lines}}` and `{{/lines}}` from inside `<tbody>` in `getLineItemsSnippet()`, using `<tr data-line-row="true">` which [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) repeats cleanly without browser foster-parenting.
+     - In `getCleanHtml` and `documentEngine.js`, stripped any orphaned empty `{{#lines}}\s*{{/lines}}` tags.
+  4. **Document Margin Parity Across Editor, Preview, and PDF ([InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), dynamically parsed `--document-margin` or `@page margin` from the rendered HTML/CSS and applied it directly to `.invoice-template-render-container` instead of hardcoding `padding: 38px 42px !important;`.
+     - In [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), honored explicit custom margins including `0px` and `0` in `prepareHtmlForPdf`.
+     - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), initialized `documentPaddingPx` from `--document-margin` or `@page margin` in `initialCss`.
+  5. **Tests**: Added comprehensive test cases in [line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts) covering custom color picker options, foster-parented tag removal, and zero/custom document margins in PDF preparation.
+
+
 

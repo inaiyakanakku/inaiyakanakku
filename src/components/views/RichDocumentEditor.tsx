@@ -226,6 +226,8 @@ export interface LineItemsBorderStyleOpts {
   showVerticalLines: boolean;
   showHeaderBottomBorder: boolean;
   borderColor: string;
+  headerBgColor?: string;
+  headerTextColor?: string;
 }
 
 export interface CellBorderProps {
@@ -260,7 +262,13 @@ export function resolveBorderPresetFromFlags(flags: {
  * full grid, outer frame only, and borderless styles.
  */
 export function buildLineItemsTableBorders(opts: LineItemsBorderStyleOpts) {
-  const curTheme = LINE_ITEMS_THEME_STYLES[opts.headerTheme as LineItemsHeaderThemeId] || LINE_ITEMS_THEME_STYLES.slate;
+  const baseTheme = LINE_ITEMS_THEME_STYLES[opts.headerTheme as LineItemsHeaderThemeId] || LINE_ITEMS_THEME_STYLES.slate;
+  const curTheme = {
+    ...baseTheme,
+    bg: opts.headerBgColor || baseTheme.bg,
+    color: opts.headerTextColor || baseTheme.color,
+    border: opts.borderColor || baseTheme.border,
+  };
   const lineColor = opts.borderColor || '#cbd5e1';
   const isLightHeader = curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' || opts.headerTheme === 'slate';
   const headerBottomColor = isLightHeader ? lineColor : curTheme.border;
@@ -971,7 +979,12 @@ export function getCleanHtml(el: HTMLElement): string {
   clone.querySelectorAll('[data-selected-button]').forEach((e) => e.removeAttribute('data-selected-button'));
   clone.querySelectorAll('[data-selected-spacer]').forEach((e) => e.removeAttribute('data-selected-spacer'));
   clone.querySelectorAll('[data-selected-block]').forEach((e) => e.removeAttribute('data-selected-block'));
-  return clone.innerHTML;
+  let html = clone.innerHTML;
+  html = html.replace(
+    /(?:<p\b[^>]*>)?(?:\s|&nbsp;|<br\s*\/?>)*\{\{#(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*\{\{\/(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*(?:<\/p>)?/gi,
+    ''
+  );
+  return html;
 }
 
 /**
@@ -2589,6 +2602,12 @@ export function RichDocumentEditor({
   const [htmlContent, setHtmlContent] = useState<string>(initialHtml || '');
   const [cssContent, setCssContent] = useState<string>(initialCss || '');
   const [documentPaddingPx, setDocumentPaddingPx] = useState<number>(() => {
+    if (initialCss) {
+      const matchDocMargin = initialCss.match(/--document-margin:\s*(\d+)px/);
+      if (matchDocMargin) return parseInt(matchDocMargin[1], 10);
+      const matchPageMargin = initialCss.match(/@page\s*\{[^}]*margin:\s*(\d+)px/);
+      if (matchPageMargin) return parseInt(matchPageMargin[1], 10);
+    }
     return (pageSize === 'THERMAL_80MM' || pageSize === 'THERMAL_58MM') ? 12 : 24;
   });
 
@@ -2955,6 +2974,8 @@ export function RichDocumentEditor({
   const [lineItemsShowDescription, setLineItemsShowDescription] = useState(true);
   const [lineItemsIncludeUom, setLineItemsIncludeUom] = useState(true);
   const [lineItemsHeaderTheme, setLineItemsHeaderTheme] = useState<LineItemsHeaderThemeId>('slate');
+  const [lineItemsHeaderBgColor, setLineItemsHeaderBgColor] = useState<string>('#f1f5f9');
+  const [lineItemsHeaderTextColor, setLineItemsHeaderTextColor] = useState<string>('#0f172a');
   const [lineItemsZebra, setLineItemsZebra] = useState(true);
   const [lineItemsDensity, setLineItemsDensity] = useState<'compact' | 'normal' | 'relaxed'>('normal');
   const [lineItemsBorderStyle, setLineItemsBorderStyle] = useState<LineItemsBorderPreset>('grid');
@@ -2967,8 +2988,8 @@ export function RichDocumentEditor({
   const [lineItemsAltRowBgColor, setLineItemsAltRowBgColor] = useState('#f1f5f9');
   const [lineItemsIncludeFillerRow, setLineItemsIncludeFillerRow] = useState(false);
   const [lineItemsFillerHeight, setLineItemsFillerHeight] = useState<number>(40);
-  const [lineItemsSpaceBefore, setLineItemsSpaceBefore] = useState<number>(8);
-  const [lineItemsSpaceAfter, setLineItemsSpaceAfter] = useState<number>(8);
+  const [lineItemsSpaceBefore, setLineItemsSpaceBefore] = useState<number>(0);
+  const [lineItemsSpaceAfter, setLineItemsSpaceAfter] = useState<number>(0);
   const [lineItemsIncludeTotals, setLineItemsIncludeTotals] = useState(true);
   const [lineItemsIncludeWords, setLineItemsIncludeWords] = useState(true);
   const [lineItemsIncludeBank, setLineItemsIncludeBank] = useState(false);
@@ -3075,15 +3096,32 @@ export function RichDocumentEditor({
       const savedTheme = metaSource.getAttribute('data-header-theme') as LineItemsHeaderThemeId | null;
       if (savedTheme && savedTheme in LINE_ITEMS_THEME_STYLES) {
         setLineItemsHeaderTheme(savedTheme);
-      } else if (tableEl) {
+        setLineItemsHeaderBgColor(LINE_ITEMS_THEME_STYLES[savedTheme].bg);
+        setLineItemsHeaderTextColor(LINE_ITEMS_THEME_STYLES[savedTheme].color);
+      }
+
+      const savedHeaderBg = metaSource.getAttribute('data-header-bg');
+      const savedHeaderColor = metaSource.getAttribute('data-header-color');
+      if (savedHeaderBg) setLineItemsHeaderBgColor(savedHeaderBg);
+      if (savedHeaderColor) setLineItemsHeaderTextColor(savedHeaderColor);
+
+      if (tableEl) {
         const thRow = tableEl.querySelector('thead tr') as HTMLElement | null;
         const firstTh = tableEl.querySelector('thead th, th') as HTMLElement | null;
         const hBg = thRow?.style.backgroundColor || firstTh?.style.backgroundColor || '';
-        const hexBg = hBg && hBg !== 'transparent' ? rgbToHex(hBg).toLowerCase() : '';
-        const matchedTheme = (Object.entries(LINE_ITEMS_THEME_STYLES) as Array<[LineItemsHeaderThemeId, { bg: string }]>).find(
-          ([, v]) => v.bg.toLowerCase() === hexBg
-        );
-        if (matchedTheme) setLineItemsHeaderTheme(matchedTheme[0]);
+        const hCol = thRow?.style.color || firstTh?.style.color || '';
+        if (hBg && hBg !== 'transparent') {
+          const hexBg = hBg.startsWith('rgb') ? rgbToHex(hBg).toLowerCase() : hBg.toLowerCase();
+          setLineItemsHeaderBgColor(hexBg);
+          const matchedTheme = (Object.entries(LINE_ITEMS_THEME_STYLES) as Array<[LineItemsHeaderThemeId, { bg: string }]>).find(
+            ([, v]) => v.bg.toLowerCase() === hexBg
+          );
+          if (matchedTheme) setLineItemsHeaderTheme(matchedTheme[0]);
+        }
+        if (hCol) {
+          const hexCol = hCol.startsWith('rgb') ? rgbToHex(hCol).toLowerCase() : hCol.toLowerCase();
+          setLineItemsHeaderTextColor(hexCol);
+        }
       }
 
       const savedDensity = metaSource.getAttribute('data-density');
@@ -3169,12 +3207,12 @@ export function RichDocumentEditor({
       // Restore before/after vertical spacing around Line Items
       const attrBefore = el.getAttribute('data-space-before') ?? metaSource.getAttribute('data-space-before');
       const attrAfter = el.getAttribute('data-space-after') ?? metaSource.getAttribute('data-space-after');
-      const parsedBefore = attrBefore !== null ? parseInt(attrBefore, 10) : parseInt(el.style.marginTop || '8', 10);
+      const parsedBefore = attrBefore !== null ? parseInt(attrBefore, 10) : parseInt(el.style.marginTop || '0', 10);
       const parsedAfter = attrAfter !== null
         ? parseInt(attrAfter, 10)
-        : parseInt(tableEl?.style.marginBottom || el.style.marginBottom || '8', 10);
-      setLineItemsSpaceBefore(Number.isFinite(parsedBefore) && parsedBefore >= 0 ? parsedBefore : 8);
-      setLineItemsSpaceAfter(Number.isFinite(parsedAfter) && parsedAfter >= 0 ? parsedAfter : 8);
+        : parseInt(tableEl?.style.marginBottom || el.style.marginBottom || '0', 10);
+      setLineItemsSpaceBefore(Number.isFinite(parsedBefore) && parsedBefore >= 0 ? parsedBefore : 0);
+      setLineItemsSpaceAfter(Number.isFinite(parsedAfter) && parsedAfter >= 0 ? parsedAfter : 0);
 
       // Reconstruct column selection, ordering, labels & alignment from existing <thead>/<tbody>
       if (tableEl) {
@@ -5143,6 +5181,8 @@ export function RichDocumentEditor({
       showVerticalLines?: boolean;
       showHeaderBottomBorder?: boolean;
       borderColor?: string;
+      headerBgColor?: string;
+      headerTextColor?: string;
       rowBgColor?: string;
       altRowBgColor?: string;
       includeFillerRow?: boolean;
@@ -5157,6 +5197,8 @@ export function RichDocumentEditor({
     const showVerticalLines = formatting.showVerticalLines ?? lineItemsShowVerticalLines;
     const showHeaderBottomBorder = formatting.showHeaderBottomBorder ?? lineItemsShowHeaderBottomBorder;
     const borderColor = formatting.borderColor ?? lineItemsBorderColor;
+    const headerBgColor = formatting.headerBgColor ?? lineItemsHeaderBgColor;
+    const headerTextColor = formatting.headerTextColor ?? lineItemsHeaderTextColor;
     const rowBgColor = formatting.rowBgColor ?? lineItemsRowBgColor;
     const altRowBgColor = formatting.altRowBgColor ?? lineItemsAltRowBgColor;
     const includeFillerRow = formatting.includeFillerRow ?? lineItemsIncludeFillerRow;
@@ -5171,6 +5213,8 @@ export function RichDocumentEditor({
       showVerticalLines,
       showHeaderBottomBorder,
       borderColor,
+      headerBgColor,
+      headerTextColor,
     });
     const accentColor = curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' ? '#0f172a' : curTheme.bg;
     const padding = density === 'compact' ? '6px 8px' : density === 'relaxed' ? '12px 14px' : '8px 10px';
@@ -5267,18 +5311,16 @@ export function RichDocumentEditor({
         : '';
 
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; border-collapse: collapse; border: ${tableBorderCss}; margin-top: 0; margin-bottom: ${includeTotals ? spaceAfter : 0}px; font-size: ${fontSize}; background-color: ${rowBgColor};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; border-collapse: collapse; border: ${tableBorderCss}; margin-top: 0; margin-bottom: 0px; font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}
       </tr>
     </thead>
     <tbody>
-      {{#lines}}
-      <tr style="background-color: ${rowBgColor};">
+      <tr data-line-row="true" style="background-color: ${rowBgColor};">
         ${tdCells}
-      </tr>
-      {{/lines}}${fillerRowHtml}
+      </tr>${fillerRowHtml}
     </tbody>
   </table>`;
     }
@@ -5350,12 +5392,43 @@ export function RichDocumentEditor({
       return;
     }
 
-    // 1. In-place edit of existing line items component
+    // 1. In-place edit of existing line items component (prevents duplication)
+    let existingTarget: HTMLElement | null = null;
     if (editingLineItemTableElRef.current && editableRef.current?.contains(editingLineItemTableElRef.current)) {
-      const rawRefEl = editingLineItemTableElRef.current;
-      const outerWrap = rawRefEl.closest('[data-block="line-items"]') as HTMLElement | null;
-      const oldEl = outerWrap && editableRef.current.contains(outerWrap) ? outerWrap : rawRefEl;
-      const nextTotals = oldEl.nextElementSibling?.getAttribute('data-block') === 'totals' ? oldEl.nextElementSibling : null;
+      existingTarget = editingLineItemTableElRef.current;
+    } else if (editableRef.current && !pendingLineItemDropRef.current) {
+      existingTarget = (editableRef.current.querySelector('[data-block="line-items"], [data-line-items="true"]') ||
+        editableRef.current.querySelector('table[data-block="table"]') ||
+        Array.from(editableRef.current.querySelectorAll('table')).find((t) => (t.innerHTML || '').includes('lines.'))) as HTMLElement | null;
+    }
+
+    if (existingTarget && editableRef.current?.contains(existingTarget)) {
+      const outerWrap = existingTarget.closest('[data-block="line-items"]') as HTMLElement | null;
+      const oldEl = outerWrap && editableRef.current.contains(outerWrap) ? outerWrap : existingTarget;
+
+      // Clean up any preceding orphaned {{#lines}} or {{/lines}} empty paragraphs / text nodes
+      let prevSibling = oldEl.previousElementSibling;
+      while (
+        prevSibling &&
+        (prevSibling.innerHTML.includes('{{#lines}}') ||
+          prevSibling.innerHTML.includes('{{/lines}}') ||
+          prevSibling.textContent?.includes('{{#lines}}') ||
+          prevSibling.textContent?.includes('{{/lines}}') ||
+          (prevSibling.tagName === 'P' && !prevSibling.textContent?.trim()))
+      ) {
+        const toRemove = prevSibling;
+        prevSibling = prevSibling.previousElementSibling;
+        toRemove.remove();
+      }
+
+      // Identify any next sibling totals block or bank details grid that was separate from the table
+      const nextTotals =
+        oldEl.nextElementSibling?.getAttribute('data-block') === 'totals' ||
+        oldEl.nextElementSibling?.classList.contains('totals-bank-grid') ||
+        (oldEl.nextElementSibling?.innerHTML || '').includes('document.grand_total') ||
+        (oldEl.nextElementSibling?.innerHTML || '').includes('Net total')
+          ? oldEl.nextElementSibling
+          : null;
 
       // Preserve any customized Bank Details box from inside existing [data-block="totals"]
       const existingTotalsEl = oldEl.querySelector('[data-block="totals"]') || nextTotals;
@@ -10624,6 +10697,15 @@ export function RichDocumentEditor({
   const handleInsertComponentTile = (type: string) => {
     if (type === 'LINE_ITEMS') {
       saveSelection();
+      const existingLineItems = (
+        editableRef.current?.querySelector('[data-block="line-items"], [data-line-items="true"]') ||
+        editableRef.current?.querySelector('table[data-block="table"]') ||
+        Array.from(editableRef.current?.querySelectorAll('table') || []).find((t) => (t.innerHTML || '').includes('lines.'))
+      ) as HTMLElement | null;
+      if (existingLineItems) {
+        openLineItemSettingsForElement(existingLineItems);
+        return;
+      }
       editingLineItemTableElRef.current = null;
       pendingLineItemDropRef.current = null;
       setLineItemsModalOpen(true);
@@ -16372,30 +16454,84 @@ export function RichDocumentEditor({
                     )}
                   </div>
 
-                  {/* Header Theme Swatches */}
+                  {/* Compact Header Color Picker & Quick Swatches */}
                   <div className="space-y-1.5">
-                    <span className="text-xs text-muted-foreground font-medium">Header Theme:</span>
-                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-                      {(Object.entries(LINE_ITEMS_THEME_STYLES) as Array<[LineItemsHeaderThemeId, { name: string; bg: string }]>).map(
-                        ([id, th]) => (
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs text-muted-foreground font-medium">Header Colors:</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[
+                          { bg: '#f1f5f9', color: '#0f172a', label: 'Slate' },
+                          { bg: '#ffffff', color: '#0f172a', label: 'White' },
+                          { bg: '#1e3a8a', color: '#ffffff', label: 'Navy' },
+                          { bg: '#2563eb', color: '#ffffff', label: 'Blue' },
+                          { bg: '#065f46', color: '#ffffff', label: 'Emerald' },
+                          { bg: '#0f172a', color: '#ffffff', label: 'Dark' },
+                          { bg: '#4f46e5', color: '#ffffff', label: 'Indigo' },
+                          { bg: '#dc2626', color: '#ffffff', label: 'Crimson' },
+                        ].map((preset) => (
                           <button
-                            key={id}
+                            key={preset.bg}
                             type="button"
-                            onClick={() => setLineItemsHeaderTheme(id)}
-                            className={`p-1.5 rounded-lg border text-left flex items-center gap-1.5 transition-all cursor-pointer ${
-                              lineItemsHeaderTheme === id
-                                ? 'border-blue-600 ring-2 ring-blue-500/20 bg-card shadow-xs'
-                                : 'border-border hover:bg-muted/50 bg-card'
+                            onClick={() => {
+                              setLineItemsHeaderBgColor(preset.bg);
+                              setLineItemsHeaderTextColor(preset.color);
+                            }}
+                            title={preset.label}
+                            className={`w-4 h-4 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
+                              lineItemsHeaderBgColor.toLowerCase() === preset.bg.toLowerCase()
+                                ? 'ring-2 ring-blue-500 scale-110 border-white'
+                                : 'border-slate-300'
                             }`}
-                          >
-                            <span
-                              className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0"
-                              style={{ backgroundColor: th.bg === 'transparent' ? '#ffffff' : th.bg }}
-                            />
-                            <span className="text-[11px] font-medium text-foreground truncate">{th.name}</span>
-                          </button>
-                        )
-                      )}
+                            style={{ backgroundColor: preset.bg }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {/* Header Background Picker */}
+                      <div className="flex items-center gap-2 p-1.5 rounded-lg border border-border bg-card">
+                        <div className="relative shrink-0 w-6 h-6 rounded border border-border overflow-hidden cursor-pointer shadow-xs">
+                          <input
+                            type="color"
+                            value={lineItemsHeaderBgColor.startsWith('#') ? lineItemsHeaderBgColor : '#f1f5f9'}
+                            onChange={(e) => setLineItemsHeaderBgColor(e.target.value)}
+                            className="absolute -top-2 -left-2 w-10 h-10 cursor-pointer border-0 p-0"
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0 flex flex-col">
+                          <span className="text-[10px] text-muted-foreground font-medium">Header BG</span>
+                          <input
+                            type="text"
+                            value={lineItemsHeaderBgColor}
+                            onChange={(e) => setLineItemsHeaderBgColor(e.target.value)}
+                            className="text-xs font-mono bg-transparent border-0 p-0 focus:outline-none text-foreground w-full"
+                            placeholder="#f1f5f9"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Header Text Color Picker */}
+                      <div className="flex items-center gap-2 p-1.5 rounded-lg border border-border bg-card">
+                        <div className="relative shrink-0 w-6 h-6 rounded border border-border overflow-hidden cursor-pointer shadow-xs">
+                          <input
+                            type="color"
+                            value={lineItemsHeaderTextColor.startsWith('#') ? lineItemsHeaderTextColor : '#0f172a'}
+                            onChange={(e) => setLineItemsHeaderTextColor(e.target.value)}
+                            className="absolute -top-2 -left-2 w-10 h-10 cursor-pointer border-0 p-0"
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0 flex flex-col">
+                          <span className="text-[10px] text-muted-foreground font-medium">Header Text</span>
+                          <input
+                            type="text"
+                            value={lineItemsHeaderTextColor}
+                            onChange={(e) => setLineItemsHeaderTextColor(e.target.value)}
+                            className="text-xs font-mono bg-transparent border-0 p-0 focus:outline-none text-foreground w-full"
+                            placeholder="#0f172a"
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -16641,43 +16777,78 @@ export function RichDocumentEditor({
                         )}
                       </div>
                     )}
-                    <div className="space-y-1">
-                      <label className="text-xs text-muted-foreground font-medium">Space Before Table</label>
-                      <select
-                        value={lineItemsSpaceBefore}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setLineItemsSpaceBefore(Number.isFinite(v) && v >= 0 ? v : 0);
-                        }}
-                        className="w-full h-8 px-2 text-xs rounded-lg border border-border bg-background cursor-pointer"
-                      >
-                        <option value={0}>0px (No gap)</option>
-                        <option value={4}>4px (Tight)</option>
-                        <option value={8}>8px (Compact)</option>
-                        <option value={12}>12px (Default)</option>
-                        <option value={16}>16px (Medium)</option>
-                        <option value={24}>24px (Large)</option>
-                        <option value={32}>32px (Extra Large)</option>
-                      </select>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs text-muted-foreground font-medium">Space Before Table</label>
+                        <div className="flex items-center gap-1">
+                          {[0, 4, 8, 12].map((px) => (
+                            <button
+                              key={px}
+                              type="button"
+                              onClick={() => setLineItemsSpaceBefore(px)}
+                              className={`px-1.5 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                                lineItemsSpaceBefore === px
+                                  ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                  : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                              }`}
+                            >
+                              {px === 0 ? 'None' : `${px}px`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={lineItemsSpaceBefore}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            setLineItemsSpaceBefore(Number.isFinite(v) && v >= 0 ? v : 0);
+                          }}
+                          className="w-full h-8 px-2.5 text-xs rounded-lg border border-border bg-background focus:ring-1 focus:ring-blue-500"
+                          placeholder="0"
+                        />
+                        <span className="text-xs text-muted-foreground font-mono">px</span>
+                      </div>
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-xs text-muted-foreground font-medium">Space After Table</label>
-                      <select
-                        value={lineItemsSpaceAfter}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setLineItemsSpaceAfter(Number.isFinite(v) && v >= 0 ? v : 0);
-                        }}
-                        className="w-full h-8 px-2 text-xs rounded-lg border border-border bg-background cursor-pointer"
-                      >
-                        <option value={0}>0px (No gap)</option>
-                        <option value={4}>4px (Tight)</option>
-                        <option value={8}>8px (Compact)</option>
-                        <option value={12}>12px (Default)</option>
-                        <option value={16}>16px (Medium)</option>
-                        <option value={24}>24px (Large)</option>
-                        <option value={32}>32px (Extra Large)</option>
-                      </select>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs text-muted-foreground font-medium">Space After Table</label>
+                        <div className="flex items-center gap-1">
+                          {[0, 4, 8, 12].map((px) => (
+                            <button
+                              key={px}
+                              type="button"
+                              onClick={() => setLineItemsSpaceAfter(px)}
+                              className={`px-1.5 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                                lineItemsSpaceAfter === px
+                                  ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                  : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                              }`}
+                            >
+                              {px === 0 ? 'None' : `${px}px`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={lineItemsSpaceAfter}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            setLineItemsSpaceAfter(Number.isFinite(v) && v >= 0 ? v : 0);
+                          }}
+                          className="w-full h-8 px-2.5 text-xs rounded-lg border border-border bg-background focus:ring-1 focus:ring-blue-500"
+                          placeholder="0"
+                        />
+                        <span className="text-xs text-muted-foreground font-mono">px</span>
+                      </div>
                     </div>
                   </div>
                 </div>
