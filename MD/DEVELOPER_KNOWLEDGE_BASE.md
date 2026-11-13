@@ -3384,6 +3384,34 @@ Implemented semantic clipboard classification and cursor-container containment i
   4. **Tests ([line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts))**:
      - Added test assertions verifying that custom `headerBgColor` and `headerTextColor` override standard preset themes in `buildLineItemsTableBorders` and expose the correct `curTheme.bg` and `curTheme.color`.
 
+## 114. Component Action Toolbar Positioning, Line Items Button Cleanup & Template Font Application
+
+- **Root Causes**:
+  1. **Redundant "Customize" Button on Line Items**:
+     - The floating action bar rendered both a `<button><Receipt /><span>Customize</span></button>` and a `<button><Settings /></button>` gear icon for Line Items, creating duplicate actions for opening the exact same modal.
+  2. **Component Toolbar Hiding in Left Panel**:
+     - The floating action bar had `right: '0px'` for non-table blocks and `left: '0px'` with `top: height + 14px` for tables. When a block on the left was narrow (e.g. an 80px-wide logo, button, or left column), `right: '0px'` caused the ~300px-wide toolbar to protrude 220px to the left (`20px + 80px - 300px = -200px`), causing it to hide behind the "All Components" sidebar. For tables, it was also forced to the bottom rather than remaining on top.
+  3. **Toolbar Font Family Not Reflecting in Template Page**:
+     - Selecting a font family from the toolbar without a text selection only set `fontFamily` on the temporary editable root div (`rootEl.style.fontFamily`), which was discarded on save because `getCleanHtml` extracts `innerHTML`. The template stylesheet (`cssContent`) retained `body { font-family: ... }`, overriding the canvas.
+     - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `scopeCssToCanvas` did not handle `@import` statements, parsing `@import url(...);` as selector text and mangling Google Font imports into invalid CSS.
+     - Fonts like `Garamond`, `Baskerville`, `Consolas`, and `Segoe UI` had no cross-platform web font fallbacks, leading to fallback to system default sans-serif/serif on macOS and Linux (Chromium PDF).
+
+- **Key Changes**:
+  1. **Action Bar Cleanup & Clamped On-Top Positioning ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Removed the redundant `Customize` button for Line Items, keeping the standard Settings gear icon.
+     - Updated toolbar positioning to always position on top (`-42px`, flipping below only if `<44px` from canvas top).
+     - Aligned toolbar starting position with the component's left icon handle (`barLeft = 0`) and clamped it against the canvas paper boundary: `Math.max(8 - blockOverlayRect.left, (paperW - 8) - (blockOverlayRect.left + 320))`. The toolbar now stays strictly visible within the paper canvas and cannot hide under the left panel.
+  2. **Document & Template Font Updating ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `updateTemplateFontInCss(css, fontStack)` to safely update `body { font-family: ... }` in template CSS.
+     - In `handleFontFamily`, updated document-wide font family across `cssContent`, `paperRef`, `rootEl`, and the top sheet container (`rootEl.firstElementChild`), ensuring changes immediately reflect in the editor, saved templates, Preview Modal, and PDF.
+  3. **Preserving `@import` in `scopeCssToCanvas` ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Extracted `@import` statements prior to block parsing and output them untouched at the very top of scoped CSS.
+  4. **Full Web Font Availability Across Product Package**:
+     - Updated [index.html](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/index.html), [defaultInvoiceTemplate.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts), [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), and `scopedCss` with Google Fonts (`EB Garamond`, `Libre Baskerville`, `Outfit`, `Plus Jakarta Sans`, `Fira Code`, `Roboto Mono`, `Inter`, `Montserrat`, `Poppins`, etc.).
+     - Enhanced `resolveCssFontFamily` with cross-platform fallbacks.
+  5. **Tests ([line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts), [font_selection_apply.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/font_selection_apply.test.ts))**:
+     - Added tests verifying `updateTemplateFontInCss`, `@import` preservation in `scopeCssToCanvas`, and font stack resolutions.
+
 
 
 

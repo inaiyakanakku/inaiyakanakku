@@ -146,8 +146,8 @@ describe('Toolbar Font Family & Inline Selection Formatting', () => {
   it('loads all Google Fonts offered in EDITOR_FONT_GROUPS inside index.html', () => {
     const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
     const allFonts = EDITOR_FONT_GROUPS.flatMap((g) => g.fonts);
-    expect(allFonts.length).toBe(27);
-    for (const googleFont of ['Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Playfair Display', 'Merriweather', 'Fira Code', 'Roboto Mono', 'Inter']) {
+    expect(allFonts.length).toBe(29);
+    for (const googleFont of ['Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Playfair Display', 'Merriweather', 'Fira Code', 'Roboto Mono', 'Inter', 'Outfit', 'Plus Jakarta Sans']) {
       expect(html).toContain(googleFont.replace(/ /g, '+'));
     }
   });

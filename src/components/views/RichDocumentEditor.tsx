@@ -1447,6 +1447,13 @@ export function scopeCssToCanvas(css: string, scopeSelector: string = '[data-can
 
   const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
 
+  // Extract all @import rules so they remain at the very top of the stylesheet without being scoped
+  const importRules: string[] = [];
+  const withoutImports = cleanCss.replace(/@import\s+(?:url\([^)]+\)|['"][^'"]+['"])[^;]*;/gi, (m) => {
+    importRules.push(m.trim());
+    return '';
+  });
+
   function transformBlock(content: string): string {
     let result = '';
     let i = 0;
@@ -1513,7 +1520,8 @@ export function scopeCssToCanvas(css: string, scopeSelector: string = '[data-can
     return result;
   }
 
-  return transformBlock(cleanCss);
+  const scopedBody = transformBlock(withoutImports);
+  return importRules.length > 0 ? `${importRules.join('\n')}\n${scopedBody}` : scopedBody;
 }
 
 /**
@@ -1616,7 +1624,7 @@ export function extractDropCandidateBlocks(root: HTMLElement): HTMLElement[] {
   return blocks;
 }
 
-// 27 Comprehensive Professional Fonts Across Modern Sans-Serif, Serif, and Monospace
+// Comprehensive Professional Fonts Across Modern Sans-Serif, Serif, and Monospace
 export const EDITOR_FONT_GROUPS = [
   {
     category: 'Modern Sans-Serif',
@@ -1628,6 +1636,8 @@ export const EDITOR_FONT_GROUPS = [
       'Lato',
       'Montserrat',
       'Poppins',
+      'Outfit',
+      'Plus Jakarta Sans',
       'Arial',
       'Helvetica',
       'Trebuchet MS',
@@ -1661,6 +1671,11 @@ export const EDITOR_FONT_GROUPS = [
     ],
   },
 ];
+
+export const GOOGLE_FONTS_STYLESHEET_URL =
+  'https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500;600;700&family=Fira+Code:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Lato:wght@400;700&family=Libre+Baskerville:wght@400;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Open+Sans:wght@400;600;700&family=Outfit:wght@500;600;700&family=Playfair+Display:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap';
+
+export const GOOGLE_FONTS_IMPORT_RULE = `@import url('${GOOGLE_FONTS_STYLESHEET_URL}');`;
 
 const SERIF_FONT_SET = new Set([
   'Times New Roman',
@@ -1746,15 +1761,71 @@ export function resolveCssFontFamily(font: string): string {
   const quoted = clean.includes(' ') && !clean.startsWith("'") && !clean.startsWith('"')
     ? `'${clean}'`
     : clean;
+
+  if (clean === 'Garamond') {
+    return `'EB Garamond', Garamond, Georgia, serif`;
+  }
+  if (clean === 'Baskerville') {
+    return `'Libre Baskerville', Baskerville, Georgia, serif`;
+  }
+  if (clean === 'Palatino') {
+    return `'Palatino Linotype', 'Palatino', 'Merriweather', Georgia, serif`;
+  }
+  if (clean === 'Cambria') {
+    return `'Cambria', 'Merriweather', Times, serif`;
+  }
   if (SERIF_FONT_SET.has(clean)) {
-    return clean === 'Times New Roman' || clean === 'Cambria'
+    return clean === 'Times New Roman'
       ? `${quoted}, Times, serif`
       : `${quoted}, Georgia, serif`;
+  }
+
+  if (clean === 'Consolas') {
+    return `'Consolas', 'Fira Code', 'Roboto Mono', ui-monospace, monospace`;
+  }
+  if (clean === 'Monaco') {
+    return `'Monaco', 'Fira Code', 'Roboto Mono', ui-monospace, monospace`;
   }
   if (MONO_FONT_SET.has(clean)) {
     return `${quoted}, ui-monospace, SFMono-Regular, Menlo, monospace`;
   }
+
+  if (clean === 'Segoe UI') {
+    return `'Segoe UI', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, Roboto, sans-serif`;
+  }
+  if (clean === 'Century Gothic') {
+    return `'Century Gothic', 'Montserrat', -apple-system, sans-serif`;
+  }
+
   return `${quoted}, -apple-system, BlinkMacSystemFont, Arial, sans-serif`;
+}
+
+/**
+ * Safely updates or injects the base document font family into template CSS.
+ */
+export function updateTemplateFontInCss(css: string, fontStack: string): string {
+  if (!css || typeof css !== 'string') {
+    return `${GOOGLE_FONTS_IMPORT_RULE}\nbody {\n  font-family: ${fontStack};\n}\n`;
+  }
+
+  let result = css;
+  if (!result.includes('fonts.googleapis.com')) {
+    result = `${GOOGLE_FONTS_IMPORT_RULE}\n${result}`;
+  }
+
+  if (/body\s*\{[^}]*font-family:[^;]+;/i.test(result)) {
+    result = result.replace(/(body\s*\{[^}]*?font-family:\s*)([^;]+)(;)/i, `$1${fontStack}$3`);
+  } else if (/body\s*\{/i.test(result)) {
+    result = result.replace(/(body\s*\{)/i, `$1\n  font-family: ${fontStack};`);
+  } else {
+    result += `\nbody {\n  font-family: ${fontStack};\n}\n`;
+  }
+
+  if (/:root\s*\{[^}]*--document-font-family:[^;]+;/i.test(result)) {
+    result = result.replace(/(--document-font-family:\s*)([^;]+)(;)/i, `$1${fontStack}$3`);
+  }
+
+  return result;
 }
 
 /**
@@ -2613,7 +2684,10 @@ export function RichDocumentEditor({
 
   // Safely scope template CSS so it strictly targets data-canvas-paper without polluting document.body
   const scopedCss = useMemo(() => {
-    const base = scopeCssToCanvas(cssContent, '[data-canvas-paper]');
+    const cssWithFonts = cssContent.includes('fonts.googleapis.com')
+      ? cssContent
+      : `${GOOGLE_FONTS_IMPORT_RULE}\n${cssContent}`;
+    const base = scopeCssToCanvas(cssWithFonts, '[data-canvas-paper]');
     const activeIndicators = `
 [data-canvas-paper] [data-selected-button="true"] {
   outline: 2px solid #2563eb !important;
@@ -10068,7 +10142,80 @@ export function RichDocumentEditor({
     setFontDropdownOpen(false);
     setFontSearchQuery('');
     const fontStack = resolveCssFontFamily(font);
-    applyTypographyStyle('fontFamily', fontStack, 'fontName', fontStack, `Font changed to ${font}!`);
+
+    restoreSelection();
+    const rootEl = editableRef.current;
+    const sel = window.getSelection();
+    const activeRange =
+      sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+        ? savedSelectionRef.current
+        : null;
+
+    // 1. If text is highlighted in a range, apply directly to that range
+    if (rootEl && activeRange && !activeRange.collapsed) {
+      const applied = applyInlineStyleToRange(activeRange, rootEl, 'fontFamily', fontStack);
+      if (applied) {
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(activeRange);
+        }
+        savedSelectionRef.current = activeRange.cloneRange();
+        syncDomContent();
+        if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
+        showEditorToast(`Font changed to ${font}!`, true);
+        return;
+      }
+    }
+
+    // 2. If a table cell is focused, apply to that cell
+    const targetCell =
+      (activeTableCellEl && rootEl?.contains(activeTableCellEl) ? activeTableCellEl : null) ||
+      (activeTableCellRef.current && rootEl?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null);
+
+    if (targetCell && rootEl?.contains(targetCell)) {
+      targetCell.style.setProperty('font-family', fontStack, 'important');
+      targetCell.querySelectorAll('*').forEach((el) => {
+        (el as HTMLElement).style.setProperty('font-family', fontStack, 'important');
+      });
+      syncDomContent();
+      if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
+      showEditorToast(`Cell font changed to ${font}!`, true);
+      return;
+    }
+
+    // 3. If a specific block is active (not table and not full sheet)
+    if (activeBlockEl && rootEl?.contains(activeBlockEl) && activeBlockType !== 'table' && !activeBlockEl.classList.contains('swipe-invoice-sheet')) {
+      activeBlockEl.style.setProperty('font-family', fontStack, 'important');
+      activeBlockEl.querySelectorAll('*').forEach((el) => {
+        (el as HTMLElement).style.setProperty('font-family', fontStack, 'important');
+      });
+      syncDomContent();
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
+      showEditorToast(`Block font changed to ${font}!`, true);
+      return;
+    }
+
+    // 4. Document-wide / Template Page font
+    const updatedCss = updateTemplateFontInCss(cssContent, fontStack);
+    setCssContent(updatedCss);
+
+    if (paperRef.current) {
+      paperRef.current.style.fontFamily = fontStack;
+    }
+    if (rootEl) {
+      rootEl.style.setProperty('font-family', fontStack, 'important');
+      if (rootEl.firstElementChild) {
+        (rootEl.firstElementChild as HTMLElement).style.setProperty('font-family', fontStack, 'important');
+      }
+    }
+
+    const cleanHtml = rootEl ? getCleanHtml(rootEl) : htmlContent;
+    setHtmlContent(cleanHtml);
+    emitChange(cleanHtml, updatedCss);
+    pushHistory(cleanHtml, updatedCss);
+    showEditorToast(`Template font changed to ${font}!`, true);
   };
 
   const handleFontSize = (sizePt: string, sizeLevel?: string) => {
@@ -12562,7 +12709,7 @@ export function RichDocumentEditor({
               <div className="px-2 py-1 sticky top-0 bg-popover z-10 border-b border-border/40 pb-1.5">
                 <input
                   type="text"
-                  placeholder="Search 27 fonts..."
+                  placeholder="Search fonts..."
                   value={fontSearchQuery}
                   onChange={(e) => setFontSearchQuery(e.target.value)}
                   className="w-full h-7 px-2 text-xs bg-muted/60 border border-border rounded outline-none focus:border-primary"
@@ -15098,22 +15245,25 @@ export function RichDocumentEditor({
                   >
                     {/* Floating Action Bar OUTSIDE of the editable content area */}
                     {(() => {
-                      const isTableBlock = activeBlockType === 'table' ||
-                        activeBlockType === 'line-items' ||
-                        activeBlockEl?.tagName === 'TABLE' ||
-                        !!activeBlockEl?.querySelector('table') ||
-                        !!activeBlockEl?.closest('table') ||
-                        !!activeTableEl;
+                      const paperW = paperWidthRef.current || canvasWidthPx || 800;
+                      // Align with the left edge / icon position of the component, but clamp inside [8px, paperW - 8px]
+                      let barLeft = 0;
+                      if (blockOverlayRect.left < 8) {
+                        barLeft = 8 - blockOverlayRect.left;
+                      } else if (blockOverlayRect.left + 320 > paperW - 8) {
+                        barLeft = Math.max(8 - blockOverlayRect.left, (paperW - 8) - (blockOverlayRect.left + 320));
+                      }
+
+                      // Position on top of the block, or below only if near the top canvas boundary (<44px)
+                      const barTop = blockOverlayRect.top < 44 ? `${blockOverlayRect.height + 8}px` : '-42px';
 
                       return (
                         <div
+                          data-block-toolbar="true"
                           className="absolute flex items-center gap-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl rounded-lg px-2 py-1 pointer-events-auto z-40 backdrop-blur-md text-slate-700 dark:text-slate-200"
                           style={{
-                            top: isTableBlock
-                              ? `${blockOverlayRect.height + 14}px`
-                              : (blockOverlayRect.top < 44 ? `${blockOverlayRect.height + 8}px` : '-42px'),
-                            left: isTableBlock ? '0px' : undefined,
-                            right: isTableBlock ? 'auto' : '0px',
+                            top: barTop,
+                            left: `${barLeft}px`,
                           }}
                           onClick={(e) => e.stopPropagation()}
                         >
@@ -15147,7 +15297,7 @@ export function RichDocumentEditor({
                         <span>Move</span>
                       </div>
 
-                      {/* Component Type Badge & Line Items Shortcut */}
+                      {/* Component Type Badge */}
                       {(() => {
                         const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
                         const isLineItems = activeBlockType === 'line-items' || !!(
@@ -15155,25 +15305,9 @@ export function RichDocumentEditor({
                           (tableTarget && (tableTarget.getAttribute('data-line-items') === 'true' || (tableTarget.innerHTML || '').includes('lines.')))
                         );
                         return (
-                          <>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1 border-r border-slate-200 dark:border-slate-700">
-                              {isLineItems ? 'Line Items' : (activeBlockType === 'table' ? 'Table' : /^h[1-6]$/i.test(activeBlockType) ? activeBlockType.toUpperCase() : activeBlockType)}
-                            </span>
-
-                            {isLineItems && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  openLineItemSettingsForElement(activeBlockEl || tableTarget);
-                                }}
-                                title="Customize Line Items Columns & Styling"
-                                className="h-6 px-2 rounded bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-600 dark:text-blue-400 flex items-center gap-1 text-[11px] font-semibold cursor-pointer border border-blue-200 dark:border-blue-800"
-                              >
-                                <Receipt className="h-3.5 w-3.5" />
-                                <span>Customize</span>
-                              </button>
-                            )}
-                          </>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1 border-r border-slate-200 dark:border-slate-700">
+                            {isLineItems ? 'Line Items' : (activeBlockType === 'table' ? 'Table' : /^h[1-6]$/i.test(activeBlockType) ? activeBlockType.toUpperCase() : activeBlockType)}
+                          </span>
                         );
                       })()}
 

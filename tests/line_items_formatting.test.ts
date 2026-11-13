@@ -4,6 +4,9 @@ import {
   resolveBorderPresetFromFlags,
   LINE_ITEMS_BORDER_PRESETS,
   LINE_ITEMS_THEME_STYLES,
+  updateTemplateFontInCss,
+  resolveCssFontFamily,
+  scopeCssToCanvas,
 } from '../src/components/views/RichDocumentEditor';
 import { compileTemplateHtml, prepareHtmlForPdf } from '../server/services/documentEngine.js';
 
@@ -245,5 +248,38 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
     // Normalizes font-weight: 600 in .td-item to font-weight: inherit
     expect(pdfHtml).toContain('.td-item { text-align: left; font-weight: inherit;');
     expect(pdfHtml).not.toContain('.td-item { text-align: left; font-weight: 600;');
+  });
+
+  it('updateTemplateFontInCss updates body font-family and ensures Google Fonts are imported', () => {
+    const initialCss = `
+      body {
+        font-family: Arial, sans-serif;
+        color: #0f172a;
+      }
+    `;
+    const updated = updateTemplateFontInCss(initialCss, "'Poppins', sans-serif");
+    expect(updated).toContain("font-family: 'Poppins', sans-serif;");
+    expect(updated).not.toContain('font-family: Arial, sans-serif;');
+    expect(updated).toContain('fonts.googleapis.com');
+  });
+
+  it('scopeCssToCanvas preserves @import rules at the top without mangling them with scoped selector', () => {
+    const rawCss = `
+      @import url('https://fonts.googleapis.com/css2?family=Poppins&display=swap');
+      body { font-family: 'Poppins', sans-serif; }
+      .title { font-weight: 700; }
+    `;
+    const scoped = scopeCssToCanvas(rawCss, '[data-canvas-paper]');
+    expect(scoped).toContain("@import url('https://fonts.googleapis.com/css2?family=Poppins&display=swap');");
+    expect(scoped).not.toContain("[data-canvas-paper] @import");
+    expect(scoped).toContain("[data-canvas-paper] {");
+    expect(scoped).toContain("[data-canvas-paper] .title {");
+  });
+
+  it('resolveCssFontFamily provides reliable web font fallbacks for Garamond, Baskerville, and Segoe UI', () => {
+    expect(resolveCssFontFamily('Garamond')).toContain('EB Garamond');
+    expect(resolveCssFontFamily('Baskerville')).toContain('Libre Baskerville');
+    expect(resolveCssFontFamily('Segoe UI')).toContain('Plus Jakarta Sans');
+    expect(resolveCssFontFamily('Consolas')).toContain('Fira Code');
   });
 });
