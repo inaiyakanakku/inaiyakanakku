@@ -106,7 +106,8 @@ describe('HTML-to-PDF Fidelity & Print Preview Parity', () => {
     expect(printable).toContain('size: A4 portrait !important');
     expect(printable).toContain('print-color-adjust: exact !important');
     expect(printable).toContain('.swipe-invoice-sheet');
-    expect(printable).toContain('min-height: 277mm !important');
+    expect(printable).toContain('page-break-after: avoid !important');
+    expect(printable).toContain('min-height: 0 !important');
   });
 
   it('inlineHtmlAssetsForPdf embeds static public logos and DB template images as base64 data URIs', async () => {

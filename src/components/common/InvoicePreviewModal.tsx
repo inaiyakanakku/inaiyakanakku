@@ -526,6 +526,14 @@ export function InvoicePreviewModal({
                   word-break: break-word !important;
                   overflow-wrap: break-word !important;
                 }
+                .invoice-template-render-container td,
+                .invoice-template-render-container th {
+                  box-sizing: border-box !important;
+                  word-break: break-word !important;
+                  overflow-wrap: break-word !important;
+                  overflow: hidden !important;
+                  vertical-align: top;
+                }
                 .invoice-template-render-container .grid-col,
                 .invoice-template-render-container .company-col,
                 .invoice-template-render-container .customer-col,
@@ -538,23 +546,75 @@ export function InvoicePreviewModal({
                   box-sizing: border-box !important;
                   word-break: break-word !important;
                   overflow-wrap: break-word !important;
+                  overflow: hidden !important;
                   vertical-align: top;
+                }
+                .invoice-template-render-container .company-col {
+                  flex: 0 0 35% !important;
+                  width: 35% !important;
+                  max-width: 35% !important;
+                  box-sizing: border-box !important;
+                  overflow: hidden !important;
+                }
+                .invoice-template-render-container .customer-col {
+                  flex: 0 0 38% !important;
+                  width: 38% !important;
+                  max-width: 38% !important;
+                  box-sizing: border-box !important;
+                  overflow: hidden !important;
+                }
+                .invoice-template-render-container .invoice-meta-col {
+                  flex: 0 0 27% !important;
+                  width: 27% !important;
+                  max-width: 27% !important;
+                  box-sizing: border-box !important;
+                  overflow: hidden !important;
                 }
                 .invoice-template-render-container .company-brand,
                 .invoice-template-render-container [data-block="image-text"] {
                   display: flex !important;
                   align-items: flex-start !important;
                   width: 100% !important;
+                  max-width: 100% !important;
                   min-width: 0 !important;
+                  gap: 10px !important;
+                  overflow: hidden !important;
                   box-sizing: border-box !important;
+                }
+                .invoice-template-render-container .company-logo-wrap,
+                .invoice-template-render-container [data-block="image-text"] > div:first-child:has(img),
+                .invoice-template-render-container [data-block="image-text"] > div:first-child {
+                  flex: 0 0 54px !important;
+                  width: 54px !important;
+                  max-width: 54px !important;
+                  min-width: 0 !important;
+                  height: 54px !important;
+                  max-height: 54px !important;
+                  min-height: 0 !important;
+                  box-sizing: border-box !important;
+                  overflow: hidden !important;
+                }
+                .invoice-template-render-container .company-logo-img,
+                .invoice-template-render-container .company-logo-wrap img,
+                .invoice-template-render-container [data-block="image-text"] img {
+                  max-width: 54px !important;
+                  max-height: 54px !important;
+                  width: auto !important;
+                  height: auto !important;
+                  object-fit: contain !important;
+                  margin: 0 !important;
+                  float: none !important;
+                  display: block !important;
                 }
                 .invoice-template-render-container .company-text,
                 .invoice-template-render-container [data-block="image-text"] > div:last-child {
                   flex: 1 1 0% !important;
                   min-width: 0 !important;
+                  max-width: calc(100% - 64px) !important;
                   box-sizing: border-box !important;
                   word-break: break-word !important;
                   overflow-wrap: break-word !important;
+                  overflow: hidden !important;
                 }
                 .invoice-template-render-container .company-name,
                 .invoice-template-render-container .company-address,

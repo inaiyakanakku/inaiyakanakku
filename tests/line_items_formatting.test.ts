@@ -282,4 +282,34 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
     expect(resolveCssFontFamily('Segoe UI')).toContain('Plus Jakarta Sans');
     expect(resolveCssFontFamily('Consolas')).toContain('Fira Code');
   });
+
+  it('prepareHtmlForPdf prevents column collision, excessive image sizes, and multi-page sheet spilling', () => {
+    const rawHtml = `
+      <div class="swipe-invoice-sheet">
+        <table data-block="table" style="width: 1266px;">
+          <tr>
+            <td>
+              <div data-block="image-text">
+                <div style="flex: 0 0 15%; width: 15%; height: 90px; min-width: 90px;">
+                  <img src="test.png" style="width: 100%; float: left; margin: 0 18px 12px 0;" />
+                </div>
+                <div style="flex: 0 0 85%;">
+                  <h3>AK MILLET SNACKS</h3>
+                </div>
+              </div>
+            </td>
+            <td><h4>Customer Details:</h4><p>bakesh</p></td>
+          </tr>
+        </table>
+      </div>
+    `;
+
+    const printable = prepareHtmlForPdf(rawHtml, { pageSize: 'A4', orientation: 'PORTRAIT' });
+    expect(printable).toContain('overflow: hidden !important');
+    expect(printable).toContain('max-width: 54px !important');
+    expect(printable).toContain('page-break-after: avoid !important');
+    expect(printable).toContain('min-height: 0 !important');
+    expect(printable).toContain('width: 100% !important');
+    expect(printable).toContain('table-layout: fixed !important');
+  });
 });

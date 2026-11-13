@@ -2799,12 +2799,12 @@ export function RichDocumentEditor({
 }
 [data-canvas-paper] [data-block="image-placeholder"] {
   display: inline-block;
-  width: 90px;
-  height: 90px;
-  min-width: 90px;
-  min-height: 90px;
-  max-width: 90px;
-  max-height: 90px;
+  width: 56px;
+  height: 56px;
+  min-width: 0;
+  min-height: 0;
+  max-width: 56px;
+  max-height: 56px;
   aspect-ratio: 1 / 1;
   box-sizing: border-box;
 }
@@ -2839,6 +2839,7 @@ export function RichDocumentEditor({
   box-sizing: border-box !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;
+  overflow: hidden !important;
   vertical-align: top;
 }
 [data-canvas-paper] table td > *,
@@ -2852,21 +2853,72 @@ export function RichDocumentEditor({
   word-break: break-word !important;
   overflow-wrap: break-word !important;
 }
+[data-canvas-paper] .company-col {
+  flex: 0 0 35% !important;
+  width: 35% !important;
+  max-width: 35% !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+[data-canvas-paper] .customer-col {
+  flex: 0 0 38% !important;
+  width: 38% !important;
+  max-width: 38% !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+[data-canvas-paper] .invoice-meta-col {
+  flex: 0 0 27% !important;
+  width: 27% !important;
+  max-width: 27% !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
 [data-canvas-paper] .company-brand,
 [data-canvas-paper] [data-block="image-text"] {
   display: flex !important;
   align-items: flex-start !important;
   width: 100% !important;
+  max-width: 100% !important;
   min-width: 0 !important;
+  gap: 10px !important;
+  overflow: hidden !important;
   box-sizing: border-box !important;
+}
+[data-canvas-paper] .company-logo-wrap,
+[data-canvas-paper] [data-block="image-text"] > div:first-child:has(img),
+[data-canvas-paper] [data-block="image-text"] > div:first-child {
+  flex: 0 0 54px !important;
+  width: 54px !important;
+  max-width: 54px !important;
+  min-width: 0 !important;
+  height: 54px !important;
+  max-height: 54px !important;
+  min-height: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+[data-canvas-paper] .company-logo-img,
+[data-canvas-paper] .company-logo-wrap img,
+[data-canvas-paper] [data-block="image-text"] img {
+  max-width: 54px !important;
+  max-height: 54px !important;
+  width: auto !important;
+  height: auto !important;
+  object-fit: contain !important;
+  margin: 0 !important;
+  float: none !important;
+  display: block !important;
 }
 [data-canvas-paper] .company-text,
 [data-canvas-paper] [data-block="image-text"] > div:last-child {
   flex: 1 1 0% !important;
   min-width: 0 !important;
+  max-width: calc(100% - 64px) !important;
   box-sizing: border-box !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;
+  overflow: hidden !important;
 }
 [data-canvas-paper] .company-name,
 [data-canvas-paper] .company-address,
@@ -6875,6 +6927,10 @@ export function RichDocumentEditor({
         parentBlock.style.maxHeight = 'none';
         parentBlock.style.aspectRatio = 'auto';
         parentBlock.style.display = 'inline-block';
+      } else if (parentCol) {
+        parentCol.style.minWidth = '0px';
+        parentCol.style.minHeight = '0px';
+        parentCol.style.maxWidth = '100%';
       }
 
       setImageOverlayRect(getRelativeRect(selectedImageEl));
@@ -10864,7 +10920,7 @@ export function RichDocumentEditor({
       case 'SPACER':
         return '<div data-block="spacer" style="height: 20px; width: 100%; border-top: 1px dashed #cbd5e1; margin: 16px 0;"></div>';
       case 'IMAGE+TEXT':
-        return '<div data-block="image-text" style="display: flex; gap: 16px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div style="flex: 0 0 90px; width: 90px; height: 90px; min-width: 90px; min-height: 90px; max-width: 90px; max-height: 90px; aspect-ratio: 1 / 1; box-sizing: border-box;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background-color: #ffffff; border: 2.5px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 20px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 0%; min-width: 0; box-sizing: border-box;"><h3 style="margin: 0 0 4px; font-size: 16px; color: #0f172a; font-weight: 700; word-break: break-word;">Heading Title</h3><p style="margin: 0; font-size: 13px; color: #475569; line-height: 1.5; word-break: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
+        return '<div data-block="image-text" style="display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box; overflow: hidden;"><div style="flex: 0 0 56px; width: 56px; height: 56px; min-width: 0; min-height: 0; max-width: 56px; max-height: 56px; aspect-ratio: 1 / 1; box-sizing: border-box; overflow: hidden;"><div data-image-uploader="true" contenteditable="false" style="position: relative; width: 100%; height: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background-color: #cbe4f6; cursor: pointer; box-sizing: border-box; user-select: none; transition: all 0.2s ease;"><svg viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" style="display: block; width: 100%; height: 100%;" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" rx="14" fill="#cbe4f6"/><circle cx="27" cy="27" r="13" fill="#f6ba43"/><path d="M 36 68 L 59 28 C 61.5 24 66.5 24 69 28 L 105 88 L 105 100 L 36 100 Z" fill="#1ba365"/><path d="M -5 96 L 23 50 C 25.5 46 30 46 32.5 50 L 59 96 C 61 100 58 100 55 100 L -5 100 Z" fill="#61ba84"/></svg><div class="uploader-plus-circle" data-upload-trigger="plus" title="Click + to upload image" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%; background-color: #ffffff; border: 2px solid #2563eb; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 16px; font-weight: 700; line-height: 1; box-shadow: 0 2px 6px rgba(0,0,0,0.18); cursor: pointer; transition: transform 0.15s ease;">+</div></div></div><div style="flex: 1 1 0%; min-width: 0; max-width: calc(100% - 66px); box-sizing: border-box; overflow: hidden; word-break: break-word;"><h3 style="margin: 0 0 4px; font-size: 15px; color: #0f172a; font-weight: 700; word-break: break-word;">Heading Title</h3><p style="margin: 0; font-size: 12px; color: #475569; line-height: 1.4; word-break: break-word;">This is your editable paragraph. You can customize text, add merge fields like ${company.legal_name}, or apply rich styles.</p></div></div>';
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':

@@ -208,16 +208,16 @@ body {
   width: 100%;
   box-sizing: border-box;
 }
-.grid-col { padding: 10px 12px; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; }
-.company-col { width: 40%; border-right: 1px solid #000000; min-width: 0; box-sizing: border-box; }
-.company-brand { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-width: 0; box-sizing: border-box; }
-.company-logo-wrap { width: 56px; height: 56px; flex-shrink: 0; box-sizing: border-box; }
+.grid-col { padding: 10px 12px; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; overflow: hidden; }
+.company-col { width: 36%; border-right: 1px solid #000000; min-width: 0; box-sizing: border-box; overflow: hidden; }
+.company-brand { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden; }
+.company-logo-wrap { width: 54px; height: 54px; flex-shrink: 0; box-sizing: border-box; overflow: hidden; }
 .company-logo-img { width: 100%; height: 100%; object-fit: contain; }
 .emblem-svg { width: 100%; height: 100%; }
-.company-text { flex: 1 1 0%; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; }
+.company-text { flex: 1 1 0%; min-width: 0; max-width: calc(100% - 64px); box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; overflow: hidden; }
 .company-name { font-size: 13px; font-weight: 800; color: #000000; text-transform: uppercase; margin-bottom: 2px; word-break: break-word; overflow-wrap: break-word; }
 .company-address, .company-contact { font-size: 10px; color: #334155; line-height: 1.3; word-break: break-word; overflow-wrap: break-word; }
-.customer-col { width: 33%; border-right: 1px solid #000000; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; }
+.customer-col { width: 37%; border-right: 1px solid #000000; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; overflow: hidden; }
 .section-label { font-size: 10.5px; font-weight: 700; color: #0f172a; margin-bottom: 2px; }
 .customer-name { font-size: 12px; font-weight: 800; color: #000000; margin-bottom: 3px; word-break: break-word; overflow-wrap: break-word; }
 .bill-to-label { font-size: 10px; color: #475569; margin-bottom: 2px; }

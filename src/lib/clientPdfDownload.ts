@@ -73,21 +73,26 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
 
   const parityCss = `
     <style id="antigravity-client-pdf-parity">
-      *, *::before, *::after { box-sizing: border-box; }
+      *, *::before, *::after { box-sizing: border-box !important; }
       html, body {
         margin: 0 !important;
         padding: ${isSwipeSheet ? '0' : pageMarginCss} !important;
         background: #ffffff !important;
         width: ${cssWidthPx}px !important;
-        max-width: ${widthMm}mm !important;
+        max-width: ${cssWidthPx}px !important;
+        box-sizing: border-box !important;
+        overflow-x: hidden !important;
       }
       .swipe-invoice-sheet {
         width: 100% !important;
         max-width: 100% !important;
+        min-height: 0 !important;
+        height: auto !important;
         margin: 0 !important;
         display: flex !important;
         flex-direction: column !important;
         justify-content: flex-start !important;
+        box-sizing: border-box !important;
       }
       .swipe-invoice-sheet .footer-sign-row {
         margin-top: auto !important;
@@ -100,7 +105,119 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         margin: 0;
       }
       p:empty { display: none !important; margin: 0 !important; }
-      table { max-width: 100% !important; border-collapse: collapse; }
+      table,
+      table[data-block="table"],
+      table[data-line-items="true"],
+      [data-block="table"],
+      [data-block="line-items"],
+      [data-block="totals"],
+      [data-block="columns"],
+      [data-block="image-text"],
+      [data-block="text"],
+      .items-grid-table,
+      .header-grid,
+      .totals-bank-grid,
+      .footer-sign-row {
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      table {
+        width: 100% !important;
+        max-width: 100% !important;
+        table-layout: fixed !important;
+        border-collapse: collapse !important;
+        box-sizing: border-box !important;
+      }
+      td, th {
+        box-sizing: border-box !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        overflow: hidden !important;
+        vertical-align: top;
+      }
+      .grid-col,
+      .company-col,
+      .customer-col,
+      .invoice-meta-col,
+      [data-col="true"],
+      [data-block="columns"] > div,
+      [data-block="image-text"] > div {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        overflow: hidden !important;
+        vertical-align: top;
+      }
+      .company-col {
+        flex: 0 0 35% !important;
+        width: 35% !important;
+        max-width: 35% !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+      .customer-col {
+        flex: 0 0 38% !important;
+        width: 38% !important;
+        max-width: 38% !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+      .invoice-meta-col {
+        flex: 0 0 27% !important;
+        width: 27% !important;
+        max-width: 27% !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+      .company-brand,
+      [data-block="image-text"] {
+        display: flex !important;
+        align-items: flex-start !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        gap: 10px !important;
+        overflow: hidden !important;
+        box-sizing: border-box !important;
+      }
+      .company-logo-wrap,
+      [data-block="image-text"] > div:first-child:has(img),
+      [data-block="image-text"] > div:first-child {
+        flex: 0 0 54px !important;
+        width: 54px !important;
+        max-width: 54px !important;
+        min-width: 0 !important;
+        height: 54px !important;
+        max-height: 54px !important;
+        min-height: 0 !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+      .company-logo-img,
+      .company-logo-wrap img,
+      [data-block="image-text"] img {
+        max-width: 54px !important;
+        max-height: 54px !important;
+        width: auto !important;
+        height: auto !important;
+        object-fit: contain !important;
+        margin: 0 !important;
+        float: none !important;
+        display: block !important;
+      }
+      .company-text,
+      [data-block="image-text"] > div:last-child {
+        flex: 1 1 0% !important;
+        min-width: 0 !important;
+        max-width: calc(100% - 64px) !important;
+        box-sizing: border-box !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        overflow: hidden !important;
+      }
       img { max-width: 100%; height: auto; }
       img[src=""] { display: none !important; }
     </style>
@@ -210,7 +327,7 @@ async function canvasToPdfBlob(
   pdf.addImage(imgData, 'PNG', 0, positionMm, widthMm, renderedHeightMm, undefined, 'FAST');
   remainingMm -= heightMm;
 
-  while (remainingMm > 1.5) {
+  while (remainingMm > 14) {
     positionMm -= heightMm;
     pdf.addPage([widthMm, heightMm], widthMm > heightMm ? 'landscape' : 'portrait');
     pdf.addImage(imgData, 'PNG', 0, positionMm, widthMm, renderedHeightMm, undefined, 'FAST');
@@ -262,7 +379,7 @@ export async function renderHtmlSnapshotToPdfBlob(
 
       const captureTarget = doc.body || doc.documentElement;
       const captureHeight = Math.max(captureTarget.scrollHeight || 0, doc.documentElement.scrollHeight || 0, 400);
-      iframe.style.height = `${captureHeight + 40}px`;
+      iframe.style.height = `${captureHeight}px`;
 
       const canvas = await html2canvas(captureTarget, {
         scale: 2,

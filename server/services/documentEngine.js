@@ -1210,16 +1210,24 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         padding: 0 !important;
         background: #ffffff !important;
         width: 100% !important;
+        max-width: 100% !important;
+        overflow-x: hidden !important;
       }
       ${isSwipeSheet ? `
       .swipe-invoice-sheet {
         width: 100% !important;
         max-width: 100% !important;
-        min-height: ${orientCss === 'landscape' ? '186mm' : '277mm'} !important;
+        min-height: 0 !important;
+        height: auto !important;
+        max-height: 100% !important;
         margin: 0 !important;
         display: flex !important;
         flex-direction: column !important;
         justify-content: flex-start !important;
+        page-break-after: avoid !important;
+        break-after: avoid !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
       }
       .swipe-invoice-sheet .footer-sign-row {
         margin-top: auto !important;
@@ -1233,14 +1241,20 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         margin: 0;
       }
       p:empty { display: none !important; margin: 0 !important; }
+      table,
+      table[data-block="table"],
+      table[data-line-items="true"],
       [data-block="table"],
       [data-block="line-items"],
       [data-block="totals"],
       [data-block="columns"],
+      [data-block="image-text"],
+      [data-block="text"],
       .items-grid-table,
       .header-grid,
       .totals-bank-grid,
       .footer-sign-row {
+        width: 100% !important;
         max-width: 100% !important;
         box-sizing: border-box !important;
       }
@@ -1257,6 +1271,7 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         box-sizing: border-box !important;
         word-break: break-word !important;
         overflow-wrap: break-word !important;
+        overflow: hidden !important;
         vertical-align: top;
       }
       td > *, th > *,
@@ -1281,23 +1296,75 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         box-sizing: border-box !important;
         word-break: break-word !important;
         overflow-wrap: break-word !important;
+        overflow: hidden !important;
         vertical-align: top;
+      }
+      .company-col {
+        flex: 0 0 35% !important;
+        width: 35% !important;
+        max-width: 35% !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+      .customer-col {
+        flex: 0 0 38% !important;
+        width: 38% !important;
+        max-width: 38% !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+      .invoice-meta-col {
+        flex: 0 0 27% !important;
+        width: 27% !important;
+        max-width: 27% !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
       }
       .company-brand,
       [data-block="image-text"] {
         display: flex !important;
         align-items: flex-start !important;
         width: 100% !important;
+        max-width: 100% !important;
         min-width: 0 !important;
+        gap: 10px !important;
+        overflow: hidden !important;
         box-sizing: border-box !important;
+      }
+      .company-logo-wrap,
+      [data-block="image-text"] > div:first-child:has(img),
+      [data-block="image-text"] > div:first-child {
+        flex: 0 0 54px !important;
+        width: 54px !important;
+        max-width: 54px !important;
+        min-width: 0 !important;
+        height: 54px !important;
+        max-height: 54px !important;
+        min-height: 0 !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+      .company-logo-img,
+      .company-logo-wrap img,
+      [data-block="image-text"] img {
+        max-width: 54px !important;
+        max-height: 54px !important;
+        width: auto !important;
+        height: auto !important;
+        object-fit: contain !important;
+        margin: 0 !important;
+        float: none !important;
+        display: block !important;
       }
       .company-text,
       [data-block="image-text"] > div:last-child {
         flex: 1 1 0% !important;
         min-width: 0 !important;
+        max-width: calc(100% - 64px) !important;
         box-sizing: border-box !important;
         word-break: break-word !important;
         overflow-wrap: break-word !important;
+        overflow: hidden !important;
       }
       .company-name,
       .company-address,

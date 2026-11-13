@@ -3415,3 +3415,45 @@ Implemented semantic clipboard classification and cursor-container containment i
 
 
 
+
+
+## 115. Downloaded PDF Parity: Column Collision, Image Oversizing, Right Margin Clipping, and Extra Blank Page
+
+- **Root Causes**:
+  1. **Column Collision & Overlapping Text ("AK MILLET SNACKCustomer Details:")**:
+     - In table headers and grid blocks, table cells (`td`, `th`) default to `overflow: visible`.
+     - When an image-text block was nested inside a table cell (e.g. width ~35%), the image container retained a rigid `min-width: 90px;` and the text container used `flex: 0 0 85%`.
+     - Total content width (`90px + 16px gap + 85% text`) exceeded the table cell's allocated width (~250px) by 60–70px.
+     - Because `overflow: visible` was active, the text spilled past the cell border and printed directly across the divider line onto the adjacent column ("Customer Details:").
+  2. **Image Sizing Too Big**:
+     - New `image-text` snippets and placeholders in [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) hardcoded `width: 90px; height: 90px; min-width: 90px; min-height: 90px;`.
+     - When images were uploaded or resized inside a column, `handleStartResize` skipped updating column wrappers, leaving the rigid `min-width: 90px; min-height: 90px;` intact on the wrapper div.
+     - PDF export styles lacked explicit constraints on `[data-block="image-text"] > div:first-child`, allowing `<img>` with `width: 100%` to expand and eat up all horizontal content space.
+  3. **No Padding/Margin on Right Side of Downloaded PDF**:
+     - In [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts) and [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), tables with inline `width: 1266px;` or unsized containers expanded beyond the 794px viewport / `@page` printable width.
+     - This horizontal overflow caused `html2canvas` / Chromium to clip or push the right side past the page boundary, eliminating the right margin completely.
+  4. **Extra Blank Page Added in PDF**:
+     - In [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), `canvasToPdfBlob` had a threshold of `while (remainingMm > 1.5)`. Any minor trailing margin, line-height rounding, or padding (even 2mm of empty whitespace) triggered `pdf.addPage()`, resulting in a completely empty page 2.
+     - In [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), `renderHtmlSnapshotToPdfBlob` added an arbitrary `+ 40px` to the capture iframe height (`captureHeight + 40px`), forcing single-page invoices to artificially exceed 297mm.
+     - In [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), `prepareHtmlForPdf` forcibly injected `min-height: 277mm !important;` for `.swipe-invoice-sheet`. On A4 (297mm) with 16mm margins, available height is 281mm, leaving only 4mm tolerance. Any small border or row variation overflowed 281mm and created a blank page 2.
+
+- **Key Changes**:
+  1. **Strict Table Width Clamping & Right Margin Preservation ([documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Enforced `width: 100% !important; max-width: 100% !important; table-layout: fixed !important; box-sizing: border-box !important;` across all `table`, `table[data-block="table"]`, and block containers.
+     - Clamped `html, body { width: 100% !important; max-width: 100% !important; overflow-x: hidden !important; }`.
+     - Tables can no longer exceed the page width, restoring symmetric left and right margins.
+  2. **Column Boundary Clipping & Overlap Prevention**:
+     - Applied `overflow: hidden !important; word-break: break-word !important; overflow-wrap: break-word !important;` to `td, th`, `.company-col`, `.customer-col`, and `[data-block="columns"] > div`.
+     - Text is strictly constrained to its column boundary and cannot spill across vertical dividing lines.
+  3. **Image & Logo Size Constraints**:
+     - Constrained `.company-logo-wrap` and `[data-block="image-text"] > div:first-child` to `flex: 0 0 54px !important; width: 54px !important; max-width: 54px !important; min-width: 0 !important; height: 54px !important; max-height: 54px !important; min-height: 0 !important; overflow: hidden !important;`.
+     - Constrained logo images to `max-width: 54px !important; max-height: 54px !important; width: auto !important; height: auto !important; object-fit: contain !important; margin: 0 !important; float: none !important; display: block !important;`.
+     - Set `[data-block="image-text"] > div:last-child` (the text side) to `flex: 1 1 0% !important; min-width: 0 !important; max-width: calc(100% - 64px) !important; overflow: hidden !important; word-break: break-word !important;`.
+     - Updated default snippet in [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) to 56px with `min-width: 0; min-height: 0` and updated resize handler to clear rigid `min-width: 90px; min-height: 90px;` on parent column containers.
+  4. **Eliminated Extra Blank Page in PDF**:
+     - In [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), removed `min-height: 277mm !important;`. Replaced with `min-height: 0 !important; height: auto !important; max-height: 100% !important; page-break-after: avoid !important; break-after: avoid !important; page-break-inside: avoid !important; break-inside: avoid !important;`.
+     - In [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), changed page break threshold from `remainingMm > 1.5` to `remainingMm > 14`, ensuring trailing whitespace never creates a useless blank page.
+     - In [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), removed the artificial `+ 40px` from iframe capture height.
+  5. **Verification**:
+     - All 25 unit tests in `tests/line_items_formatting.test.ts`, `tests/preview_spacing_and_pdf_parity.test.ts`, and `tests/pdf_render_parity.test.ts` passed.
+     - Production build `npm run build` and `npx tsc --noEmit` verified with 0 errors.
