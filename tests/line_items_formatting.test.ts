@@ -164,6 +164,18 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
     expect(result.curTheme.color).toBe('#ffffff');
     expect(result.lineColor).toBe('#065f46');
     expect(result.tableBorderCss).toBe('1px solid #065f46');
+
+    // Also verify when a standard preset theme like 'slate' is chosen but customized with picker colors:
+    const overridden = buildLineItemsTableBorders({
+      headerTheme: 'slate',
+      ...LINE_ITEMS_BORDER_PRESETS.vertical,
+      borderColor: '#334155',
+      headerBgColor: '#7c3aed',
+      headerTextColor: '#faf5ff',
+    });
+
+    expect(overridden.curTheme.bg).toBe('#7c3aed');
+    expect(overridden.curTheme.color).toBe('#faf5ff');
   });
 
   it('compileTemplateHtml removes foster-parented/orphaned {{#lines}} {{/lines}} empty tags completely', () => {

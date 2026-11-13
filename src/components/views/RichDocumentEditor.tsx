@@ -3063,6 +3063,8 @@ export function RichDocumentEditor({
 
   const applySwipeTableFormattingShortcut = () => {
     setLineItemsHeaderTheme('classic');
+    setLineItemsHeaderBgColor(LINE_ITEMS_THEME_STYLES.classic.bg);
+    setLineItemsHeaderTextColor(LINE_ITEMS_THEME_STYLES.classic.color);
     applyLineItemsBorderPreset('vertical');
     setLineItemsBorderColor('#334155');
     setLineItemsRowBgColor('#ffffff');
@@ -16498,14 +16500,14 @@ export function RichDocumentEditor({
                       <span className="text-xs text-muted-foreground font-medium">Header Colors:</span>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {[
-                          { bg: '#f1f5f9', color: '#0f172a', label: 'Slate' },
-                          { bg: '#ffffff', color: '#0f172a', label: 'White' },
-                          { bg: '#1e3a8a', color: '#ffffff', label: 'Navy' },
-                          { bg: '#2563eb', color: '#ffffff', label: 'Blue' },
-                          { bg: '#065f46', color: '#ffffff', label: 'Emerald' },
-                          { bg: '#0f172a', color: '#ffffff', label: 'Dark' },
-                          { bg: '#4f46e5', color: '#ffffff', label: 'Indigo' },
-                          { bg: '#dc2626', color: '#ffffff', label: 'Crimson' },
+                          { bg: '#f1f5f9', color: '#0f172a', label: 'Slate', theme: 'slate' },
+                          { bg: '#ffffff', color: '#0f172a', label: 'White', theme: 'classic' },
+                          { bg: '#1e3a8a', color: '#ffffff', label: 'Navy', theme: 'navy' },
+                          { bg: '#2563eb', color: '#ffffff', label: 'Blue', theme: 'blue' },
+                          { bg: '#065f46', color: '#ffffff', label: 'Emerald', theme: 'emerald' },
+                          { bg: '#0f172a', color: '#ffffff', label: 'Dark', theme: 'dark' },
+                          { bg: '#4f46e5', color: '#ffffff', label: 'Indigo', theme: 'indigo' },
+                          { bg: '#dc2626', color: '#ffffff', label: 'Crimson', theme: 'crimson' },
                         ].map((preset) => (
                           <button
                             key={preset.bg}
@@ -16513,6 +16515,7 @@ export function RichDocumentEditor({
                             onClick={() => {
                               setLineItemsHeaderBgColor(preset.bg);
                               setLineItemsHeaderTextColor(preset.color);
+                              setLineItemsHeaderTheme(preset.theme as LineItemsHeaderThemeId);
                             }}
                             title={preset.label}
                             className={`w-4 h-4 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
@@ -16989,6 +16992,8 @@ export function RichDocumentEditor({
                       showVerticalLines: lineItemsShowVerticalLines,
                       showHeaderBottomBorder: lineItemsShowHeaderBottomBorder,
                       borderColor: lineItemsBorderColor,
+                      headerBgColor: lineItemsHeaderBgColor,
+                      headerTextColor: lineItemsHeaderTextColor,
                     });
                     const padding = lineItemsDensity === 'compact' ? '6px 8px' : lineItemsDensity === 'relaxed' ? '12px 14px' : '8px 10px';
                     const fontSize = lineItemsDensity === 'compact' ? '10px' : lineItemsDensity === 'relaxed' ? '12px' : '11px';
@@ -17016,6 +17021,31 @@ export function RichDocumentEditor({
                             className="overflow-hidden rounded-lg text-slate-800"
                             style={{ border: lineItemsShowOuterBorder ? `1px solid ${lineColor}` : 'none' }}
                           >
+                            {/* Header Bar */}
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                padding: '8px 12px',
+                                backgroundColor: curTheme.bg,
+                                color: curTheme.color,
+                                borderBottom: lineItemsShowHeaderBottomBorder ? `1px solid ${curTheme.border}` : 'none',
+                                fontWeight: 600,
+                                fontSize,
+                              }}
+                            >
+                              <div>Item &amp; Description</div>
+                              <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
+                                {activeCols
+                                  .filter((c) => c.id !== 'item_number' && c.id !== 'product_name')
+                                  .map((c) => (
+                                    <span key={c.id} style={{ minWidth: '45px', textAlign: c.align, fontWeight: 600 }}>
+                                      {c.label}
+                                    </span>
+                                  ))}
+                              </div>
+                            </div>
                             {samplePreviewRows.map((row, rIdx) => (
                               <div
                                 key={row.num}

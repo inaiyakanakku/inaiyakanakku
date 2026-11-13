@@ -3365,6 +3365,25 @@ Implemented semantic clipboard classification and cursor-container containment i
      - Enabled `flex-wrap` on the trailing view controls (`ml-auto flex-wrap`), ensuring Zoom, Wide/A4, Code view, and Fullscreen never overflow or get hidden.
   4. **Tests**: Added tests in [line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts) verifying column wrapping CSS, table-layout fixed, and `.td-item font-weight: inherit` normalization in PDF output.
 
+## 113. Line Items Live Interactive Preview Header Color Selection Parity
+
+- **Root Causes**:
+  1. **Color Picker Choices Ignored in Live Preview**:
+     - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), the `Live Interactive Preview` renderer in the Line Items modal called `buildLineItemsTableBorders({...})` without passing `headerBgColor: lineItemsHeaderBgColor` and `headerTextColor: lineItemsHeaderTextColor`.
+     - Because those arguments were omitted, `buildLineItemsTableBorders` fell back to the base theme styles (`LINE_ITEMS_THEME_STYLES[opts.headerTheme]`), causing the table header (`<thead><tr style={{ backgroundColor: curTheme.bg, color: curTheme.color }}>`) and Net Total accent border in the preview to stay stuck on the default theme colors rather than updating in real time when picking colors.
+  2. **Missing Header Bar in Card Rows Mode Preview**:
+     - In Card Rows mode (`without-table`), `getLineItemsSnippet()` generates a styled Header Bar with `curTheme.bg` and `curTheme.color`. However, the live preview omitted this header bar, making chosen header colors invisible in Card Rows mode.
+
+- **Key Changes**:
+  1. **Connected Header Colors in Live Preview ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Passed `headerBgColor: lineItemsHeaderBgColor` and `headerTextColor: lineItemsHeaderTextColor` to `buildLineItemsTableBorders` in the Live Interactive Preview renderer so `curTheme.bg` and `curTheme.color` instantly mirror the user's color picker and hex inputs.
+  2. **Rendered Header Bar in Card Rows Mode Preview ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added the matching top Header Bar with `backgroundColor: curTheme.bg` and `color: curTheme.color` to the `without-table` preview block, keeping Table Mode and Card Rows Mode in complete parity.
+  3. **Theme & Swatch State Synchronization ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Synchronized `setLineItemsHeaderTheme` when clicking preset color dots and updated `applySwipeTableFormattingShortcut` to reset `lineItemsHeaderBgColor` and `lineItemsHeaderTextColor` cleanly.
+  4. **Tests ([line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts))**:
+     - Added test assertions verifying that custom `headerBgColor` and `headerTextColor` override standard preset themes in `buildLineItemsTableBorders` and expose the correct `curTheme.bg` and `curTheme.color`.
+
 
 
 
