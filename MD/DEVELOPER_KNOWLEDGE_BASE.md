@@ -3337,5 +3337,34 @@ Implemented semantic clipboard classification and cursor-container containment i
      - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), initialized `documentPaddingPx` from `--document-margin` or `@page margin` in `initialCss`.
   5. **Tests**: Added comprehensive test cases in [line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts) covering custom color picker options, foster-parented tag removal, and zero/custom document margins in PDF preparation.
 
+---
+
+## 112. Column Content Overflow & Wrapping, Product Name Font Weight Inherit Parity & Small Screen Toolbar Responsiveness
+
+- **Root Causes**:
+  1. **Content Overwriting Adjacent Columns**:
+     - In [defaultInvoiceTemplate.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts), `.company-brand` flex items lacked `min-width: 0`, and `.company-text` had default flex minimum content width (`min-width: auto`). Long address text (e.g. `306B, Green lakes apartment,`) pushed beyond the 40% column boundary and overflowed over the vertical divider line into `.customer-col` ("bakesh").
+     - `table-layout: fixed !important`, `box-sizing: border-box !important`, `min-width: 0 !important`, and `word-break: break-word !important; overflow-wrap: break-word !important;` were missing from global PDF override styles (`prepareHtmlForPdf`), preview modal styles (`extraA4Css`), and scoped canvas styles.
+  2. **Unbolded Product Names Appearing Bold in PDF**:
+     - In [defaultInvoiceTemplate.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts), `.td-item` had `font-weight: 600;` hardcoded in stylesheet rules, forcing product names to render bold in PDF and preview even when the user did not format them bold in the template.
+     - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `getLineItemsSnippet` wrapped `${lines.product_name}` in `<strong>` unconditionally for both table and without-table modes.
+  3. **Toolbar Options Hidden on Small Screens**:
+     - The unified toolbar had `sm:flex-nowrap`, which forcibly disabled flex wrapping on any viewport `>= 640px`. On small/medium screens or laptops with the "All Components" sidebar open, toolbar controls (Zoom, Tx, Wide, Margin, Spacing, Fullscreen) were pushed off-screen and hidden.
+
+- **Key Changes**:
+  1. **Column Wrapping & Flex Containment ([defaultInvoiceTemplate.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In [defaultInvoiceTemplate.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts), added `min-width: 0; box-sizing: border-box; overflow-wrap: break-word; word-break: break-word;` across `.grid-col`, `.company-col`, `.customer-col`, `.company-brand`, `.company-text`, and `.company-address`.
+     - In [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) (`prepareHtmlForPdf`) and [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) (`extraA4Css`), enforced `table-layout: fixed !important`, `word-break: break-word !important`, `overflow-wrap: break-word !important`, and `min-width: 0 !important` on all tables, cells, column blocks, and flex wrappers.
+     - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), updated `scopedCss` with identical wrapping and flex constraints.
+  2. **Inherit Font Weight for Product Names ([defaultInvoiceTemplate.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts), [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**:
+     - Updated `.td-item` in [defaultInvoiceTemplate.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts) to `font-weight: inherit;` (removing hardcoded `font-weight: 600`).
+     - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), removed unconditional `<strong>` tags from `${lines.product_name}` in `getLineItemsSnippet()`.
+     - In [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) and [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), normalized `.td-item font-weight: 600` to `font-weight: inherit` so unbolded product names stay unbolded.
+  3. **Responsive Wrapping Toolbar ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Removed `sm:flex-nowrap` on `[data-editor-toolbar="true"]`, allowing tools to smoothly wrap into a second row when available width is restricted.
+     - Enabled `flex-wrap` on the trailing view controls (`ml-auto flex-wrap`), ensuring Zoom, Wide/A4, Code view, and Fullscreen never overflow or get hidden.
+  4. **Tests**: Added tests in [line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts) verifying column wrapping CSS, table-layout fixed, and `.td-item font-weight: inherit` normalization in PDF output.
+
+
 
 

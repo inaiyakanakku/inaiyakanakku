@@ -209,4 +209,29 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
     const pdfCustom = prepareHtmlForPdf(rawCustomPage, { pageSize: 'A4' });
     expect(pdfCustom).toContain('margin: 15px !important');
   });
+
+  it('prepareHtmlForPdf enforces column wrapping and normalizes .td-item font-weight to inherit', () => {
+    const rawHtml = `
+      <style>.td-item { text-align: left; font-weight: 600; color: #000000; }</style>
+      <div class="header-grid">
+        <div class="company-col"><div class="company-brand"><div class="company-text">306B, Green lakes apartment, Urapakkam</div></div></div>
+        <div class="customer-col">bakesh</div>
+      </div>
+      <table class="items-grid-table">
+        <tbody>
+          <tr><td class="td-item">murukku</td></tr>
+        </tbody>
+      </table>
+    `;
+
+    const pdfHtml = prepareHtmlForPdf(rawHtml, { pageSize: 'A4' });
+    // Ensures content wraps properly and does not overwrite adjacent columns
+    expect(pdfHtml).toContain('table-layout: fixed !important');
+    expect(pdfHtml).toContain('word-break: break-word !important');
+    expect(pdfHtml).toContain('overflow-wrap: break-word !important');
+    expect(pdfHtml).toContain('min-width: 0 !important');
+    // Normalizes font-weight: 600 in .td-item to font-weight: inherit
+    expect(pdfHtml).toContain('.td-item { text-align: left; font-weight: inherit;');
+    expect(pdfHtml).not.toContain('.td-item { text-align: left; font-weight: 600;');
+  });
 });

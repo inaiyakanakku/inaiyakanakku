@@ -439,6 +439,8 @@ export function InvoicePreviewModal({
               /<p\b[^>]*><em>Amount in words:\s*([\s\S]*?)<\/em><\/p>/gi,
               '<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> $1</div>'
             );
+            // 5. Ensure legacy .td-item doesn't force font-weight: 600 when user unbolded product names
+            scoped = scoped.replace(/\.td-item\s*\{([^}]*?)font-weight:\s*600;?/gi, '.td-item {$1font-weight: inherit;');
 
             // Inject authoritative A4 margins, 100% table widths, and end-of-page space
             const extraA4Css = `
@@ -506,8 +508,67 @@ export function InvoicePreviewModal({
                 .invoice-template-render-container table th,
                 .invoice-template-render-container table tr {
                   box-sizing: border-box !important;
+                  word-break: break-word !important;
+                  overflow-wrap: break-word !important;
+                  vertical-align: top;
                   -webkit-print-color-adjust: exact !important;
                   print-color-adjust: exact !important;
+                }
+                .invoice-template-render-container table td > *,
+                .invoice-template-render-container table th > *,
+                .invoice-template-render-container .grid-col > *,
+                .invoice-template-render-container [data-col="true"] > *,
+                .invoice-template-render-container [data-block="columns"] > div > * {
+                  min-width: 0 !important;
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                  word-break: break-word !important;
+                  overflow-wrap: break-word !important;
+                }
+                .invoice-template-render-container .grid-col,
+                .invoice-template-render-container .company-col,
+                .invoice-template-render-container .customer-col,
+                .invoice-template-render-container .invoice-meta-col,
+                .invoice-template-render-container [data-col="true"],
+                .invoice-template-render-container [data-block="columns"] > div,
+                .invoice-template-render-container [data-block="image-text"] > div {
+                  min-width: 0 !important;
+                  max-width: 100% !important;
+                  box-sizing: border-box !important;
+                  word-break: break-word !important;
+                  overflow-wrap: break-word !important;
+                  vertical-align: top;
+                }
+                .invoice-template-render-container .company-brand,
+                .invoice-template-render-container [data-block="image-text"] {
+                  display: flex !important;
+                  align-items: flex-start !important;
+                  width: 100% !important;
+                  min-width: 0 !important;
+                  box-sizing: border-box !important;
+                }
+                .invoice-template-render-container .company-text,
+                .invoice-template-render-container [data-block="image-text"] > div:last-child {
+                  flex: 1 1 0% !important;
+                  min-width: 0 !important;
+                  box-sizing: border-box !important;
+                  word-break: break-word !important;
+                  overflow-wrap: break-word !important;
+                }
+                .invoice-template-render-container .company-name,
+                .invoice-template-render-container .company-address,
+                .invoice-template-render-container .company-contact,
+                .invoice-template-render-container .customer-name,
+                .invoice-template-render-container .customer-address,
+                .invoice-template-render-container .customer-phone {
+                  word-break: break-word !important;
+                  overflow-wrap: break-word !important;
+                  box-sizing: border-box !important;
+                }
+                .invoice-template-render-container .td-item {
+                  font-weight: inherit;
+                  word-break: break-word !important;
+                  overflow-wrap: break-word !important;
                 }
                 .invoice-template-render-container [data-block="text"] {
                   box-sizing: border-box !important;

@@ -205,27 +205,29 @@ export const SWIPE_GRID_TEMPLATE_CSS = `body {
   display: flex;
   border-bottom: 1px solid #000000;
   width: 100%;
+  box-sizing: border-box;
 }
-.grid-col { padding: 10px 12px; }
-.company-col { width: 40%; border-right: 1px solid #000000; }
-.company-brand { display: flex; align-items: flex-start; gap: 10px; }
-.company-logo-wrap { width: 56px; height: 56px; flex-shrink: 0; }
+.grid-col { padding: 10px 12px; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; }
+.company-col { width: 40%; border-right: 1px solid #000000; min-width: 0; box-sizing: border-box; }
+.company-brand { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-width: 0; box-sizing: border-box; }
+.company-logo-wrap { width: 56px; height: 56px; flex-shrink: 0; box-sizing: border-box; }
 .company-logo-img { width: 100%; height: 100%; object-fit: contain; }
 .emblem-svg { width: 100%; height: 100%; }
-.company-name { font-size: 13px; font-weight: 800; color: #000000; text-transform: uppercase; margin-bottom: 2px; }
-.company-address, .company-contact { font-size: 10px; color: #334155; line-height: 1.3; }
-.customer-col { width: 33%; border-right: 1px solid #000000; }
+.company-text { flex: 1 1 0%; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; }
+.company-name { font-size: 13px; font-weight: 800; color: #000000; text-transform: uppercase; margin-bottom: 2px; word-break: break-word; overflow-wrap: break-word; }
+.company-address, .company-contact { font-size: 10px; color: #334155; line-height: 1.3; word-break: break-word; overflow-wrap: break-word; }
+.customer-col { width: 33%; border-right: 1px solid #000000; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; }
 .section-label { font-size: 10.5px; font-weight: 700; color: #0f172a; margin-bottom: 2px; }
-.customer-name { font-size: 12px; font-weight: 800; color: #000000; margin-bottom: 3px; }
+.customer-name { font-size: 12px; font-weight: 800; color: #000000; margin-bottom: 3px; word-break: break-word; overflow-wrap: break-word; }
 .bill-to-label { font-size: 10px; color: #475569; margin-bottom: 2px; }
-.customer-address { font-size: 10px; color: #334155; line-height: 1.35; white-space: pre-line; }
-.customer-phone { font-size: 10px; color: #334155; margin-top: 3px; }
-.invoice-meta-col { width: 27%; display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; }
-.meta-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; }
+.customer-address { font-size: 10px; color: #334155; line-height: 1.35; white-space: pre-line; word-break: break-word; overflow-wrap: break-word; }
+.customer-phone { font-size: 10px; color: #334155; margin-top: 3px; word-break: break-word; overflow-wrap: break-word; }
+.invoice-meta-col { width: 27%; display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; min-width: 0; box-sizing: border-box; word-break: break-word; overflow-wrap: break-word; }
+.meta-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; min-width: 0; word-break: break-word; overflow-wrap: break-word; }
 .meta-label { color: #475569; font-weight: 500; }
 .meta-value { color: #0f172a; }
 .meta-value.bold { font-weight: 800; color: #000000; }
-.items-grid-table { width: 100%; border-collapse: collapse; position: relative; z-index: 2; }
+.items-grid-table { width: 100%; border-collapse: collapse; position: relative; z-index: 2; table-layout: fixed; }
 .items-grid-table th {
   border-bottom: 1px solid #000000;
   border-right: 1px solid #000000;
@@ -243,10 +245,10 @@ export const SWIPE_GRID_TEMPLATE_CSS = `body {
 .th-disc { width: 10%; text-align: center; }
 .th-qty { width: 10%; text-align: center; }
 .th-amt { width: 12%; text-align: right; }
-.items-grid-table td { border-right: 1px solid #000000; padding: 6px 8px; font-size: 11px; color: #0f172a; }
+.items-grid-table td { border-right: 1px solid #000000; padding: 6px 8px; font-size: 11px; color: #0f172a; word-break: break-word; overflow-wrap: break-word; }
 .items-grid-table td:last-child { border-right: none; }
 .td-num { text-align: center; color: #475569; }
-.td-item { text-align: left; font-weight: 600; color: #000000; }
+.td-item { text-align: left; font-weight: inherit; color: #000000; word-break: break-word; overflow-wrap: break-word; }
 .td-hsn { text-align: center; }
 .td-rate { text-align: right; }
 .td-disc { text-align: center; }

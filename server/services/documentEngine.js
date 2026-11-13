@@ -1164,7 +1164,7 @@ export async function inlineHtmlAssetsForPdf(html, db = null) {
  */
 export function prepareHtmlForPdf(renderedHtml, options = {}) {
   const { pageSize = 'A4', orientation = 'PORTRAIT' } = options;
-  const raw = String(renderedHtml || '');
+  let raw = String(renderedHtml || '');
   const sizeUpper = String(pageSize || 'A4').toUpperCase();
   const orientCss = String(orientation || 'PORTRAIT').toLowerCase() === 'landscape' ? 'landscape' : 'portrait';
   const isThermal = sizeUpper.includes('THERMAL');
@@ -1187,6 +1187,9 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       pageMarginCss = customPageMargins[customPageMargins.length - 1];
     }
   }
+
+  // Normalize legacy .td-item font-weight: 600 so unbolded product names stay normal
+  raw = raw.replace(/\.td-item\s*\{([^}]*?)font-weight:\s*600;?/gi, '.td-item {$1font-weight: inherit;');
 
   const pdfPrintCss = `
     <style id="antigravity-pdf-print-override">
@@ -1239,11 +1242,75 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         box-sizing: border-box !important;
       }
       table {
+        width: 100% !important;
         max-width: 100% !important;
-        border-collapse: collapse;
+        table-layout: fixed !important;
+        border-collapse: collapse !important;
+        box-sizing: border-box !important;
       }
       thead { display: table-header-group; }
       tr { page-break-inside: avoid; break-inside: avoid; }
+      td, th {
+        box-sizing: border-box !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        vertical-align: top;
+      }
+      td > *, th > *,
+      .grid-col > *,
+      [data-col="true"] > *,
+      [data-block="columns"] > div > * {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+      }
+      .grid-col,
+      .company-col,
+      .customer-col,
+      .invoice-meta-col,
+      [data-col="true"],
+      [data-block="columns"] > div,
+      [data-block="image-text"] > div {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        vertical-align: top;
+      }
+      .company-brand,
+      [data-block="image-text"] {
+        display: flex !important;
+        align-items: flex-start !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+      }
+      .company-text,
+      [data-block="image-text"] > div:last-child {
+        flex: 1 1 0% !important;
+        min-width: 0 !important;
+        box-sizing: border-box !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+      }
+      .company-name,
+      .company-address,
+      .company-contact,
+      .customer-name,
+      .customer-address,
+      .customer-phone {
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        box-sizing: border-box !important;
+      }
+      .td-item {
+        font-weight: inherit;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+      }
       img { max-width: 100%; height: auto; }
       img[src=""] { display: none !important; }
     </style>

@@ -2763,8 +2763,46 @@ export function RichDocumentEditor({
 [data-canvas-paper] table td,
 [data-canvas-paper] table th {
   box-sizing: border-box !important;
-  word-break: break-word;
-  overflow-wrap: break-word;
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
+  vertical-align: top;
+}
+[data-canvas-paper] table td > *,
+[data-canvas-paper] table th > *,
+[data-canvas-paper] .grid-col > *,
+[data-canvas-paper] [data-col="true"] > *,
+[data-canvas-paper] [data-block="columns"] > div > * {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
+}
+[data-canvas-paper] .company-brand,
+[data-canvas-paper] [data-block="image-text"] {
+  display: flex !important;
+  align-items: flex-start !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+[data-canvas-paper] .company-text,
+[data-canvas-paper] [data-block="image-text"] > div:last-child {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
+}
+[data-canvas-paper] .company-name,
+[data-canvas-paper] .company-address,
+[data-canvas-paper] .company-contact,
+[data-canvas-paper] .customer-name,
+[data-canvas-paper] .customer-address,
+[data-canvas-paper] .customer-phone {
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
+  box-sizing: border-box !important;
 }
 [data-canvas-paper] table td img,
 [data-canvas-paper] table th img {
@@ -5245,7 +5283,7 @@ export function RichDocumentEditor({
       <div style="flex: 1; min-width: 0; padding-right: 16px;">
         <div style="display: flex; align-items: baseline; gap: 8px;">
           ${activeCols.some((c) => c.id === 'item_number') ? `<span style="display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700;">\${lines.item_number}</span>` : ''}
-          <strong style="color: #0f172a; font-size: ${fontSize};">\${lines.product_name}</strong>
+          <span style="color: #0f172a; font-size: ${fontSize}; font-weight: inherit;">\${lines.product_name}</span>
         </div>
         ${showDesc ? `<div style="font-size: 11px; color: #64748b; margin-top: 3px; padding-left: ${activeCols.some((c) => c.id === 'item_number') ? '30px' : '0'};">\${lines.description}</div>` : ''}
       </div>
@@ -5280,8 +5318,8 @@ export function RichDocumentEditor({
           let content = c.token;
           if (c.id === 'product_name') {
             content = showDesc
-              ? `<strong>\${lines.product_name}</strong><br/><small style="color: #64748b;">\${lines.description}</small>`
-              : `<strong>\${lines.product_name}</strong>`;
+              ? `\${lines.product_name}<br/><small style="color: #64748b;">\${lines.description}</small>`
+              : `\${lines.product_name}`;
           } else if (c.id === 'quantity') {
             content = includeUom ? `\${lines.quantity} \${lines.uom}` : `\${lines.quantity}`;
           } else if (c.id === 'unit_price') {
@@ -12410,7 +12448,7 @@ export function RichDocumentEditor({
       {/* =========================================================================
           UNIFIED SINGLE TOOLBAR: Complete Rich Document Controls in One Rule Bar
       ========================================================================= */}
-      <div data-editor-toolbar="true" className="shrink-0 bg-card border-b border-border/70 px-2.5 py-1.5 flex flex-wrap sm:flex-nowrap items-center gap-1 select-none text-foreground overflow-visible relative z-40 shadow-xs">
+      <div data-editor-toolbar="true" className="shrink-0 bg-card border-b border-border/70 px-2 py-1.5 flex flex-wrap items-center gap-1 select-none text-foreground overflow-visible relative z-40 shadow-xs">
         {/* History: Undo, Redo */}
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
@@ -13289,7 +13327,7 @@ export function RichDocumentEditor({
         <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
 
         {/* Editor Space (Wide vs Actual A4), Zoom Controls, Source Code, Fullscreen */}
-        <div className="flex items-center gap-1 shrink-0 ml-auto">
+        <div className="flex items-center gap-1 shrink-0 ml-auto flex-wrap">
           {!isThermalRoll && (
             <button
               type="button"
