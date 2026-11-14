@@ -5,6 +5,7 @@ import {
   generatePublicId,
   buildRecordLookup,
   serializeRecord,
+  resolveCustomerId,
 } from '../services/idAllocator.js';
 
 export function createQuotationsRouter(db, authenticate) {
@@ -140,6 +141,9 @@ export function createQuotationsRouter(db, authenticate) {
       const publicId = generatePublicId();
       const orgRecordId = await allocateOrgRecordId(companyId, 'quotations', db);
 
+      // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
+      const resolvedCustomerId = await resolveCustomerId(companyId, customerId, customerName, db);
+
       const insertRes = await db.query(
         `INSERT INTO quotations (
           company_id, quotation_number, customer_id, customer_name, place_of_supply,
@@ -156,7 +160,7 @@ export function createQuotationsRouter(db, authenticate) {
         [
           companyId,
           quotationNumber,
-          customerId || null,
+          resolvedCustomerId,
           customerName.trim(),
           placeOfSupply,
           finalExpiry,

@@ -4,6 +4,7 @@ import {
   generatePublicId,
   buildRecordLookup,
   serializeRecord,
+  resolveCustomerId,
 } from '../services/idAllocator.js';
 
 export function createOrdersRouter(db, authenticate) {
@@ -115,6 +116,9 @@ export function createOrdersRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_ORDER', message: 'Customer name is required.' } });
       }
 
+      // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
+      const resolvedCustomerId = await resolveCustomerId(companyId, customerId, customerName, db);
+
       // Generate sequence order number
       const countRes = await db.query(
         `SELECT COUNT(*) FROM orders WHERE company_id = $1;`,
@@ -136,7 +140,7 @@ export function createOrdersRouter(db, authenticate) {
         [
           companyId,
           orderNumber,
-          customerId || null,
+          resolvedCustomerId,
           customerName.trim(),
           dueDate || null,
           status,

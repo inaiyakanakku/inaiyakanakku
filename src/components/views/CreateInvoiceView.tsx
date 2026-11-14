@@ -1166,8 +1166,8 @@ export function CreateInvoiceView({
     const activeSig = signatures.find((s) => s.id === selectedSignatureId);
 
     const payload = {
-      customerName: selectedCustomer.display_name,
-      customerId: selectedCustomer.id,
+      customerName: selectedCustomer?.display_name || '',
+      customerId: selectedCustomer?.id === 'SHOP_SALES' ? null : (selectedCustomer?.id || null),
       placeOfSupply,
       dueDate,
       salesPerson,
@@ -1440,14 +1440,21 @@ export function CreateInvoiceView({
                       {/* Shop Sales — always first */}
                       <div
                         onClick={() => {
+                          const walkIn = customers.find(
+                            (c) =>
+                              c.customer_code === 'CUST-001' ||
+                              c.customer_code === 'SHOP' ||
+                              (c.display_name && c.display_name.toLowerCase().includes('walk-in')) ||
+                              (c.display_name && c.display_name.toLowerCase().includes('shop'))
+                          );
                           setSelectedCustomer({
-                            id: 'SHOP_SALES',
-                            display_name: 'Shop Sales',
-                            customer_code: 'SHOP',
-                            phone: '',
-                            email: '',
-                            gstin: '',
-                            billing_address: '',
+                            id: walkIn ? walkIn.id : 'SHOP_SALES',
+                            display_name: walkIn ? walkIn.display_name : 'Shop Sales',
+                            customer_code: walkIn?.customer_code || 'SHOP',
+                            phone: walkIn?.phone || '',
+                            email: walkIn?.email || '',
+                            gstin: walkIn?.gstin || '',
+                            billing_address: walkIn?.billing_address || '',
                             customer_type: 'RETAIL',
                             image_url: null,
                           } as any);

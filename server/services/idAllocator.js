@@ -200,3 +200,103 @@ export function serializeRecord(data) {
 
   return copy;
 }
+
+/**
+ * Resolves a customer input (which could be a UUID PK, UUIDv7 public_id,
+ * numeric org_record_id, internal BIGINT, or special token like 'SHOP_SALES')
+ * into the database's internal UUID primary key for the customers table.
+ *
+ * If not found or invalid, returns null (ensuring PostgreSQL never throws syntax errors).
+ *
+ * @param {string} companyId - Tenant UUID
+ * @param {string|number|null} customerId - Raw customer ID input from request
+ * @param {string|null} customerName - Optional customer name for fallback matching
+ * @param {object} db - Database client/pool
+ * @returns {Promise<string|null>} - Resolved UUID PK of customer or null
+ */
+export async function resolveCustomerId(companyId, customerId, customerName, db) {
+  if (!companyId || !db) return null;
+
+  const rawId = customerId != null ? String(customerId).trim() : '';
+
+  // 1. Special walk-in counter sales tokens (e.g. 'SHOP_SALES', 'SHOP', 'WALK_IN')
+  if (rawId === 'SHOP_SALES' || rawId === 'SHOP' || rawId === 'WALK_IN' || rawId === 'COUNTER_SALE') {
+    try {
+      const walkInRes = await db.query(
+        `SELECT id FROM customers
+         WHERE company_id = $1
+           AND (customer_code IN ('CUST-001', 'SHOP', 'WALK_IN')
+                OR lower(display_name) LIKE '%walk-in%'
+                OR lower(display_name) LIKE '%shop%')
+         ORDER BY internal_id ASC
+         LIMIT 1;`,
+        [companyId]
+      );
+      if (walkInRes.rows[0]) {
+        return walkInRes.rows[0].id;
+      }
+    } catch (err) {
+      console.warn('[resolveCustomerId] Failed walk-in lookup:', err.message);
+    }
+    // If no walk-in record in DB, return null (safe for nullable UUID column)
+    return null;
+  }
+
+  // 2. Numeric ID: org_record_id (12-30 digits) or internal_id
+  if (/^\d{1,30}$/.test(rawId)) {
+    try {
+      const numRes = await db.query(
+        `SELECT id FROM customers
+         WHERE company_id = $1
+           AND (org_record_id = $2::numeric OR internal_id = $2::bigint)
+         LIMIT 1;`,
+        [companyId, rawId]
+      );
+      if (numRes.rows[0]) {
+        return numRes.rows[0].id;
+      }
+    } catch (err) {
+      console.warn('[resolveCustomerId] Failed numeric lookup:', err.message);
+    }
+  }
+
+  // 3. UUID: table id or public_id
+  if (UUID_REGEX.test(rawId)) {
+    try {
+      const uuidRes = await db.query(
+        `SELECT id FROM customers
+         WHERE company_id = $1
+           AND (id = $2 OR public_id = $2)
+         LIMIT 1;`,
+        [companyId, rawId.toLowerCase()]
+      );
+      if (uuidRes.rows[0]) {
+        return uuidRes.rows[0].id;
+      }
+    } catch (err) {
+      console.warn('[resolveCustomerId] Failed UUID lookup:', err.message);
+    }
+  }
+
+  // 4. Fallback: match by Customer Name if provided
+  if (customerName && typeof customerName === 'string' && customerName.trim()) {
+    try {
+      const nameRes = await db.query(
+        `SELECT id FROM customers
+         WHERE company_id = $1
+           AND (lower(display_name) = lower($2) OR lower(legal_name) = lower($2))
+         LIMIT 1;`,
+        [companyId, customerName.trim()]
+      );
+      if (nameRes.rows[0]) {
+        return nameRes.rows[0].id;
+      }
+    } catch (err) {
+      console.warn('[resolveCustomerId] Failed name lookup:', err.message);
+    }
+  }
+
+  // If not resolved to a valid UUID, return null to avoid PostgreSQL syntax errors
+  return null;
+}
+

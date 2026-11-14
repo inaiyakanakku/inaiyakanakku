@@ -5,6 +5,7 @@ import {
   generatePublicId,
   buildRecordLookup,
   serializeRecord,
+  resolveCustomerId,
 } from '../services/idAllocator.js';
 
 export function createPaymentsRouter(db, authenticate) {
@@ -66,6 +67,9 @@ export function createPaymentsRouter(db, authenticate) {
       const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
       const publicId = generatePublicId();
 
+      // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
+      const resolvedCustomerId = await resolveCustomerId(companyId, customerId, customerName, db);
+
       // 3. Create Gateway Payment Record
       const insertRes = await db.query(
         `INSERT INTO payments (
@@ -78,7 +82,7 @@ export function createPaymentsRouter(db, authenticate) {
         [
           companyId,
           paymentNumber,
-          customerId || null,
+          resolvedCustomerId,
           customerName || 'Online Customer',
           invoiceId || null,
           invoiceNumber || null,
@@ -409,6 +413,9 @@ export function createPaymentsRouter(db, authenticate) {
       const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
       const publicId = generatePublicId();
 
+      // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
+      const resolvedCustomerId = await resolveCustomerId(companyId, customerId, customerName, db);
+
       // Insert payment record
       const insertPaymentRes = await db.query(
         `INSERT INTO payments (
@@ -422,7 +429,7 @@ export function createPaymentsRouter(db, authenticate) {
         [
           companyId,
           paymentNumber,
-          customerId || null,
+          resolvedCustomerId,
           customerName.trim(),
           validatedAllocations.length === 1 ? validatedAllocations[0].invoiceId : null,
           validatedAllocations.length === 1 ? validatedAllocations[0].invoiceNumber : (validatedAllocations.length > 1 ? 'MULTI-INVOICE' : null),

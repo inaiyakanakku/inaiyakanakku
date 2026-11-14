@@ -1,7 +1,7 @@
 import express from 'express';
 import QRCode from 'qrcode';
 import { calculateInvoiceTaxes, extractStateCode } from '../services/taxEngine.js';
-import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
+import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord, resolveCustomerId } from '../services/idAllocator.js';
 
 export function createInvoicesRouter(db, authenticate) {
   const router = express.Router();
@@ -188,15 +188,8 @@ export function createInvoicesRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_INVOICE', message: 'Customer name is required.' } });
       }
 
-      if (!customerId && customerName) {
-        const custLookup = await db.query(
-          `SELECT id FROM customers WHERE company_id = $1 AND (lower(display_name) = lower($2) OR lower(legal_name) = lower($2)) LIMIT 1;`,
-          [companyId, customerName.trim()]
-        );
-        if (custLookup.rows[0]) {
-          customerId = custLookup.rows[0].id;
-        }
-      }
+      // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
+      customerId = await resolveCustomerId(companyId, customerId, customerName, db);
 
       // 1. Fetch Company profile & GST state
       const compRes = await db.query(
@@ -246,7 +239,7 @@ export function createInvoicesRouter(db, authenticate) {
       const total = calcResult.grandTotal;
       const paid = parseFloat(amountPaid) || 0;
       const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
-      
+
       let status = requestedStatus || (paid >= total && total > 0 ? 'PAID' : paid > 0 ? 'PARTIALLY_PAID' : 'ISSUED');
 
       const effectiveBankName = bankDetails?.bankName || bankDetails?.bank_name || bankName || '';
@@ -262,7 +255,7 @@ export function createInvoicesRouter(db, authenticate) {
             const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
             effectiveQrData = `upi://pay?pa=${rawUpiId}&pn=${encodeURIComponent(payee)}&cu=INR`;
             effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
-          } catch (_) {}
+          } catch (_) { }
         }
 
         issueSnapshot = {
@@ -397,7 +390,7 @@ export function createInvoicesRouter(db, authenticate) {
           );
           const payNum = parseInt(payCountRes.rows[0].count) + 1;
           const paymentNumber = `PAY-${new Date().getFullYear()}-${String(payNum).padStart(4, '0')}`;
-          
+
           let normalizedPaymentMethod = 'UPI';
           const modeUpper = String(paymentMode || '').toUpperCase().trim();
           if (modeUpper === 'BANK' || modeUpper.includes('BANK') || modeUpper.includes('NEFT') || modeUpper.includes('IMPS') || modeUpper.includes('RTGS')) {
@@ -443,15 +436,24 @@ export function createInvoicesRouter(db, authenticate) {
           const prodId = itm.productId;
           const prodName = itm.productName || itm.name;
           if (prodId && !String(prodId).startsWith('item-')) {
-            await db.query(
-              `UPDATE products SET billing_frequency = COALESCE(billing_frequency, 0) + 1 WHERE id = $1 AND company_id = $2;`,
-              [prodId, companyId]
-            ).catch(() => {});
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(prodId));
+            const isNum = /^\d{1,30}$/.test(String(prodId));
+            if (isUuid) {
+              await db.query(
+                `UPDATE products SET billing_frequency = COALESCE(billing_frequency, 0) + 1 WHERE (id = $1 OR public_id = $1) AND company_id = $2;`,
+                [prodId, companyId]
+              ).catch(() => { });
+            } else if (isNum) {
+              await db.query(
+                `UPDATE products SET billing_frequency = COALESCE(billing_frequency, 0) + 1 WHERE (org_record_id = $1::numeric OR internal_id = $1::bigint) AND company_id = $2;`,
+                [prodId, companyId]
+              ).catch(() => { });
+            }
           } else if (prodName) {
             await db.query(
-              `UPDATE products SET billing_frequency = COALESCE(billing_frequency, 0) + 1 WHERE name = $1 AND company_id = $2;`,
+              `UPDATE products SET billing_frequency = COALESCE(billing_frequency, 0) + 1 WHERE (lower(name) = lower($1) OR lower(product_name) = lower($1)) AND company_id = $2;`,
               [prodName, companyId]
-            ).catch(() => {});
+            ).catch(() => { });
           }
         }
       }

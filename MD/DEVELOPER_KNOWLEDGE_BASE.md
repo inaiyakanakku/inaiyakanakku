@@ -3670,3 +3670,36 @@ Implemented semantic clipboard classification and cursor-container containment i
     8. Custom records compound uniqueness constraint `UNIQUE(company_id, module_id, org_record_id)`
     9. JSON serialization safety (string org_record_id, stripped internal_id)
   - Full production build (`npm run build`) succeeded with 0 errors.
+
+---
+
+## 44. Universal Customer ID Resolution Engine (`resolveCustomerId`) & Walk-in / Shop Sales Support
+
+### Problem Addressed
+When creating transactions (Invoices, Orders, Quotations, Payments), client payloads can submit customer references in multiple representations:
+- Hardcoded virtual tokens: `'SHOP_SALES'`, `'SHOP'`, `'WALK_IN'`, `'COUNTER_SALE'` (representing counter retail walk-in sales without registered customer masters).
+- 12–30 digit numeric `org_record_id` (e.g. `100000000000`).
+- RFC 9562 `public_id` (UUIDv7, e.g. `01a1d967-02ee-7691-83be-ff09fa775a82`).
+- Existing UUID primary keys (`id`).
+- Unregistered customer names or fallback text.
+
+Previously, passing `'SHOP_SALES'` or numeric IDs directly to PostgreSQL `customer_id UUID` columns caused fatal database syntax crashes:
+`error: invalid input syntax for type uuid: "SHOP_SALES" (code: 22P02)`.
+
+### Architecture & Implementation
+1. **Centralized Resolution Helper (`server/services/idAllocator.js`)**:
+   - `resolveCustomerId(companyId, customerId, customerName, db)`:
+     - **Walk-in Tokens**: Checks `'SHOP_SALES'`, `'SHOP'`, `'WALK_IN'`, `'COUNTER_SALE'`. Queries database for walk-in customer record (`CUST-001`, `SHOP`, or name matching `walk-in` / `shop`). If found, returns the valid UUID; if not found, safely returns `null` without throwing a syntax error.
+     - **Numeric IDs**: Matches against `org_record_id = $2::numeric` or `internal_id = $2::bigint` to retrieve the internal UUID.
+     - **UUID Formats**: Matches against `id = $2 OR public_id = $2`.
+     - **Name Fallbacks**: Matches `display_name` or `legal_name`.
+     - **Safe Fallback**: Any unresolved or invalid string returns `null` (since `customer_id` is a nullable foreign key column with `ON DELETE SET NULL`), preventing all `22P02` syntax errors.
+2. **Integrated Endpoints**:
+   - Invoices (`server/routes/invoices.js`): Applied to invoice creation and payment auto-recording.
+   - Orders (`server/routes/orders.js`): Applied to order creation.
+   - Quotations (`server/routes/quotations.js`): Applied to quotation creation and quotation-to-invoice conversion.
+   - Payments (`server/routes/payments.js`): Applied to payment recording and webhook processing.
+3. **Frontend Integration (`CreateInvoiceView.tsx`)**:
+   - When selecting "Shop Sales", automatically links to the loaded Walk-in Counter Customer (`CUST-001`) if available.
+   - Payloads safely send `null` when `id === 'SHOP_SALES'`, supported by both backend and database.
+
