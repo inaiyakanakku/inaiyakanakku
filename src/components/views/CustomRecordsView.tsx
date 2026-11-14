@@ -367,8 +367,75 @@ export function CustomRecordsView({
           })
           .catch(() => {});
       }
+    } else if (!initialEdit && initialRecordId && records.length > 0 && !drawerRecord) {
+      const match = records.find(
+        (r) =>
+          String(r.id) === String(initialRecordId) ||
+          String((r as any).org_record_id) === String(initialRecordId) ||
+          String((r as any).public_id) === String(initialRecordId)
+      );
+      if (match) {
+        openDrawer(match);
+      } else if (token && selectedModuleApi) {
+        fetch(`/api/v1/modules/${selectedModuleApi}/records/${initialRecordId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((r) => r.json())
+          .then((d) => {
+            if (d.data) openDrawer(d.data);
+          })
+          .catch(() => {});
+      }
     }
   }, [initialEdit, initialRecordId, records.length]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'records' && first !== 'record' && first !== 'custom-records' && first !== 'custom-record') return;
+
+      const mod = parts[1];
+      if (!mod) return;
+
+      if (parts[2] === 'create' || parts[2] === 'new') {
+        handleOpenCreateModal();
+        setDrawerRecord(null);
+      } else if (parts[2]) {
+        const id = parts[2];
+        const isEdit = parts[3] === 'edit' || window.location.hash.endsWith('/edit');
+        const match = records.find(
+          (r) =>
+            String(r.id) === String(id) ||
+            String((r as any).org_record_id) === String(id) ||
+            String((r as any).public_id) === String(id)
+        );
+        if (match) {
+          if (isEdit) {
+            handleOpenEditModal(match);
+            setDrawerRecord(null);
+          } else {
+            setShowRecordModal(false);
+            openDrawer(match);
+          }
+        }
+      } else {
+        setShowRecordModal(false);
+        setDrawerRecord(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, [records, selectedModuleApi]);
 
   const handleSaveRecord = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -444,9 +511,16 @@ export function CustomRecordsView({
     }
   };
 
-  // Open comments drawer
+  // Open comments drawer (Record View Mode)
   const openDrawer = async (rec: CustomRecord) => {
     setDrawerRecord(rec);
+    if (typeof window !== 'undefined' && selectedModuleApi) {
+      const targetId = (rec as any).org_record_id || (rec as any).public_id || rec.id;
+      const targetHash = `#/records/${selectedModuleApi}/${targetId}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'custom-records', recordId: targetId }, '', targetHash);
+      }
+    }
     setCommentsLoading(true);
     try {
       const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/${rec.id}/comments`, {
@@ -456,6 +530,17 @@ export function CustomRecordsView({
       if (res.ok) setComments(data.data || []);
     } finally {
       setCommentsLoading(false);
+    }
+  };
+
+  const closeDrawer = () => {
+    setDrawerRecord(null);
+    if (typeof window !== 'undefined' && selectedModuleApi && window.location.hash.startsWith(`#/records/${selectedModuleApi}/`)) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'custom-records' }, '', `#/records/${selectedModuleApi}`);
+      }
     }
   };
 
@@ -1006,6 +1091,8 @@ export function CustomRecordsView({
                     <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end">
                         <RowActionMenu
+                          onView={() => openDrawer(rec)}
+                          viewLabel="View Record Details"
                           onEdit={() => handleOpenEditModal(rec)}
                           editLabel="Edit Record"
                           onDelete={() => handleArchive(rec.id, rec.record_number)}
@@ -1053,7 +1140,7 @@ export function CustomRecordsView({
                   <MessageSquare className="h-4 w-4 text-primary" />
                   <h3 className="font-bold text-foreground">Record Timeline &amp; Notes</h3>
                 </div>
-                <button onClick={() => setDrawerRecord(null)} className="text-muted-foreground hover:text-foreground">
+                <button onClick={closeDrawer} className="text-muted-foreground hover:text-foreground">
                   <X className="h-5 w-5" />
                 </button>
               </div>
@@ -1111,7 +1198,7 @@ export function CustomRecordsView({
                   onClick={() => {
                     if (confirm(`Are you sure you want to archive record #${drawerRecord.record_number || drawerRecord.id.slice(0, 8)}?`)) {
                       handleArchive(drawerRecord.id, drawerRecord.record_number);
-                      setDrawerRecord(null);
+                      closeDrawer();
                     }
                   }}
                   className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
@@ -1124,7 +1211,6 @@ export function CustomRecordsView({
                     size="sm"
                     onClick={() => {
                       const rec = drawerRecord;
-                      setDrawerRecord(null);
                       handleOpenEditModal(rec);
                     }}
                     className="btn-save h-8 text-xs font-semibold cursor-pointer"
@@ -1134,7 +1220,7 @@ export function CustomRecordsView({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setDrawerRecord(null)}
+                    onClick={closeDrawer}
                     className="h-8 text-xs cursor-pointer"
                   >
                     Close

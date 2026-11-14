@@ -14,6 +14,7 @@ import {
   Printer,
   Calendar,
   CreditCard,
+  Edit,
   Send,
   Sparkles,
   ChevronRight,
@@ -88,6 +89,7 @@ interface InvoiceDetailViewProps {
   activeCompany?: any;
   onBack: () => void;
   onRefreshInvoice?: () => void;
+  onEdit?: (invoice: InvoiceDetail) => void;
   onRecordPayment?: (invoice: InvoiceDetail) => void;
   onIssueCreditNote?: (invoice: InvoiceDetail) => void;
   onCancelInvoice?: (invoice: InvoiceDetail) => void;
@@ -100,6 +102,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   activeCompany,
   onBack,
   onRefreshInvoice,
+  onEdit,
   onRecordPayment,
   onIssueCreditNote,
   onCancelInvoice,
@@ -514,6 +517,21 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             <Eye className="h-4 w-4" />
             <span>Preview</span>
           </Button>
+
+          {/* Edit Invoice Action */}
+          {onEdit && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onEdit(invoice)}
+              className="h-9 text-xs gap-1.5 cursor-pointer font-medium text-foreground hover:bg-accent"
+              title="Edit Invoice Information"
+            >
+              <Edit className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <span>Edit Invoice</span>
+            </Button>
+          )}
 
           {/* Download Action */}
           <Button

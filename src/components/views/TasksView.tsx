@@ -112,8 +112,8 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
     setSelectedTaskForComments(task);
     loadComments(task.id);
     if (typeof window !== 'undefined') {
-      const targetId = (task as any).org_record_id || task.id;
-      const targetHash = `#/tasks/${targetId}/edit`;
+      const targetId = (task as any).org_record_id || (task as any).public_id || task.id;
+      const targetHash = `#/tasks/${targetId}`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'tasks', taskId: targetId }, '', targetHash);
       }

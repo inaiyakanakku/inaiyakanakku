@@ -22,6 +22,7 @@ import {
   Download,
   CheckCircle,
   Trash2,
+  Edit,
   ShoppingCart,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -120,26 +121,90 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
     }
   };
 
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [editStatus, setEditStatus] = useState<string>('');
+  const [editPaymentStatus, setEditPaymentStatus] = useState<string>('');
+  const [editNotes, setEditNotes] = useState<string>('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
   const openOrderDetail = (ord: Order) => {
     setSelectedOrder(ord);
     setIsCreating(false);
+    setEditingOrder(null);
     if (typeof window !== 'undefined') {
-      const targetId = (ord as any).org_record_id || ord.id;
-      const targetHash = `#/orders/${targetId}/edit`;
+      const targetId = (ord as any).org_record_id || (ord as any).public_id || ord.id;
+      const targetHash = `#/orders/${targetId}`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'orders', orderId: targetId }, '', targetHash);
       }
     }
   };
 
+  const openOrderEdit = (ord: Order) => {
+    setSelectedOrder(ord);
+    setIsCreating(false);
+    setEditingOrder(ord);
+    setEditStatus(ord.status);
+    setEditPaymentStatus(ord.payment_status);
+    setEditNotes(ord.notes || '');
+    if (typeof window !== 'undefined') {
+      const targetId = (ord as any).org_record_id || (ord as any).public_id || ord.id;
+      const targetHash = `#/orders/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'orders', orderId: targetId, isEdit: true }, '', targetHash);
+      }
+    }
+  };
+
+  const closeOrderEdit = () => {
+    setEditingOrder(null);
+    if (typeof window !== 'undefined' && selectedOrder) {
+      const targetId = (selectedOrder as any).org_record_id || (selectedOrder as any).public_id || selectedOrder.id;
+      window.history.replaceState({ tab: 'orders', orderId: targetId }, '', `#/orders/${targetId}`);
+    }
+  };
+
   const closeOrderDetail = () => {
     setSelectedOrder(null);
+    setEditingOrder(null);
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#/orders/')) {
       if (window.history.length > 1) {
         window.history.back();
       } else {
         window.history.replaceState({ tab: 'orders' }, '', '#/orders');
       }
+    }
+  };
+
+  const handleSaveOrderEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+    setSavingEdit(true);
+    try {
+      const targetId = (editingOrder as any).org_record_id || (editingOrder as any).public_id || editingOrder.id;
+      const res = await fetch(`/api/v1/orders/${targetId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          status: editStatus,
+          paymentStatus: editPaymentStatus,
+          notes: editNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to update order');
+      const updated = data.data;
+      setSelectedOrder((prev) => (prev ? { ...prev, ...updated } : updated));
+      setOrders((prev) => prev.map((o) => (o.id === editingOrder.id ? { ...o, ...updated } : o)));
+      notifySuccess('Order updated successfully.');
+      closeOrderEdit();
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to update order');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -157,8 +222,10 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
       if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setSelectedOrder(null);
+        setEditingOrder(null);
       } else if (parts[1]) {
         const id = parts[1];
+        const isEdit = parts[2] === 'edit' || window.location.hash.endsWith('/edit');
         setIsCreating(false);
         setOrders((currentOrders) => {
           const found = currentOrders.find(
@@ -169,12 +236,40 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
           );
           if (found) {
             setSelectedOrder(found);
+            if (isEdit) {
+              setEditingOrder(found);
+              setEditStatus(found.status);
+              setEditPaymentStatus(found.payment_status);
+              setEditNotes(found.notes || '');
+            } else {
+              setEditingOrder(null);
+            }
+          } else if (token) {
+            fetch(`/api/v1/orders/${id}`, {
+              headers: { Authorization: `Bearer ${token}` },
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.data) {
+                  setSelectedOrder(d.data);
+                  if (isEdit) {
+                    setEditingOrder(d.data);
+                    setEditStatus(d.data.status);
+                    setEditPaymentStatus(d.data.payment_status);
+                    setEditNotes(d.data.notes || '');
+                  } else {
+                    setEditingOrder(null);
+                  }
+                }
+              })
+              .catch(() => {});
           }
           return currentOrders;
         });
       } else {
         setIsCreating(false);
         setSelectedOrder(null);
+        setEditingOrder(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
@@ -240,10 +335,20 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
         const json = await res.json();
         const ords = json.data || [];
         setOrders(ords);
-        const targetId = initialOrderId || (typeof window !== 'undefined' && window.location.hash.startsWith('#/orders/') && !window.location.hash.includes('/new') ? window.location.hash.replace(/^#\/orders\//, '').split('?')[0].trim() : null);
-        if (targetId) {
-          const found = ords.find((o: any) => o.id === targetId);
-          if (found) setSelectedOrder(found);
+        const rawTarget = initialOrderId || (typeof window !== 'undefined' && window.location.hash.startsWith('#/orders/') && !window.location.hash.includes('/new') && !window.location.hash.includes('/create') ? window.location.hash.replace(/^#\/orders\//, '').split('?')[0].trim() : null);
+        if (rawTarget) {
+          const id = rawTarget.split('/')[0];
+          const isEdit = rawTarget.includes('/edit');
+          const found = ords.find((o: any) => String(o.id) === String(id) || String(o.org_record_id) === String(id) || String(o.public_id) === String(id));
+          if (found) {
+            setSelectedOrder(found);
+            if (isEdit) {
+              setEditingOrder(found);
+              setEditStatus(found.status);
+              setEditPaymentStatus(found.payment_status);
+              setEditNotes(found.notes || '');
+            }
+          }
         }
       }
     } catch (err) {
@@ -523,6 +628,15 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openOrderEdit(selectedOrder)}
+                className="btn-save h-8 text-xs font-semibold gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Edit className="h-3.5 w-3.5" />
+                <span>Edit Order</span>
+              </Button>
               <Button
                 size="sm"
                 variant="outline"
@@ -1120,7 +1234,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                           <RowActionMenu
                             onView={() => openOrderDetail(ord)}
                             viewLabel="View Order"
-                            onEdit={() => openOrderDetail(ord)}
+                            onEdit={() => openOrderEdit(ord)}
                             editLabel="Edit / Update Status"
                             onDelete={() => handleDeleteOrder(ord)}
                             deleteLabel="Delete Order"
@@ -1265,6 +1379,74 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
           Export CSV
         </BulkActionButton>
       </BulkActionBar>
+
+      {/* Edit Order Modal */}
+      {editingOrder && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-card w-full max-w-lg rounded-2xl border border-border shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Edit className="h-4 w-4 text-primary" />
+                <h3 className="font-bold text-foreground">Edit Order #{editingOrder.order_number}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={closeOrderEdit}
+                className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveOrderEdit} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">Fulfillment Status</label>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value)}
+                  className="w-full text-xs font-medium rounded-lg border border-border bg-background px-3 py-2 text-foreground"
+                >
+                  <option value="DRAFT">DRAFT</option>
+                  <option value="CONFIRMED">CONFIRMED</option>
+                  <option value="PROCESSING">PROCESSING</option>
+                  <option value="SHIPPED">SHIPPED</option>
+                  <option value="DELIVERED">DELIVERED</option>
+                  <option value="CANCELLED">CANCELLED</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">Payment Status</label>
+                <select
+                  value={editPaymentStatus}
+                  onChange={(e) => setEditPaymentStatus(e.target.value)}
+                  className="w-full text-xs font-medium rounded-lg border border-border bg-background px-3 py-2 text-foreground"
+                >
+                  <option value="UNPAID">UNPAID</option>
+                  <option value="PARTIAL">PARTIAL</option>
+                  <option value="PAID">PAID</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">Notes</label>
+                <textarea
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  rows={3}
+                  className="w-full text-xs font-medium rounded-lg border border-border bg-background p-3 text-foreground"
+                  placeholder="Order notes, shipment tracking, or special instructions..."
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <Button type="button" variant="outline" size="sm" onClick={closeOrderEdit}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={savingEdit} className="btn-save">
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Document Settings Slide-over Drawer */}
       <DocumentSettingsModal

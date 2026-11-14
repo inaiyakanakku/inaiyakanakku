@@ -72,9 +72,11 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
 
   const openVendorDetail = (vendor: Vendor) => {
     setSelectedVendor(vendor);
+    setEditingVendor(null);
+    setShowModal(false);
     if (typeof window !== 'undefined') {
-      const targetId = (vendor as any).org_record_id || vendor.id;
-      const targetHash = `#/vendors/${targetId}/edit`;
+      const targetId = (vendor as any).org_record_id || (vendor as any).public_id || vendor.id;
+      const targetHash = `#/vendors/${targetId}`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'vendors', vendorId: targetId }, '', targetHash);
       }
@@ -83,6 +85,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
 
   const closeVendorDetail = () => {
     setSelectedVendor(null);
+    setEditingVendor(null);
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#/vendors/')) {
       if (window.history.length > 1) {
         window.history.back();
@@ -105,6 +108,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
 
       if (parts[1] && parts[1] !== 'create' && parts[1] !== 'new') {
         const id = parts[1];
+        const isEdit = parts[2] === 'edit' || window.location.hash.endsWith('/edit');
         const found = vendors.find(
           (v) =>
             String(v.id) === String(id) ||
@@ -112,15 +116,37 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
             String((v as any).public_id) === String(id)
         );
         if (found) {
-          setSelectedVendor(found);
+          if (isEdit) {
+            handleEditVendor(found);
+          } else {
+            setSelectedVendor(found);
+            setEditingVendor(null);
+            setShowModal(false);
+          }
         } else {
           fetch(`/api/v1/vendors/${id}`, { headers: { Authorization: `Bearer ${token}` } })
             .then((r) => r.json())
-            .then((d) => { if (d.data) setSelectedVendor(d.data); })
+            .then((d) => {
+              if (d.data) {
+                if (isEdit) {
+                  handleEditVendor(d.data);
+                } else {
+                  setSelectedVendor(d.data);
+                  setEditingVendor(null);
+                  setShowModal(false);
+                }
+              }
+            })
             .catch(() => {});
         }
       } else {
         setSelectedVendor(null);
+        if (parts[1] === 'create' || parts[1] === 'new') {
+          setEditingVendor(null);
+          setShowModal(true);
+        } else {
+          setShowModal(false);
+        }
       }
     };
     window.addEventListener('popstate', syncFromLocation);
@@ -134,8 +160,15 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
 
   useEffect(() => {
     if (initialVendorId && vendors.length > 0) {
-      const found = vendors.find((v) => v.id === initialVendorId);
-      if (found) setSelectedVendor(found);
+      const isEdit = typeof window !== 'undefined' && window.location.hash.includes('/edit');
+      const found = vendors.find((v) => String(v.id) === String(initialVendorId) || String((v as any).org_record_id) === String(initialVendorId) || String((v as any).public_id) === String(initialVendorId));
+      if (found) {
+        if (isEdit) {
+          handleEditVendor(found);
+        } else {
+          setSelectedVendor(found);
+        }
+      }
     }
   }, [initialVendorId, vendors]);
 
@@ -276,6 +309,13 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
     });
     setSelectedVendor(null);
     setShowModal(true);
+    if (typeof window !== 'undefined') {
+      const targetId = (vendor as any).org_record_id || (vendor as any).public_id || vendor.id;
+      const targetHash = `#/vendors/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'vendors', vendorId: targetId, isEdit: true }, '', targetHash);
+      }
+    }
   };
 
   const handleDeleteVendor = async (vendor: Vendor) => {

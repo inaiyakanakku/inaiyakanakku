@@ -3728,4 +3728,56 @@ Clarified and enforced the separation of concerns between **Record Detail View**
    - `#/invoices/:id/preview`: Restores and opens the PDF preview modal with the exact template.
    - Closing the preview modal returns smoothly to the invoices list via browser history without losing filter or pagination state.
 
+---
+
+## 46. URL Disambiguation: Pure Record View URL (`#/:module/:id`) vs. Edit Mode URL (`#/:module/:id/edit`)
+
+### Overview
+Across all standard modules and custom record tables, URL permalinks and browser history now strictly discriminate between **Record Full View / Read-Only Details** and **Edit Mode**:
+- **Record Full View URL (`#/<module>/<record_id>`)**:
+  - Example: `#/invoices/100000000005`, `#/orders/100000000001`, `#/customers/100000000000`, `#/records/fleet_vehicles/100000000000`.
+  - When clicking on a record row, card body, or selecting "View Record / Record Full View", the application navigates directly to the read-only record detail view.
+  - The URL remains pure and clean: `#/<module>/<record_id>` (without `/edit`).
+- **Record Edit Mode URL (`#/<module>/<record_id>/edit`)**:
+  - Example: `#/invoices/100000000005/edit`, `#/orders/100000000001/edit`, `#/quotations/100000000000/edit`.
+  - Only when the user explicitly clicks the "Edit" button or context menu option ("Edit Order", "Edit Invoice", "Edit Record") is the URL changed to include `/edit`.
+  - Saves or cancellations cleanly restore the browser URL back to `#/<module>/<record_id>`.
+- **Browser Reload & Navigation Resilience**:
+  - Reloading on `#/<module>/<record_id>` restores the full record in View Mode.
+  - Reloading on `#/<module>/<record_id>/edit` restores the record and directly opens Edit Mode / modal.
+  - Reloading on `#/<module>/<record_id>/preview` restores the record and directly opens the PDF Preview modal.
+  - Reloading on `#/<module>/create` directly opens the record creator.
+
+### Modules Updated & Standardized
+1. **Invoices (`InvoicesView.tsx`, `InvoiceDetailView.tsx`)**:
+   - `openInvoiceDetail(inv)` pushes `#/invoices/${targetId}` (View Mode).
+   - `openInvoiceEdit(inv)` pushes `#/invoices/${targetId}/edit` (Edit Mode) with modal for status, payment details, and notes.
+   - `handleOpenPreview(inv)` pushes `#/invoices/${targetId}/preview`.
+2. **Orders (`OrdersView.tsx`)**:
+   - `openOrderDetail(ord)` pushes `#/orders/${targetId}` (View Mode).
+   - `openOrderEdit(ord)` pushes `#/orders/${targetId}/edit` (Edit Mode) with dedicated `EditOrderModal`.
+3. **Quotations (`QuotationsView.tsx`)**:
+   - `openQuotationDetail(quo)` pushes `#/quotations/${targetId}` (View Mode).
+   - `openQuotationEdit(quo)` pushes `#/quotations/${targetId}/edit` (Edit Mode).
+4. **Payments (`PaymentsView.tsx`)**:
+   - `openPaymentDetail(id)` pushes `#/payments/${id}` (View Mode).
+5. **Expenses (`ExpensesView.tsx`)**:
+   - `openExpenseDetail(exp)` pushes `#/expenses/${targetId}` (View Mode).
+   - `handleEditExpense(exp)` pushes `#/expenses/${targetId}/edit` (Edit Mode).
+6. **Vendors (`VendorsView.tsx`)**:
+   - `openVendorDetail(vendor)` pushes `#/vendors/${targetId}` (View Mode).
+   - `handleEditVendor(vendor)` pushes `#/vendors/${targetId}/edit` (Edit Mode).
+7. **Accounts (`AccountsView.tsx`)**:
+   - `openAccountDetail(acc)` pushes `#/accounts/${targetId}` (View Mode).
+   - `handleEditAccount(acc)` pushes `#/accounts/${targetId}/edit` (Edit Mode).
+8. **Tasks (`TasksView.tsx`)**:
+   - `openTaskDetail(task)` pushes `#/tasks/${targetId}` (View Mode).
+9. **Workflows (`WorkflowsView.tsx`)**:
+   - `openWorkflowDetail(wf)` pushes `#/workflows/${targetId}` (View Mode).
+10. **Custom Module Records (`CustomRecordsView.tsx`)**:
+    - `openDrawer(rec)` pushes `#/records/${moduleApi}/${targetId}` (View Mode).
+    - `handleOpenEditModal(rec)` pushes `#/records/${moduleApi}/${targetId}/edit` (Edit Mode).
+    - `handleOpenCreateModal()` pushes `#/records/${moduleApi}/create` (Create Mode).
+
+
 

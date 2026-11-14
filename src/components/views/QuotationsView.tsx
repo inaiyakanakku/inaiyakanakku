@@ -177,11 +177,23 @@ export function QuotationsView({
 
   const openQuotationDetail = (quo: Quotation) => {
     setSelectedQuotation(quo);
+    setIsCreating(false);
     if (typeof window !== 'undefined') {
-      const targetId = (quo as any).org_record_id || quo.id;
-      const targetHash = `#/quotations/${targetId}/edit`;
+      const targetId = (quo as any).org_record_id || (quo as any).public_id || quo.id;
+      const targetHash = `#/quotations/${targetId}`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'quotations', quotationId: targetId }, '', targetHash);
+      }
+    }
+  };
+
+  const openQuotationEdit = (quo: Quotation) => {
+    handleEditQuotation(quo);
+    if (typeof window !== 'undefined') {
+      const targetId = (quo as any).org_record_id || (quo as any).public_id || quo.id;
+      const targetHash = `#/quotations/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'quotations', quotationId: targetId, isEdit: true }, '', targetHash);
       }
     }
   };
@@ -213,7 +225,7 @@ export function QuotationsView({
         setSelectedQuotation(null);
       } else if (parts[1]) {
         const id = parts[1];
-        setIsCreating(false);
+        const isEdit = parts[2] === 'edit' || window.location.hash.endsWith('/edit');
         setQuotations((currentQuotations) => {
           const found = currentQuotations.find(
             (q) =>
@@ -222,14 +234,26 @@ export function QuotationsView({
               String((q as any).public_id) === String(id)
           );
           if (found) {
-            setSelectedQuotation(found);
+            if (isEdit) {
+              handleEditQuotation(found);
+            } else {
+              setIsCreating(false);
+              setSelectedQuotation(found);
+            }
           } else if (token) {
             fetch(`/api/v1/quotations/${id}`, {
               headers: { Authorization: `Bearer ${token}` },
             })
               .then((r) => r.json())
               .then((d) => {
-                if (d.data) setSelectedQuotation(d.data);
+                if (d.data) {
+                  if (isEdit) {
+                    handleEditQuotation(d.data);
+                  } else {
+                    setIsCreating(false);
+                    setSelectedQuotation(d.data);
+                  }
+                }
               })
               .catch(() => {});
           }
@@ -244,12 +268,19 @@ export function QuotationsView({
     window.addEventListener('hashchange', syncFromLocation);
 
     if (initialQuotationId && token) {
+      const isEdit = typeof window !== 'undefined' && window.location.hash.includes('/edit');
       fetch(`/api/v1/quotations/${initialQuotationId}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((r) => r.json())
         .then((d) => {
-          if (d.data) setSelectedQuotation(d.data);
+          if (d.data) {
+            if (isEdit) {
+              handleEditQuotation(d.data);
+            } else {
+              setSelectedQuotation(d.data);
+            }
+          }
         })
         .catch(() => {});
     } else {
@@ -894,7 +925,7 @@ export function QuotationsView({
                 onClick={() => {
                   const toEdit = selectedQuotation;
                   closeQuotationDetail();
-                  handleEditQuotation(toEdit);
+                  openQuotationEdit(toEdit);
                 }}
                 className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
               >
@@ -1686,7 +1717,7 @@ export function QuotationsView({
                           <RowActionMenu
                             onView={() => openQuotationDetail(quo)}
                             viewLabel="View Quotation"
-                            onEdit={() => handleEditQuotation(quo)}
+                            onEdit={() => openQuotationEdit(quo)}
                             editLabel="Edit Quotation"
                             onDelete={() => handleDeleteQuotation(quo)}
                             deleteLabel="Delete Quotation"

@@ -98,8 +98,8 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
     setIsCreating(false);
     fetchExecutions(wf.id);
     if (typeof window !== 'undefined') {
-      const targetId = (wf as any).org_record_id || wf.id;
-      const targetHash = `#/workflows/${targetId}/edit`;
+      const targetId = (wf as any).org_record_id || (wf as any).public_id || wf.id;
+      const targetHash = `#/workflows/${targetId}`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'workflows', workflowId: targetId }, '', targetHash);
       }

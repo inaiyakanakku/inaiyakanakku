@@ -85,16 +85,28 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     setIsCreating(false);
     setEditingAccount(null);
     if (typeof window !== 'undefined') {
-      const targetId = (acc as any).org_record_id || acc.id;
-      const targetHash = `#/accounts/${targetId}/edit`;
+      const targetId = (acc as any).org_record_id || (acc as any).public_id || acc.id;
+      const targetHash = `#/accounts/${targetId}`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'accounts', accountId: targetId }, '', targetHash);
       }
     }
   };
 
+  const openAccountEdit = (acc: Account) => {
+    handleEditAccount(acc);
+    if (typeof window !== 'undefined') {
+      const targetId = (acc as any).org_record_id || (acc as any).public_id || acc.id;
+      const targetHash = `#/accounts/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'accounts', accountId: targetId, isEdit: true }, '', targetHash);
+      }
+    }
+  };
+
   const closeAccountDetail = () => {
     setSelectedAccount(null);
+    setEditingAccount(null);
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#/accounts/')) {
       if (window.history.length > 1) {
         window.history.back();
@@ -121,8 +133,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
         setEditingAccount(null);
       } else if (parts[1]) {
         const id = parts[1];
-        setIsCreating(false);
-        setEditingAccount(null);
+        const isEdit = parts[2] === 'edit' || window.location.hash.endsWith('/edit');
         const found = accounts.find(
           (a) =>
             String(a.id) === String(id) ||
@@ -130,29 +141,54 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
             String((a as any).public_id) === String(id)
         );
         if (found) {
-          setSelectedAccount(found);
+          if (isEdit) {
+            handleEditAccount(found);
+          } else {
+            setIsCreating(false);
+            setEditingAccount(null);
+            setSelectedAccount(found);
+          }
         } else {
           fetch(`/api/v1/accounts/${id}`, { headers: { Authorization: `Bearer ${token}` } })
             .then((r) => r.json())
-            .then((d) => { if (d.data) setSelectedAccount(d.data); })
+            .then((d) => {
+              if (d.data) {
+                if (isEdit) {
+                  handleEditAccount(d.data);
+                } else {
+                  setIsCreating(false);
+                  setEditingAccount(null);
+                  setSelectedAccount(d.data);
+                }
+              }
+            })
             .catch(() => {});
         }
       } else {
+        setIsCreating(false);
         setSelectedAccount(null);
+        setEditingAccount(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
     syncFromLocation();
-    return () => window.removeEventListener('popstate', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, [accounts, token]);
 
   useEffect(() => {
     if (initialAccountId && accounts.length > 0) {
-      const found = accounts.find((a) => a.id === initialAccountId);
+      const isEdit = typeof window !== 'undefined' && window.location.hash.includes('/edit');
+      const found = accounts.find((a) => String(a.id) === String(initialAccountId) || String((a as any).org_record_id) === String(initialAccountId) || String((a as any).public_id) === String(initialAccountId));
       if (found) {
-        setIsCreating(false);
-        setEditingAccount(null);
-        setSelectedAccount(found);
+        if (isEdit) {
+          handleEditAccount(found);
+        } else {
+          setSelectedAccount(found);
+        }
       }
     }
   }, [initialAccountId, accounts]);
@@ -306,6 +342,13 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     setNewImageUrl(acc.image_url || '');
     setSelectedAccount(null);
     setIsCreating(true);
+    if (typeof window !== 'undefined') {
+      const targetId = (acc as any).org_record_id || (acc as any).public_id || acc.id;
+      const targetHash = `#/accounts/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'accounts', accountId: targetId, isEdit: true }, '', targetHash);
+      }
+    }
   };
 
   const handleDeleteAccount = async (acc: Account) => {

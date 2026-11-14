@@ -160,7 +160,7 @@ export function PaymentsView({
   const openPaymentDetail = (id: string) => {
     fetchPaymentDetails(id);
     if (typeof window !== 'undefined') {
-      const targetHash = `#/payments/${id}/edit`;
+      const targetHash = `#/payments/${id}`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'payments', paymentId: id }, '', targetHash);
       }

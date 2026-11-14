@@ -156,13 +156,22 @@ export function ExpensesView({
     if (exp.category_id) setCatId(exp.category_id);
     setSelectedExpense(null);
     setIsCreating(true);
+    if (typeof window !== 'undefined') {
+      const targetId = (exp as any).org_record_id || (exp as any).public_id || exp.id;
+      const targetHash = `#/expenses/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'expenses', expenseId: targetId, isEdit: true }, '', targetHash);
+      }
+    }
   };
 
   const openExpenseDetail = (exp: Expense) => {
     setSelectedExpense(exp);
+    setIsCreating(false);
+    setEditingExpenseId(null);
     if (typeof window !== 'undefined') {
-      const targetId = (exp as any).org_record_id || exp.id;
-      const targetHash = `#/expenses/${targetId}/edit`;
+      const targetId = (exp as any).org_record_id || (exp as any).public_id || exp.id;
+      const targetHash = `#/expenses/${targetId}`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'expenses', expenseId: targetId }, '', targetHash);
       }
@@ -194,9 +203,10 @@ export function ExpensesView({
       if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setSelectedExpense(null);
+        setEditingExpenseId(null);
       } else if (parts[1]) {
         const id = parts[1];
-        setIsCreating(false);
+        const isEdit = parts[2] === 'edit' || window.location.hash.endsWith('/edit');
         setExpenses((currentExpenses) => {
           const found = currentExpenses.find(
             (e) =>
@@ -205,14 +215,28 @@ export function ExpensesView({
               String((e as any).public_id) === String(id)
           );
           if (found) {
-            setSelectedExpense(found);
+            if (isEdit) {
+              handleEditExpense(found);
+            } else {
+              setIsCreating(false);
+              setEditingExpenseId(null);
+              setSelectedExpense(found);
+            }
           } else if (token) {
             fetch(`/api/v1/expenses/${id}`, {
               headers: { Authorization: `Bearer ${token}` },
             })
               .then((r) => r.json())
               .then((d) => {
-                if (d.data) setSelectedExpense(d.data);
+                if (d.data) {
+                  if (isEdit) {
+                    handleEditExpense(d.data);
+                  } else {
+                    setIsCreating(false);
+                    setEditingExpenseId(null);
+                    setSelectedExpense(d.data);
+                  }
+                }
               })
               .catch(() => {});
           }
@@ -221,18 +245,26 @@ export function ExpensesView({
       } else {
         setIsCreating(false);
         setSelectedExpense(null);
+        setEditingExpenseId(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', syncFromLocation);
 
     if (initialExpenseId && token) {
+      const isEdit = typeof window !== 'undefined' && window.location.hash.includes('/edit');
       fetch(`/api/v1/expenses/${initialExpenseId}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((r) => r.json())
         .then((d) => {
-          if (d.data) setSelectedExpense(d.data);
+          if (d.data) {
+            if (isEdit) {
+              handleEditExpense(d.data);
+            } else {
+              setSelectedExpense(d.data);
+            }
+          }
         })
         .catch(() => {});
     } else {
