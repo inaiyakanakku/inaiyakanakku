@@ -200,45 +200,79 @@ export function createDocumentsRouter(db, authenticate) {
       );
       const defaultSig = sigRes.rows[0];
 
-      // 4b. Load invoice record if recordId is provided
+      // 4b. Load invoice record if recordId or documentNumber is provided
       let dbInvoice = null;
       let dbItems = [];
-      if (recordId) {
+      if (recordId || documentNumber) {
         try {
-          const invRes = await db.query(
-            `SELECT i.*, COALESCE(c.display_name, i.customer_name) as customer_display_name,
-                    c.customer_code, c.phone as customer_phone, c.email as customer_email,
-                    c.gstin as customer_gstin, c.billing_address, c.shipping_address,
-                    c.notes as customer_notes
-             FROM invoices i
-             LEFT JOIN customers c ON c.id = i.customer_id
-             WHERE i.id = $1 AND i.company_id = $2`,
-            [recordId, companyId]
-          );
-          if (invRes.rows.length > 0) {
-            dbInvoice = invRes.rows[0];
-            let rawItems = dbInvoice.items;
-            if (typeof rawItems === 'string') {
-              try { rawItems = JSON.parse(rawItems); } catch (_) { rawItems = []; }
+          const conditions = [];
+          const params = [companyId];
+          let paramIdx = 2;
+
+          if (recordId) {
+            const trimmed = String(recordId).trim();
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+            const isOrgRecordId = /^\d{12,30}$/.test(trimmed);
+            const isBigInt = /^\d{1,11}$/.test(trimmed);
+
+            if (isUuid) {
+              conditions.push(`(i.public_id = $${paramIdx} OR i.id = $${paramIdx})`);
+              params.push(trimmed);
+              paramIdx++;
+            } else if (isOrgRecordId) {
+              conditions.push(`i.org_record_id = $${paramIdx}::numeric`);
+              params.push(trimmed);
+              paramIdx++;
+            } else if (isBigInt) {
+              conditions.push(`i.internal_id = $${paramIdx}::bigint`);
+              params.push(trimmed);
+              paramIdx++;
             }
-            if (!Array.isArray(rawItems) || rawItems.length === 0) {
-              if (dbInvoice.issue_snapshot && typeof dbInvoice.issue_snapshot === 'object' && Array.isArray(dbInvoice.issue_snapshot.items)) {
-                rawItems = dbInvoice.issue_snapshot.items;
-              } else if (typeof dbInvoice.issue_snapshot === 'string') {
-                try {
-                  const parsed = JSON.parse(dbInvoice.issue_snapshot);
-                  if (Array.isArray(parsed.items)) rawItems = parsed.items;
-                } catch (_) {}
+          }
+
+          if (documentNumber && String(documentNumber).trim()) {
+            conditions.push(`i.invoice_number = $${paramIdx}`);
+            params.push(String(documentNumber).trim());
+            paramIdx++;
+          }
+
+          if (conditions.length > 0) {
+            const invRes = await db.query(
+              `SELECT i.*, COALESCE(c.display_name, i.customer_name) as customer_display_name,
+                      c.customer_code, c.phone as customer_phone, c.email as customer_email,
+                      c.gstin as customer_gstin, c.billing_address, c.shipping_address,
+                      c.notes as customer_notes
+               FROM invoices i
+               LEFT JOIN customers c ON c.id = i.customer_id
+               WHERE i.company_id = $1 AND (${conditions.join(' OR ')})
+               ORDER BY i.created_at DESC LIMIT 1`,
+              params
+            );
+            if (invRes.rows.length > 0) {
+              dbInvoice = invRes.rows[0];
+              let rawItems = dbInvoice.items;
+              if (typeof rawItems === 'string') {
+                try { rawItems = JSON.parse(rawItems); } catch (_) { rawItems = []; }
               }
+              if (!Array.isArray(rawItems) || rawItems.length === 0) {
+                if (dbInvoice.issue_snapshot && typeof dbInvoice.issue_snapshot === 'object' && Array.isArray(dbInvoice.issue_snapshot.items)) {
+                  rawItems = dbInvoice.issue_snapshot.items;
+                } else if (typeof dbInvoice.issue_snapshot === 'string') {
+                  try {
+                    const parsed = JSON.parse(dbInvoice.issue_snapshot);
+                    if (Array.isArray(parsed.items)) rawItems = parsed.items;
+                  } catch (_) {}
+                }
+              }
+              if (!Array.isArray(rawItems) || rawItems.length === 0) {
+                const itmRes = await db.query(
+                  `SELECT * FROM invoice_items WHERE invoice_id = $1 ORDER BY id`,
+                  [dbInvoice.id]
+                ).catch(() => ({ rows: [] }));
+                rawItems = itmRes.rows || [];
+              }
+              dbItems = Array.isArray(rawItems) ? rawItems : [];
             }
-            if (!Array.isArray(rawItems) || rawItems.length === 0) {
-              const itmRes = await db.query(
-                `SELECT * FROM invoice_items WHERE invoice_id = $1 ORDER BY id`,
-                [recordId]
-              ).catch(() => ({ rows: [] }));
-              rawItems = itmRes.rows || [];
-            }
-            dbItems = Array.isArray(rawItems) ? rawItems : [];
           }
         } catch (e) {
           console.warn('[DocumentsRoute] Error querying invoice record:', e.message);
@@ -329,24 +363,56 @@ export function createDocumentsRouter(db, authenticate) {
         };
       });
 
-      const custName = dbInvoice?.customer_display_name || dbInvoice?.customer_name || 'Customer';
-      const custAddress = (dbInvoice?.billing_address || dbInvoice?.shipping_address || '').trim();
-      const custGstin = (dbInvoice?.customer_gstin || dbInvoice?.gstin || '').trim();
-      const custPhone = dbInvoice?.customer_phone || dbInvoice?.phone || '';
-      const custEmail = dbInvoice?.customer_email || dbInvoice?.email || '';
+      const requestDoc = (data && data.document) || {};
+      const requestInv = (data && data.invoices) || {};
+      const requestCust = (data && (data.customers || data.customer)) || {};
+
+      const custName = requestCust.customer_name || requestCust.name || dbInvoice?.customer_display_name || dbInvoice?.customer_name || 'Customer';
+      const custAddress = (requestCust.address || requestCust.billing_address || requestCust.shipping_address || dbInvoice?.billing_address || dbInvoice?.shipping_address || '').trim();
+      const custGstin = (requestCust.gstin || dbInvoice?.customer_gstin || dbInvoice?.gstin || '').trim();
+      const custPhone = requestCust.phone || dbInvoice?.customer_phone || dbInvoice?.phone || '';
+      const custEmail = requestCust.email || dbInvoice?.customer_email || dbInvoice?.email || '';
       const invNotes = dbInvoice?.notes || dbInvoice?.terms_conditions || '';
       const custNotes = dbInvoice?.customer_notes || '';
       const effectiveNotes = invNotes || custNotes || 'Thank you for your business!';
       const issueDate = dbInvoice?.issue_date
         ? (typeof dbInvoice.issue_date === 'string' && dbInvoice.issue_date.includes('-') && dbInvoice.issue_date.length === 10 ? dbInvoice.issue_date : new Date(dbInvoice.issue_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
-        : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        : (requestDoc.issue_date || requestInv.issue_date || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }));
       const dueDate = dbInvoice?.due_date
         ? (typeof dbInvoice.due_date === 'string' && dbInvoice.due_date.includes('-') && dbInvoice.due_date.length === 10 ? dbInvoice.due_date : new Date(dbInvoice.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
-        : issueDate;
-      const grandTotal = Number(dbInvoice?.grand_total || dbInvoice?.total || 0).toFixed(2);
-      const subtotal = Number(dbInvoice?.subtotal || 0).toFixed(2);
-      const taxTotal = Number(dbInvoice?.tax_total || 0).toFixed(2);
-      const words = numberToWords(grandTotal);
+        : (requestDoc.due_date || requestInv.due_date || issueDate);
+
+      const grandTotal = (requestDoc.grand_total !== undefined && Number(requestDoc.grand_total) > 0)
+        ? Number(requestDoc.grand_total).toFixed(2)
+        : (requestInv.grand_total !== undefined && Number(requestInv.grand_total) > 0)
+        ? Number(requestInv.grand_total).toFixed(2)
+        : Number(dbInvoice?.grand_total || dbInvoice?.total || 0).toFixed(2);
+
+      const subtotal = (requestDoc.subtotal !== undefined && Number(requestDoc.subtotal) > 0)
+        ? Number(requestDoc.subtotal).toFixed(2)
+        : (requestInv.subtotal !== undefined && Number(requestInv.subtotal) > 0)
+        ? Number(requestInv.subtotal).toFixed(2)
+        : Number(dbInvoice?.subtotal || grandTotal).toFixed(2);
+
+      const taxTotal = (requestDoc.tax_total !== undefined)
+        ? Number(requestDoc.tax_total).toFixed(2)
+        : Number(dbInvoice?.tax_total || 0).toFixed(2);
+
+      const words = requestDoc.amount_in_words
+        ? String(requestDoc.amount_in_words).trim()
+        : numberToWords(grandTotal);
+
+      const effectiveLines = (Array.isArray(data?.lines) && data.lines.length > 0)
+        ? data.lines
+        : formattedLines;
+
+      const calcTotalItems = requestDoc.total_items
+        ? String(requestDoc.total_items)
+        : (effectiveLines.length > 0 ? String(effectiveLines.length) : String(template.sample_data?.document?.total_items || '0'));
+
+      const calcTotalQty = requestDoc.total_qty
+        ? String(requestDoc.total_qty)
+        : (effectiveLines.length > 0 ? String(effectiveLines.reduce((acc, it) => acc + (Number(it.quantity || it.qty) || 0), 0)) : String(template.sample_data?.document?.total_qty || '0'));
 
       // 5. Build complete data context (sample_data acts as fallback; deep-merge nested override objects from request data)
       const baseContext = {
@@ -474,15 +540,15 @@ export function createDocumentsRouter(db, authenticate) {
           amount_payable: grandTotal,
           total: grandTotal,
           amount_in_words: words,
-          total_items: String(formattedLines.length),
-          total_qty: String(formattedLines.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)),
+          total_items: calcTotalItems,
+          total_qty: calcTotalQty,
           notes: effectiveNotes,
           terms: dbInvoice?.terms_conditions || invNotes || '',
           terms_conditions: dbInvoice?.terms_conditions || invNotes || '',
         },
-        ...(formattedLines.length > 0 ? {
-          lines: formattedLines,
-          items: formattedLines,
+        ...(effectiveLines.length > 0 ? {
+          lines: effectiveLines,
+          items: effectiveLines,
         } : {}),
       };
 

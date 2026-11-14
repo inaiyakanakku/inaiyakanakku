@@ -167,10 +167,10 @@ describe('Routing, Browser History & Permalinks', () => {
       expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'templates', detailId: 'tmpl-1' });
 
       globalThis.window.location.hash = '#/customers/edit/cust-123';
-      expect(parseRouteFromLocation()).toEqual({ tab: 'customers', subTab: 'profile', detailId: 'cust-123', isCreate: true });
+      expect(parseRouteFromLocation()).toEqual({ tab: 'customers', subTab: 'profile', detailId: 'cust-123', isEdit: true });
 
       globalThis.window.location.hash = '#/products/edit/prod-456';
-      expect(parseRouteFromLocation()).toEqual({ tab: 'products', subTab: 'profile', detailId: 'prod-456', isCreate: true });
+      expect(parseRouteFromLocation()).toEqual({ tab: 'products', subTab: 'profile', detailId: 'prod-456', isEdit: true });
 
       globalThis.window.location.hash = '#/quotations/quo-789';
       expect(parseRouteFromLocation()).toEqual({ tab: 'quotations', subTab: 'profile', detailId: 'quo-789' });

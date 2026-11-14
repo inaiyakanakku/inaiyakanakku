@@ -3779,5 +3779,52 @@ Across all standard modules and custom record tables, URL permalinks and browser
     - `handleOpenEditModal(rec)` pushes `#/records/${moduleApi}/${targetId}/edit` (Edit Mode).
     - `handleOpenCreateModal()` pushes `#/records/${moduleApi}/create` (Create Mode).
 
+---
+
+## 47. PDF Preview vs Download Parity: Dual-Level Lookup, Zero-Margin Elimination & Bank Details Alignment
+
+### Background & Problem Statement
+When previewing an invoice in the system modal (`InvoicePreviewModal`), all customer details (`Backiya Green lakes`), invoice number (`AKM-2026-0048`), items (7 items), line totals, and grand total (`₹540.00`) rendered cleanly with proper 2-column bank details and generous page margins. However, upon downloading the generated PDF via Headless Chromium or client capture:
+1. **Data Collapse & Default Fallbacks**: The downloaded PDF showed `INV-2026-0005`, empty Customer name (`Customer`), empty `Bill To:`, `Total Items / Qty: 0 / 0`, `Total amount: INR Zero Rupees Only.`, and `TOTAL ₹0.00` while listing the 7 static sample sweets from template defaults.
+2. **Margin Collapse**: The printed document had 0 margins, touching the physical paper cut edges on all four sides.
+3. **Bank Details Squeezed into Narrow Columns**: The bank details row squished every field into 6 narrow wrapping columns where words like "Account Holder" and "IFSC Code" wrapped vertically across multiple lines, and the QR code was squeezed between items.
+
+### Root Causes
+1. **Database ID Lookup Mismatch**:
+   - In `server/routes/documents.js`, invoice fetching queried `WHERE i.id = $1 AND i.company_id = $2`.
+   - With the Three-Level ID Architecture, the frontend serialized `invoice.id` as `public_id` (UUIDv7 string) or `org_record_id` (numeric string). In PostgreSQL, `invoices.id` remained the legacy internal UUID. The query returned 0 rows (`dbInvoice === null`).
+   - Consequently, the document engine fell back to `grandTotal = 0.00`, `words = 'Zero Rupees Only'`, `custName = 'Customer'`, and sample items.
+2. **Missing Live Payload in `handleDownloadPdf`**:
+   - In `InvoicePreviewModal.tsx`, `handleDownloadPdf` only passed `{ document: { copy_title: targetSubtitle } }` in `generatePayload.data`, whereas `/preview` passed the complete invoice, customer, and line item dataset.
+3. **Boilerplate `@page { margin: 0; }` Causing Zero-Margin Extraction**:
+   - `compileTemplateHtml` wrapped HTML in `@page { margin: 0; size: auto; }`.
+   - `prepareHtmlForPdf` matched `@page { margin: 0; }` via regex, setting `pageMarginCss = '0'`.
+   - Headless Chrome `--print-to-pdf` rendered with `margin: 0 !important;` and `html, body { padding: 0 !important; }`, forcing the border to touch the absolute edge of the paper.
+   - Similarly, in `clientPdfDownload.ts`, `isSwipeSheet` forcibly set `padding: 0 !important;`.
+4. **Non-Greedy Regex Chopping Bank Subgrid**:
+   - In `documentEngine.js`, QR code injection replaced `/(<div class="bank-subgrid">[\s\S]*?<\/div>)/`.
+   - Because of non-greedy `*?`, it stopped at the very first child `<div class="bank-entry">` closing tag!
+   - This broke the HTML structure, ejected the remaining 5 bank entries into the outer container, and mangled the 2-column CSS grid.
+
+### Architecture Solutions & Implementation
+1. **Multi-Identifier Lookup & Document Number Fallback (`server/routes/documents.js`, `server/routes/templates.js`)**:
+   - Replaced naive `i.id = $1` with an intelligent multi-identifier condition matching `(i.public_id = $X OR i.id = $X)` for UUIDs, `i.org_record_id = $X::numeric` for 12-30 digit IDs, `i.internal_id = $X::bigint` for internal IDs, and `i.invoice_number = $X` as a robust fallback.
+   - Line items query now resolves foreign keys via `dbInvoice.id` instead of raw request parameter.
+2. **Full Context Propagation in `InvoicePreviewModal.tsx`**:
+   - `handleDownloadPdf` now packages and transmits `document`, `invoices`, `customers`, `customer`, and `lines` directly to `POST /api/v1/documents/generate`.
+   - In `documents.js`, `effectiveLines` and calculated totals dynamically leverage passed data whenever database queries yield partial records, guaranteeing 100% parity with preview.
+3. **Elimination of 0-Margin Overrides**:
+   - Removed `@page { margin: 0; }` from `compileTemplateHtml`.
+   - In `prepareHtmlForPdf` and `clientPdfDownload.ts`, any zero-value margins (`0`, `0px`, `0mm`) from resets are ignored. Invoices default to a clean, generous `8mm` margin (`3mm` for thermal printers).
+   - In `clientPdfDownload.ts`, body padding and canvas host padding use `8mm` / `24px` instead of `0px`.
+4. **Depth-Matched QR Code Injection & Grid Resilience (`server/services/documentEngine.js`)**:
+   - Replaced fragile non-greedy regex with depth-counting tag parser to cleanly enclose the entire `<div class="bank-subgrid">` and place `<div class="bank-qr-col">` alongside it in `<div class="bank-content-flex">`.
+   - Added hardened CSS overrides in PDF rendering pipeline:
+     ```css
+     .bank-subgrid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 3px 12px !important; }
+     .b-lbl { font-weight: 600 !important; color: #1e293b !important; white-space: nowrap !important; flex-shrink: 0 !important; }
+     .b-val { color: #334155 !important; word-break: break-word !important; overflow-wrap: break-word !important; }
+     ```
+
 
 

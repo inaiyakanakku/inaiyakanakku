@@ -198,9 +198,12 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
   const raw = sanitizeDocumentHtml(String(rawHtml || '').replace(/<script\b[\s\S]*?<\/script>/gi, ''));
   const isSwipeSheet = /swipe-invoice-sheet/i.test(raw);
   let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
-  const docMarginMatch = raw.match(/--document-margin\s*:\s*(\d+(?:\.\d+)?px)/i);
+  const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   if (docMarginMatch) {
-    pageMarginCss = docMarginMatch[1];
+    const val = docMarginMatch[1].trim();
+    if (val !== '0' && val !== '0px' && val !== '0mm') {
+      pageMarginCss = val;
+    }
   }
 
   const originBase =
@@ -213,7 +216,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       *, *::before, *::after { box-sizing: border-box !important; }
       html, body {
         margin: 0 !important;
-        padding: ${isSwipeSheet ? '0' : pageMarginCss} !important;
+        padding: ${pageMarginCss} !important;
         background: #ffffff !important;
         width: ${cssWidthPx}px !important;
         max-width: ${cssWidthPx}px !important;
@@ -233,6 +236,28 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       }
       .swipe-invoice-sheet .footer-sign-row {
         margin-top: auto !important;
+      }
+      .bank-subgrid {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 3px 12px !important;
+        font-size: 10px !important;
+      }
+      .bank-entry {
+        display: flex !important;
+        gap: 4px !important;
+        overflow: hidden !important;
+      }
+      .b-lbl {
+        font-weight: 600 !important;
+        color: #1e293b !important;
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+      }
+      .b-val {
+        color: #334155 !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
       }
       p:not([style*="margin"]),
       h1:not([style*="margin"]),
@@ -654,7 +679,7 @@ export async function renderHtmlSnapshotToPdfBlob(
   hostDiv.style.top = '0';
   hostDiv.style.width = `${cssWidthPx}px`;
   hostDiv.style.background = '#ffffff';
-  hostDiv.style.padding = /swipe-invoice-sheet/i.test(fullHtml) ? '0px' : '32px';
+  hostDiv.style.padding = /swipe-invoice-sheet/i.test(fullHtml) ? '24px' : '32px';
   hostDiv.style.opacity = '0.001';
   hostDiv.style.pointerEvents = 'none';
   hostDiv.innerHTML = `${styleBlocks}${bodyMatch ? bodyMatch[1] : compiledHtml}`;

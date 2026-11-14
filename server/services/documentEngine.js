@@ -984,10 +984,30 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   // 3b. Automatic payment QR code rendering alongside bank details if present
   const qrUrl = ctx.company.payment_qr_url || ctx.company.payment_qr || ctx.company.qr_code_url;
   if (qrUrl && compiled.includes('bank-subgrid') && !compiled.includes(qrUrl) && !compiled.includes('bank-qr-col')) {
-    compiled = compiled.replace(
-      /(<div class="bank-subgrid">[\s\S]*?<\/div>)/,
-      `<div class="bank-content-flex" style="display: flex; gap: 12px; align-items: flex-start;">$1<div class="bank-qr-col" style="flex-shrink: 0; text-align: center;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /><span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span></div></div>`
-    );
+    const subgridIdx = compiled.indexOf('<div class="bank-subgrid"');
+    if (subgridIdx !== -1) {
+      let depth = 0;
+      let endIdx = -1;
+      const tagRegex = /<\/?div\b[^>]*>/gi;
+      tagRegex.lastIndex = subgridIdx;
+      let match;
+      while ((match = tagRegex.exec(compiled)) !== null) {
+        if (match[0].startsWith('</')) {
+          depth--;
+          if (depth === 0) {
+            endIdx = match.index + match[0].length;
+            break;
+          }
+        } else {
+          depth++;
+        }
+      }
+      if (endIdx !== -1) {
+        const fullSubgrid = compiled.slice(subgridIdx, endIdx);
+        const wrapped = `<div class="bank-content-flex" style="display: flex; gap: 14px; align-items: flex-start;"><div style="flex: 1;">${fullSubgrid}</div><div class="bank-qr-col" style="flex-shrink: 0; text-align: center;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /><span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span></div></div>`;
+        compiled = compiled.slice(0, subgridIdx) + wrapped + compiled.slice(endIdx);
+      }
+    }
   }
   // Remove orphaned QR wrapper + "SCAN TO PAY" label whenever QR image src is blank
   compiled = compiled.replace(
@@ -1040,7 +1060,6 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   <title>Document Printout</title>
   <style>
     @page {
-      margin: 0;
       size: auto;
     }
     *, *:before, *:after { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -1317,12 +1336,17 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
   else if (sizeUpper === 'THERMAL_80MM') cssPageSize = '80mm 297mm';
 
   // Honor explicit custom margin if template CSS configured --document-margin or custom @page margin
-  let pageMarginCss = isThermal ? '3mm 3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
+  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
   const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   if (docMarginMatch) {
-    pageMarginCss = docMarginMatch[1].trim();
+    const val = docMarginMatch[1].trim();
+    if (val !== '0' && val !== '0px' && val !== '0mm') {
+      pageMarginCss = val;
+    }
   } else {
-    const customPageMargins = [...raw.matchAll(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/gi)].map((m) => m[1].trim());
+    const customPageMargins = [...raw.matchAll(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/gi)]
+      .map((m) => m[1].trim())
+      .filter((m) => m !== '0' && m !== '0px' && m !== '0mm');
     if (customPageMargins.length > 0) {
       pageMarginCss = customPageMargins[customPageMargins.length - 1];
     }
@@ -1538,6 +1562,28 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       }
       .td-item {
         font-weight: inherit;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+      }
+      .bank-subgrid {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 3px 12px !important;
+        font-size: 10px !important;
+      }
+      .bank-entry {
+        display: flex !important;
+        gap: 4px !important;
+        overflow: hidden !important;
+      }
+      .b-lbl {
+        font-weight: 600 !important;
+        color: #1e293b !important;
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+      }
+      .b-val {
+        color: #334155 !important;
         word-break: break-word !important;
         overflow-wrap: break-word !important;
       }

@@ -727,14 +727,37 @@ export function createTemplatesRouter(db, authenticate) {
 
       if (entityId) {
         try {
+          const trimmed = String(entityId).trim();
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+          const isOrgRecordId = /^\d{12,30}$/.test(trimmed);
+          const isBigInt = /^\d{1,11}$/.test(trimmed);
+          const conditions = [];
+          const params = [companyId];
+          let paramIdx = 2;
+
+          if (isUuid) {
+            conditions.push(`(i.public_id = $${paramIdx} OR i.id = $${paramIdx})`);
+            params.push(trimmed);
+          } else if (isOrgRecordId) {
+            conditions.push(`i.org_record_id = $${paramIdx}::numeric`);
+            params.push(trimmed);
+          } else if (isBigInt) {
+            conditions.push(`i.internal_id = $${paramIdx}::bigint`);
+            params.push(trimmed);
+          } else {
+            conditions.push(`i.invoice_number = $${paramIdx}`);
+            params.push(trimmed);
+          }
+
           const invRes = await db.query(
             `SELECT i.*, COALESCE(c.display_name, i.customer_name) as customer_display_name,
                     c.customer_code, c.gstin as customer_gstin, c.billing_address, c.shipping_address,
                     c.phone as customer_phone, c.email as customer_email, c.notes as customer_notes
              FROM invoices i
              LEFT JOIN customers c ON c.id = i.customer_id
-             WHERE i.id = $1 AND i.company_id = $2`,
-            [entityId, companyId]
+             WHERE i.company_id = $1 AND (${conditions.join(' OR ')})
+             ORDER BY i.created_at DESC LIMIT 1`,
+            params
           );
           if (invRes.rows.length > 0) {
             const inv = invRes.rows[0];
@@ -755,7 +778,7 @@ export function createTemplatesRouter(db, authenticate) {
             if (!Array.isArray(rawItems) || rawItems.length === 0) {
               const itemsRes = await db.query(
                 `SELECT * FROM invoice_items WHERE invoice_id = $1 ORDER BY id`,
-                [entityId]
+                [inv.id]
               ).catch(() => ({ rows: [] }));
               rawItems = itemsRes.rows || [];
             }

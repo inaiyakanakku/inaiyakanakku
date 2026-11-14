@@ -440,16 +440,17 @@ export function buildPermalink(
     if (action === 'edit' && detailId) return `#/template/${detailId}/edit`;
     if (action === 'delete' && detailId) return `#/template/${detailId}/delete`;
     if (detailId) return `#/template/${detailId}`;
-    return '#/templates';
+    return '#/settings/templates';
   }
 
   if (tab === 'custom-records') {
-    const mod = customModule || 'default';
-    if (action === 'create') return `#/records/${mod}/create`;
-    if (action === 'edit' && detailId) return `#/records/${mod}/${detailId}/edit`;
-    if (action === 'delete' && detailId) return `#/records/${mod}/${detailId}/delete`;
-    if (detailId) return `#/records/${mod}/${detailId}`;
-    return `#/records/${mod}`;
+    const mod = customModule;
+    if (action === 'create') return mod ? `#/records/${mod}/create` : '#/custom-records/create';
+    if (action === 'edit' && detailId) return mod ? `#/records/${mod}/${detailId}/edit` : `#/custom-records/${detailId}/edit`;
+    if (action === 'delete' && detailId) return mod ? `#/records/${mod}/${detailId}/delete` : `#/custom-records/${detailId}/delete`;
+    if (detailId) return mod ? `#/records/${mod}/${detailId}` : `#/custom-records/${detailId}`;
+    if (mod) return `#/records/${mod}`;
+    return '#/custom-records';
   }
 
   if (tab === 'module-builder') {
