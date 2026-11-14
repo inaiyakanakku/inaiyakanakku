@@ -2,6 +2,7 @@ import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { lookupPincode } from '../services/pincodeService.js';
+import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 
 export function createCustomersRouter(db, authenticate) {
   const router = express.Router();
@@ -75,7 +76,7 @@ export function createCustomersRouter(db, authenticate) {
       const countRes = await db.query(`SELECT COUNT(*) AS total FROM customers WHERE company_id = $1;`, [companyId]);
 
       return res.status(200).json({
-        data: result.rows,
+        data: serializeRecord(result.rows),
         pagination: {
           total: parseInt(countRes.rows[0].total, 10),
           limit: parseInt(limit, 10),
@@ -88,19 +89,24 @@ export function createCustomersRouter(db, authenticate) {
     }
   });
 
-  // GET /api/v1/customers/:id
+  // GET /api/v1/customers/:id (Supports dual lookup: UUID public_id or 12-30 digit org_record_id)
   router.get('/:id', authenticate, requirePermission('customers:view'), async (req, res) => {
     try {
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
-        `SELECT * FROM customers WHERE id = $1 AND company_id = $2;`,
-        [req.params.id, req.company.id]
+        `SELECT * FROM customers WHERE ${lookup.clause} AND company_id = $2;`,
+        [lookup.param, req.company.id]
       );
 
       if (result.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Customer not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch customer.' } });
     }
@@ -179,6 +185,9 @@ export function createCustomersRouter(db, authenticate) {
     const effectiveShipping = shippingAddress || computedShipping || effectiveBilling || null;
 
     try {
+      const orgRecordId = await allocateOrgRecordId(companyId, 'customers', db);
+      const publicId = generatePublicId();
+
       const result = await db.query(
         `INSERT INTO customers (
           company_id, customer_code, display_name, legal_name, phone, email,
@@ -186,14 +195,16 @@ export function createCustomersRouter(db, authenticate) {
           billing_address_line1, billing_address_line2, billing_address_line3, billing_address_line4, billing_address_line5,
           billing_pincode, billing_city, billing_state,
           shipping_address_line1, shipping_address_line2, shipping_address_line3, shipping_address_line4, shipping_address_line5,
-          shipping_pincode, shipping_city, shipping_state, image_url
+          shipping_pincode, shipping_city, shipping_state, image_url,
+          public_id, org_record_id
         ) VALUES (
           $1, $2, $3, $4, $5, $6,
           $7, $8, $9, $10, $11, $12, now(),
           $13, $14, $15, $16, $17,
           $18, $19, $20,
           $21, $22, $23, $24, $25,
-          $26, $27, $28, $29
+          $26, $27, $28, $29,
+          $30, $31
         )
         RETURNING *;`,
         [
@@ -226,10 +237,12 @@ export function createCustomersRouter(db, authenticate) {
           shippingCity || null,
           shippingState || null,
           targetImageUrl,
+          publicId,
+          orgRecordId,
         ]
       );
 
-      const customer = result.rows[0];
+      const customer = serializeRecord(result.rows[0]);
 
       await recordAudit(db, {
         companyId,
@@ -237,7 +250,7 @@ export function createCustomersRouter(db, authenticate) {
         action: 'CUSTOMER_CREATE',
         targetType: 'customer',
         targetId: customer.id,
-        details: { displayName: customer.display_name, phone: customer.phone },
+        details: { displayName: customer.display_name, phone: customer.phone, orgRecordId: customer.org_record_id },
         ipAddress: req.ip,
       });
 
@@ -304,6 +317,11 @@ export function createCustomersRouter(db, authenticate) {
     const effectiveShipping = shippingAddress || (computedShipping || undefined);
 
     try {
+      const lookup = buildRecordLookup(req.params.id, '', 29);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
         `UPDATE customers
          SET display_name = COALESCE($1, display_name),
@@ -334,7 +352,7 @@ export function createCustomersRouter(db, authenticate) {
              shipping_state = COALESCE($26, shipping_state),
              image_url = CASE WHEN $27::boolean THEN $28 ELSE image_url END,
              updated_at = now()
-         WHERE id = $29 AND company_id = $30
+         WHERE ${lookup.clause} AND company_id = $30
          RETURNING *;`,
         [
           displayName ? displayName.trim() : null,
@@ -365,7 +383,7 @@ export function createCustomersRouter(db, authenticate) {
           shippingState,
           hasImageUpdate,
           targetImageUrl || null,
-          req.params.id,
+          lookup.param,
           req.company.id,
         ]
       );
@@ -379,11 +397,11 @@ export function createCustomersRouter(db, authenticate) {
         actorUserId: req.user.id,
         action: 'CUSTOMER_UPDATE',
         targetType: 'customer',
-        targetId: req.params.id,
+        targetId: result.rows[0].id,
         ipAddress: req.ip,
       });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update customer.' } });
     }
@@ -392,9 +410,14 @@ export function createCustomersRouter(db, authenticate) {
   // DELETE or POST /api/v1/customers/:id/archive
   const handleArchive = async (req, res) => {
     try {
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
-        `UPDATE customers SET status = 'ARCHIVED', updated_at = now() WHERE id = $1 AND company_id = $2 RETURNING id, status;`,
-        [req.params.id, req.company.id]
+        `UPDATE customers SET status = 'ARCHIVED', updated_at = now() WHERE ${lookup.clause} AND company_id = $2 RETURNING id, status, public_id;`,
+        [lookup.param, req.company.id]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
@@ -403,11 +426,11 @@ export function createCustomersRouter(db, authenticate) {
         actorUserId: req.user.id,
         action: 'CUSTOMER_ARCHIVE',
         targetType: 'customer',
-        targetId: req.params.id,
+        targetId: result.rows[0].id,
         ipAddress: req.ip,
       });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (e) {
       return res.status(500).json({ error: { code: 'ARCHIVE_ERROR' } });
     }
@@ -419,13 +442,18 @@ export function createCustomersRouter(db, authenticate) {
   // POST /api/v1/customers/:id/restore
   router.post('/:id/restore', authenticate, requirePermission('customers:manage'), async (req, res) => {
     try {
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
-        `UPDATE customers SET status = 'ACTIVE', updated_at = now() WHERE id = $1 AND company_id = $2 RETURNING id, status;`,
-        [req.params.id, req.company.id]
+        `UPDATE customers SET status = 'ACTIVE', updated_at = now() WHERE ${lookup.clause} AND company_id = $2 RETURNING id, status, public_id;`,
+        [lookup.param, req.company.id]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (e) {
       return res.status(500).json({ error: { code: 'RESTORE_ERROR' } });
     }

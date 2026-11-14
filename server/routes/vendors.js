@@ -1,6 +1,12 @@
 import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createVendorsRouter(db, authenticate) {
   const router = express.Router();
@@ -33,7 +39,7 @@ export function createVendorsRouter(db, authenticate) {
       const countRes = await db.query(`SELECT COUNT(*) AS total FROM vendors WHERE company_id = $1;`, [companyId]);
 
       return res.status(200).json({
-        data: result.rows,
+        data: serializeRecord(result.rows),
         pagination: {
           total: parseInt(countRes.rows[0].total, 10),
           limit: parseInt(limit, 10),
@@ -49,12 +55,17 @@ export function createVendorsRouter(db, authenticate) {
   // GET /api/v1/vendors/:id
   router.get('/:id', authenticate, requirePermission('vendors:view'), async (req, res) => {
     try {
+      const lookup = buildRecordLookup(req.params.id, 'vendors');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const result = await db.query(
-        `SELECT * FROM vendors WHERE id = $1 AND company_id = $2;`,
-        [req.params.id, req.company.id]
+        `SELECT * FROM vendors WHERE company_id = $1 AND ${lookup.clause};`,
+        [req.company.id, lookup.param]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR' } });
     }
@@ -84,11 +95,15 @@ export function createVendorsRouter(db, authenticate) {
     const companyId = req.company.id;
 
     try {
+      const publicId = generatePublicId();
+      const orgRecordId = await allocateOrgRecordId(companyId, 'vendors', db);
+
       const result = await db.query(
         `INSERT INTO vendors (
           company_id, vendor_code, display_name, legal_name, contact_person, phone, email,
-          address, gstin, payment_terms, notes, created_by, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+          address, gstin, payment_terms, notes, created_by, updated_at,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), $13, $14)
         RETURNING *;`,
         [
           companyId,
@@ -103,6 +118,8 @@ export function createVendorsRouter(db, authenticate) {
           paymentTerms,
           notes || null,
           req.user.id,
+          publicId,
+          orgRecordId,
         ]
       );
 
@@ -118,7 +135,7 @@ export function createVendorsRouter(db, authenticate) {
         ipAddress: req.ip,
       });
 
-      return res.status(201).json({ data: vendor });
+      return res.status(201).json({ data: serializeRecord(vendor) });
     } catch (err) {
       if (err.message && err.message.includes('unique')) {
         return res.status(409).json({ error: { code: 'DUPLICATE_CODE', message: 'Vendor code already exists.' } });
@@ -143,6 +160,11 @@ export function createVendorsRouter(db, authenticate) {
     } = req.body || {};
 
     try {
+      const lookup = buildRecordLookup(req.params.id, 'vendors');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const result = await db.query(
         `UPDATE vendors
          SET display_name = COALESCE($1, display_name),
@@ -156,7 +178,7 @@ export function createVendorsRouter(db, authenticate) {
              payment_terms = COALESCE($9, payment_terms),
              notes = COALESCE($10, notes),
              updated_at = now()
-         WHERE id = $11 AND company_id = $12
+         WHERE company_id = $11 AND ${lookup.clause}
          RETURNING *;`,
         [
           displayName ? displayName.trim() : null,
@@ -169,14 +191,14 @@ export function createVendorsRouter(db, authenticate) {
           gstin ? gstin.trim().toUpperCase() : null,
           paymentTerms,
           notes,
-          req.params.id,
           req.company.id,
+          lookup.param,
         ]
       );
 
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
@@ -185,11 +207,16 @@ export function createVendorsRouter(db, authenticate) {
   // DELETE /api/v1/vendors/:id
   router.delete('/:id', authenticate, requirePermission('vendors:manage'), async (req, res) => {
     try {
+      const lookup = buildRecordLookup(req.params.id, 'vendors');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const result = await db.query(
         `DELETE FROM vendors
-         WHERE id = $1 AND company_id = $2
-         RETURNING id, display_name;`,
-        [req.params.id, req.company.id]
+         WHERE company_id = $1 AND ${lookup.clause}
+         RETURNING id, public_id, display_name;`,
+        [req.company.id, lookup.param]
       );
 
       if (result.rows.length === 0) {

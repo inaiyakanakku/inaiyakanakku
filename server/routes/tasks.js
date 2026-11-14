@@ -1,6 +1,12 @@
 import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createTasksRouter(db, authenticate) {
   const router = express.Router();
@@ -47,7 +53,7 @@ export function createTasksRouter(db, authenticate) {
       const countRes = await db.query(`SELECT COUNT(*) AS total FROM tasks WHERE company_id = $1;`, [companyId]);
 
       return res.status(200).json({
-        data: result.rows,
+        data: serializeRecord(result.rows),
         pagination: {
           total: parseInt(countRes.rows[0].total, 10),
           limit: parseInt(limit, 10),
@@ -63,17 +69,23 @@ export function createTasksRouter(db, authenticate) {
   // GET /api/v1/tasks/:id
   router.get('/:id', authenticate, requirePermission('tasks:view'), async (req, res) => {
     try {
-      const taskRes = await db.query(`SELECT * FROM tasks WHERE id = $1 AND company_id = $2;`, [req.params.id, req.company.id]);
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const taskRes = await db.query(`SELECT * FROM tasks WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, req.company.id]);
       if (taskRes.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
+      const task = taskRes.rows[0];
       const commentsRes = await db.query(
         `SELECT tc.*, u.display_name AS author_name FROM task_comments tc LEFT JOIN users u ON tc.author_user_id = u.id WHERE tc.task_id = $1 ORDER BY tc.created_at ASC;`,
-        [req.params.id]
+        [task.id]
       );
 
       return res.status(200).json({
         data: {
-          ...taskRes.rows[0],
+          ...serializeRecord(task),
           comments: commentsRes.rows || [],
         },
       });
@@ -114,11 +126,15 @@ export function createTasksRouter(db, authenticate) {
     }
 
     try {
+      const orgRecordId = await allocateOrgRecordId(companyId, 'tasks', db);
+      const publicId = generatePublicId();
+
       const result = await db.query(
         `INSERT INTO tasks (
           company_id, title, description, priority, status, created_by, assigned_to,
-          due_date, related_entity_type, related_entity_id, updated_at
-        ) VALUES ($1, $2, $3, $4, 'OPEN', $5, $6, $7, $8, $9, now())
+          due_date, related_entity_type, related_entity_id, updated_at,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, 'OPEN', $5, $6, $7, $8, $9, now(), $10, $11)
         RETURNING *;`,
         [
           companyId,
@@ -130,6 +146,8 @@ export function createTasksRouter(db, authenticate) {
           dueDate || null,
           relatedEntityType || null,
           relatedEntityId || null,
+          publicId,
+          orgRecordId,
         ]
       );
 
@@ -145,7 +163,7 @@ export function createTasksRouter(db, authenticate) {
         ipAddress: req.ip,
       });
 
-      return res.status(201).json({ data: task });
+      return res.status(201).json({ data: serializeRecord(task) });
     } catch (err) {
       console.error('[TasksRoute] Create error:', err);
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create task.' } });
@@ -156,6 +174,11 @@ export function createTasksRouter(db, authenticate) {
   router.patch('/:id', authenticate, requirePermission('tasks:manage'), async (req, res) => {
     const { title, description, priority, status, assignedTo, dueDate } = req.body || {};
     const companyId = req.company.id;
+
+    const lookup = buildRecordLookup(req.params.id, '', 7);
+    if (!lookup.isValid) {
+      return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+    }
 
     if (assignedTo) {
       const memberCheck = await db.query(
@@ -179,14 +202,14 @@ export function createTasksRouter(db, authenticate) {
              due_date = COALESCE($6, due_date),
              completed_at = ${status === 'COMPLETED' ? 'now()' : 'completed_at'},
              updated_at = now()
-         WHERE id = $7 AND company_id = $8
+         WHERE ${lookup.clause} AND company_id = $8
          RETURNING *;`,
-        [title, description, priority, status, assignedTo, dueDate, req.params.id, companyId]
+        [title, description, priority, status, assignedTo, dueDate, lookup.param, companyId]
       );
 
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
@@ -195,11 +218,16 @@ export function createTasksRouter(db, authenticate) {
   // POST / PATCH /api/v1/tasks/:id/complete
   const handleComplete = async (req, res) => {
     try {
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
         `UPDATE tasks SET status = 'COMPLETED', completed_at = now(), updated_at = now()
-         WHERE id = $1 AND company_id = $2
+         WHERE ${lookup.clause} AND company_id = $2
          RETURNING *;`,
-        [req.params.id, req.company.id]
+        [lookup.param, req.company.id]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
@@ -208,11 +236,11 @@ export function createTasksRouter(db, authenticate) {
         actorUserId: req.user.id,
         action: 'TASK_COMPLETE',
         targetType: 'task',
-        targetId: req.params.id,
+        targetId: result.rows[0].id,
         ipAddress: req.ip,
       });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (e) {
       return res.status(500).json({ error: { code: 'COMPLETE_ERROR' } });
     }
@@ -229,11 +257,19 @@ export function createTasksRouter(db, authenticate) {
     }
 
     try {
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const taskRes = await db.query(`SELECT id FROM tasks WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, req.company.id]);
+      if (taskRes.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
       const result = await db.query(
         `INSERT INTO task_comments (company_id, task_id, author_user_id, comment_text)
          VALUES ($1, $2, $3, $4)
          RETURNING *;`,
-        [req.company.id, req.params.id, req.user.id, commentText.trim()]
+        [req.company.id, taskRes.rows[0].id, req.user.id, commentText.trim()]
       );
       return res.status(201).json({ data: result.rows[0] });
     } catch (e) {
@@ -244,22 +280,33 @@ export function createTasksRouter(db, authenticate) {
   // DELETE /api/v1/tasks/:id
   router.delete('/:id', authenticate, requirePermission('tasks:manage'), async (req, res) => {
     try {
-      // First delete any comments associated with the task
-      await db.query(`DELETE FROM task_comments WHERE task_id = $1 AND company_id = $2;`, [req.params.id, req.company.id]);
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
-      const result = await db.query(
-        `DELETE FROM tasks
-         WHERE id = $1 AND company_id = $2
-         RETURNING id, title;`,
-        [req.params.id, req.company.id]
+      const taskRes = await db.query(
+        `SELECT id, title FROM tasks WHERE ${lookup.clause} AND company_id = $2;`,
+        [lookup.param, req.company.id]
       );
 
-      if (result.rows.length === 0) {
+      if (taskRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Task not found.' } });
       }
 
+      const task = taskRes.rows[0];
+
+      // First delete any comments associated with the task
+      await db.query(`DELETE FROM task_comments WHERE task_id = $1 AND company_id = $2;`, [task.id, req.company.id]);
+
+      await db.query(
+        `DELETE FROM tasks
+         WHERE id = $1 AND company_id = $2;`,
+        [task.id, req.company.id]
+      );
+
       return res.status(200).json({
-        data: { message: `Task '${result.rows[0].title}' deleted successfully.` }
+        data: { message: `Task '${task.title}' deleted successfully.` }
       });
     } catch (err) {
       return res.status(500).json({ error: { code: 'TASK_DELETE_ERROR', message: err.message || 'Failed to delete task.' } });

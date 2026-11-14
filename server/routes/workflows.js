@@ -1,5 +1,11 @@
 import express from 'express';
 import crypto from 'crypto';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createWorkflowsRouter(db, authenticate) {
   const router = express.Router();
@@ -36,7 +42,7 @@ export function createWorkflowsRouter(db, authenticate) {
       query += ` GROUP BY w.id ORDER BY w.created_at DESC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[WorkflowsRoute] List error:', err);
       return res.status(500).json({ error: { code: 'WORKFLOWS_FETCH_ERROR', message: 'Failed to fetch workflows.' } });
@@ -68,11 +74,15 @@ export function createWorkflowsRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'ACTIONS_REQUIRED', message: 'At least one action is required.' } });
       }
 
+      const orgRecordId = await allocateOrgRecordId(companyId, 'workflow_definitions', db);
+      const publicId = generatePublicId();
+
       const insertRes = await db.query(
         `INSERT INTO workflow_definitions (
           company_id, name, description, trigger_type, trigger_module,
-          schedule_cron, conditions, actions, is_active, version, created_by_user_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10)
+          schedule_cron, conditions, actions, is_active, version, created_by_user_id,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11, $12)
         RETURNING *;`,
         [
           companyId,
@@ -85,6 +95,8 @@ export function createWorkflowsRouter(db, authenticate) {
           JSON.stringify(actions),
           Boolean(isActive),
           userId,
+          publicId,
+          orgRecordId,
         ]
       );
       const createdWorkflow = insertRes.rows[0];
@@ -96,7 +108,7 @@ export function createWorkflowsRouter(db, authenticate) {
         [companyId, userId, createdWorkflow.id, JSON.stringify({ name, triggerType, actionCount: actions.length })]
       );
 
-      return res.status(201).json({ data: createdWorkflow });
+      return res.status(201).json({ data: serializeRecord(createdWorkflow) });
     } catch (err) {
       console.error('[WorkflowsRoute] Create error:', err);
       return res.status(500).json({ error: { code: 'WORKFLOW_CREATE_ERROR', message: err.message || 'Failed to create workflow.' } });
@@ -107,17 +119,20 @@ export function createWorkflowsRouter(db, authenticate) {
   router.get('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       const result = await db.query(
-        `SELECT * FROM workflow_definitions WHERE id = $1 AND company_id = $2;`,
-        [id, companyId]
+        `SELECT * FROM workflow_definitions WHERE ${lookup.clause} AND company_id = $2;`,
+        [lookup.param, companyId]
       );
       if (result.rows.length === 0) {
         return res.status(404).json({ error: { code: 'WORKFLOW_NOT_FOUND', message: 'Workflow not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       console.error('[WorkflowsRoute] Fetch error:', err);
       return res.status(500).json({ error: { code: 'WORKFLOW_FETCH_ERROR', message: 'Failed to fetch workflow.' } });
@@ -128,10 +143,14 @@ export function createWorkflowsRouter(db, authenticate) {
   router.patch('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
       const { name, description, is_active, conditions, actions, triggerType, triggerModule, scheduleCron } = req.body;
 
-      const wfRes = await db.query(`SELECT * FROM workflow_definitions WHERE id = $1 AND company_id = $2;`, [id, companyId]);
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const wfRes = await db.query(`SELECT * FROM workflow_definitions WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, companyId]);
       if (wfRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'WORKFLOW_NOT_FOUND', message: 'Workflow not found.' } });
       }
@@ -163,12 +182,12 @@ export function createWorkflowsRouter(db, authenticate) {
           triggerModule || null,
           scheduleCron || null,
           newVersion,
-          id,
+          existing.id,
           companyId,
         ]
       );
 
-      return res.status(200).json({ data: updateRes.rows[0] });
+      return res.status(200).json({ data: serializeRecord(updateRes.rows[0]) });
     } catch (err) {
       console.error('[WorkflowsRoute] Update error:', err);
       return res.status(500).json({ error: { code: 'WORKFLOW_UPDATE_ERROR', message: err.message || 'Failed to update workflow.' } });
@@ -179,10 +198,14 @@ export function createWorkflowsRouter(db, authenticate) {
   router.post('/:id/execute', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
       const { triggerEvent = 'MANUAL_RUN', recordData = {}, deduplicationKey = null } = req.body;
 
-      const wfRes = await db.query(`SELECT * FROM workflow_definitions WHERE id = $1 AND company_id = $2;`, [id, companyId]);
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const wfRes = await db.query(`SELECT * FROM workflow_definitions WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, companyId]);
       if (wfRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'WORKFLOW_NOT_FOUND', message: 'Workflow not found.' } });
       }
@@ -384,16 +407,26 @@ export function createWorkflowsRouter(db, authenticate) {
   router.get('/:id/executions', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
+
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const wfRes = await db.query(`SELECT id FROM workflow_definitions WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, companyId]);
+      if (wfRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'WORKFLOW_NOT_FOUND', message: 'Workflow not found.' } });
+      }
+      const workflowId = wfRes.rows[0].id;
 
       const result = await db.query(
         `SELECT * FROM workflow_executions
          WHERE workflow_id = $1 AND company_id = $2
          ORDER BY executed_at DESC
          LIMIT 50;`,
-        [id, companyId]
+        [workflowId, companyId]
       );
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[WorkflowsRoute] Executions history error:', err);
       return res.status(500).json({ error: { code: 'HISTORY_ERROR', message: 'Failed to fetch execution history.' } });
@@ -404,21 +437,31 @@ export function createWorkflowsRouter(db, authenticate) {
   router.delete('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
-      // Delete executions first
-      await db.query(`DELETE FROM workflow_executions WHERE workflow_id = $1 AND company_id = $2;`, [id, companyId]);
-
-      const result = await db.query(
-        `DELETE FROM workflows
-         WHERE id = $1 AND company_id = $2
-         RETURNING id, name;`,
-        [id, companyId]
+      const wfRes = await db.query(
+        `SELECT id, name FROM workflow_definitions WHERE ${lookup.clause} AND company_id = $2;`,
+        [lookup.param, companyId]
       );
 
-      if (result.rows.length === 0) {
+      if (wfRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Workflow not found.' } });
       }
+
+      const workflow = wfRes.rows[0];
+
+      // Delete executions first
+      await db.query(`DELETE FROM workflow_executions WHERE workflow_id = $1 AND company_id = $2;`, [workflow.id, companyId]);
+
+      const result = await db.query(
+        `DELETE FROM workflow_definitions
+         WHERE id = $1 AND company_id = $2
+         RETURNING id, name;`,
+        [workflow.id, companyId]
+      );
 
       return res.status(200).json({
         data: { message: `Workflow '${result.rows[0].name}' deleted successfully.` }

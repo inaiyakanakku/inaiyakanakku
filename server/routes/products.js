@@ -1,6 +1,7 @@
 import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 
 export function createProductsRouter(db, authenticate) {
   const router = express.Router();
@@ -133,31 +134,37 @@ export function createProductsRouter(db, authenticate) {
       params.push(parseInt(limit, 10), parseInt(offset, 10));
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[ProductsRoute] List error:', err);
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to list products.' } });
     }
   });
 
-  // 5. GET /api/v1/products/:id (Get full product details + options)
+  // 5. GET /api/v1/products/:id (Get full product details + options, supporting dual lookup)
   router.get('/:id', authenticate, requirePermission('products:view'), async (req, res) => {
     const { id } = req.params;
     const companyId = req.company.id;
 
     try {
-      const prodRes = await db.query(`SELECT * FROM products WHERE id = $1 AND company_id = $2;`, [id, companyId]);
+      const lookup = buildRecordLookup(id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const prodRes = await db.query(`SELECT * FROM products WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, companyId]);
       if (prodRes.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
-      const profileRes = await db.query(`SELECT * FROM product_pricing_profiles WHERE product_id = $1 AND company_id = $2;`, [id, companyId]);
+      const prod = prodRes.rows[0];
+      const profileRes = await db.query(`SELECT * FROM product_pricing_profiles WHERE product_id = $1 AND company_id = $2;`, [prod.id, companyId]);
       const optionsRes = await db.query(
         `SELECT * FROM product_sales_options WHERE product_id = $1 AND company_id = $2 ORDER BY display_order ASC, measurement_value ASC;`,
-        [id, companyId]
+        [prod.id, companyId]
       );
 
       return res.status(200).json({
         data: {
-          ...prodRes.rows[0],
+          ...serializeRecord(prod),
           pricingProfile: profileRes.rows[0] || null,
           salesOptions: optionsRes.rows || [],
         },
@@ -209,13 +216,17 @@ export function createProductsRouter(db, authenticate) {
     try {
       await db.exec('BEGIN;');
 
+      const orgRecordId = await allocateOrgRecordId(companyId, 'products', db);
+      const publicId = generatePublicId();
+
       // 1. Insert product
       const prodResult = await db.query(
         `INSERT INTO products (
           company_id, category_id, name, description, sku, hsn_sac,
           measurement_type, sale_status, tax_rate, pricing_setup_status, pricing_version,
-          image_url, barcode_image_url, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'CONFIGURED', 1, $10, $11, now())
+          image_url, barcode_image_url, updated_at,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'CONFIGURED', 1, $10, $11, now(), $12, $13)
         RETURNING *;`,
         [
           companyId,
@@ -229,6 +240,8 @@ export function createProductsRouter(db, authenticate) {
           taxRate,
           targetImageUrl,
           targetBarcodeImageUrl,
+          publicId,
+          orgRecordId,
         ]
       );
       const product = prodResult.rows[0];
@@ -282,12 +295,12 @@ export function createProductsRouter(db, authenticate) {
         action: 'PRODUCT_CREATE',
         targetType: 'product',
         targetId: product.id,
-        details: { name: product.name, measurementType: product.measurement_type },
+        details: { name: product.name, measurementType: product.measurement_type, orgRecordId: product.org_record_id },
         ipAddress: req.ip,
       });
 
       const responseData = {
-        ...product,
+        ...serializeRecord(product),
         product_name: product.name,
         selling_price: effectiveUnitRate,
         unit_rate: effectiveUnitRate,
@@ -308,7 +321,7 @@ export function createProductsRouter(db, authenticate) {
     }
   });
 
-  // 7. POST / PATCH /api/v1/products/:id/status (Toggle AVAILABLE / UNAVAILABLE)
+  // 7. POST / PATCH /api/v1/products/:id/status (Toggle AVAILABLE / UNAVAILABLE, dual lookup)
   const handleProductStatus = async (req, res) => {
     const { status, saleStatus } = req.body || {};
     const targetStatus = status || saleStatus;
@@ -317,9 +330,14 @@ export function createProductsRouter(db, authenticate) {
     }
 
     try {
+      const lookup = buildRecordLookup(req.params.id, '', 2);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
-        `UPDATE products SET sale_status = $1, updated_at = now() WHERE id = $2 AND company_id = $3 RETURNING id, name, sale_status;`,
-        [targetStatus, req.params.id, req.company.id]
+        `UPDATE products SET sale_status = $1, updated_at = now() WHERE ${lookup.clause} AND company_id = $3 RETURNING id, name, sale_status, public_id, org_record_id;`,
+        [targetStatus, lookup.param, req.company.id]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
@@ -328,12 +346,12 @@ export function createProductsRouter(db, authenticate) {
         actorUserId: req.user.id,
         action: 'PRODUCT_STATUS_CHANGE',
         targetType: 'product',
-        targetId: req.params.id,
+        targetId: result.rows[0].id,
         details: { status: targetStatus },
         ipAddress: req.ip,
       });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (e) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
@@ -379,7 +397,13 @@ export function createProductsRouter(db, authenticate) {
     try {
       await db.exec('BEGIN;');
 
-      const existing = await db.query(`SELECT * FROM products WHERE id = $1 AND company_id = $2`, [id, companyId]);
+      const lookup = buildRecordLookup(id, '', 1);
+      if (!lookup.isValid) {
+        await db.exec('ROLLBACK;');
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const existing = await db.query(`SELECT * FROM products WHERE ${lookup.clause} AND company_id = $2`, [lookup.param, companyId]);
       if (existing.rows.length === 0) {
         await db.exec('ROLLBACK;');
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Product not found.' } });
@@ -418,7 +442,7 @@ export function createProductsRouter(db, authenticate) {
           targetImageUrl || null,
           targetBarcodeImageUrl !== undefined,
           targetBarcodeImageUrl || null,
-          id,
+          currentProd.id,
           companyId,
         ]
       );
@@ -440,14 +464,14 @@ export function createProductsRouter(db, authenticate) {
                unit_label = COALESCE($2, unit_label),
                updated_at = now()
            WHERE product_id = $3 AND company_id = $4;`,
-          [newPrice, newUnit, id, companyId]
+          [newPrice, newUnit, currentProd.id, companyId]
         );
       }
 
       await db.exec('COMMIT;');
 
       const updated = {
-        ...updateProd.rows[0],
+        ...serializeRecord(updateProd.rows[0]),
         product_name: updateProd.rows[0].name,
         hsn_code: updateProd.rows[0].hsn_sac,
         unit_of_measure: newUnit || 'BOX',

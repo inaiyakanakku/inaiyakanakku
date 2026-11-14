@@ -1,4 +1,10 @@
 import express from 'express';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createAccountsRouter(db, authenticate) {
   const router = express.Router();
@@ -26,7 +32,7 @@ export function createAccountsRouter(db, authenticate) {
       query += ` ORDER BY a.account_code ASC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[AccountsRoute] Error listing accounts:', err);
       return res.status(500).json({ error: { code: 'ACCOUNTS_FETCH_ERROR', message: 'Failed to fetch accounts.' } });
@@ -53,9 +59,12 @@ export function createAccountsRouter(db, authenticate) {
 
       const targetImageUrl = imageUrl || image_url || null;
 
+      const publicId = generatePublicId();
+      const orgRecordId = await allocateOrgRecordId(companyId, 'accounts', db);
+
       const insertRes = await db.query(
-        `INSERT INTO accounts (company_id, account_code, account_name, account_type, classification, balance, image_url)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO accounts (company_id, account_code, account_name, account_type, classification, balance, image_url, public_id, org_record_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING *;`,
         [
           companyId,
@@ -65,10 +74,12 @@ export function createAccountsRouter(db, authenticate) {
           classification,
           parseFloat(initialBalance) || 0,
           targetImageUrl,
+          publicId,
+          orgRecordId,
         ]
       );
 
-      return res.status(201).json({ data: insertRes.rows[0] });
+      return res.status(201).json({ data: serializeRecord(insertRes.rows[0]) });
     } catch (err) {
       if (err.code === '23505') {
         return res.status(409).json({ error: { code: 'DUPLICATE_ACCOUNT', message: 'An account with this code already exists.' } });
@@ -93,6 +104,11 @@ export function createAccountsRouter(db, authenticate) {
         image_url,
       } = req.body;
 
+      const lookup = buildRecordLookup(accountId, 'accounts');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
       const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
 
@@ -105,7 +121,7 @@ export function createAccountsRouter(db, authenticate) {
              status = COALESCE($5, status),
              image_url = CASE WHEN $6::boolean THEN $7 ELSE image_url END,
              updated_at = now()
-         WHERE id = $8 AND company_id = $9
+         WHERE company_id = $8 AND ${lookup.clause}
          RETURNING *;`,
         [
           accountName ? accountName.trim() : null,
@@ -115,8 +131,8 @@ export function createAccountsRouter(db, authenticate) {
           status || null,
           hasImageUpdate,
           targetImageUrl || null,
-          accountId,
           companyId,
+          lookup.param,
         ]
       );
 
@@ -124,7 +140,7 @@ export function createAccountsRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Account not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       console.error('[AccountsRoute] Error updating account:', err);
       return res.status(500).json({ error: { code: 'ACCOUNT_UPDATE_ERROR', message: 'Failed to update account.' } });
@@ -137,11 +153,16 @@ export function createAccountsRouter(db, authenticate) {
       const companyId = req.company.id;
       const accountId = req.params.id;
 
+      const lookup = buildRecordLookup(accountId, 'accounts');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const result = await db.query(
         `DELETE FROM accounts
-         WHERE id = $1 AND company_id = $2
-         RETURNING id, account_name;`,
-        [accountId, companyId]
+         WHERE company_id = $1 AND ${lookup.clause}
+         RETURNING id, public_id, account_name;`,
+        [companyId, lookup.param]
       );
 
       if (result.rows.length === 0) {

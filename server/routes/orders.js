@@ -1,4 +1,10 @@
 import express from 'express';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createOrdersRouter(db, authenticate) {
   const router = express.Router();
@@ -35,10 +41,53 @@ export function createOrdersRouter(db, authenticate) {
       query += ` ORDER BY o.order_date DESC, o.created_at DESC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[OrdersRoute] Error listing orders:', err);
       return res.status(500).json({ error: { code: 'ORDERS_FETCH_ERROR', message: 'Failed to fetch orders.' } });
+    }
+  });
+
+  // 1.1 GET /api/v1/orders/:id - Get single order by public_id or org_record_id
+  router.get('/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const lookup = buildRecordLookup(id, 'o');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
+      const result = await db.query(
+        `SELECT o.*, 
+                c.phone as customer_phone,
+                c.email as customer_email
+         FROM orders o
+         LEFT JOIN customers c ON c.id = o.customer_id
+         WHERE o.company_id = $1 AND ${lookup.clause};`,
+        [companyId, lookup.param]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found.' } });
+      }
+
+      // Fetch items
+      const itemsRes = await db.query(
+        `SELECT * FROM order_items WHERE order_id = $1 ORDER BY id ASC;`,
+        [result.rows[0].id]
+      );
+
+      const orderData = {
+        ...result.rows[0],
+        items: itemsRes.rows,
+      };
+
+      return res.status(200).json({ data: serializeRecord(orderData) });
+    } catch (err) {
+      console.error('[OrdersRoute] Error fetching order:', err);
+      return res.status(500).json({ error: { code: 'ORDER_FETCH_ERROR', message: 'Failed to fetch order.' } });
     }
   });
 
@@ -71,11 +120,15 @@ export function createOrdersRouter(db, authenticate) {
       const nextNum = parseInt(countRes.rows[0].count) + 1;
       const orderNumber = `ORD-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
 
+      const publicId = generatePublicId();
+      const orgRecordId = await allocateOrgRecordId(companyId, 'orders', db);
+
       const insertRes = await db.query(
         `INSERT INTO orders (
           company_id, order_number, customer_id, customer_name, order_date, due_date,
-          status, payment_status, subtotal, tax_total, total_amount, notes, items_count
-        ) VALUES ($1, $2, $3, $4, CURRENT_DATE, $5, $6, $7, $8, $9, $10, $11, $12)
+          status, payment_status, subtotal, tax_total, total_amount, notes, items_count,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, CURRENT_DATE, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         RETURNING *;`,
         [
           companyId,
@@ -90,6 +143,8 @@ export function createOrdersRouter(db, authenticate) {
           totalAmount,
           notes,
           items.length || 1,
+          publicId,
+          orgRecordId,
         ]
       );
 
@@ -114,7 +169,7 @@ export function createOrdersRouter(db, authenticate) {
         }
       }
 
-      return res.status(201).json({ data: createdOrder });
+      return res.status(201).json({ data: serializeRecord(createdOrder) });
     } catch (err) {
       console.error('[OrdersRoute] Error creating order:', err);
       return res.status(500).json({ error: { code: 'ORDER_CREATE_ERROR', message: 'Failed to create order.' } });
@@ -128,8 +183,13 @@ export function createOrdersRouter(db, authenticate) {
       const { id } = req.params;
       const { status, paymentStatus } = req.body;
 
+      const lookup = buildRecordLookup(id, 'orders');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const updates = [];
-      const params = [companyId, id];
+      const params = [companyId, lookup.param];
       let pIdx = 3;
 
       if (status) {
@@ -145,7 +205,7 @@ export function createOrdersRouter(db, authenticate) {
       const query = `
         UPDATE orders
         SET ${updates.join(', ')}
-        WHERE company_id = $1 AND id = $2
+        WHERE company_id = $1 AND ${lookup.clause}
         RETURNING *;
       `;
 
@@ -154,7 +214,7 @@ export function createOrdersRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       console.error('[OrdersRoute] Error updating order status:', err);
       return res.status(500).json({ error: { code: 'ORDER_UPDATE_ERROR', message: 'Failed to update order status.' } });
@@ -166,14 +226,20 @@ export function createOrdersRouter(db, authenticate) {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
+
+      const lookup = buildRecordLookup(id, 'orders');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const delRes = await db.query(
-        `DELETE FROM orders WHERE company_id = $1 AND id = $2 RETURNING id;`,
-        [companyId, id]
+        `DELETE FROM orders WHERE company_id = $1 AND ${lookup.clause} RETURNING id, public_id;`,
+        [companyId, lookup.param]
       );
       if (delRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Order not found.' } });
       }
-      return res.status(200).json({ success: true, message: 'Order deleted successfully.', data: { id } });
+      return res.status(200).json({ success: true, message: 'Order deleted successfully.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
     } catch (err) {
       console.error('[OrdersRoute] Error deleting order:', err);
       return res.status(500).json({ error: { code: 'ORDER_DELETE_ERROR', message: 'Failed to delete order.' } });

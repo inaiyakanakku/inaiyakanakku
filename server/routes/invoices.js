@@ -1,6 +1,7 @@
 import express from 'express';
 import QRCode from 'qrcode';
 import { calculateInvoiceTaxes, extractStateCode } from '../services/taxEngine.js';
+import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 
 export function createInvoicesRouter(db, authenticate) {
   const router = express.Router();
@@ -88,18 +89,23 @@ export function createInvoicesRouter(db, authenticate) {
       query += ` ORDER BY inv.issue_date DESC, inv.created_at DESC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[InvoicesRoute] Error listing invoices:', err);
       return res.status(500).json({ error: { code: 'INVOICES_FETCH_ERROR', message: 'Failed to fetch invoices.' } });
     }
   });
 
-  // 3. GET /api/v1/invoices/:id - Get single invoice with snapshot
+  // 3. GET /api/v1/invoices/:id - Get single invoice with snapshot (supports dual lookup)
   router.get('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
+
+      const lookup = buildRecordLookup(id, 'inv', 2);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       const result = await db.query(
         `SELECT 
@@ -118,8 +124,8 @@ export function createInvoicesRouter(db, authenticate) {
           ) as customer_shipping_address
         FROM invoices inv
         LEFT JOIN customers c ON c.id = inv.customer_id
-        WHERE inv.company_id = $1 AND inv.id = $2;`,
-        [companyId, id]
+        WHERE inv.company_id = $1 AND ${lookup.clause};`,
+        [companyId, lookup.param]
       );
 
       if (result.rows.length === 0) {
@@ -137,7 +143,7 @@ export function createInvoicesRouter(db, authenticate) {
         row.customer_name = row.customer_display_name;
       }
 
-      return res.status(200).json({ data: row });
+      return res.status(200).json({ data: serializeRecord(row) });
     } catch (err) {
       console.error('[InvoicesRoute] Error fetching invoice:', err);
       return res.status(500).json({ error: { code: 'INVOICE_FETCH_ERROR', message: 'Failed to fetch invoice.' } });
@@ -316,6 +322,9 @@ export function createInvoicesRouter(db, authenticate) {
         };
       }
 
+      const orgRecordId = await allocateOrgRecordId(companyId, 'invoices', db);
+      const publicId = generatePublicId();
+
       const insertRes = await db.query(
         `INSERT INTO invoices (
           company_id, invoice_number, customer_id, customer_name, place_of_supply, issue_date, due_date,
@@ -324,7 +333,7 @@ export function createInvoicesRouter(db, authenticate) {
           items, custom_headers, bank_account_id, bank_name, payment_mode,
           signature_id, signature_name, signature_image_url, terms_conditions,
           eway_bill, einvoice, round_off, extra_discount, tds_applicable, tcs_applicable,
-          issue_snapshot
+          issue_snapshot, public_id, org_record_id
         ) VALUES (
           $1, $2, $3, $4, $5, CURRENT_DATE, $6,
           $7, $8, $9, $10, $11, $12, $13,
@@ -332,7 +341,7 @@ export function createInvoicesRouter(db, authenticate) {
           $18, $19, $20, $21, $22,
           $23, $24, $25, $26,
           $27, $28, $29, $30, $31, $32,
-          $33
+          $33, $34, $35
         )
         RETURNING *;`,
         [
@@ -369,6 +378,8 @@ export function createInvoicesRouter(db, authenticate) {
           !!tdsApplicable,
           !!tcsApplicable,
           issueSnapshot ? JSON.stringify(issueSnapshot) : null,
+          publicId,
+          orgRecordId,
         ]
       );
 
@@ -442,14 +453,14 @@ export function createInvoicesRouter(db, authenticate) {
         }
       }
 
-      return res.status(201).json({ data: createdInvoice });
+      return res.status(201).json({ data: serializeRecord(createdInvoice) });
     } catch (err) {
       console.error('[InvoicesRoute] Error creating invoice:', err);
       return res.status(500).json({ error: { code: 'INVOICE_CREATE_ERROR', message: 'Failed to create invoice.' } });
     }
   });
 
-  // 5. POST /api/v1/invoices/:id/cancel - Controlled invoice cancellation with mandatory reason
+  // 5. POST /api/v1/invoices/:id/cancel - Controlled invoice cancellation with mandatory reason (dual lookup)
   router.post('/:id/cancel', async (req, res) => {
     try {
       const companyId = req.company.id;
@@ -465,9 +476,14 @@ export function createInvoicesRouter(db, authenticate) {
         });
       }
 
+      const lookup = buildRecordLookup(id, '', 2);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const existingRes = await db.query(
-        `SELECT * FROM invoices WHERE company_id = $1 AND id = $2;`,
-        [companyId, id]
+        `SELECT * FROM invoices WHERE company_id = $1 AND ${lookup.clause};`,
+        [companyId, lookup.param]
       );
 
       if (existingRes.rows.length === 0) {
@@ -490,7 +506,7 @@ export function createInvoicesRouter(db, authenticate) {
              updated_at = now()
          WHERE company_id = $2 AND id = $3
          RETURNING *;`,
-        [reason.trim(), companyId, id]
+        [reason.trim(), companyId, invoice.id]
       );
 
       const cancelledInvoice = updateRes.rows[0];
@@ -504,7 +520,7 @@ export function createInvoicesRouter(db, authenticate) {
           [
             companyId,
             req.user?.id || null,
-            id,
+            invoice.id,
             JSON.stringify({ invoiceNumber: invoice.invoice_number, reason: reason.trim() }),
           ]
         );
@@ -512,7 +528,7 @@ export function createInvoicesRouter(db, authenticate) {
         console.warn('[InvoicesRoute] Audit logging error:', auditErr);
       }
 
-      return res.status(200).json({ data: cancelledInvoice });
+      return res.status(200).json({ data: serializeRecord(cancelledInvoice) });
     } catch (err) {
       console.error('[InvoicesRoute] Error cancelling invoice:', err);
       return res.status(500).json({ error: { code: 'INVOICE_CANCEL_ERROR', message: 'Failed to cancel invoice.' } });

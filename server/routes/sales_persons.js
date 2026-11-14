@@ -1,4 +1,10 @@
 import express from 'express';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createSalesPersonsRouter(db, authenticate) {
   const router = express.Router();
@@ -21,7 +27,7 @@ export function createSalesPersonsRouter(db, authenticate) {
       query += ` ORDER BY is_default DESC, name ASC`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ success: true, data: result.rows });
+      return res.status(200).json({ success: true, data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[SalesPersons] Fetch error:', err);
       return res.status(500).json({ success: false, error: { code: 'FETCH_ERROR', message: err.message } });
@@ -54,17 +60,21 @@ export function createSalesPersonsRouter(db, authenticate) {
         await db.query(`UPDATE sales_persons SET is_default = false WHERE company_id = $1`, [companyId]);
       }
 
+      const orgRecordId = await allocateOrgRecordId(companyId, 'sales_persons', db);
+      const publicId = generatePublicId();
+
       const insertRes = await db.query(
         `INSERT INTO sales_persons (
-          company_id, name, email, phone, code, commission_rate, is_active, is_default, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now())
+          company_id, name, email, phone, code, commission_rate, is_active, is_default, created_at, updated_at,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now(), $9, $10)
         RETURNING *;`,
-        [companyId, name.trim(), email, phone, code, Number(commissionRate) || 0.0, Boolean(isActive), Boolean(isDefault)]
+        [companyId, name.trim(), email, phone, code, Number(commissionRate) || 0.0, Boolean(isActive), Boolean(isDefault), publicId, orgRecordId]
       );
 
       return res.status(201).json({
         success: true,
-        data: insertRes.rows[0],
+        data: serializeRecord(insertRes.rows[0]),
         message: 'Sales Person added successfully.',
       });
     } catch (err) {
@@ -77,7 +87,6 @@ export function createSalesPersonsRouter(db, authenticate) {
   router.put('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
       const {
         name,
         email,
@@ -95,11 +104,16 @@ export function createSalesPersonsRouter(db, authenticate) {
         });
       }
 
+      const lookup = buildRecordLookup(req.params.id, '', 8);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ success: false, error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       // If marked as default, clear other defaults
       if (isDefault) {
         await db.query(
-          `UPDATE sales_persons SET is_default = false WHERE company_id = $1 AND id != $2`,
-          [companyId, id]
+          `UPDATE sales_persons SET is_default = false WHERE company_id = $1 AND NOT (${lookup.clause})`,
+          [companyId, lookup.param]
         );
       }
 
@@ -113,7 +127,7 @@ export function createSalesPersonsRouter(db, authenticate) {
              is_active = $6,
              is_default = $7,
              updated_at = now()
-         WHERE id = $8 AND company_id = $9
+         WHERE ${lookup.clause} AND company_id = $9
          RETURNING *;`,
         [
           name.trim(),
@@ -123,7 +137,7 @@ export function createSalesPersonsRouter(db, authenticate) {
           Number(commissionRate) || 0.0,
           isActive !== undefined ? Boolean(isActive) : true,
           Boolean(isDefault),
-          id,
+          lookup.param,
           companyId,
         ]
       );
@@ -134,7 +148,7 @@ export function createSalesPersonsRouter(db, authenticate) {
 
       return res.status(200).json({
         success: true,
-        data: updateRes.rows[0],
+        data: serializeRecord(updateRes.rows[0]),
         message: 'Sales Person updated successfully.',
       });
     } catch (err) {
@@ -147,11 +161,15 @@ export function createSalesPersonsRouter(db, authenticate) {
   router.delete('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
+
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ success: false, error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       const deleteRes = await db.query(
-        `DELETE FROM sales_persons WHERE id = $1 AND company_id = $2 RETURNING id, name;`,
-        [id, companyId]
+        `DELETE FROM sales_persons WHERE ${lookup.clause} AND company_id = $2 RETURNING id, name;`,
+        [lookup.param, companyId]
       );
 
       if (deleteRes.rows.length === 0) {

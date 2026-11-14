@@ -591,6 +591,7 @@ export function InvoicePreviewModal({
                 }
                 .invoice-template-render-container .company-logo-wrap,
                 .invoice-template-render-container [data-block="image-text"] > div[data-image-col="true"],
+                .invoice-template-render-container [data-block="image-text"] > div:has(img),
                 .invoice-template-render-container [data-block="image-text"] > div:first-of-type {
                   flex: 0 0 54px !important;
                   width: 54px !important;
@@ -616,6 +617,7 @@ export function InvoicePreviewModal({
                 }
                 .invoice-template-render-container .company-text,
                 .invoice-template-render-container [data-block="image-text"] > div[data-text-col="true"],
+                .invoice-template-render-container [data-block="image-text"] > div:not(:has(img)),
                 .invoice-template-render-container [data-block="image-text"] > div:last-of-type {
                   flex: 1 1 0% !important;
                   min-width: 0 !important;

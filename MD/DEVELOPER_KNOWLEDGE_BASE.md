@@ -3553,3 +3553,90 @@ Implemented semantic clipboard classification and cursor-container containment i
      - Generated real PDF invoice: exactly 1 page (397 KB, no blank 2nd page).
      - All 48 test suites and 368 tests passed cleanly.
      - Full production build (`npm run build`) succeeded with 0 errors.
+
+
+---
+
+## 119. Standardized Three-Level Database ID Architecture & Header Column Containment
+
+### A. Header Image-Text Layout Containment & Structural DOM Parser (`findMatchingDiv`)
+
+- **Root Causes**:
+  1. **Nested Div Regex Failure**: In `documentEngine.js` and `clientPdfDownload.ts`, previous regex parsers attempted to rewrite child divs of `data-block="image-text"` using regex replacements. When inner markup contained nested child divs (e.g. `<div data-block="image">`), regex matching stopped at the first closing tag, leaving existing styles like `flex: 0 0 85%; width: 85%;` intact and causing duplicate `style` attributes where the browser preferred the legacy unconstrained style.
+  2. **Horizontal Overflow Collision**: The image div (`min-width: 90px`) plus text div (`flex: 0 0 85%`) exceeded table cell width by ~67px. Child spans with `display: inline !important` flowed out of Column 1 past the divider line into Column 2 (`Customer Details`).
+
+- **Resolution**:
+  1. **Depth-Counting Structural Parser (`findMatchingDiv`)**:
+     - Implemented `findMatchingDiv` in [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) and [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts).
+     - Tracks nested `<div>` depth correctly to identify entire child blocks.
+     - Strips any existing inline `style` attribute completely before injecting normalized styles.
+     - Constrains logo column to `flex: 0 0 54px; width: 54px; max-width: 54px; height: 54px; overflow: hidden;`.
+     - Constrains text column to `flex: 1 1 0%; min-width: 0; max-width: calc(100% - 64px); word-break: break-word; overflow-wrap: break-word; overflow: hidden;`.
+  2. **Headless Chrome Verification**:
+     - Column 1 right edge: 190.3px.
+     - Cell divider line: 264.8px (74.5px clearance!).
+     - Column 2 left edge: 264.8px.
+     - Horizontal collision: **0 pixels** (zero overlap).
+
+---
+
+### B. Standardized Three-Level Database ID Architecture
+
+- **Architecture Overview**:
+  A platform-wide three-level identifier strategy upgrading the PostgreSQL schema and REST API surface across all standard and custom modules.
+
+| ID Type | Database Column | Data Type | Purpose & Scope |
+|---|---|---|---|
+| **Level 1: Internal DB ID** | `id` / `internal_id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | Primary key, foreign keys, internal joins. Never exposed via public APIs. |
+| **Level 2: Org Record ID** | `org_record_id` | `NUMERIC(30,0) NOT NULL` | Human-readable 12–30 digit numeric identifier. Initial: `100000000000`. Scoped per company & module. |
+| **Level 3: Public API ID** | `public_id` | `UUID NOT NULL UNIQUE` | External REST lookup, integrations, Permalinks. Uses RFC 9562 UUIDv7. |
+
+- **Centralized Counter Table (`organization_id_counters`)**:
+  - Primary key: `(company_id, entity_code)` with check constraint ensuring scale = 0 and range between 12 and 30 digits (`100000000000` to `999999999999999999999999999999`).
+  - Atomic allocation service in [idAllocator.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/idAllocator.js) using PostgreSQL `INSERT ... ON CONFLICT DO UPDATE RETURNING last_value;`.
+  - Guaranteed concurrency-safe, gapless per entity, with zero duplicates.
+
+- **Dual-Lookup & Security**:
+  - Implemented `buildRecordLookup(identifier, tableAlias, paramIndex)` in [idAllocator.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/idAllocator.js).
+  - Validates and classifies incoming request parameter:
+    - **UUIDv7** (36 chars with hyphens): queries `public_id = $1 OR id = $1`.
+    - **12–30 Digit Org Record ID**: queries `org_record_id = $1::numeric`.
+    - **1–11 Digit Internal BIGINT**: strictly rejected with `400 Bad Request` (`code: 'INVALID_IDENTIFIER'`) to prevent internal database enumeration.
+    - Other invalid formats: rejected with `400 Bad Request` or `404 Not Found`.
+
+- **Safe JSON Serialization (`serializeRecord`)**:
+  - Strips internal database BIGINT IDs (`internal_id`).
+  - Emits `public_id` as UUIDv7.
+  - Emits `id` mapped to `public_id` for 100% backward compatibility with existing frontend state and API clients.
+  - Serializes `org_record_id` strictly as string to prevent JavaScript IEEE-754 64-bit float precision loss.
+
+- **Applied Modules & Endpoints**:
+  - Customers (`/api/v1/customers`)
+  - Vendors (`/api/v1/vendors`)
+  - Products (`/api/v1/products`)
+  - Accounts (`/api/v1/accounts`)
+  - Invoices (`/api/v1/invoices`)
+  - Orders (`/api/v1/orders`)
+  - Quotations (`/api/v1/quotations`)
+  - Credit Notes (`/api/v1/credit-notes`)
+  - Payments & Refunds (`/api/v1/payments`)
+  - Expenses (`/api/v1/expenses`)
+  - Tasks (`/api/v1/tasks`)
+  - Workflows (`/api/v1/workflows`)
+  - Document Templates (`/api/v1/templates`)
+  - Custom Modules (`/api/v1/custom-modules`)
+  - Custom Records (`/api/v1/custom-modules/:moduleApiName/records`)
+
+- **Verification**:
+  - Dedicated automated test suite: [tests/three_level_id_architecture.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/three_level_id_architecture.test.ts).
+  - 9/9 integration tests passed on live PostgreSQL database covering:
+    1. Concurrency safety (zero duplicate org_record_id allocations across concurrent threads)
+    2. Range validation (12 to 30 digits)
+    3. Cross-module counter isolation within the same tenant
+    4. Cross-organization counter isolation for the same entity
+    5. Dual lookup (resolving records by both public_id UUID and 12-digit org_record_id)
+    6. Public API security (400 rejection of 1-11 digit internal BIGINTs)
+    7. Custom module independent counter isolation
+    8. Custom records compound uniqueness constraint `UNIQUE(company_id, module_id, org_record_id)`
+    9. JSON serialization safety (string org_record_id, stripped internal_id)
+  - Full production build (`npm run build`) succeeded with 0 errors.

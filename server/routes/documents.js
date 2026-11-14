@@ -9,6 +9,7 @@ import {
   inlineHtmlAssetsForPdf,
   numberToWords,
   formatLineDiscount,
+  sanitizeDocumentHtml,
 } from '../services/documentEngine.js';
 
 export function createDocumentsRouter(db, authenticate) {
@@ -634,7 +635,8 @@ export function createDocumentsRouter(db, authenticate) {
         return res.status(404).send('Document not found');
       }
 
-      const resolvedHtml = await inlineHtmlAssetsForPdf(docRes.rows[0].content_snapshot_html, db);
+      const sanitizedSnapshot = sanitizeDocumentHtml(docRes.rows[0].content_snapshot_html);
+      const resolvedHtml = await inlineHtmlAssetsForPdf(sanitizedSnapshot, db);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.send(resolvedHtml);
     } catch (err) {
@@ -681,7 +683,7 @@ export function createDocumentsRouter(db, authenticate) {
       // Stream cached PDF buffer if recently generated, otherwise render from compiled HTML snapshot
       let pdfResult = getCachedPdfResult(doc.id);
       if (!pdfResult) {
-        pdfResult = await generatePdfResult(doc.content_snapshot_html, {
+        pdfResult = await generatePdfResult(sanitizeDocumentHtml(doc.content_snapshot_html), {
           pageSize: doc.page_size,
           orientation: doc.template_orientation || 'PORTRAIT',
           documentNumber: doc.document_number,

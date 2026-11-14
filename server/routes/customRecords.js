@@ -1,6 +1,7 @@
 import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 
 export function createCustomRecordsRouter(db, authenticate) {
   const router = express.Router({ mergeParams: true });
@@ -229,7 +230,7 @@ export function createCustomRecordsRouter(db, authenticate) {
       );
 
       return res.status(200).json({
-        data: result.rows,
+        data: serializeRecord(result.rows),
         module: { id: module.id, apiName: module.api_name, label: module.label_singular },
         pagination: {
           total: parseInt(countRes.rows[0].total, 10),
@@ -266,7 +267,11 @@ export function createCustomRecordsRouter(db, authenticate) {
         });
       }
 
-      // Generate sequential auto_number if enabled
+      // Allocate unique 12-30 digit org_record_id and UUIDv7 public_id
+      const orgRecordId = await allocateOrgRecordId(companyId, module.api_name, db);
+      const publicId = generatePublicId();
+
+      // Generate sequential auto_number if enabled, else default to orgRecordId
       let recordNumber = null;
       if (module.has_auto_number) {
         const seqRes = await db.query(
@@ -280,14 +285,17 @@ export function createCustomRecordsRouter(db, authenticate) {
         const prefix = auto_number_prefix || 'REC-';
         const width = auto_number_width || 4;
         recordNumber = `${prefix}${String(assigned_num).padStart(width, '0')}`;
+      } else {
+        recordNumber = orgRecordId;
       }
 
       const insertRes = await db.query(
         `INSERT INTO custom_records (
-          company_id, module_id, record_number, data, owner_id, created_by
-        ) VALUES ($1, $2, $3, $4, $5, $6)
+          company_id, module_id, record_number, data, owner_id, created_by,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING *;`,
-        [companyId, module.id, recordNumber, JSON.stringify(validation.sanitizedData), ownerId || req.user.id, req.user.id]
+        [companyId, module.id, recordNumber, JSON.stringify(validation.sanitizedData), ownerId || req.user.id, req.user.id, publicId, orgRecordId]
       );
 
       const record = insertRes.rows[0];
@@ -298,18 +306,18 @@ export function createCustomRecordsRouter(db, authenticate) {
         action: 'CUSTOM_RECORD_CREATE',
         targetType: module.api_name,
         targetId: record.id,
-        details: { recordNumber: record.record_number },
+        details: { recordNumber: record.record_number, orgRecordId: record.org_record_id },
         ipAddress: req.ip
       });
 
-      return res.status(201).json({ data: record });
+      return res.status(201).json({ data: serializeRecord(record) });
     } catch (err) {
       console.error('[CustomRecords] Create error:', err);
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create record.' } });
     }
   });
 
-  // 3. GET /api/v1/modules/:moduleApiName/records/:recordId
+  // 3. GET /api/v1/modules/:moduleApiName/records/:recordId (dual lookup)
   router.get('/:moduleApiName/records/:recordId', authenticate, async (req, res) => {
     const { moduleApiName, recordId } = req.params;
     const companyId = req.company.id;
@@ -318,26 +326,31 @@ export function createCustomRecordsRouter(db, authenticate) {
       const module = await resolveModule(companyId, moduleApiName);
       if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
+      const lookup = buildRecordLookup(recordId, 'cr', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const recRes = await db.query(
         `SELECT cr.*, u.display_name AS creator_name, owner.display_name AS owner_name
          FROM custom_records cr
          LEFT JOIN users u ON cr.created_by = u.id
          LEFT JOIN users owner ON cr.owner_id = owner.id
-         WHERE cr.id = $1 AND cr.module_id = $2 AND cr.company_id = $3;`,
-        [recordId, module.id, companyId]
+         WHERE ${lookup.clause} AND cr.module_id = $2 AND cr.company_id = $3;`,
+        [lookup.param, module.id, companyId]
       );
 
       if (recRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Record not found.' } });
       }
 
-      return res.status(200).json({ data: recRes.rows[0] });
+      return res.status(200).json({ data: serializeRecord(recRes.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR' } });
     }
   });
 
-  // 4. PATCH /api/v1/modules/:moduleApiName/records/:recordId
+  // 4. PATCH /api/v1/modules/:moduleApiName/records/:recordId (dual lookup)
   router.patch('/:moduleApiName/records/:recordId', authenticate, async (req, res) => {
     const { moduleApiName, recordId } = req.params;
     const { data = {}, ownerId } = req.body || {};
@@ -347,9 +360,14 @@ export function createCustomRecordsRouter(db, authenticate) {
       const module = await resolveModule(companyId, moduleApiName);
       if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
+      const lookup = buildRecordLookup(recordId, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const currentRes = await db.query(
-        `SELECT * FROM custom_records WHERE id = $1 AND module_id = $2 AND company_id = $3;`,
-        [recordId, module.id, companyId]
+        `SELECT * FROM custom_records WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3;`,
+        [lookup.param, module.id, companyId]
       );
       if (currentRes.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
@@ -357,7 +375,7 @@ export function createCustomRecordsRouter(db, authenticate) {
       const mergedData = { ...currentRecord.data, ...data };
 
       const fields = await fetchModuleFields(module.id);
-      const validation = await validateRecordData(companyId, module.id, fields, mergedData, recordId);
+      const validation = await validateRecordData(companyId, module.id, fields, mergedData, currentRecord.id);
 
       if (!validation.isValid) {
         return res.status(400).json({
@@ -374,7 +392,7 @@ export function createCustomRecordsRouter(db, authenticate) {
          SET data = $1, owner_id = COALESCE($2, owner_id), updated_at = now()
          WHERE id = $3 AND company_id = $4
          RETURNING *;`,
-        [JSON.stringify(validation.sanitizedData), ownerId || null, recordId, companyId]
+        [JSON.stringify(validation.sanitizedData), ownerId || null, currentRecord.id, companyId]
       );
 
       await recordAudit(db, {
@@ -382,18 +400,18 @@ export function createCustomRecordsRouter(db, authenticate) {
         actorUserId: req.user.id,
         action: 'CUSTOM_RECORD_UPDATE',
         targetType: module.api_name,
-        targetId: recordId,
+        targetId: currentRecord.id,
         details: { changes: data },
         ipAddress: req.ip
       });
 
-      return res.status(200).json({ data: updateRes.rows[0] });
+      return res.status(200).json({ data: serializeRecord(updateRes.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
   });
 
-  // 5. POST /api/v1/modules/:moduleApiName/records/:recordId/archive
+  // 5. POST /api/v1/modules/:moduleApiName/records/:recordId/archive (dual lookup)
   const handleArchive = async (req, res) => {
     const { moduleApiName, recordId } = req.params;
     const companyId = req.company.id;
@@ -401,11 +419,16 @@ export function createCustomRecordsRouter(db, authenticate) {
       const module = await resolveModule(companyId, moduleApiName);
       if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
+      const lookup = buildRecordLookup(recordId, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
         `UPDATE custom_records SET status = 'ARCHIVED', updated_at = now()
-         WHERE id = $1 AND module_id = $2 AND company_id = $3
-         RETURNING id, record_number, status;`,
-        [recordId, module.id, companyId]
+         WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3
+         RETURNING id, record_number, status, public_id;`,
+        [lookup.param, module.id, companyId]
       );
 
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
@@ -415,11 +438,11 @@ export function createCustomRecordsRouter(db, authenticate) {
         actorUserId: req.user.id,
         action: 'CUSTOM_RECORD_ARCHIVE',
         targetType: module.api_name,
-        targetId: recordId,
+        targetId: result.rows[0].id,
         ipAddress: req.ip
       });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (e) {
       return res.status(500).json({ error: { code: 'ARCHIVE_ERROR' } });
     }
@@ -428,7 +451,7 @@ export function createCustomRecordsRouter(db, authenticate) {
   router.post('/:moduleApiName/records/:recordId/archive', authenticate, handleArchive);
   router.delete('/:moduleApiName/records/:recordId', authenticate, handleArchive);
 
-  // 6. POST /api/v1/modules/:moduleApiName/records/:recordId/restore
+  // 6. POST /api/v1/modules/:moduleApiName/records/:recordId/restore (dual lookup)
   router.post('/:moduleApiName/records/:recordId/restore', authenticate, async (req, res) => {
     const { moduleApiName, recordId } = req.params;
     const companyId = req.company.id;
@@ -436,16 +459,21 @@ export function createCustomRecordsRouter(db, authenticate) {
       const module = await resolveModule(companyId, moduleApiName);
       if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
+      const lookup = buildRecordLookup(recordId, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
         `UPDATE custom_records SET status = 'ACTIVE', updated_at = now()
-         WHERE id = $1 AND module_id = $2 AND company_id = $3
-         RETURNING id, record_number, status;`,
-        [recordId, module.id, companyId]
+         WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3
+         RETURNING id, record_number, status, public_id;`,
+        [lookup.param, module.id, companyId]
       );
 
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (e) {
       return res.status(500).json({ error: { code: 'RESTORE_ERROR' } });
     }

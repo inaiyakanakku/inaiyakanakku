@@ -1,5 +1,11 @@
 import express from 'express';
 import crypto from 'crypto';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createPaymentsRouter(db, authenticate) {
   const router = express.Router();
@@ -44,7 +50,7 @@ export function createPaymentsRouter(db, authenticate) {
         return res.status(200).json({
           status: 'already_processed',
           message: 'Webhook already processed idempotently.',
-          data: existingRes.rows[0],
+          data: serializeRecord(existingRes.rows[0]),
         });
       }
 
@@ -57,14 +63,17 @@ export function createPaymentsRouter(db, authenticate) {
       const paymentNumber = `PAY-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(nextNum).padStart(4, '0')}`;
 
       const paymentAmt = parseFloat(amount);
+      const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
+      const publicId = generatePublicId();
 
       // 3. Create Gateway Payment Record
       const insertRes = await db.query(
         `INSERT INTO payments (
           company_id, payment_number, customer_id, customer_name, invoice_id, invoice_number,
           amount, unallocated_amount, payment_method, source_type, gateway_provider,
-          gateway_order_id, gateway_payment_id, reference_number, payment_date, status, notes
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0.00, 'CARD', 'GATEWAY', $8, $9, $10, $11, CURRENT_DATE, 'COMPLETED', $12)
+          gateway_order_id, gateway_payment_id, reference_number, payment_date, status, notes,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0.00, 'CARD', 'GATEWAY', $8, $9, $10, $11, CURRENT_DATE, 'COMPLETED', $12, $13, $14)
         RETURNING *;`,
         [
           companyId,
@@ -79,6 +88,8 @@ export function createPaymentsRouter(db, authenticate) {
           gatewayPaymentId,
           gatewayPaymentId,
           `Gateway confirmed transaction (${gatewayProvider})`,
+          publicId,
+          orgRecordId,
         ]
       );
       const payment = insertRes.rows[0];
@@ -122,7 +133,7 @@ export function createPaymentsRouter(db, authenticate) {
         }
       }
 
-      return res.status(200).json({ status: 'success', data: payment });
+      return res.status(200).json({ status: 'success', data: serializeRecord(payment) });
     } catch (err) {
       console.error('[PaymentsRoute] Gateway webhook error:', err);
       return res.status(500).json({ error: { code: 'WEBHOOK_PROCESS_ERROR', message: err.message } });
@@ -176,7 +187,7 @@ export function createPaymentsRouter(db, authenticate) {
       params.push(parseInt(limit), parseInt(offset));
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[PaymentsRoute] Error listing payments:', err);
       return res.status(500).json({ error: { code: 'PAYMENTS_FETCH_ERROR', message: 'Failed to fetch payments.' } });
@@ -234,11 +245,14 @@ export function createPaymentsRouter(db, authenticate) {
   router.get('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       const payRes = await db.query(
-        `SELECT * FROM payments WHERE id = $1 AND company_id = $2;`,
-        [id, companyId]
+        `SELECT * FROM payments WHERE ${lookup.clause} AND company_id = $2;`,
+        [lookup.param, companyId]
       );
       if (payRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'PAYMENT_NOT_FOUND', message: 'Payment record not found.' } });
@@ -251,20 +265,20 @@ export function createPaymentsRouter(db, authenticate) {
          FROM payment_allocations pa
          JOIN invoices i ON pa.invoice_id = i.id
          WHERE pa.payment_id = $1;`,
-        [id]
+        [payment.id]
       );
 
       // Refunds
       const refundRes = await db.query(
         `SELECT * FROM payment_refunds WHERE payment_id = $1 ORDER BY created_at DESC;`,
-        [id]
+        [payment.id]
       );
 
       return res.status(200).json({
         data: {
-          ...payment,
+          ...serializeRecord(payment),
           allocations: allocRes.rows,
-          refunds: refundRes.rows,
+          refunds: serializeRecord(refundRes.rows),
         }
       });
     } catch (err) {
@@ -389,14 +403,18 @@ export function createPaymentsRouter(db, authenticate) {
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       const paymentNumber = `PAY-${todayStr}-${String(nextNum).padStart(4, '0')}`;
 
+      const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
+      const publicId = generatePublicId();
+
       // Insert payment record
       const insertPaymentRes = await db.query(
         `INSERT INTO payments (
           company_id, payment_number, customer_id, customer_name,
           invoice_id, invoice_number, amount, unallocated_amount,
           payment_method, receiving_account_id, reference_number,
-          payment_date, status, source_type, idempotency_key, created_by_user_id, notes
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, CURRENT_DATE), 'COMPLETED', $13, $14, $15, $16)
+          payment_date, status, source_type, idempotency_key, created_by_user_id, notes,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, CURRENT_DATE), 'COMPLETED', $13, $14, $15, $16, $17, $18)
         RETURNING *;`,
         [
           companyId,
@@ -415,6 +433,8 @@ export function createPaymentsRouter(db, authenticate) {
           idempotencyKey,
           userId,
           notes,
+          publicId,
+          orgRecordId,
         ]
       );
       const createdPayment = insertPaymentRes.rows[0];
@@ -474,7 +494,7 @@ export function createPaymentsRouter(db, authenticate) {
 
       return res.status(201).json({
         data: {
-          ...createdPayment,
+          ...serializeRecord(createdPayment),
           allocations: insertedAllocations,
         }
       });
@@ -501,17 +521,23 @@ export function createPaymentsRouter(db, authenticate) {
 
       const refundAmount = parseFloat(amount);
 
+      const lookup = buildRecordLookup(id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       // Fetch payment
-      const payRes = await db.query(`SELECT * FROM payments WHERE id = $1 AND company_id = $2;`, [id, companyId]);
+      const payRes = await db.query(`SELECT * FROM payments WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, companyId]);
       if (payRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'PAYMENT_NOT_FOUND', message: 'Payment record not found.' } });
       }
       const payment = payRes.rows[0];
+      const paymentInternalId = payment.id;
 
       // Check existing refunds
       const existingRefundsRes = await db.query(
         `SELECT COALESCE(SUM(amount), 0) AS total_refunded FROM payment_refunds WHERE payment_id = $1 AND status = 'COMPLETED';`,
-        [id]
+        [paymentInternalId]
       );
       const totalRefundedAlready = parseFloat(existingRefundsRes.rows[0].total_refunded);
       const remainingRefundable = parseFloat(payment.amount) - totalRefundedAlready;
@@ -531,18 +557,22 @@ export function createPaymentsRouter(db, authenticate) {
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       const refundNumber = `REF-${todayStr}-${String(nextRefNum).padStart(4, '0')}`;
 
+      const refundOrgRecordId = await allocateOrgRecordId(companyId, 'payment_refunds', db);
+      const refundPublicId = generatePublicId();
+
       // Insert refund record
       const insertRefundRes = await db.query(
         `INSERT INTO payment_refunds (
-          company_id, refund_number, payment_id, amount, reason, reference_number, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, 'COMPLETED')
+          company_id, refund_number, payment_id, amount, reason, reference_number, status,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'COMPLETED', $7, $8)
         RETURNING *;`,
-        [companyId, refundNumber, id, refundAmount, reason.trim(), referenceNumber || null]
+        [companyId, refundNumber, paymentInternalId, refundAmount, reason.trim(), referenceNumber || null, refundPublicId, refundOrgRecordId]
       );
       const refund = insertRefundRes.rows[0];
 
       // Revert allocations on affected invoices
-      const allocsRes = await db.query(`SELECT * FROM payment_allocations WHERE payment_id = $1;`, [id]);
+      const allocsRes = await db.query(`SELECT * FROM payment_allocations WHERE payment_id = $1;`, [paymentInternalId]);
       let remainingToRevert = refundAmount;
 
       for (const alloc of allocsRes.rows) {
@@ -567,7 +597,7 @@ export function createPaymentsRouter(db, authenticate) {
 
       // If entire payment amount refunded, update payment status
       if (Math.abs(totalRefundedAlready + refundAmount - parseFloat(payment.amount)) < 0.01) {
-        await db.query(`UPDATE payments SET status = 'REFUNDED' WHERE id = $1;`, [id]);
+        await db.query(`UPDATE payments SET status = 'REFUNDED' WHERE id = $1;`, [paymentInternalId]);
       }
 
       // Record Audit Event
@@ -577,7 +607,7 @@ export function createPaymentsRouter(db, authenticate) {
         [
           companyId,
           userId,
-          id,
+          paymentInternalId,
           JSON.stringify({
             refundNumber,
             refundAmount,
@@ -587,7 +617,7 @@ export function createPaymentsRouter(db, authenticate) {
         ]
       );
 
-      return res.status(201).json({ data: refund });
+      return res.status(201).json({ data: serializeRecord(refund) });
     } catch (err) {
       console.error('[PaymentsRoute] Error processing refund:', err);
       return res.status(500).json({ error: { code: 'REFUND_ERROR', message: err.message || 'Failed to process refund.' } });
@@ -621,13 +651,17 @@ export function createPaymentsRouter(db, authenticate) {
         const payNum = `PAY-${todayStr}-${String(nextNum).padStart(4, '0')}`;
         const payAmt = parseFloat(inv.balance_due);
 
+        const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
+        const publicId = generatePublicId();
+
         // Insert payment
         const payInsert = await db.query(
           `INSERT INTO payments (
             company_id, payment_number, customer_id, customer_name,
             invoice_id, invoice_number, amount, unallocated_amount,
-            payment_method, reference_number, payment_date, status, source_type, created_by_user_id, notes
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0.00, $8, $9, CURRENT_DATE, 'COMPLETED', 'MANUAL', $10, 'Bulk settlement')
+            payment_method, reference_number, payment_date, status, source_type, created_by_user_id, notes,
+            public_id, org_record_id
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0.00, $8, $9, CURRENT_DATE, 'COMPLETED', 'MANUAL', $10, 'Bulk settlement', $11, $12)
           RETURNING *;`,
           [
             companyId,
@@ -640,6 +674,8 @@ export function createPaymentsRouter(db, authenticate) {
             paymentMethod,
             referenceNumber,
             userId,
+            publicId,
+            orgRecordId,
           ]
         );
         const pRecord = payInsert.rows[0];
@@ -675,7 +711,7 @@ export function createPaymentsRouter(db, authenticate) {
       return res.status(200).json({
         data: {
           settledCount: settledPayments.length,
-          payments: settledPayments,
+          payments: serializeRecord(settledPayments),
         }
       });
     } catch (err) {
@@ -688,8 +724,12 @@ export function createPaymentsRouter(db, authenticate) {
   router.patch('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
       const { paymentMethod, referenceNumber, notes, paymentDate } = req.body;
+
+      const lookup = buildRecordLookup(req.params.id, '', 6);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       const updRes = await db.query(
         `UPDATE payments
@@ -698,16 +738,16 @@ export function createPaymentsRouter(db, authenticate) {
              notes = COALESCE($3, notes),
              payment_date = COALESCE($4, payment_date),
              updated_at = now()
-         WHERE company_id = $5 AND id = $6
+         WHERE company_id = $5 AND ${lookup.clause}
          RETURNING *;`,
-        [paymentMethod || null, referenceNumber || null, notes || null, paymentDate || null, companyId, id]
+        [paymentMethod || null, referenceNumber || null, notes || null, paymentDate || null, companyId, lookup.param]
       );
 
       if (updRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Payment not found.' } });
       }
 
-      return res.status(200).json({ data: updRes.rows[0] });
+      return res.status(200).json({ data: serializeRecord(updRes.rows[0]) });
     } catch (err) {
       console.error('[PaymentsRoute] Error updating payment:', err);
       return res.status(500).json({ error: { code: 'PAYMENT_UPDATE_ERROR', message: 'Failed to update payment.' } });
@@ -718,12 +758,16 @@ export function createPaymentsRouter(db, authenticate) {
   router.delete('/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
+
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       // Check payment and associated invoice
       const payRes = await db.query(
-        `SELECT * FROM payments WHERE company_id = $1 AND id = $2;`,
-        [companyId, id]
+        `SELECT * FROM payments WHERE ${lookup.clause} AND company_id = $2;`,
+        [lookup.param, companyId]
       );
 
       if (payRes.rows.length === 0) {
@@ -731,6 +775,7 @@ export function createPaymentsRouter(db, authenticate) {
       }
 
       const payment = payRes.rows[0];
+      const id = payment.id;
 
       // If linked to an invoice and completed, revert invoice paid amount
       if (payment.invoice_id && payment.status === 'COMPLETED') {

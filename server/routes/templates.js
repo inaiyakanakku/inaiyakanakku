@@ -2,6 +2,12 @@ import express from 'express';
 import crypto from 'crypto';
 import { requirePermission } from '../middleware/auth.js';
 import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
+import {
   escapeHtml,
   compileTemplateHtml,
   computeChecksum,
@@ -226,7 +232,7 @@ export function createTemplatesRouter(db, authenticate) {
       );
 
       return res.status(200).json({
-        data: result.rows,
+        data: serializeRecord(result.rows),
         pagination: {
           total: parseInt(countRes.rows[0].count, 10),
           limit: parseInt(limit, 10) || 50,
@@ -286,14 +292,18 @@ export function createTemplatesRouter(db, authenticate) {
           );
         }
       } else {
+        const lookup = buildRecordLookup(id, 't', 1);
+        if (!lookup.isValid) {
+          return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+        }
         result = await db.query(
           `SELECT t.*, u.display_name as creator_name,
                   COALESCE(u_upd.display_name, u.display_name, 'Admin') as last_modified_by
            FROM document_templates t
            LEFT JOIN users u ON u.id = t.created_by
            LEFT JOIN users u_upd ON u_upd.id = t.updated_by
-           WHERE t.id = $1 AND t.company_id = $2 AND t.deleted_at IS NULL`,
-          [id, companyId]
+           WHERE ${lookup.clause} AND t.company_id = $2 AND t.deleted_at IS NULL`,
+          [lookup.param, companyId]
         );
       }
 
@@ -317,7 +327,7 @@ export function createTemplatesRouter(db, authenticate) {
 
       return res.status(200).json({
         data: {
-          ...template,
+          ...serializeRecord(template),
           versions: versionsRes.rows,
         },
       });
@@ -386,14 +396,18 @@ export function createTemplatesRouter(db, authenticate) {
         );
       }
 
+      const orgRecordId = await allocateOrgRecordId(companyId, 'document_templates', db);
+      const publicId = generatePublicId();
+
       // Insert template
       const insRes = await db.query(
         `INSERT INTO document_templates (
            company_id, name, description, module_api_name, document_purpose, output_format,
            page_size, orientation, locale, is_default, version,
            content_html, content_css, header_html, footer_html, sample_data,
-           created_by, updated_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $13, $14, $15, $16, $16)
+           created_by, updated_by,
+           public_id, org_record_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $13, $14, $15, $16, $16, $17, $18)
          RETURNING *`,
         [
           companyId,
@@ -412,6 +426,8 @@ export function createTemplatesRouter(db, authenticate) {
           footerHtml,
           JSON.stringify(sampleData),
           userId,
+          publicId,
+          orgRecordId,
         ]
       );
 
@@ -426,7 +442,7 @@ export function createTemplatesRouter(db, authenticate) {
         [companyId, template.id, resolvedContentHtml, contentCss, headerHtml, footerHtml, changeSummary, userId]
       );
 
-      return res.status(201).json({ data: template });
+      return res.status(201).json({ data: serializeRecord(template) });
     } catch (err) {
       next(err);
     }
@@ -437,11 +453,15 @@ export function createTemplatesRouter(db, authenticate) {
     try {
       const companyId = req.company.id;
       const userId = req.user.id;
-      const { id } = req.params;
+
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       const curRes = await db.query(
-        `SELECT * FROM document_templates WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
-        [id, companyId]
+        `SELECT * FROM document_templates WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL`,
+        [lookup.param, companyId]
       );
       if (curRes.rows.length === 0) {
         return res.status(404).json({
@@ -470,7 +490,7 @@ export function createTemplatesRouter(db, authenticate) {
       if (name && name.trim() !== cur.name) {
         const dupCheck = await db.query(
           `SELECT id FROM document_templates WHERE company_id = $1 AND name = $2 AND id != $3 AND deleted_at IS NULL`,
-          [companyId, name.trim(), id]
+          [companyId, name.trim(), cur.id]
         );
         if (dupCheck.rows.length > 0) {
           return res.status(409).json({
@@ -536,7 +556,7 @@ export function createTemplatesRouter(db, authenticate) {
           sampleData ? JSON.stringify(sampleData) : null,
           nextVersion,
           userId,
-          id,
+          cur.id,
           companyId,
         ]
       );
@@ -552,7 +572,7 @@ export function createTemplatesRouter(db, authenticate) {
            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
           [
             companyId,
-            id,
+            cur.id,
             nextVersion,
             updated.content_html,
             updated.content_css,
@@ -564,7 +584,7 @@ export function createTemplatesRouter(db, authenticate) {
         );
       }
 
-      return res.status(200).json({ data: updated });
+      return res.status(200).json({ data: serializeRecord(updated) });
     } catch (err) {
       next(err);
     }
@@ -575,11 +595,15 @@ export function createTemplatesRouter(db, authenticate) {
     try {
       const companyId = req.company.id;
       const userId = req.user.id;
-      const { id } = req.params;
+
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       const sourceRes = await db.query(
-        `SELECT * FROM document_templates WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
-        [id, companyId]
+        `SELECT * FROM document_templates WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL`,
+        [lookup.param, companyId]
       );
       if (sourceRes.rows.length === 0) {
         return res.status(404).json({
@@ -589,14 +613,17 @@ export function createTemplatesRouter(db, authenticate) {
       const src = sourceRes.rows[0];
 
       const copyName = `${src.name} (Copy ${Date.now().toString().slice(-4)})`;
+      const orgRecordId = await allocateOrgRecordId(companyId, 'document_templates', db);
+      const publicId = generatePublicId();
 
       const insRes = await db.query(
         `INSERT INTO document_templates (
            company_id, name, description, module_api_name, document_purpose, output_format,
            page_size, orientation, locale, is_default, version,
            content_html, content_css, header_html, footer_html, sample_data,
-           created_by, updated_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, 1, $10, $11, $12, $13, $14, $15, $15)
+           created_by, updated_by,
+           public_id, org_record_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, 1, $10, $11, $12, $13, $14, $15, $15, $16, $17)
          RETURNING *`,
         [
           companyId,
@@ -614,6 +641,8 @@ export function createTemplatesRouter(db, authenticate) {
           src.footer_html,
           JSON.stringify(src.sample_data || {}),
           userId,
+          publicId,
+          orgRecordId,
         ]
       );
 
@@ -627,7 +656,7 @@ export function createTemplatesRouter(db, authenticate) {
         [companyId, copy.id, copy.content_html, copy.content_css, copy.header_html, copy.footer_html, src.name, userId]
       );
 
-      return res.status(201).json({ data: copy });
+      return res.status(201).json({ data: serializeRecord(copy) });
     } catch (err) {
       next(err);
     }
@@ -865,9 +894,13 @@ export function createTemplatesRouter(db, authenticate) {
           template = tmplRes.rows[0];
         }
       } else {
+        const lookup = buildRecordLookup(id, '', 1);
+        if (!lookup.isValid) {
+          return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+        }
         const tmplRes = await db.query(
-          `SELECT * FROM document_templates WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL`,
-          [id, companyId]
+          `SELECT * FROM document_templates WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL`,
+          [lookup.param, companyId]
         );
         if (tmplRes.rows.length === 0) {
           return res.status(404).json({
@@ -1109,14 +1142,18 @@ export function createTemplatesRouter(db, authenticate) {
   router.delete('/:id', requirePermission('templates:manage'), async (req, res, next) => {
     try {
       const companyId = req.company.id;
-      const { id } = req.params;
+
+      const lookup = buildRecordLookup(req.params.id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
 
       const delRes = await db.query(
         `UPDATE document_templates
          SET deleted_at = CURRENT_TIMESTAMP, is_active = false
-         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL
-         RETURNING id, name`,
-        [id, companyId]
+         WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL
+         RETURNING id, name, public_id, org_record_id`,
+        [lookup.param, companyId]
       );
 
       if (delRes.rows.length === 0) {
@@ -1127,7 +1164,7 @@ export function createTemplatesRouter(db, authenticate) {
 
       return res.status(200).json({
         data: {
-          id,
+          id: delRes.rows[0].public_id || delRes.rows[0].id,
           message: `Template "${delRes.rows[0].name}" safely archived. Historical documents remain intact.`,
         },
       });

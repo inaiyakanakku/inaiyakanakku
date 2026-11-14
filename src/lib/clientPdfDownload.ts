@@ -59,43 +59,58 @@ export function resolvePdfPageGeometry(pageSize = 'A4', orientation = 'PORTRAIT'
  * 3. Removes stray empty toolbar font spans.
  * 4. Sizes and clamps image-text blocks (logo 54x54, text wrapping cleanly with word-break).
  */
+function findMatchingDiv(html: string, startIndex: number): number {
+  let depth = 0;
+  let i = startIndex;
+  const len = html.length;
+  while (i < len) {
+    if (html.startsWith('<div', i)) {
+      depth++;
+      i += 4;
+    } else if (html.startsWith('</div>', i)) {
+      depth--;
+      if (depth === 0) {
+        return i + 6;
+      }
+      i += 6;
+    } else {
+      i++;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Sanitizes and normalizes document HTML layout markup:
+ * 1. Resets fixed desktop table widths (e.g. 1266px) to 100% fixed layout so right page margins are never clipped.
+ * 2. Enforces overflow containment on table cells (td, th) so columns never bleed across borders.
+ * 3. Removes stray empty toolbar font spans.
+ * 4. Sizes and clamps image-text blocks (logo 54x54, text wrapping cleanly with word-break).
+ */
 export function sanitizeDocumentHtml(rawHtml: string): string {
   let s = String(rawHtml || '');
 
   // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%
   s = s.replace(/<table\b([^>]*)>/gi, (_match: string, attrs: string) => {
-    let cleanAttrs = attrs;
-    if (/style\s*=\s*["']/i.test(cleanAttrs)) {
-      cleanAttrs = cleanAttrs.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
-        const cleaned = styleBody
-          .replace(/width\s*:\s*[^;]+;?/gi, '')
-          .replace(/max-width\s*:\s*[^;]+;?/gi, '')
-          .replace(/table-layout\s*:\s*[^;]+;?/gi, '')
-          .trim();
-        const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-        return `style=${q}${cleaned}${sep}width: 100%; max-width: 100%; table-layout: fixed;${q}`;
-      });
-    } else {
-      cleanAttrs += ' style="width: 100%; max-width: 100%; table-layout: fixed;"';
-    }
-    return `<table${cleanAttrs}>`;
+    let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+    return `<table ${cleanAttrs} style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse;">`;
   });
 
   // 2. Sanitize td/th cells: ensure overflow: hidden and word-break: break-word
   s = s.replace(/<(td|th)\b([^>]*)>/gi, (_match: string, tag: string, attrs: string) => {
     let cleanAttrs = attrs;
-    if (/style\s*=\s*["']/i.test(cleanAttrs)) {
-      cleanAttrs = cleanAttrs.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
+    if (/style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
+      cleanAttrs = cleanAttrs.replace(/style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
         const cleaned = styleBody
           .replace(/overflow\s*:\s*[^;]+;?/gi, '')
           .replace(/word-break\s*:\s*[^;]+;?/gi, '')
           .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '')
           .trim();
         const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-        return `style=${q}${cleaned}${sep}overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box;${q}`;
+        return `style=${q}${cleaned}${sep}overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;${q}`;
       });
     } else {
-      cleanAttrs += ' style="overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box;"';
+      cleanAttrs += ' style="overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;"';
     }
     return `<${tag}${cleanAttrs}>`;
   });
@@ -103,73 +118,72 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
   // 3. Remove stray empty spans (from font toolbar changes)
   s = s.replace(/<span\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/span>/gi, '');
 
-  // 4. Sanitize [data-block="image-text"] outer container
-  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*)(style=\s*(['"])([\s\S]*?)\3)/gi, (_m: string, p1: string, _p2: string, q: string, styleBody: string) => {
-    const cleaned = styleBody
-      .replace(/gap\s*:\s*[^;]+;?/gi, '')
-      .replace(/overflow\s*:\s*[^;]+;?/gi, '')
-      .replace(/display\s*:\s*[^;]+;?/gi, '')
-      .replace(/flex-direction\s*:\s*[^;]+;?/gi, '')
-      .trim();
-    const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-    return `${p1}style=${q}${cleaned}${sep}display: flex; flex-direction: row; align-items: flex-start; gap: 10px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden;${q}`;
-  });
+  // 4. Transform [data-block="image-text"] blocks with structural div boundary isolation
+  const marker = 'data-block="image-text"';
+  let result = '';
+  let curr = 0;
 
-  // Clamp img tags inside [data-block="image-text"]
-  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?)(<img\b[^>]*>)/gi, (_match: string, prefix: string, imgTag: string) => {
-    const cleanImg = imgTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
-      const cleaned = styleBody
-        .replace(/margin[^;]*;?/gi, '')
-        .replace(/float[^;]*;?/gi, '')
-        .replace(/width[^;]*;?/gi, '')
-        .replace(/max-width[^;]*;?/gi, '')
-        .replace(/height[^;]*;?/gi, '')
-        .replace(/max-height[^;]*;?/gi, '')
-        .trim();
-      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-      return `style=${q}${cleaned}${sep}max-width: 54px; max-height: 54px; width: auto; height: auto; object-fit: contain; display: block; margin: 0; float: none;${q}`;
+  while (curr < s.length) {
+    const idx = s.indexOf(marker, curr);
+    if (idx === -1) {
+      result += s.slice(curr);
+      break;
+    }
+
+    const blockStart = s.lastIndexOf('<div', idx);
+    if (blockStart === -1) {
+      result += s.slice(curr, idx + marker.length);
+      curr = idx + marker.length;
+      continue;
+    }
+
+    result += s.slice(curr, blockStart);
+
+    const blockEnd = findMatchingDiv(s, blockStart);
+    if (blockEnd === -1) {
+      result += s.slice(blockStart);
+      break;
+    }
+
+    const blockHtml = s.slice(blockStart, blockEnd);
+    const tagEnd = blockHtml.indexOf('>');
+    let openTag = blockHtml.slice(0, tagEnd + 1);
+    const innerHtml = blockHtml.slice(tagEnd + 1, blockHtml.length - 6);
+
+    let cleanOpen = openTag.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+    if (cleanOpen.endsWith('>')) cleanOpen = cleanOpen.slice(0, -1).trim();
+    cleanOpen += ' style="display: flex; flex-direction: row; align-items: flex-start; gap: 10px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden;">';
+
+    let cleanInner = innerHtml.replace(/<span\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/span>/gi, '');
+
+    // Image container div: match first child div that contains img, clean old style
+    cleanInner = cleanInner.replace(/(<div\b)([^>]*)(>[\s\S]*?<img\b)/i, (_m2: string, divStart: string, attrs: string, divEnd: string) => {
+      let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+      return `${divStart} ${cleanAttrs} data-image-col="true" style="flex: 0 0 54px; width: 54px; max-width: 54px; min-width: 0; height: 54px; max-height: 54px; min-height: 0; overflow: hidden; box-sizing: border-box; align-self: flex-start;"${divEnd}`;
     });
-    return prefix + cleanImg;
-  });
 
-  // Clamp the image-col div (the div containing img inside image-text)
-  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?)(<div\b[^>]*>)([\s\S]*?<img\b)/i, (_m: string, start: string, imgDivTag: string, rest: string) => {
-    const cleanImgDiv = imgDivTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m2: string, q: string, styleBody: string) => {
-      const cleaned = styleBody
-        .replace(/flex[^;]*;?/gi, '')
-        .replace(/width[^;]*;?/gi, '')
-        .replace(/max-width[^;]*;?/gi, '')
-        .replace(/min-width[^;]*;?/gi, '')
-        .replace(/height[^;]*;?/gi, '')
-        .replace(/max-height[^;]*;?/gi, '')
-        .replace(/min-height[^;]*;?/gi, '')
-        .replace(/overflow[^;]*;?/gi, '')
-        .trim();
-      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-      return `style=${q}${cleaned}${sep}flex: 0 0 54px; width: 54px; max-width: 54px; min-width: 0; height: 54px; max-height: 54px; min-height: 0; overflow: hidden; box-sizing: border-box; align-self: flex-start;${q}`;
+    // Image tag: clean old style, bound max-width/height to 54px
+    cleanInner = cleanInner.replace(/(<img\b)([^>]*)(>)/i, (_m2: string, imgStart: string, attrs: string, imgEnd: string) => {
+      let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+      return `${imgStart} ${cleanAttrs} style="max-width: 54px; max-height: 54px; width: auto; height: auto; object-fit: contain; display: block; margin: 0; float: none;"${imgEnd}`;
     });
-    return start + cleanImgDiv + rest;
-  });
 
-  // Clamp the text-col div (the sibling div inside image-text)
-  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?<img\b[\s\S]*?<\/div>\s*)(<div\b[^>]*>)/i, (_m: string, start: string, textDivTag: string) => {
-    const cleanTextDiv = textDivTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m2: string, q: string, styleBody: string) => {
-      const cleaned = styleBody
-        .replace(/flex[^;]*;?/gi, '')
-        .replace(/width[^;]*;?/gi, '')
-        .replace(/max-width[^;]*;?/gi, '')
-        .replace(/min-width[^;]*;?/gi, '')
-        .replace(/word-break[^;]*;?/gi, '')
-        .replace(/overflow-wrap[^;]*;?/gi, '')
-        .replace(/overflow[^;]*;?/gi, '')
-        .trim();
-      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-      return `style=${q}${cleaned}${sep}flex: 1 1 0%; min-width: 0; width: auto; max-width: calc(100% - 64px); word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;${q}`;
+    // Text container div: match the sibling div following the image column, clean old style (removes flex: 0 0 85%)
+    cleanInner = cleanInner.replace(/(<\/div>\s*<\/div>\s*<div\b)([^>]*)(>)/i, (_m2: string, divStart: string, attrs: string, divEnd: string) => {
+      let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+      return `${divStart} ${cleanAttrs} data-text-col="true" style="flex: 1 1 0%; min-width: 0; width: auto; max-width: calc(100% - 64px); word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;"${divEnd}`;
     });
-    return start + cleanTextDiv;
-  });
 
-  // Ensure inner elements in company text wrap properly
+    // Strip display: inline !important inside text container so text wraps cleanly within column
+    cleanInner = cleanInner.replace(/display:\s*inline\s*!important/gi, 'display: inline; word-break: break-word; overflow-wrap: break-word; white-space: normal;');
+
+    result += `${cleanOpen}${cleanInner}</div>`;
+    curr = blockEnd;
+  }
+
+  s = result;
+
+  // Ensure inner elements in company text wrap properly everywhere
   s = s.replace(/display:\s*inline\s*!important/gi, 'display: inline; word-break: break-word; overflow-wrap: break-word; white-space: normal;');
 
   return s;
@@ -313,6 +327,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       }
       .company-logo-wrap,
       [data-block="image-text"] > div[data-image-col="true"],
+      [data-block="image-text"] > div:has(img),
       [data-block="image-text"] > div:first-of-type {
         flex: 0 0 54px !important;
         width: 54px !important;
@@ -338,6 +353,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       }
       .company-text,
       [data-block="image-text"] > div[data-text-col="true"],
+      [data-block="image-text"] > div:not(:has(img)),
       [data-block="image-text"] > div:last-of-type {
         flex: 1 1 0% !important;
         min-width: 0 !important;

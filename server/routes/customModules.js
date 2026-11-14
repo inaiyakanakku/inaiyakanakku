@@ -1,6 +1,7 @@
 import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 
 const RESERVED_WORDS = new Set([
   'select', 'from', 'where', 'delete', 'update', 'insert', 'table', 'drop', 'alter',
@@ -64,7 +65,7 @@ export function createCustomModulesRouter(db, authenticate) {
       query += ` GROUP BY cm.id, u_upd.display_name, u_cr.display_name ORDER BY cm.label_singular ASC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[CustomModules] List error:', err);
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to list custom modules.' } });
@@ -113,12 +114,16 @@ export function createCustomModulesRouter(db, authenticate) {
     }
 
     try {
+      const orgRecordId = await allocateOrgRecordId(companyId, 'custom_modules', db);
+      const publicId = generatePublicId();
+
       const result = await db.query(
         `INSERT INTO custom_modules (
           company_id, api_name, label_singular, label_plural, description,
           icon, has_owner, has_auto_number, auto_number_prefix, has_timeline,
-          has_attachments, created_by, updated_by
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+          has_attachments, created_by, updated_by,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14)
         RETURNING *;`,
         [
           companyId,
@@ -132,11 +137,21 @@ export function createCustomModulesRouter(db, authenticate) {
           autoNumberPrefix || null,
           hasTimeline,
           hasAttachments,
-          req.user.id
+          req.user.id,
+          publicId,
+          orgRecordId,
         ]
       );
 
       const module = result.rows[0];
+
+      // Register dedicated counter row for this new custom module in organization_id_counters
+      await db.query(
+        `INSERT INTO organization_id_counters (company_id, entity_code, last_value, created_at, updated_at)
+         VALUES ($1, $2, 99999999999, now(), now())
+         ON CONFLICT (company_id, entity_code) DO NOTHING;`,
+        [companyId, cleanApiName]
+      );
 
       await recordAudit(db, {
         companyId,
@@ -144,11 +159,11 @@ export function createCustomModulesRouter(db, authenticate) {
         action: 'CUSTOM_MODULE_CREATE',
         targetType: 'custom_module',
         targetId: module.id,
-        details: { apiName: module.api_name, label: module.label_singular },
+        details: { apiName: module.api_name, label: module.label_singular, orgRecordId: module.org_record_id },
         ipAddress: req.ip
       });
 
-      return res.status(201).json({ data: module });
+      return res.status(201).json({ data: serializeRecord(module) });
     } catch (err) {
       if (err.message && err.message.includes('unique')) {
         return res.status(409).json({

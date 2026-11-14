@@ -1,5 +1,11 @@
 import express from 'express';
 import { calculateInvoiceTaxes } from '../services/taxEngine.js';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createQuotationsRouter(db, authenticate) {
   const router = express.Router();
@@ -34,7 +40,7 @@ export function createQuotationsRouter(db, authenticate) {
       query += ` ORDER BY q.issue_date DESC, q.created_at DESC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[QuotationsRoute] Error listing quotations:', err);
       return res.status(500).json({ error: { code: 'QUOTATIONS_FETCH_ERROR', message: 'Failed to fetch quotations.' } });
@@ -47,19 +53,24 @@ export function createQuotationsRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
+      const lookup = buildRecordLookup(id, 'q');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const result = await db.query(
         `SELECT q.*, inv.invoice_number as converted_invoice_number
          FROM quotations q
          LEFT JOIN invoices inv ON q.converted_invoice_id = inv.id
-         WHERE q.company_id = $1 AND q.id = $2;`,
-        [companyId, id]
+         WHERE q.company_id = $1 AND ${lookup.clause};`,
+        [companyId, lookup.param]
       );
 
       if (result.rows.length === 0) {
         return res.status(404).json({ error: { code: 'QUOTATION_NOT_FOUND', message: 'Quotation not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       console.error('[QuotationsRoute] Error fetching quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_FETCH_ERROR', message: 'Failed to fetch quotation.' } });
@@ -123,15 +134,20 @@ export function createQuotationsRouter(db, authenticate) {
         finalExpiry = d.toISOString().split('T')[0];
       }
 
+      const publicId = generatePublicId();
+      const orgRecordId = await allocateOrgRecordId(companyId, 'quotations', db);
+
       const insertRes = await db.query(
         `INSERT INTO quotations (
           company_id, quotation_number, customer_id, customer_name, place_of_supply,
           issue_date, expiry_date, status, subtotal, tax_total, discount_total,
-          grand_total, round_off, items, notes, terms_conditions
+          grand_total, round_off, items, notes, terms_conditions,
+          public_id, org_record_id
         ) VALUES (
           $1, $2, $3, $4, $5,
           CURRENT_DATE, $6, $7, $8, $9, $10,
-          $11, $12, $13, $14, $15
+          $11, $12, $13, $14, $15,
+          $16, $17
         )
         RETURNING *;`,
         [
@@ -150,10 +166,12 @@ export function createQuotationsRouter(db, authenticate) {
           JSON.stringify(calcResult.items || []),
           notes,
           termsConditions,
+          publicId,
+          orgRecordId,
         ]
       );
 
-      return res.status(201).json({ data: insertRes.rows[0] });
+      return res.status(201).json({ data: serializeRecord(insertRes.rows[0]) });
     } catch (err) {
       console.error('[QuotationsRoute] Error creating quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_CREATE_ERROR', message: 'Failed to create quotation.' } });
@@ -172,19 +190,24 @@ export function createQuotationsRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid quotation status.' } });
       }
 
+      const lookup = buildRecordLookup(id, 'quotations');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const result = await db.query(
         `UPDATE quotations
          SET status = $1, updated_at = now()
-         WHERE company_id = $2 AND id = $3
+         WHERE company_id = $2 AND ${lookup.clause}
          RETURNING *;`,
-        [status, companyId, id]
+        [status, companyId, lookup.param]
       );
 
       if (result.rows.length === 0) {
         return res.status(404).json({ error: { code: 'QUOTATION_NOT_FOUND', message: 'Quotation not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       console.error('[QuotationsRoute] Error updating quotation status:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_UPDATE_ERROR', message: 'Failed to update quotation.' } });
@@ -197,9 +220,14 @@ export function createQuotationsRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
+      const lookup = buildRecordLookup(id, 'quotations');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const qRes = await db.query(
-        `SELECT * FROM quotations WHERE company_id = $1 AND id = $2;`,
-        [companyId, id]
+        `SELECT * FROM quotations WHERE company_id = $1 AND ${lookup.clause};`,
+        [companyId, lookup.param]
       );
 
       if (qRes.rows.length === 0) {
@@ -273,18 +301,23 @@ export function createQuotationsRouter(db, authenticate) {
         },
       };
 
+      const invoicePublicId = generatePublicId();
+      const invoiceOrgRecordId = await allocateOrgRecordId(companyId, 'invoices', db);
+
       // Create the invoice
       const invRes = await db.query(
         `INSERT INTO invoices (
           company_id, invoice_number, customer_id, customer_name, place_of_supply,
           issue_date, due_date, status, subtotal, tax_total, discount_total,
           grand_total, amount_paid, balance_due, notes, terms_conditions,
-          items, round_off, issue_snapshot
+          items, round_off, issue_snapshot,
+          public_id, org_record_id
         ) VALUES (
           $1, $2, $3, $4, $5,
           CURRENT_DATE, CURRENT_DATE + interval '15 days', 'ISSUED', $6, $7, $8,
           $9, 0.00, $9, $10, $11,
-          $12, $13, $14
+          $12, $13, $14,
+          $15, $16
         )
         RETURNING *;`,
         [
@@ -302,6 +335,8 @@ export function createQuotationsRouter(db, authenticate) {
           JSON.stringify(items),
           roundOff,
           JSON.stringify(issueSnapshot),
+          invoicePublicId,
+          invoiceOrgRecordId,
         ]
       );
 
@@ -315,13 +350,13 @@ export function createQuotationsRouter(db, authenticate) {
              updated_at = now()
          WHERE company_id = $2 AND id = $3
          RETURNING *;`,
-        [createdInvoice.id, companyId, id]
+        [createdInvoice.id, companyId, quotation.id]
       );
 
       return res.status(200).json({
         data: {
-          quotation: updatedQRes.rows[0],
-          invoice: createdInvoice,
+          quotation: serializeRecord(updatedQRes.rows[0]),
+          invoice: serializeRecord(createdInvoice),
         },
       });
     } catch (err) {
@@ -335,14 +370,20 @@ export function createQuotationsRouter(db, authenticate) {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
+
+      const lookup = buildRecordLookup(id, 'quotations');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const delRes = await db.query(
-        `DELETE FROM quotations WHERE company_id = $1 AND id = $2 RETURNING id;`,
-        [companyId, id]
+        `DELETE FROM quotations WHERE company_id = $1 AND ${lookup.clause} RETURNING id, public_id;`,
+        [companyId, lookup.param]
       );
       if (delRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Quotation not found.' } });
       }
-      return res.status(200).json({ success: true, message: 'Quotation deleted successfully.', data: { id } });
+      return res.status(200).json({ success: true, message: 'Quotation deleted successfully.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
     } catch (err) {
       console.error('[QuotationsRoute] Error deleting quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_DELETE_ERROR', message: 'Failed to delete quotation.' } });

@@ -1,4 +1,10 @@
 import express from 'express';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createExpensesRouter(db, authenticate) {
   const router = express.Router();
@@ -79,7 +85,7 @@ export function createExpensesRouter(db, authenticate) {
       params.push(parseInt(limit), parseInt(offset));
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[ExpensesRoute] Error listing expenses:', err);
       return res.status(500).json({ error: { code: 'EXPENSES_FETCH_ERROR', message: 'Failed to fetch expenses.' } });
@@ -92,15 +98,20 @@ export function createExpensesRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
+      const lookup = buildRecordLookup(id, 'expenses');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const result = await db.query(
-        `SELECT * FROM expenses WHERE id = $1 AND company_id = $2;`,
-        [id, companyId]
+        `SELECT * FROM expenses WHERE company_id = $1 AND ${lookup.clause};`,
+        [companyId, lookup.param]
       );
       if (result.rows.length === 0) {
         return res.status(404).json({ error: { code: 'EXPENSE_NOT_FOUND', message: 'Expense record not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       console.error('[ExpensesRoute] Error fetching expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_FETCH_ERROR', message: 'Failed to fetch expense details.' } });
@@ -153,12 +164,16 @@ export function createExpensesRouter(db, authenticate) {
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       const expenseNumber = `EXP-${todayStr}-${String(nextNum).padStart(4, '0')}`;
 
+      const publicId = generatePublicId();
+      const orgRecordId = await allocateOrgRecordId(companyId, 'expenses', db);
+
       const insertRes = await db.query(
         `INSERT INTO expenses (
           company_id, expense_number, category_id, category_name, vendor_id, vendor_name,
           amount, tax_amount, total_amount, payment_method, payment_account_id, payment_account_name,
-          reference_number, expense_date, receipt_url, notes, status
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, CURRENT_DATE), $15, $16, $17)
+          reference_number, expense_date, receipt_url, notes, status,
+          public_id, org_record_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, COALESCE($14, CURRENT_DATE), $15, $16, $17, $18, $19)
         RETURNING *;`,
         [
           companyId,
@@ -178,6 +193,8 @@ export function createExpensesRouter(db, authenticate) {
           receiptUrl,
           notes,
           status,
+          publicId,
+          orgRecordId,
         ]
       );
       const createdExpense = insertRes.rows[0];
@@ -189,7 +206,7 @@ export function createExpensesRouter(db, authenticate) {
         [companyId, userId, createdExpense.id, JSON.stringify({ expenseNumber, totalAmount, category: finalCategoryName })]
       );
 
-      return res.status(201).json({ data: createdExpense });
+      return res.status(201).json({ data: serializeRecord(createdExpense) });
     } catch (err) {
       console.error('[ExpensesRoute] Error creating expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_CREATE_ERROR', message: err.message || 'Failed to create expense.' } });
@@ -213,6 +230,11 @@ export function createExpensesRouter(db, authenticate) {
         notes,
       } = req.body;
 
+      const lookup = buildRecordLookup(id, 'expenses');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const calcTotal = totalAmount !== undefined
         ? parseFloat(totalAmount)
         : (amount !== undefined ? (parseFloat(amount) + (parseFloat(taxAmount) || 0)) : null);
@@ -229,7 +251,7 @@ export function createExpensesRouter(db, authenticate) {
              reference_number = COALESCE($8, reference_number),
              notes = COALESCE($9, notes),
              updated_at = now()
-         WHERE company_id = $10 AND id = $11
+         WHERE company_id = $10 AND ${lookup.clause}
          RETURNING *;`,
         [
           categoryId || null,
@@ -242,7 +264,7 @@ export function createExpensesRouter(db, authenticate) {
           referenceNumber || null,
           notes || null,
           companyId,
-          id,
+          lookup.param,
         ]
       );
 
@@ -250,7 +272,7 @@ export function createExpensesRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Expense not found.' } });
       }
 
-      return res.status(200).json({ data: updRes.rows[0] });
+      return res.status(200).json({ data: serializeRecord(updRes.rows[0]) });
     } catch (err) {
       console.error('[ExpensesRoute] Error updating expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_UPDATE_ERROR', message: err.message || 'Failed to update expense.' } });
@@ -262,14 +284,20 @@ export function createExpensesRouter(db, authenticate) {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
+
+      const lookup = buildRecordLookup(id, 'expenses');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const delRes = await db.query(
-        `DELETE FROM expenses WHERE company_id = $1 AND id = $2 RETURNING id;`,
-        [companyId, id]
+        `DELETE FROM expenses WHERE company_id = $1 AND ${lookup.clause} RETURNING id, public_id;`,
+        [companyId, lookup.param]
       );
       if (delRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Expense not found.' } });
       }
-      return res.status(200).json({ success: true, message: 'Expense deleted successfully.', data: { id } });
+      return res.status(200).json({ success: true, message: 'Expense deleted successfully.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
     } catch (err) {
       console.error('[ExpensesRoute] Error deleting expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_DELETE_ERROR', message: 'Failed to delete expense.' } });

@@ -1,4 +1,10 @@
 import express from 'express';
+import {
+  allocateOrgRecordId,
+  generatePublicId,
+  buildRecordLookup,
+  serializeRecord,
+} from '../services/idAllocator.js';
 
 export function createCreditNotesRouter(db, authenticate) {
   const router = express.Router();
@@ -37,7 +43,7 @@ export function createCreditNotesRouter(db, authenticate) {
       query += ` ORDER BY cn.issue_date DESC, cn.created_at DESC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: result.rows });
+      return res.status(200).json({ data: serializeRecord(result.rows) });
     } catch (err) {
       console.error('[CreditNotesRoute] Error listing notes:', err);
       return res.status(500).json({ error: { code: 'CREDIT_NOTES_FETCH_ERROR', message: 'Failed to fetch credit notes.' } });
@@ -50,16 +56,21 @@ export function createCreditNotesRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
+      const lookup = buildRecordLookup(id, 'cn');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
       const result = await db.query(
-        `SELECT * FROM credit_notes WHERE company_id = $1 AND id = $2;`,
-        [companyId, id]
+        `SELECT * FROM credit_notes cn WHERE cn.company_id = $1 AND ${lookup.clause};`,
+        [companyId, lookup.param]
       );
 
       if (result.rows.length === 0) {
         return res.status(404).json({ error: { code: 'CREDIT_NOTE_NOT_FOUND', message: 'Credit note not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       console.error('[CreditNotesRoute] Error fetching note:', err);
       return res.status(500).json({ error: { code: 'CREDIT_NOTE_FETCH_ERROR', message: 'Failed to fetch credit note.' } });
@@ -118,15 +129,20 @@ export function createCreditNotesRouter(db, authenticate) {
 
       const finalGrandTotal = grandTotal !== undefined ? parseFloat(grandTotal) : (parseFloat(subtotal) || 0) + (parseFloat(taxTotal) || 0);
 
+      const publicId = generatePublicId();
+      const orgRecordId = await allocateOrgRecordId(companyId, 'credit_notes', db);
+
       const insertRes = await db.query(
         `INSERT INTO credit_notes (
           company_id, note_number, note_type, invoice_id, invoice_number,
           customer_id, customer_name, issue_date, reason, reason_details,
-          items, subtotal, tax_total, grand_total, status, notes
+          items, subtotal, tax_total, grand_total, status, notes,
+          public_id, org_record_id
         ) VALUES (
           $1, $2, $3, $4, $5,
           $6, $7, CURRENT_DATE, $8, $9,
-          $10, $11, $12, $13, 'ISSUED', $14
+          $10, $11, $12, $13, 'ISSUED', $14,
+          $15, $16
         )
         RETURNING *;`,
         [
@@ -144,6 +160,8 @@ export function createCreditNotesRouter(db, authenticate) {
           parseFloat(taxTotal) || 0,
           finalGrandTotal,
           notes,
+          publicId,
+          orgRecordId,
         ]
       );
 
@@ -166,7 +184,7 @@ export function createCreditNotesRouter(db, authenticate) {
         console.warn('[CreditNotesRoute] Audit logging error:', auditErr);
       }
 
-      return res.status(201).json({ data: createdNote });
+      return res.status(201).json({ data: serializeRecord(createdNote) });
     } catch (err) {
       console.error('[CreditNotesRoute] Error creating credit note:', err);
       return res.status(500).json({ error: { code: 'CREDIT_NOTE_CREATE_ERROR', message: 'Failed to create credit note.' } });
