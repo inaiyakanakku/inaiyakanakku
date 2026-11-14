@@ -50,7 +50,7 @@ export function createWorkflowsRouter(db, authenticate) {
   });
 
   // 2. POST /api/v1/workflows - Create workflow
-  router.post('/', async (req, res) => {
+  const handleCreateWorkflow = async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
@@ -113,10 +113,13 @@ export function createWorkflowsRouter(db, authenticate) {
       console.error('[WorkflowsRoute] Create error:', err);
       return res.status(500).json({ error: { code: 'WORKFLOW_CREATE_ERROR', message: err.message || 'Failed to create workflow.' } });
     }
-  });
+  };
+
+  router.post('/', handleCreateWorkflow);
+  router.post('/create', handleCreateWorkflow);
 
   // 3. GET /api/v1/workflows/:id - Details
-  router.get('/:id', async (req, res) => {
+  const handleGetWorkflow = async (req, res) => {
     try {
       const companyId = req.company.id;
       const lookup = buildRecordLookup(req.params.id, '', 1);
@@ -137,10 +140,13 @@ export function createWorkflowsRouter(db, authenticate) {
       console.error('[WorkflowsRoute] Fetch error:', err);
       return res.status(500).json({ error: { code: 'WORKFLOW_FETCH_ERROR', message: 'Failed to fetch workflow.' } });
     }
-  });
+  };
+
+  router.get('/:id', handleGetWorkflow);
+  router.get('/:id/edit', handleGetWorkflow);
 
   // 4. PATCH /api/v1/workflows/:id - Update definition or status
-  router.patch('/:id', async (req, res) => {
+  const handleUpdateWorkflow = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { name, description, is_active, conditions, actions, triggerType, triggerModule, scheduleCron } = req.body;
@@ -192,7 +198,13 @@ export function createWorkflowsRouter(db, authenticate) {
       console.error('[WorkflowsRoute] Update error:', err);
       return res.status(500).json({ error: { code: 'WORKFLOW_UPDATE_ERROR', message: err.message || 'Failed to update workflow.' } });
     }
-  });
+  };
+
+  router.patch('/:id', handleUpdateWorkflow);
+  router.put('/:id', handleUpdateWorkflow);
+  router.post('/:id/edit', handleUpdateWorkflow);
+  router.patch('/:id/edit', handleUpdateWorkflow);
+  router.put('/:id/edit', handleUpdateWorkflow);
 
   // 5. POST /api/v1/workflows/:id/execute - Run/Trigger workflow engine
   router.post('/:id/execute', async (req, res) => {
@@ -434,7 +446,7 @@ export function createWorkflowsRouter(db, authenticate) {
   });
 
   // 7. DELETE /api/v1/workflows/:id - Delete workflow
-  router.delete('/:id', async (req, res) => {
+  const handleDeleteWorkflow = async (req, res) => {
     try {
       const companyId = req.company.id;
       const lookup = buildRecordLookup(req.params.id, '', 1);
@@ -470,7 +482,11 @@ export function createWorkflowsRouter(db, authenticate) {
       console.error('[WorkflowsRoute] Delete error:', err);
       return res.status(500).json({ error: { code: 'WORKFLOW_DELETE_ERROR', message: 'Failed to delete workflow.' } });
     }
-  });
+  };
+
+  router.delete('/:id', handleDeleteWorkflow);
+  router.delete('/:id/delete', handleDeleteWorkflow);
+  router.post('/:id/delete', handleDeleteWorkflow);
 
   return router;
 }

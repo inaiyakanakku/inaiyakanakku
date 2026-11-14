@@ -197,6 +197,9 @@ export interface SettingsViewProps {
   customerSettingSavedNotice?: boolean;
   initialCustomerMode?: string;
   initialDetailId?: string;
+  initialCreate?: boolean;
+  initialEdit?: boolean;
+  initialDelete?: boolean;
   onLogoUpdated?: (newLogoUrl: string | null) => void;
   showToast?: (msg: string, isError?: boolean) => void;
 }
@@ -289,6 +292,9 @@ export function SettingsView({
   customerSettingSavedNotice = false,
   initialCustomerMode = 'EMPTY',
   initialDetailId,
+  initialCreate,
+  initialEdit,
+  initialDelete,
   onLogoUpdated,
   permissions = [],
   showToast = (msg: string) => console.log(msg),
@@ -648,6 +654,12 @@ export function SettingsView({
     setPmFormIsDefault(paymentMethods.length === 0);
     setPmFormError(null);
     setIsPaymentMethodModalOpen(true);
+    if (typeof window !== 'undefined') {
+      const targetHash = '#/settings/payment_methods/create';
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'settings', subTab: 'payment_methods', isCreate: true }, '', targetHash);
+      }
+    }
   };
 
   const openEditPaymentMethodModal = (pm: PaymentMethodSetting) => {
@@ -667,7 +679,36 @@ export function SettingsView({
     setPmFormIsDefault(pm.is_default);
     setPmFormError(null);
     setIsPaymentMethodModalOpen(true);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#/settings/payment_methods/${pm.id}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'settings', subTab: 'payment_methods', editId: pm.id }, '', targetHash);
+      }
+    }
   };
+
+  const closePaymentMethodModal = () => {
+    setIsPaymentMethodModalOpen(false);
+    setEditingPaymentMethod(null);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/settings/payment_methods/')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'settings', subTab: 'payment_methods' }, '', '#/settings/payment_methods');
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (currentSection === 'payment_methods') {
+      if (initialCreate && !isPaymentMethodModalOpen) {
+        openAddPaymentMethodModal();
+      } else if (initialEdit && initialDetailId && paymentMethods.length > 0 && !isPaymentMethodModalOpen) {
+        const match = paymentMethods.find((p) => p.id === initialDetailId);
+        if (match) openEditPaymentMethodModal(match);
+      }
+    }
+  }, [currentSection, initialCreate, initialEdit, initialDetailId, paymentMethods.length]);
 
   const handleGenerateQr = async () => {
     setIsGeneratingQr(true);
@@ -769,7 +810,7 @@ export function SettingsView({
 
     setPaymentMethods(updated);
     handleSavePaymentMethods(updated);
-    setIsPaymentMethodModalOpen(false);
+    closePaymentMethodModal();
   };
 
   const handleAddPresetMethod = (
@@ -2066,6 +2107,8 @@ export function SettingsView({
                 mode={moduleStudioMode}
                 onModeChange={setModuleStudioMode}
                 initialModuleId={currentSection === 'modules' ? initialDetailId : undefined}
+                initialCreate={currentSection === 'modules' && !!initialCreate}
+                initialEdit={currentSection === 'modules' && !!initialEdit}
                 hideInnerBackButton
               />
             )}
@@ -2081,6 +2124,8 @@ export function SettingsView({
                 onModeChange={setTemplateStudioMode}
                 onDirtyChange={setIsTemplateDirty}
                 initialTemplateId={currentSection === 'templates' ? initialDetailId : undefined}
+                initialCreate={currentSection === 'templates' && !!initialCreate}
+                initialEdit={currentSection === 'templates' && !!initialEdit}
                 hideInnerBackButton
               />
             )}
@@ -3203,7 +3248,7 @@ export function SettingsView({
                       </div>
                       <button
                         type="button"
-                        onClick={() => setIsPaymentMethodModalOpen(false)}
+                        onClick={closePaymentMethodModal}
                         className="text-muted-foreground hover:text-foreground text-xs p-1"
                       >
                         ✕
@@ -3508,7 +3553,7 @@ export function SettingsView({
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => setIsPaymentMethodModalOpen(false)}
+                        onClick={closePaymentMethodModal}
                         className="h-8 text-xs font-medium"
                       >
                         Cancel

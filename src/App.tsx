@@ -428,10 +428,53 @@ export const TAB_TO_ROUTE: Record<AppTab, string> = {
   tasks: '#/tasks',
 };
 
-export function buildPermalink(tab: AppTab, subTab?: SettingsSubTab): string {
-  if (tab === 'settings' && subTab && subTab !== 'profile') {
-    return `#/settings/${subTab}`;
+export function buildPermalink(
+  tab: AppTab,
+  subTab?: SettingsSubTab,
+  action?: 'create' | 'edit' | 'delete',
+  detailId?: string,
+  customModule?: string
+): string {
+  if (tab === 'template-builder' || (tab === 'settings' && subTab === 'templates')) {
+    if (action === 'create') return '#/template/create';
+    if (action === 'edit' && detailId) return `#/template/${detailId}/edit`;
+    if (action === 'delete' && detailId) return `#/template/${detailId}/delete`;
+    if (detailId) return `#/template/${detailId}`;
+    return '#/templates';
   }
+
+  if (tab === 'custom-records') {
+    const mod = customModule || 'default';
+    if (action === 'create') return `#/records/${mod}/create`;
+    if (action === 'edit' && detailId) return `#/records/${mod}/${detailId}/edit`;
+    if (action === 'delete' && detailId) return `#/records/${mod}/${detailId}/delete`;
+    if (detailId) return `#/records/${mod}/${detailId}`;
+    return `#/records/${mod}`;
+  }
+
+  if (tab === 'module-builder') {
+    if (action === 'create') return '#/custom-modules/create';
+    if (action === 'edit' && detailId) return `#/custom-modules/${detailId}/edit`;
+    if (action === 'delete' && detailId) return `#/custom-modules/${detailId}/delete`;
+    if (detailId) return `#/custom-modules/${detailId}`;
+    return '#/custom-modules';
+  }
+
+  if (tab === 'settings') {
+    const s = subTab && subTab !== 'profile' ? subTab : '';
+    if (!s) return '#/settings';
+    if (action === 'create') return `#/settings/${s}/create`;
+    if (action === 'edit' && detailId) return `#/settings/${s}/${detailId}/edit`;
+    if (action === 'delete' && detailId) return `#/settings/${s}/${detailId}/delete`;
+    if (detailId) return `#/settings/${s}/${detailId}`;
+    return `#/settings/${s}`;
+  }
+
+  // Standard modules
+  if (action === 'create') return `#/${tab}/create`;
+  if (action === 'edit' && detailId) return `#/${tab}/${detailId}/edit`;
+  if (action === 'delete' && detailId) return `#/${tab}/${detailId}/delete`;
+  if (detailId) return `#/${tab}/${detailId}`;
   return TAB_TO_ROUTE[tab] || `#!/${tab}`;
 }
 
@@ -439,7 +482,162 @@ export interface ParsedRoute {
   tab: AppTab;
   subTab: SettingsSubTab;
   isCreate?: boolean;
+  isEdit?: boolean;
+  isDelete?: boolean;
   detailId?: string;
+  customModule?: string;
+  fieldId?: string;
+}
+
+export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
+  let raw = pathOrHash.replace(/^[#/!]+/, '').trim();
+  raw = raw.split('?')[0].split('&')[0];
+  const parts = raw.split('/').filter(Boolean);
+  if (parts.length === 0) return null;
+
+  const first = parts[0].toLowerCase();
+
+  // 1. Templates: /template/create, /template/:id/edit, /template/:id/delete, /templates/...
+  if (first === 'template' || first === 'templates' || first === 'template-builder') {
+    if (parts.length === 1) {
+      return { tab: 'settings', subTab: 'templates' };
+    }
+    if (parts[1] === 'create' || parts[1] === 'new') {
+      return { tab: 'settings', subTab: 'templates', isCreate: true };
+    }
+    const id = parts[1];
+    const action = parts[2]?.toLowerCase();
+    if (action === 'edit') {
+      return { tab: 'settings', subTab: 'templates', detailId: id, isEdit: true };
+    }
+    if (action === 'delete') {
+      return { tab: 'settings', subTab: 'templates', detailId: id, isDelete: true };
+    }
+    return { tab: 'settings', subTab: 'templates', detailId: id };
+  }
+
+  // 2. Custom records: /records/:module/create, /records/:module/:id/edit, /records/:module/:id/delete
+  if (first === 'records' || first === 'record' || first === 'custom-records' || first === 'custom-record') {
+    const mod = parts[1];
+    if (!mod) return { tab: 'custom-records', subTab: 'profile' };
+    if (parts[2] === 'create' || parts[2] === 'new') {
+      return { tab: 'custom-records', subTab: 'profile', customModule: mod, isCreate: true };
+    }
+    const id = parts[2];
+    const action = parts[3]?.toLowerCase();
+    if (action === 'edit') {
+      return { tab: 'custom-records', subTab: 'profile', customModule: mod, detailId: id, isEdit: true };
+    }
+    if (action === 'delete') {
+      return { tab: 'custom-records', subTab: 'profile', customModule: mod, detailId: id, isDelete: true };
+    }
+    if (id) {
+      return { tab: 'custom-records', subTab: 'profile', customModule: mod, detailId: id };
+    }
+    return { tab: 'custom-records', subTab: 'profile', customModule: mod };
+  }
+
+  // 3. Module builder / custom-modules: /custom-modules/create, /custom-modules/:id/edit, /custom-modules/:id/fields/create, /custom-modules/:id/fields/:fieldId/edit
+  if (first === 'custom-modules' || first === 'custom-module' || first === 'module-builder' || first === 'modules') {
+    if (parts.length === 1) return { tab: 'module-builder', subTab: 'profile' };
+    if (parts[1] === 'create' || parts[1] === 'new') {
+      return { tab: 'module-builder', subTab: 'profile', isCreate: true };
+    }
+    const modId = parts[1];
+    if (parts[2] === 'edit') {
+      return { tab: 'module-builder', subTab: 'profile', detailId: modId, isEdit: true };
+    }
+    if (parts[2] === 'delete') {
+      return { tab: 'module-builder', subTab: 'profile', detailId: modId, isDelete: true };
+    }
+    if (parts[2] === 'fields') {
+      if (parts[3] === 'create' || parts[3] === 'new') {
+        return { tab: 'module-builder', subTab: 'profile', detailId: modId, isCreate: true, fieldId: 'new' };
+      }
+      const fieldId = parts[3];
+      const fAction = parts[4]?.toLowerCase();
+      return {
+        tab: 'module-builder',
+        subTab: 'profile',
+        detailId: modId,
+        fieldId,
+        isEdit: fAction === 'edit',
+        isDelete: fAction === 'delete',
+      };
+    }
+    return { tab: 'module-builder', subTab: 'profile', detailId: modId };
+  }
+
+  // 4. Settings: /settings/:subtab/create, /settings/:subtab/:id/edit, /settings/:subtab/:id/delete
+  if (first === 'settings') {
+    const rawSub = parts[1] || 'profile';
+    const cleanSub = rawSub.replace(/-/g, '_') as SettingsSubTab;
+    if (cleanSub === 'templates' || (cleanSub as any) === 'template_builder') {
+      if (parts[2] === 'create' || parts[2] === 'new') {
+        return { tab: 'settings', subTab: 'templates', isCreate: true };
+      }
+      const id = parts[2];
+      const action = parts[3]?.toLowerCase();
+      if (action === 'edit') return { tab: 'settings', subTab: 'templates', detailId: id, isEdit: true };
+      if (action === 'delete') return { tab: 'settings', subTab: 'templates', detailId: id, isDelete: true };
+      if (id) return { tab: 'settings', subTab: 'templates', detailId: id };
+      return { tab: 'settings', subTab: 'templates' };
+    }
+    if (parts[2] === 'create' || parts[2] === 'new') {
+      return { tab: 'settings', subTab: cleanSub, isCreate: true };
+    }
+    const id = parts[2];
+    const action = parts[3]?.toLowerCase();
+    if (action === 'edit') return { tab: 'settings', subTab: cleanSub, detailId: id, isEdit: true };
+    if (action === 'delete') return { tab: 'settings', subTab: cleanSub, detailId: id, isDelete: true };
+    if (id) return { tab: 'settings', subTab: cleanSub, detailId: id };
+    return { tab: 'settings', subTab: cleanSub };
+  }
+
+  // 5. Standard modules: /invoices/create, /invoices/:id/edit, /invoices/:id/delete, /customers/...
+  const standardModules: Record<string, AppTab> = {
+    invoices: 'invoices', invoice: 'invoices',
+    customers: 'customers', customer: 'customers',
+    products: 'products', product: 'products',
+    orders: 'orders', order: 'orders',
+    quotations: 'quotations', quotation: 'quotations', quotes: 'quotations',
+    payments: 'payments', payment: 'payments',
+    expenses: 'expenses', expense: 'expenses',
+    inventory: 'inventory', stock: 'inventory',
+    accounts: 'accounts', account: 'accounts',
+    vendors: 'vendors', vendor: 'vendors',
+    tasks: 'tasks', task: 'tasks',
+    workflows: 'workflows', workflow: 'workflows',
+    communications: 'communications', communication: 'communications',
+    overview: 'overview', dashboard: 'overview',
+    reports: 'reports',
+    rbac: 'rbac',
+    audit: 'audit',
+    health: 'health',
+  };
+
+  if (standardModules[first]) {
+    const tab = standardModules[first];
+    if (parts.length === 1) return { tab, subTab: 'profile' };
+    if (parts[1] === 'create' || parts[1] === 'new') {
+      return { tab, subTab: 'profile', isCreate: true };
+    }
+    if (parts[1] === 'edit' && parts[2]) {
+      return { tab, subTab: 'profile', detailId: parts[2], isEdit: true };
+    }
+    const id = parts[1];
+    const action = parts[2]?.toLowerCase();
+    if (action === 'edit') return { tab, subTab: 'profile', detailId: id, isEdit: true };
+    if (action === 'delete') return { tab, subTab: 'profile', detailId: id, isDelete: true };
+    return { tab, subTab: 'profile', detailId: id };
+  }
+
+  if (ROUTE_TO_TAB[first]) {
+    const match = ROUTE_TO_TAB[first];
+    return { tab: match.tab, subTab: match.subTab || 'profile' };
+  }
+
+  return null;
 }
 
 export function parseRouteFromLocation(): ParsedRoute {
@@ -447,84 +645,17 @@ export function parseRouteFromLocation(): ParsedRoute {
     return { tab: 'overview', subTab: 'profile' };
   }
 
-  // 1. Try URL hash (e.g. "#/customers", "#/settings/appearance", "#/settings/preferences", "#/invoices/new")
-  const rawHash = window.location.hash.replace(/^#\/?/, '').trim();
-  const normalizedHash = rawHash.replace(/^\//, '').toLowerCase();
+  // 1. Try URL hash first (e.g. "#/template/create", "#/records/fleet_vehicles/100000000000/edit")
+  const rawHash = (window.location.hash || '').replace(/^[#/!]+/, '').trim();
+  const rawPath = (window.location.pathname || '').replace(/^\/+/, '').trim();
+  const rawTarget = rawHash || (rawPath !== 'index.html' ? rawPath : '');
 
-  // Dynamic Settings subtab matching: e.g. #/settings/<subtab> or #/settings/<subtab>/<id>
-  if (normalizedHash.startsWith('settings/')) {
-    const subRaw = normalizedHash.replace(/^settings\//, '').trim();
-    const slashIdx = subRaw.indexOf('/');
-    if (slashIdx > 0) {
-      const section = subRaw.slice(0, slashIdx);
-      const detailId = rawHash.slice(rawHash.indexOf(section) + section.length + 1).split('?')[0].trim();
-      const cleanSub = section.replace(/-/g, '_') as SettingsSubTab;
-      return { tab: 'settings', subTab: cleanSub || 'profile', detailId };
-    }
-
-    if (ROUTE_TO_TAB[normalizedHash]) {
-      const match = ROUTE_TO_TAB[normalizedHash];
-      return { tab: 'settings', subTab: match.subTab || 'profile' };
-    }
-    const cleanSub = subRaw.replace(/-/g, '_') as SettingsSubTab;
-    return { tab: 'settings', subTab: cleanSub || 'profile' };
+  if (rawTarget) {
+    const parsed = parseRouteFromPath(rawTarget);
+    if (parsed) return parsed;
   }
 
-  // Dynamic /new or /create routes: e.g. #/invoices/new, #/customers/new
-  if (normalizedHash.endsWith('/new') || normalizedHash.endsWith('/create')) {
-    const base = normalizedHash.split('/')[0];
-    if (base === 'template-builder' || base === 'templates') {
-      return { tab: 'settings', subTab: 'templates', isCreate: true };
-    }
-    if (base === 'module-builder' || base === 'custom-modules') {
-      return { tab: 'module-builder', subTab: 'profile', isCreate: true };
-    }
-    if (ROUTE_TO_TAB[base]) {
-      return { tab: ROUTE_TO_TAB[base].tab, subTab: ROUTE_TO_TAB[base].subTab || 'profile', isCreate: true };
-    }
-  }
-
-  // Dynamic /edit routes: e.g. #/customers/edit/<id>, #/products/edit/<id>
-  if (normalizedHash.includes('/edit/')) {
-    const base = normalizedHash.split('/edit/')[0];
-    const editId = rawHash.split(/\/edit\//i)[1]?.split('?')[0]?.trim();
-    if (base && ROUTE_TO_TAB[base] && editId) {
-      return { tab: ROUTE_TO_TAB[base].tab, subTab: ROUTE_TO_TAB[base].subTab || 'profile', detailId: editId, isCreate: true };
-    }
-  }
-
-  // Dynamic detail item ID route: e.g. #/invoices/<id>, #/orders/<id>, #/quotations/<id>, #/payments/<id>, #/expenses/<id>
-  const slashIndex = normalizedHash.indexOf('/');
-  if (slashIndex > 0) {
-    const base = normalizedHash.slice(0, slashIndex);
-    const sub = normalizedHash.slice(slashIndex + 1);
-    if (base === 'templates' || base === 'template-builder') {
-      const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
-      return { tab: 'settings', subTab: 'templates', detailId: id };
-    }
-    if (base === 'custom-modules' || base === 'module-builder' || base === 'modules') {
-      const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
-      return { tab: 'module-builder', subTab: 'profile', detailId: id };
-    }
-    if (ROUTE_TO_TAB[base] && base !== 'settings' && sub !== 'new' && sub !== 'create') {
-      const id = rawHash.slice(slashIndex + 1).split('?')[0].trim();
-      return { tab: ROUTE_TO_TAB[base].tab, subTab: ROUTE_TO_TAB[base].subTab || 'profile', detailId: id };
-    }
-  }
-
-  if (normalizedHash && ROUTE_TO_TAB[normalizedHash]) {
-    const match = ROUTE_TO_TAB[normalizedHash];
-    return { tab: match.tab, subTab: match.subTab || 'profile' };
-  }
-
-  // 2. Try URL pathname if non-root (e.g. "/customers" or "/settings/appearance")
-  const normalizedPath = window.location.pathname.replace(/^\//, '').toLowerCase().trim();
-  if (normalizedPath && ROUTE_TO_TAB[normalizedPath]) {
-    const match = ROUTE_TO_TAB[normalizedPath];
-    return { tab: match.tab, subTab: match.subTab || 'profile' };
-  }
-
-  // 3. Try localStorage (remember last visited tab upon reload)
+  // 2. Try localStorage (remember last visited tab upon reload if bare root)
   try {
     const savedTab = localStorage.getItem('billing_active_tab') as AppTab | null;
     const savedSubTab = (localStorage.getItem('billing_settings_subtab') as SettingsSubTab) || 'profile';
@@ -535,7 +666,7 @@ export function parseRouteFromLocation(): ParsedRoute {
     // Ignore storage error
   }
 
-  // 4. Fallback default
+  // 3. Fallback default
   return { tab: 'overview', subTab: 'profile' };
 }
 
@@ -945,12 +1076,15 @@ export default function App() {
 
   const navigateToCreate = useCallback(
     (tab: AppTab) => {
-      setCurrentTab(tab);
+      const effectiveTab = tab === 'template-builder' ? 'settings' : tab;
+      const effectiveSubTab = tab === 'template-builder' ? 'templates' : undefined;
+      setCurrentTab(effectiveTab);
+      if (effectiveSubTab) setSettingsSubTab(effectiveSubTab);
       setInitialCreateTab(tab);
       setCreateActionTrigger(Date.now());
-      const permalink = `#/${tab}/new`;
+      const permalink = buildPermalink(effectiveTab, effectiveSubTab, 'create');
       try {
-        localStorage.setItem('billing_active_tab', tab);
+        localStorage.setItem('billing_active_tab', effectiveTab);
       } catch {
         // ignore
       }
@@ -959,7 +1093,7 @@ export default function App() {
           window.location.hash = permalink;
         }
         window.dispatchEvent(new HashChangeEvent('hashchange'));
-        window.dispatchEvent(new PopStateEvent('popstate', { state: { tab, isCreate: true } }));
+        window.dispatchEvent(new PopStateEvent('popstate', { state: { tab: effectiveTab, isCreate: true } }));
       }
     },
     []
@@ -2677,6 +2811,9 @@ export default function App() {
                 }
                 onTabChange={(tab: any) => handleSettingsSubTabChange(tab)}
                 initialDetailId={parseRouteFromLocation().tab === 'settings' ? parseRouteFromLocation().detailId : undefined}
+                initialCreate={parseRouteFromLocation().tab === 'settings' && !!parseRouteFromLocation().isCreate}
+                initialEdit={parseRouteFromLocation().tab === 'settings' && !!parseRouteFromLocation().isEdit}
+                initialDelete={parseRouteFromLocation().tab === 'settings' && !!parseRouteFromLocation().isDelete}
                 onBackToHome={() => navigateToTab('overview')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
@@ -3286,6 +3423,8 @@ export default function App() {
                 companyId={activeCompany.id}
                 permissions={permissions}
                 initialModuleId={parseRouteFromLocation().tab === 'module-builder' ? parseRouteFromLocation().detailId : undefined}
+                initialCreate={parseRouteFromLocation().tab === 'module-builder' && !!parseRouteFromLocation().isCreate}
+                initialEdit={parseRouteFromLocation().tab === 'module-builder' && !!parseRouteFromLocation().isEdit}
               />
             )}
 
@@ -3295,6 +3434,11 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 permissions={permissions}
+                initialModuleApi={parseRouteFromLocation().tab === 'custom-records' ? parseRouteFromLocation().customModule : undefined}
+                initialRecordId={parseRouteFromLocation().tab === 'custom-records' ? parseRouteFromLocation().detailId : undefined}
+                initialCreate={parseRouteFromLocation().tab === 'custom-records' && !!parseRouteFromLocation().isCreate}
+                initialEdit={parseRouteFromLocation().tab === 'custom-records' && !!parseRouteFromLocation().isEdit}
+                initialDelete={parseRouteFromLocation().tab === 'custom-records' && !!parseRouteFromLocation().isDelete}
               />
             )}
 
@@ -3304,7 +3448,9 @@ export default function App() {
                 token={token}
                 companyId={activeCompany.id}
                 permissions={permissions}
-                initialTemplateId={parseRouteFromLocation().tab === 'template-builder' ? parseRouteFromLocation().detailId : undefined}
+                initialTemplateId={(parseRouteFromLocation().tab === 'template-builder' || (parseRouteFromLocation().tab === 'settings' && parseRouteFromLocation().subTab === 'templates')) ? parseRouteFromLocation().detailId : undefined}
+                initialCreate={(parseRouteFromLocation().tab === 'template-builder' || (parseRouteFromLocation().tab === 'settings' && parseRouteFromLocation().subTab === 'templates')) && !!parseRouteFromLocation().isCreate}
+                initialEdit={(parseRouteFromLocation().tab === 'template-builder' || (parseRouteFromLocation().tab === 'settings' && parseRouteFromLocation().subTab === 'templates')) && !!parseRouteFromLocation().isEdit}
               />
             )}
 

@@ -26,14 +26,37 @@ const VALID_FIELD_TYPES = new Set([
 export function createCustomModulesRouter(db, authenticate) {
   const router = express.Router();
 
-  // Helper to resolve module by ID or API name
+  // Helper to resolve module by ID (UUID, numeric org_record_id, internal_id) or API name
   async function resolveModule(companyId, idOrApiName) {
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrApiName);
-    const query = isUuid
-      ? `SELECT * FROM custom_modules WHERE id = $1 AND company_id = $2;`
-      : `SELECT * FROM custom_modules WHERE api_name = $1 AND company_id = $2;`;
-    const res = await db.query(query, [idOrApiName, companyId]);
-    return res.rows[0] || null;
+    if (!idOrApiName) return null;
+    const str = String(idOrApiName).trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
+    const isNumeric = /^\d+$/.test(str);
+    if (isUuid) {
+      const res = await db.query(
+        `SELECT * FROM custom_modules WHERE (id = $1 OR public_id = $1) AND company_id = $2;`,
+        [str, companyId]
+      );
+      return res.rows[0] || null;
+    } else if (isNumeric && str.length >= 12 && str.length <= 30) {
+      const res = await db.query(
+        `SELECT * FROM custom_modules WHERE org_record_id = $1 AND company_id = $2;`,
+        [str, companyId]
+      );
+      return res.rows[0] || null;
+    } else if (isNumeric) {
+      const res = await db.query(
+        `SELECT * FROM custom_modules WHERE (internal_id = $1 OR org_record_id = $1 OR api_name = $2) AND company_id = $3;`,
+        [str, str, companyId]
+      );
+      return res.rows[0] || null;
+    } else {
+      const res = await db.query(
+        `SELECT * FROM custom_modules WHERE api_name = $1 AND company_id = $2;`,
+        [str, companyId]
+      );
+      return res.rows[0] || null;
+    }
   }
 
   // 1. GET /api/v1/custom-modules
@@ -73,7 +96,7 @@ export function createCustomModulesRouter(db, authenticate) {
   });
 
   // 2. POST /api/v1/custom-modules
-  router.post('/', authenticate, requirePermission('modules:manage'), async (req, res) => {
+  const handleCreateModule = async (req, res) => {
     const {
       apiName,
       labelSingular,
@@ -173,10 +196,13 @@ export function createCustomModulesRouter(db, authenticate) {
       console.error('[CustomModules] Create error:', err);
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create custom module.' } });
     }
-  });
+  };
+
+  router.post('/', authenticate, requirePermission('modules:manage'), handleCreateModule);
+  router.post('/create', authenticate, requirePermission('modules:manage'), handleCreateModule);
 
   // 3. GET /api/v1/custom-modules/:idOrApiName
-  router.get('/:idOrApiName', authenticate, async (req, res) => {
+  const handleGetModule = async (req, res) => {
     try {
       const module = await resolveModule(req.company.id, req.params.idOrApiName);
       if (!module) {
@@ -215,7 +241,10 @@ export function createCustomModulesRouter(db, authenticate) {
       console.error('[CustomModules] Get error:', err);
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch module details.' } });
     }
-  });
+  };
+
+  router.get('/:idOrApiName', authenticate, handleGetModule);
+  router.get('/:idOrApiName/edit', authenticate, handleGetModule);
 
   // 4. GET /api/v1/custom-modules/:idOrApiName/metadata (Metadata contract for UI renderers)
   router.get('/:idOrApiName/metadata', authenticate, async (req, res) => {
@@ -267,7 +296,7 @@ export function createCustomModulesRouter(db, authenticate) {
   });
 
   // 5. PATCH /api/v1/custom-modules/:idOrApiName
-  router.patch('/:idOrApiName', authenticate, requirePermission('modules:manage'), async (req, res) => {
+  const handleUpdateModule = async (req, res) => {
     const { labelSingular, labelPlural, description, icon, status } = req.body || {};
     try {
       const module = await resolveModule(req.company.id, req.params.idOrApiName);
@@ -309,10 +338,16 @@ export function createCustomModulesRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update module.' } });
     }
-  });
+  };
+
+  router.patch('/:idOrApiName', authenticate, requirePermission('modules:manage'), handleUpdateModule);
+  router.put('/:idOrApiName', authenticate, requirePermission('modules:manage'), handleUpdateModule);
+  router.post('/:idOrApiName/edit', authenticate, requirePermission('modules:manage'), handleUpdateModule);
+  router.patch('/:idOrApiName/edit', authenticate, requirePermission('modules:manage'), handleUpdateModule);
+  router.put('/:idOrApiName/edit', authenticate, requirePermission('modules:manage'), handleUpdateModule);
 
   // 6. DELETE /api/v1/custom-modules/:idOrApiName (Safe Delete lifecycle)
-  router.delete('/:idOrApiName', authenticate, requirePermission('modules:manage'), async (req, res) => {
+  const handleDeleteModule = async (req, res) => {
     try {
       const module = await resolveModule(req.company.id, req.params.idOrApiName);
       if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
@@ -349,10 +384,14 @@ export function createCustomModulesRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'DELETE_ERROR' } });
     }
-  });
+  };
+
+  router.delete('/:idOrApiName', authenticate, requirePermission('modules:manage'), handleDeleteModule);
+  router.delete('/:idOrApiName/delete', authenticate, requirePermission('modules:manage'), handleDeleteModule);
+  router.post('/:idOrApiName/delete', authenticate, requirePermission('modules:manage'), handleDeleteModule);
 
   // 7. POST /api/v1/custom-modules/:idOrApiName/fields (Add Custom Field)
-  router.post('/:idOrApiName/fields', authenticate, requirePermission('modules:manage'), async (req, res) => {
+  const handleCreateField = async (req, res) => {
     const {
       apiName,
       label,
@@ -488,10 +527,13 @@ export function createCustomModulesRouter(db, authenticate) {
       console.error('[CustomModules] Field create error:', err);
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create field.' } });
     }
-  });
+  };
+
+  router.post('/:idOrApiName/fields', authenticate, requirePermission('modules:manage'), handleCreateField);
+  router.post('/:idOrApiName/fields/create', authenticate, requirePermission('modules:manage'), handleCreateField);
 
   // 8. PATCH /api/v1/custom-modules/:idOrApiName/fields/:fieldId
-  router.patch('/:idOrApiName/fields/:fieldId', authenticate, requirePermission('modules:manage'), async (req, res) => {
+  const handleUpdateField = async (req, res) => {
     const { label, helpText, isRequired, defaultValue, displayOrder, status } = req.body || {};
     try {
       const module = await resolveModule(req.company.id, req.params.idOrApiName);
@@ -515,7 +557,7 @@ export function createCustomModulesRouter(db, authenticate) {
 
       const result = await db.query(
         `UPDATE custom_fields SET ${updates.join(', ')}
-         WHERE id = $1 AND module_id = $2 AND company_id = $3
+         WHERE (id::text = $1 OR api_name = $1) AND module_id = $2 AND company_id = $3
          RETURNING *;`,
         params
       );
@@ -526,10 +568,16 @@ export function createCustomModulesRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
-  });
+  };
+
+  router.patch('/:idOrApiName/fields/:fieldId', authenticate, requirePermission('modules:manage'), handleUpdateField);
+  router.put('/:idOrApiName/fields/:fieldId', authenticate, requirePermission('modules:manage'), handleUpdateField);
+  router.post('/:idOrApiName/fields/:fieldId/edit', authenticate, requirePermission('modules:manage'), handleUpdateField);
+  router.patch('/:idOrApiName/fields/:fieldId/edit', authenticate, requirePermission('modules:manage'), handleUpdateField);
+  router.put('/:idOrApiName/fields/:fieldId/edit', authenticate, requirePermission('modules:manage'), handleUpdateField);
 
   // 9. DELETE /api/v1/custom-modules/:idOrApiName/fields/:fieldId
-  router.delete('/:idOrApiName/fields/:fieldId', authenticate, requirePermission('modules:manage'), async (req, res) => {
+  const handleDeleteField = async (req, res) => {
     try {
       const module = await resolveModule(req.company.id, req.params.idOrApiName);
       if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
@@ -537,7 +585,7 @@ export function createCustomModulesRouter(db, authenticate) {
       // Deprecate field rather than destructive delete
       const result = await db.query(
         `UPDATE custom_fields SET status = 'DEPRECATED', updated_at = now()
-         WHERE id = $1 AND module_id = $2 AND company_id = $3
+         WHERE (id::text = $1 OR api_name = $1) AND module_id = $2 AND company_id = $3
          RETURNING id, api_name, status;`,
         [req.params.fieldId, module.id, req.company.id]
       );
@@ -558,7 +606,11 @@ export function createCustomModulesRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'DELETE_ERROR' } });
     }
-  });
+  };
+
+  router.delete('/:idOrApiName/fields/:fieldId', authenticate, requirePermission('modules:manage'), handleDeleteField);
+  router.delete('/:idOrApiName/fields/:fieldId/delete', authenticate, requirePermission('modules:manage'), handleDeleteField);
+  router.post('/:idOrApiName/fields/:fieldId/delete', authenticate, requirePermission('modules:manage'), handleDeleteField);
 
   // 10. POST /api/v1/custom-modules/:idOrApiName/fields/:fieldId/preview-migration
   router.post('/:idOrApiName/fields/:fieldId/preview-migration', authenticate, requirePermission('modules:manage'), async (req, res) => {

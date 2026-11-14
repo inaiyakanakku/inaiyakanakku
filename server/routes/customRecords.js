@@ -183,7 +183,7 @@ export function createCustomRecordsRouter(db, authenticate) {
   }
 
   // 1. GET /api/v1/modules/:moduleApiName/records
-  router.get('/:moduleApiName/records', authenticate, async (req, res) => {
+  const handleListRecords = async (req, res) => {
     const { moduleApiName } = req.params;
     const { search, status = 'ACTIVE', limit = 50, offset = 0 } = req.query;
     const companyId = req.company.id;
@@ -242,10 +242,10 @@ export function createCustomRecordsRouter(db, authenticate) {
       console.error('[CustomRecords] List error:', err);
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to list records.' } });
     }
-  });
+  };
 
   // 2. POST /api/v1/modules/:moduleApiName/records
-  router.post('/:moduleApiName/records', authenticate, async (req, res) => {
+  const handleCreateRecord = async (req, res) => {
     const { moduleApiName } = req.params;
     const { data = {}, ownerId } = req.body || {};
     const companyId = req.company.id;
@@ -315,10 +315,10 @@ export function createCustomRecordsRouter(db, authenticate) {
       console.error('[CustomRecords] Create error:', err);
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create record.' } });
     }
-  });
+  };
 
   // 3. GET /api/v1/modules/:moduleApiName/records/:recordId (dual lookup)
-  router.get('/:moduleApiName/records/:recordId', authenticate, async (req, res) => {
+  const handleGetRecord = async (req, res) => {
     const { moduleApiName, recordId } = req.params;
     const companyId = req.company.id;
 
@@ -348,10 +348,10 @@ export function createCustomRecordsRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR' } });
     }
-  });
+  };
 
   // 4. PATCH /api/v1/modules/:moduleApiName/records/:recordId (dual lookup)
-  router.patch('/:moduleApiName/records/:recordId', authenticate, async (req, res) => {
+  const handleUpdateRecord = async (req, res) => {
     const { moduleApiName, recordId } = req.params;
     const { data = {}, ownerId } = req.body || {};
     const companyId = req.company.id;
@@ -409,7 +409,7 @@ export function createCustomRecordsRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
-  });
+  };
 
   // 5. POST /api/v1/modules/:moduleApiName/records/:recordId/archive (dual lookup)
   const handleArchive = async (req, res) => {
@@ -448,11 +448,7 @@ export function createCustomRecordsRouter(db, authenticate) {
     }
   };
 
-  router.post('/:moduleApiName/records/:recordId/archive', authenticate, handleArchive);
-  router.delete('/:moduleApiName/records/:recordId', authenticate, handleArchive);
-
-  // 6. POST /api/v1/modules/:moduleApiName/records/:recordId/restore (dual lookup)
-  router.post('/:moduleApiName/records/:recordId/restore', authenticate, async (req, res) => {
+  const handleRestore = async (req, res) => {
     const { moduleApiName, recordId } = req.params;
     const companyId = req.company.id;
     try {
@@ -477,7 +473,39 @@ export function createCustomRecordsRouter(db, authenticate) {
     } catch (e) {
       return res.status(500).json({ error: { code: 'RESTORE_ERROR' } });
     }
-  });
+  };
+
+  // Wire up module record routes: /:moduleApiName/records...
+  router.get('/:moduleApiName/records', authenticate, handleListRecords);
+  router.post('/:moduleApiName/records', authenticate, handleCreateRecord);
+  router.post('/:moduleApiName/records/create', authenticate, handleCreateRecord);
+  router.get('/:moduleApiName/records/:recordId', authenticate, handleGetRecord);
+  router.get('/:moduleApiName/records/:recordId/edit', authenticate, handleGetRecord);
+  router.patch('/:moduleApiName/records/:recordId', authenticate, handleUpdateRecord);
+  router.put('/:moduleApiName/records/:recordId', authenticate, handleUpdateRecord);
+  router.post('/:moduleApiName/records/:recordId/edit', authenticate, handleUpdateRecord);
+  router.patch('/:moduleApiName/records/:recordId/edit', authenticate, handleUpdateRecord);
+  router.put('/:moduleApiName/records/:recordId/edit', authenticate, handleUpdateRecord);
+  router.delete('/:moduleApiName/records/:recordId', authenticate, handleArchive);
+  router.delete('/:moduleApiName/records/:recordId/delete', authenticate, handleArchive);
+  router.post('/:moduleApiName/records/:recordId/delete', authenticate, handleArchive);
+  router.post('/:moduleApiName/records/:recordId/archive', authenticate, handleArchive);
+  router.post('/:moduleApiName/records/:recordId/restore', authenticate, handleRestore);
+
+  // Wire up direct routes: /:moduleApiName... (when mounted at /api/v1/records or /api/v1/custom-records)
+  router.get('/:moduleApiName', authenticate, handleListRecords);
+  router.post('/:moduleApiName', authenticate, handleCreateRecord);
+  router.post('/:moduleApiName/create', authenticate, handleCreateRecord);
+  router.get('/:moduleApiName/:recordId', authenticate, handleGetRecord);
+  router.get('/:moduleApiName/:recordId/edit', authenticate, handleGetRecord);
+  router.patch('/:moduleApiName/:recordId', authenticate, handleUpdateRecord);
+  router.put('/:moduleApiName/:recordId', authenticate, handleUpdateRecord);
+  router.post('/:moduleApiName/:recordId/edit', authenticate, handleUpdateRecord);
+  router.patch('/:moduleApiName/:recordId/edit', authenticate, handleUpdateRecord);
+  router.put('/:moduleApiName/:recordId/edit', authenticate, handleUpdateRecord);
+  router.delete('/:moduleApiName/:recordId', authenticate, handleArchive);
+  router.delete('/:moduleApiName/:recordId/delete', authenticate, handleArchive);
+  router.post('/:moduleApiName/:recordId/delete', authenticate, handleArchive);
 
   // 7. GET & POST /api/v1/modules/:moduleApiName/records/:recordId/comments
   router.get('/:moduleApiName/records/:recordId/comments', authenticate, async (req, res) => {

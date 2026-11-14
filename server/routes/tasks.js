@@ -67,7 +67,7 @@ export function createTasksRouter(db, authenticate) {
   });
 
   // GET /api/v1/tasks/:id
-  router.get('/:id', authenticate, requirePermission('tasks:view'), async (req, res) => {
+  const handleGetTask = async (req, res) => {
     try {
       const lookup = buildRecordLookup(req.params.id, '', 1);
       if (!lookup.isValid) {
@@ -92,10 +92,13 @@ export function createTasksRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR' } });
     }
-  });
+  };
+
+  router.get('/:id', authenticate, requirePermission('tasks:view'), handleGetTask);
+  router.get('/:id/edit', authenticate, requirePermission('tasks:view'), handleGetTask);
 
   // POST /api/v1/tasks
-  router.post('/', authenticate, requirePermission('tasks:manage'), async (req, res) => {
+  const handleCreateTask = async (req, res) => {
     const {
       title,
       description,
@@ -168,10 +171,13 @@ export function createTasksRouter(db, authenticate) {
       console.error('[TasksRoute] Create error:', err);
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create task.' } });
     }
-  });
+  };
+
+  router.post('/', authenticate, requirePermission('tasks:manage'), handleCreateTask);
+  router.post('/create', authenticate, requirePermission('tasks:manage'), handleCreateTask);
 
   // PATCH /api/v1/tasks/:id
-  router.patch('/:id', authenticate, requirePermission('tasks:manage'), async (req, res) => {
+  const handleUpdateTask = async (req, res) => {
     const { title, description, priority, status, assignedTo, dueDate } = req.body || {};
     const companyId = req.company.id;
 
@@ -213,7 +219,13 @@ export function createTasksRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
-  });
+  };
+
+  router.patch('/:id', authenticate, requirePermission('tasks:manage'), handleUpdateTask);
+  router.put('/:id', authenticate, requirePermission('tasks:manage'), handleUpdateTask);
+  router.post('/:id/edit', authenticate, requirePermission('tasks:manage'), handleUpdateTask);
+  router.patch('/:id/edit', authenticate, requirePermission('tasks:manage'), handleUpdateTask);
+  router.put('/:id/edit', authenticate, requirePermission('tasks:manage'), handleUpdateTask);
 
   // POST / PATCH /api/v1/tasks/:id/complete
   const handleComplete = async (req, res) => {
@@ -278,7 +290,7 @@ export function createTasksRouter(db, authenticate) {
   });
 
   // DELETE /api/v1/tasks/:id
-  router.delete('/:id', authenticate, requirePermission('tasks:manage'), async (req, res) => {
+  const handleDeleteTask = async (req, res) => {
     try {
       const lookup = buildRecordLookup(req.params.id, '', 1);
       if (!lookup.isValid) {
@@ -311,7 +323,11 @@ export function createTasksRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'TASK_DELETE_ERROR', message: err.message || 'Failed to delete task.' } });
     }
-  });
+  };
+
+  router.delete('/:id', authenticate, requirePermission('tasks:manage'), handleDeleteTask);
+  router.delete('/:id/delete', authenticate, requirePermission('tasks:manage'), handleDeleteTask);
+  router.post('/:id/delete', authenticate, requirePermission('tasks:manage'), handleDeleteTask);
 
   return router;
 }

@@ -139,27 +139,77 @@ export function createApp(db) {
   app.use('/api/v1/modules', createModulesRouter(db, authenticate));
   app.use('/api/v1/audit-events', createAuditRouter(db, authenticate));
   app.use('/api/v1/dashboard', createDashboardRouter(db, authenticate));
-  app.use('/api/v1/customers', createCustomersRouter(db, authenticate));
-  app.use('/api/v1/vendors', createVendorsRouter(db, authenticate));
-  app.use('/api/v1/products', createProductsRouter(db, authenticate));
-  app.use('/api/v1/tasks', createTasksRouter(db, authenticate));
-  app.use('/api/v1/custom-modules', createCustomModulesRouter(db, authenticate));
-  app.use('/api/v1/custom-modules', createCustomRecordsRouter(db, authenticate));
-  app.use('/api/v1/modules', createCustomRecordsRouter(db, authenticate));
-  app.use('/api/v1/templates', createTemplatesRouter(db, authenticate));
+
+  const customersRouter = createCustomersRouter(db, authenticate);
+  app.use('/api/v1/customers', customersRouter);
+  app.use('/api/v1/customer', customersRouter);
+
+  const vendorsRouter = createVendorsRouter(db, authenticate);
+  app.use('/api/v1/vendors', vendorsRouter);
+  app.use('/api/v1/vendor', vendorsRouter);
+
+  const productsRouter = createProductsRouter(db, authenticate);
+  app.use('/api/v1/products', productsRouter);
+  app.use('/api/v1/product', productsRouter);
+
+  const tasksRouter = createTasksRouter(db, authenticate);
+  app.use('/api/v1/tasks', tasksRouter);
+  app.use('/api/v1/task', tasksRouter);
+
+  const customModulesRouter = createCustomModulesRouter(db, authenticate);
+  app.use('/api/v1/custom-modules', customModulesRouter);
+  app.use('/api/v1/custom-module', customModulesRouter);
+
+  const customRecordsRouter = createCustomRecordsRouter(db, authenticate);
+  app.use('/api/v1/custom-modules', customRecordsRouter);
+  app.use('/api/v1/modules', customRecordsRouter);
+  app.use('/api/v1/custom-records', customRecordsRouter);
+  app.use('/api/v1/custom-record', customRecordsRouter);
+  app.use('/api/v1/records', customRecordsRouter);
+  app.use('/api/v1/record', customRecordsRouter);
+
+  const templatesRouter = createTemplatesRouter(db, authenticate);
+  app.use('/api/v1/templates', templatesRouter);
+  app.use('/api/v1/template', templatesRouter);
+
   app.use('/api/v1/documents', createDocumentsRouter(db, authenticate));
   app.use('/api/v1/signatures', createSignaturesRouter(db, authenticate));
-  app.use('/api/v1/invoices', createInvoicesRouter(db, authenticate));
-  app.use('/api/v1/payments', createPaymentsRouter(db, authenticate));
-  app.use('/api/v1/accounts', createAccountsRouter(db, authenticate));
-  app.use('/api/v1/orders', createOrdersRouter(db, authenticate));
-  app.use('/api/v1/quotations', createQuotationsRouter(db, authenticate));
-  app.use('/api/v1/credit-notes', createCreditNotesRouter(db, authenticate));
-  app.use('/api/v1/expenses', createExpensesRouter(db, authenticate));
+
+  const invoicesRouter = createInvoicesRouter(db, authenticate);
+  app.use('/api/v1/invoices', invoicesRouter);
+  app.use('/api/v1/invoice', invoicesRouter);
+
+  const paymentsRouter = createPaymentsRouter(db, authenticate);
+  app.use('/api/v1/payments', paymentsRouter);
+  app.use('/api/v1/payment', paymentsRouter);
+
+  const accountsRouter = createAccountsRouter(db, authenticate);
+  app.use('/api/v1/accounts', accountsRouter);
+  app.use('/api/v1/account', accountsRouter);
+
+  const ordersRouter = createOrdersRouter(db, authenticate);
+  app.use('/api/v1/orders', ordersRouter);
+  app.use('/api/v1/order', ordersRouter);
+
+  const quotationsRouter = createQuotationsRouter(db, authenticate);
+  app.use('/api/v1/quotations', quotationsRouter);
+  app.use('/api/v1/quotation', quotationsRouter);
+
+  const creditNotesRouter = createCreditNotesRouter(db, authenticate);
+  app.use('/api/v1/credit-notes', creditNotesRouter);
+  app.use('/api/v1/credit-note', creditNotesRouter);
+
+  const expensesRouter = createExpensesRouter(db, authenticate);
+  app.use('/api/v1/expenses', expensesRouter);
+  app.use('/api/v1/expense', expensesRouter);
+
   app.use('/api/v1/inventory', createInventoryRouter(db, authenticate));
   app.use('/api/v1/communications', createCommunicationsRouter(db, authenticate));
   app.use('/api/v1/notifications', createNotificationsRouter(db, authenticate));
-  app.use('/api/v1/workflows', createWorkflowsRouter(db, authenticate));
+
+  const workflowsRouter = createWorkflowsRouter(db, authenticate);
+  app.use('/api/v1/workflows', workflowsRouter);
+  app.use('/api/v1/workflow', workflowsRouter);
   app.use('/api/v1/forms', createFormsRouter(db, authenticate));
   app.use('/api/v1/reports', createReportsRouter(db, authenticate));
   app.use('/api/v1/data', createDataManagementRouter(db, authenticate));

@@ -160,7 +160,7 @@ export function PaymentsView({
   const openPaymentDetail = (id: string) => {
     fetchPaymentDetails(id);
     if (typeof window !== 'undefined') {
-      const targetHash = `#/payments/${id}`;
+      const targetHash = `#/payments/${id}/edit`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'payments', paymentId: id }, '', targetHash);
       }
@@ -181,14 +181,14 @@ export function PaymentsView({
   const openCreatePayment = () => {
     setIsCreating(true);
     setSelectedPayment(null);
-    if (typeof window !== 'undefined' && window.location.hash !== '#/payments/new') {
-      window.history.pushState({ tab: 'payments', isCreate: true }, '', '#/payments/new');
+    if (typeof window !== 'undefined' && !window.location.hash.includes('/payments/create') && !window.location.hash.includes('/payments/new')) {
+      window.history.pushState({ tab: 'payments', isCreate: true }, '', '#/payments/create');
     }
   };
 
   const closeCreatePayment = () => {
     setIsCreating(false);
-    if (typeof window !== 'undefined' && window.location.hash.includes('/payments/new')) {
+    if (typeof window !== 'undefined' && (window.location.hash.includes('/payments/new') || window.location.hash.includes('/payments/create'))) {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -200,17 +200,22 @@ export function PaymentsView({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash === '#/payments/new' || hash === '#/payments/create' || hash.startsWith('#/payments/new?')) {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'payments' && first !== 'payment') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setSelectedPayment(null);
-      } else if (hash.startsWith('#/payments/')) {
-        const id = hash.replace(/^#\/payments\//, '').split('?')[0].trim();
-        if (id) {
-          setIsCreating(false);
-          fetchPaymentDetails(id);
-        }
-      } else if (hash === '#/payments' || hash === '#/payment') {
+      } else if (parts[1]) {
+        const id = parts[1];
+        setIsCreating(false);
+        fetchPaymentDetails(id);
+      } else {
         setIsCreating(false);
         setSelectedPayment(null);
       }

@@ -97,8 +97,12 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
     setSelectedWorkflow(wf);
     setIsCreating(false);
     fetchExecutions(wf.id);
-    if (typeof window !== 'undefined' && window.location.hash !== `#/workflows/${wf.id}`) {
-      window.history.pushState({ tab: 'workflows', workflowId: wf.id }, '', `#/workflows/${wf.id}`);
+    if (typeof window !== 'undefined') {
+      const targetId = (wf as any).org_record_id || wf.id;
+      const targetHash = `#/workflows/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'workflows', workflowId: targetId }, '', targetHash);
+      }
     }
   };
 
@@ -116,34 +120,48 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash.startsWith('#/workflows/') && !hash.includes('/new') && !hash.includes('/create')) {
-        const id = hash.replace(/^#\/workflows\//, '').split('?')[0].trim();
-        if (id) {
-          setIsCreating(false);
-          const found = workflows.find((w) => w.id === id);
-          if (found) {
-            setSelectedWorkflow(found);
-            fetchExecutions(found.id);
-          } else {
-            fetch(`/api/v1/workflows/${id}`, { headers: { Authorization: `Bearer ${token}` } })
-              .then((r) => r.json())
-              .then((d) => {
-                if (d.data) {
-                  setSelectedWorkflow(d.data);
-                  fetchExecutions(d.data.id);
-                }
-              })
-              .catch(() => {});
-          }
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'workflows' && first !== 'workflow') return;
+
+      if (parts[1] && parts[1] !== 'create' && parts[1] !== 'new') {
+        const id = parts[1];
+        setIsCreating(false);
+        const found = workflows.find(
+          (w) =>
+            String(w.id) === String(id) ||
+            String((w as any).org_record_id) === String(id) ||
+            String((w as any).public_id) === String(id)
+        );
+        if (found) {
+          setSelectedWorkflow(found);
+          fetchExecutions(found.id);
+        } else {
+          fetch(`/api/v1/workflows/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.data) {
+                setSelectedWorkflow(d.data);
+                fetchExecutions(d.data.id);
+              }
+            })
+            .catch(() => {});
         }
-      } else if (hash === '#/workflows' || hash === '#/workflow') {
+      } else {
         setSelectedWorkflow(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
     syncFromLocation();
-    return () => window.removeEventListener('popstate', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, [workflows, token]);
 
   useEffect(() => {

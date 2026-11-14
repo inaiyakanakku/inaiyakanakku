@@ -142,7 +142,7 @@ export function createProductsRouter(db, authenticate) {
   });
 
   // 5. GET /api/v1/products/:id (Get full product details + options, supporting dual lookup)
-  router.get('/:id', authenticate, requirePermission('products:view'), async (req, res) => {
+  const handleGetProduct = async (req, res) => {
     const { id } = req.params;
     const companyId = req.company.id;
 
@@ -172,10 +172,13 @@ export function createProductsRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR' } });
     }
-  });
+  };
+
+  router.get('/:id', authenticate, requirePermission('products:view'), handleGetProduct);
+  router.get('/:id/edit', authenticate, requirePermission('products:view'), handleGetProduct);
 
   // 6. POST /api/v1/products (Create Product + Pricing Profile + Options)
-  router.post('/', authenticate, requirePermission('products:manage'), async (req, res) => {
+  const handleCreateProduct = async (req, res) => {
     const rawBody = req.body || {};
     const {
       description,
@@ -319,7 +322,10 @@ export function createProductsRouter(db, authenticate) {
       }
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create product.' } });
     }
-  });
+  };
+
+  router.post('/', authenticate, requirePermission('products:manage'), handleCreateProduct);
+  router.post('/create', authenticate, requirePermission('products:manage'), handleCreateProduct);
 
   // 7. POST / PATCH /api/v1/products/:id/status (Toggle AVAILABLE / UNAVAILABLE, dual lookup)
   const handleProductStatus = async (req, res) => {
@@ -490,6 +496,9 @@ export function createProductsRouter(db, authenticate) {
 
   router.put('/:id', authenticate, requirePermission('products:manage'), handleProductUpdate);
   router.patch('/:id', authenticate, requirePermission('products:manage'), handleProductUpdate);
+  router.post('/:id/edit', authenticate, requirePermission('products:manage'), handleProductUpdate);
+  router.patch('/:id/edit', authenticate, requirePermission('products:manage'), handleProductUpdate);
+  router.put('/:id/edit', authenticate, requirePermission('products:manage'), handleProductUpdate);
 
   // 8. POST /api/v1/products/calculate-price (Server-side Pricing Engine for Counter Billing)
   // Implements all source regression test cases:
@@ -632,7 +641,7 @@ export function createProductsRouter(db, authenticate) {
   });
 
   // 9. DELETE /api/v1/products/:id (Safe Delete or Archive Product)
-  router.delete('/:id', authenticate, requirePermission('products:manage'), async (req, res) => {
+  const handleDeleteProduct = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -665,9 +674,13 @@ export function createProductsRouter(db, authenticate) {
     } catch (err) {
       await db.exec('ROLLBACK;').catch(() => {});
       console.error('[ProductsRoute] Delete error:', err);
-      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: 'Failed to delete product.' } });
+      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: err.message || 'Failed to delete product.' } });
     }
-  });
+  };
+
+  router.delete('/:id', authenticate, requirePermission('products:manage'), handleDeleteProduct);
+  router.delete('/:id/delete', authenticate, requirePermission('products:manage'), handleDeleteProduct);
+  router.post('/:id/delete', authenticate, requirePermission('products:manage'), handleDeleteProduct);
 
   return router;
 }

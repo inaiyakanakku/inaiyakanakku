@@ -84,8 +84,12 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     setSelectedAccount(acc);
     setIsCreating(false);
     setEditingAccount(null);
-    if (typeof window !== 'undefined' && window.location.hash !== `#/accounts/${acc.id}`) {
-      window.history.pushState({ tab: 'accounts', accountId: acc.id }, '', `#/accounts/${acc.id}`);
+    if (typeof window !== 'undefined') {
+      const targetId = (acc as any).org_record_id || acc.id;
+      const targetHash = `#/accounts/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'accounts', accountId: targetId }, '', targetHash);
+      }
     }
   };
 
@@ -103,23 +107,37 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash.startsWith('#/accounts/') && !hash.includes('/new') && !hash.includes('/create')) {
-        const id = hash.replace(/^#\/accounts\//, '').split('?')[0].trim();
-        if (id) {
-          setIsCreating(false);
-          setEditingAccount(null);
-          const found = accounts.find((a) => a.id === id);
-          if (found) {
-            setSelectedAccount(found);
-          } else {
-            fetch(`/api/v1/accounts/${id}`, { headers: { Authorization: `Bearer ${token}` } })
-              .then((r) => r.json())
-              .then((d) => { if (d.data) setSelectedAccount(d.data); })
-              .catch(() => {});
-          }
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'accounts' && first !== 'account') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
+        setIsCreating(true);
+        setSelectedAccount(null);
+        setEditingAccount(null);
+      } else if (parts[1]) {
+        const id = parts[1];
+        setIsCreating(false);
+        setEditingAccount(null);
+        const found = accounts.find(
+          (a) =>
+            String(a.id) === String(id) ||
+            String((a as any).org_record_id) === String(id) ||
+            String((a as any).public_id) === String(id)
+        );
+        if (found) {
+          setSelectedAccount(found);
+        } else {
+          fetch(`/api/v1/accounts/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+            .then((r) => r.json())
+            .then((d) => { if (d.data) setSelectedAccount(d.data); })
+            .catch(() => {});
         }
-      } else if (hash === '#/accounts' || hash === '#/account') {
+      } else {
         setSelectedAccount(null);
       }
     };

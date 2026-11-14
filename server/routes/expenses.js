@@ -93,7 +93,7 @@ export function createExpensesRouter(db, authenticate) {
   });
 
   // 4. GET /api/v1/expenses/:id - Detail view
-  router.get('/:id', async (req, res) => {
+  const handleGetExpense = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -116,10 +116,13 @@ export function createExpensesRouter(db, authenticate) {
       console.error('[ExpensesRoute] Error fetching expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_FETCH_ERROR', message: 'Failed to fetch expense details.' } });
     }
-  });
+  };
+
+  router.get('/:id', handleGetExpense);
+  router.get('/:id/edit', handleGetExpense);
 
   // 5. POST /api/v1/expenses - Create new expense
-  router.post('/', async (req, res) => {
+  const handleCreateExpense = async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
@@ -211,10 +214,13 @@ export function createExpensesRouter(db, authenticate) {
       console.error('[ExpensesRoute] Error creating expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_CREATE_ERROR', message: err.message || 'Failed to create expense.' } });
     }
-  });
+  };
+
+  router.post('/', handleCreateExpense);
+  router.post('/create', handleCreateExpense);
 
   // 4b. PATCH /api/v1/expenses/:id - Update expense
-  router.patch('/:id', async (req, res) => {
+  const handleUpdateExpense = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -277,10 +283,16 @@ export function createExpensesRouter(db, authenticate) {
       console.error('[ExpensesRoute] Error updating expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_UPDATE_ERROR', message: err.message || 'Failed to update expense.' } });
     }
-  });
+  };
+
+  router.patch('/:id', handleUpdateExpense);
+  router.put('/:id', handleUpdateExpense);
+  router.post('/:id/edit', handleUpdateExpense);
+  router.patch('/:id/edit', handleUpdateExpense);
+  router.put('/:id/edit', handleUpdateExpense);
 
   // 5. DELETE /api/v1/expenses/:id - Delete expense
-  router.delete('/:id', async (req, res) => {
+  const handleDeleteExpense = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -302,7 +314,11 @@ export function createExpensesRouter(db, authenticate) {
       console.error('[ExpensesRoute] Error deleting expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_DELETE_ERROR', message: 'Failed to delete expense.' } });
     }
-  });
+  };
+
+  router.delete('/:id', handleDeleteExpense);
+  router.delete('/:id/delete', handleDeleteExpense);
+  router.post('/:id/delete', handleDeleteExpense);
 
   return router;
 }

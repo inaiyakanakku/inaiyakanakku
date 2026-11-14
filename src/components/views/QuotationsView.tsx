@@ -159,14 +159,14 @@ export function QuotationsView({
   const openCreateQuotation = () => {
     setIsCreating(true);
     setSelectedQuotation(null);
-    if (typeof window !== 'undefined' && window.location.hash !== '#/quotations/new') {
-      window.history.pushState({ tab: 'quotations', isCreate: true }, '', '#/quotations/new');
+    if (typeof window !== 'undefined' && !window.location.hash.includes('/quotations/create') && !window.location.hash.includes('/quotations/new')) {
+      window.history.pushState({ tab: 'quotations', isCreate: true }, '', '#/quotations/create');
     }
   };
 
   const closeCreateQuotation = () => {
     setIsCreating(false);
-    if (typeof window !== 'undefined' && window.location.hash.includes('/quotations/new')) {
+    if (typeof window !== 'undefined' && (window.location.hash.includes('/quotations/new') || window.location.hash.includes('/quotations/create'))) {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -178,9 +178,10 @@ export function QuotationsView({
   const openQuotationDetail = (quo: Quotation) => {
     setSelectedQuotation(quo);
     if (typeof window !== 'undefined') {
-      const targetHash = `#/quotations/${quo.id}`;
+      const targetId = (quo as any).org_record_id || quo.id;
+      const targetHash = `#/quotations/${targetId}/edit`;
       if (window.location.hash !== targetHash) {
-        window.history.pushState({ tab: 'quotations', quotationId: quo.id }, '', targetHash);
+        window.history.pushState({ tab: 'quotations', quotationId: targetId }, '', targetHash);
       }
     }
   };
@@ -199,32 +200,42 @@ export function QuotationsView({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash === '#/quotations/new' || hash === '#/quotations/create' || hash.startsWith('#/quotations/new?')) {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'quotations' && first !== 'quotation' && first !== 'quotes') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setSelectedQuotation(null);
-      } else if (hash.startsWith('#/quotations/')) {
-        const id = hash.replace(/^#\/quotations\//, '').split('?')[0].trim();
-        if (id) {
-          setIsCreating(false);
-          setQuotations((currentQuotations) => {
-            const found = currentQuotations.find((q) => q.id === id);
-            if (found) {
-              setSelectedQuotation(found);
-            } else if (token) {
-              fetch(`/api/v1/quotations/${id}`, {
-                headers: { Authorization: `Bearer ${token}` },
+      } else if (parts[1]) {
+        const id = parts[1];
+        setIsCreating(false);
+        setQuotations((currentQuotations) => {
+          const found = currentQuotations.find(
+            (q) =>
+              String(q.id) === String(id) ||
+              String((q as any).org_record_id) === String(id) ||
+              String((q as any).public_id) === String(id)
+          );
+          if (found) {
+            setSelectedQuotation(found);
+          } else if (token) {
+            fetch(`/api/v1/quotations/${id}`, {
+              headers: { Authorization: `Bearer ${token}` },
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.data) setSelectedQuotation(d.data);
               })
-                .then((r) => r.json())
-                .then((d) => {
-                  if (d.data) setSelectedQuotation(d.data);
-                })
-                .catch(() => {});
-            }
-            return currentQuotations;
-          });
-        }
-      } else if (hash === '#/quotations' || hash === '#/quotation') {
+              .catch(() => {});
+          }
+          return currentQuotations;
+        });
+      } else {
         setIsCreating(false);
         setSelectedQuotation(null);
       }

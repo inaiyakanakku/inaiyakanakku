@@ -72,8 +72,12 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
 
   const openVendorDetail = (vendor: Vendor) => {
     setSelectedVendor(vendor);
-    if (typeof window !== 'undefined' && window.location.hash !== `#/vendors/${vendor.id}`) {
-      window.history.pushState({ tab: 'vendors', vendorId: vendor.id }, '', `#/vendors/${vendor.id}`);
+    if (typeof window !== 'undefined') {
+      const targetId = (vendor as any).org_record_id || vendor.id;
+      const targetHash = `#/vendors/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'vendors', vendorId: targetId }, '', targetHash);
+      }
     }
   };
 
@@ -91,27 +95,41 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash.startsWith('#/vendors/') && !hash.includes('/new') && !hash.includes('/create')) {
-        const id = hash.replace(/^#\/vendors\//, '').split('?')[0].trim();
-        if (id) {
-          const found = vendors.find((v) => v.id === id);
-          if (found) {
-            setSelectedVendor(found);
-          } else {
-            fetch(`/api/v1/vendors/${id}`, { headers: { Authorization: `Bearer ${token}` } })
-              .then((r) => r.json())
-              .then((d) => { if (d.data) setSelectedVendor(d.data); })
-              .catch(() => {});
-          }
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'vendors' && first !== 'vendor') return;
+
+      if (parts[1] && parts[1] !== 'create' && parts[1] !== 'new') {
+        const id = parts[1];
+        const found = vendors.find(
+          (v) =>
+            String(v.id) === String(id) ||
+            String((v as any).org_record_id) === String(id) ||
+            String((v as any).public_id) === String(id)
+        );
+        if (found) {
+          setSelectedVendor(found);
+        } else {
+          fetch(`/api/v1/vendors/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+            .then((r) => r.json())
+            .then((d) => { if (d.data) setSelectedVendor(d.data); })
+            .catch(() => {});
         }
-      } else if (hash === '#/vendors' || hash === '#/vendor') {
+      } else {
         setSelectedVendor(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
     syncFromLocation();
-    return () => window.removeEventListener('popstate', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, [vendors, token]);
 
   useEffect(() => {

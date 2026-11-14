@@ -49,7 +49,7 @@ export function createOrdersRouter(db, authenticate) {
   });
 
   // 1.1 GET /api/v1/orders/:id - Get single order by public_id or org_record_id
-  router.get('/:id', async (req, res) => {
+  const handleGetOrder = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -89,10 +89,13 @@ export function createOrdersRouter(db, authenticate) {
       console.error('[OrdersRoute] Error fetching order:', err);
       return res.status(500).json({ error: { code: 'ORDER_FETCH_ERROR', message: 'Failed to fetch order.' } });
     }
-  });
+  };
+
+  router.get('/:id', handleGetOrder);
+  router.get('/:id/edit', handleGetOrder);
 
   // 2. POST /api/v1/orders - Create new order
-  router.post('/', async (req, res) => {
+  const handleCreateOrder = async (req, res) => {
     try {
       const companyId = req.company.id;
       const {
@@ -174,10 +177,13 @@ export function createOrdersRouter(db, authenticate) {
       console.error('[OrdersRoute] Error creating order:', err);
       return res.status(500).json({ error: { code: 'ORDER_CREATE_ERROR', message: 'Failed to create order.' } });
     }
-  });
+  };
+
+  router.post('/', handleCreateOrder);
+  router.post('/create', handleCreateOrder);
 
   // 3. PATCH /api/v1/orders/:id/status - Update order fulfillment or payment status
-  router.patch('/:id/status', async (req, res) => {
+  const handleUpdateOrder = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -219,10 +225,17 @@ export function createOrdersRouter(db, authenticate) {
       console.error('[OrdersRoute] Error updating order status:', err);
       return res.status(500).json({ error: { code: 'ORDER_UPDATE_ERROR', message: 'Failed to update order status.' } });
     }
-  });
+  };
+
+  router.patch('/:id/status', handleUpdateOrder);
+  router.patch('/:id', handleUpdateOrder);
+  router.put('/:id', handleUpdateOrder);
+  router.post('/:id/edit', handleUpdateOrder);
+  router.patch('/:id/edit', handleUpdateOrder);
+  router.put('/:id/edit', handleUpdateOrder);
 
   // 4. DELETE /api/v1/orders/:id - Delete order
-  router.delete('/:id', async (req, res) => {
+  const handleDeleteOrder = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -244,7 +257,11 @@ export function createOrdersRouter(db, authenticate) {
       console.error('[OrdersRoute] Error deleting order:', err);
       return res.status(500).json({ error: { code: 'ORDER_DELETE_ERROR', message: 'Failed to delete order.' } });
     }
-  });
+  };
+
+  router.delete('/:id', handleDeleteOrder);
+  router.delete('/:id/delete', handleDeleteOrder);
+  router.post('/:id/delete', handleDeleteOrder);
 
   return router;
 }

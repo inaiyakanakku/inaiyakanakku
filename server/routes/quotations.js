@@ -48,7 +48,7 @@ export function createQuotationsRouter(db, authenticate) {
   });
 
   // 2. GET /api/v1/quotations/:id - Get single quotation
-  router.get('/:id', async (req, res) => {
+  const handleGetQuotation = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -75,10 +75,13 @@ export function createQuotationsRouter(db, authenticate) {
       console.error('[QuotationsRoute] Error fetching quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_FETCH_ERROR', message: 'Failed to fetch quotation.' } });
     }
-  });
+  };
+
+  router.get('/:id', handleGetQuotation);
+  router.get('/:id/edit', handleGetQuotation);
 
   // 3. POST /api/v1/quotations - Create quotation
-  router.post('/', async (req, res) => {
+  const handleCreateQuotation = async (req, res) => {
     try {
       const companyId = req.company.id;
       const {
@@ -176,10 +179,13 @@ export function createQuotationsRouter(db, authenticate) {
       console.error('[QuotationsRoute] Error creating quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_CREATE_ERROR', message: 'Failed to create quotation.' } });
     }
-  });
+  };
+
+  router.post('/', handleCreateQuotation);
+  router.post('/create', handleCreateQuotation);
 
   // 4. PATCH /api/v1/quotations/:id/status - Update quotation status
-  router.patch('/:id/status', async (req, res) => {
+  const handleUpdateQuotation = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -212,7 +218,14 @@ export function createQuotationsRouter(db, authenticate) {
       console.error('[QuotationsRoute] Error updating quotation status:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_UPDATE_ERROR', message: 'Failed to update quotation.' } });
     }
-  });
+  };
+
+  router.patch('/:id/status', handleUpdateQuotation);
+  router.patch('/:id', handleUpdateQuotation);
+  router.put('/:id', handleUpdateQuotation);
+  router.post('/:id/edit', handleUpdateQuotation);
+  router.patch('/:id/edit', handleUpdateQuotation);
+  router.put('/:id/edit', handleUpdateQuotation);
 
   // 5. POST /api/v1/quotations/:id/convert - 1-Click Convert Quotation to Sales Invoice
   router.post('/:id/convert', async (req, res) => {
@@ -366,7 +379,7 @@ export function createQuotationsRouter(db, authenticate) {
   });
 
   // 6. DELETE /api/v1/quotations/:id - Delete quotation
-  router.delete('/:id', async (req, res) => {
+  const handleDeleteQuotation = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -388,7 +401,11 @@ export function createQuotationsRouter(db, authenticate) {
       console.error('[QuotationsRoute] Error deleting quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_DELETE_ERROR', message: 'Failed to delete quotation.' } });
     }
-  });
+  };
+
+  router.delete('/:id', handleDeleteQuotation);
+  router.delete('/:id/delete', handleDeleteQuotation);
+  router.post('/:id/delete', handleDeleteQuotation);
 
   return router;
 }

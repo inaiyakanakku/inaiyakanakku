@@ -178,14 +178,14 @@ export function InvoicesView({
   const openCreateInvoice = () => {
     setIsCreating(true);
     setSelectedInvoice(null);
-    if (typeof window !== 'undefined' && !window.location.hash.includes('/invoices/new')) {
-      window.history.pushState({ tab: 'invoices', isCreate: true }, '', '#/invoices/new');
+    if (typeof window !== 'undefined' && !window.location.hash.includes('/invoices/create') && !window.location.hash.includes('/invoices/new')) {
+      window.history.pushState({ tab: 'invoices', isCreate: true }, '', '#/invoices/create');
     }
   };
 
   const closeCreateInvoice = () => {
     setIsCreating(false);
-    if (typeof window !== 'undefined' && window.location.hash.includes('/invoices/new')) {
+    if (typeof window !== 'undefined') {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -197,14 +197,18 @@ export function InvoicesView({
   const openInvoiceDetail = (inv: Invoice) => {
     setSelectedInvoice(inv);
     setIsCreating(false);
-    if (typeof window !== 'undefined' && window.location.hash !== `#/invoices/${inv.id}`) {
-      window.history.pushState({ tab: 'invoices', invoiceId: inv.id }, '', `#/invoices/${inv.id}`);
+    if (typeof window !== 'undefined') {
+      const targetId = (inv as any).org_record_id || inv.id;
+      const targetHash = `#/invoices/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'invoices', invoiceId: targetId }, '', targetHash);
+      }
     }
   };
 
   const closeInvoiceDetail = () => {
     setSelectedInvoice(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/invoices/')) {
+    if (typeof window !== 'undefined') {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -218,32 +222,42 @@ export function InvoicesView({
     if (typeof window === 'undefined') return;
 
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash === '#/invoices/new' || hash === '#/invoices/create' || hash.startsWith('#/invoices/new?')) {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'invoices' && first !== 'invoice') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setSelectedInvoice(null);
-      } else if (hash.startsWith('#/invoices/') && !hash.includes('/new') && !hash.includes('/create')) {
-        const id = hash.replace(/^#\/invoices\//, '').split('?')[0].trim();
-        if (id) {
-          setIsCreating(false);
-          setInvoices((currentInvoices) => {
-            const found = currentInvoices.find((i) => i.id === id);
-            if (found) {
-              setSelectedInvoice(found);
-            } else if (token) {
-              fetch(`/api/v1/invoices/${id}`, {
-                headers: { Authorization: `Bearer ${token}` },
+      } else if (parts[1]) {
+        const id = parts[1];
+        setIsCreating(false);
+        setInvoices((currentInvoices) => {
+          const found = currentInvoices.find(
+            (i) =>
+              String(i.id) === String(id) ||
+              String((i as any).org_record_id) === String(id) ||
+              String((i as any).public_id) === String(id)
+          );
+          if (found) {
+            setSelectedInvoice(found);
+          } else if (token) {
+            fetch(`/api/v1/invoices/${id}`, {
+              headers: { Authorization: `Bearer ${token}` },
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.data) setSelectedInvoice(d.data);
               })
-                .then((r) => r.json())
-                .then((d) => {
-                  if (d.data) setSelectedInvoice(d.data);
-                })
-                .catch(() => {});
-            }
-            return currentInvoices;
-          });
-        }
-      } else if (hash === '#/invoices' || hash === '#/invoice') {
+              .catch(() => {});
+          }
+          return currentInvoices;
+        });
+      } else {
         setIsCreating(false);
         setSelectedInvoice(null);
       }

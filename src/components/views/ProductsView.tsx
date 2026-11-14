@@ -203,12 +203,12 @@ export function ProductsView({
     if (editId) {
       setEditingProductId(editId);
       if (typeof window !== 'undefined') {
-        window.history.pushState({ tab: 'products', editId }, '', `#/products/edit/${editId}`);
+        window.history.pushState({ tab: 'products', editId }, '', `#/products/${editId}/edit`);
       }
     } else {
       setEditingProductId(null);
-      if (typeof window !== 'undefined' && window.location.hash !== '#/products/new') {
-        window.history.pushState({ tab: 'products', isCreate: true }, '', '#/products/new');
+      if (typeof window !== 'undefined' && !window.location.hash.includes('/products/create') && !window.location.hash.includes('/products/new')) {
+        window.history.pushState({ tab: 'products', isCreate: true }, '', '#/products/create');
       }
     }
   };
@@ -216,7 +216,7 @@ export function ProductsView({
   const closeCreateProduct = () => {
     setIsCreating(false);
     setEditingProductId(null);
-    if (typeof window !== 'undefined' && (window.location.hash.includes('/products/new') || window.location.hash.includes('/products/edit'))) {
+    if (typeof window !== 'undefined' && (window.location.hash.includes('/products/new') || window.location.hash.includes('/products/create') || window.location.hash.includes('/products/edit') || window.location.hash.endsWith('/edit'))) {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -229,8 +229,12 @@ export function ProductsView({
     setDrawerProduct(prod);
     setIsCreating(false);
     setEditingProductId(null);
-    if (typeof window !== 'undefined' && window.location.hash !== `#/products/${prod.id}`) {
-      window.history.pushState({ tab: 'products', productId: prod.id }, '', `#/products/${prod.id}`);
+    if (typeof window !== 'undefined') {
+      const targetId = (prod as any).org_record_id || prod.id;
+      const targetHash = `#/products/${targetId}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'products', productId: targetId }, '', targetHash);
+      }
     }
   };
 
@@ -248,24 +252,37 @@ export function ProductsView({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash === '#/products/new' || hash === '#/products/create' || hash.startsWith('#/products/new?')) {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'products' && first !== 'product') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setEditingProductId(null);
         setDrawerProduct(null);
-      } else if (hash.startsWith('#/products/edit/')) {
-        const id = hash.replace(/^#\/products\/edit\//, '').split('?')[0].trim();
-        if (id) {
+      } else if (parts[1] === 'edit' && parts[2]) {
+        setIsCreating(true);
+        setEditingProductId(parts[2]);
+        setDrawerProduct(null);
+      } else if (parts[1]) {
+        const id = parts[1];
+        if (parts[2] === 'edit') {
           setIsCreating(true);
           setEditingProductId(id);
           setDrawerProduct(null);
-        }
-      } else if (hash.startsWith('#/products/') && !hash.includes('/new') && !hash.includes('/create') && !hash.includes('/edit')) {
-        const id = hash.replace(/^#\/products\//, '').split('?')[0].trim();
-        if (id) {
+        } else {
           setIsCreating(false);
           setEditingProductId(null);
-          const found = products.find((p) => p.id === id);
+          const found = products.find(
+            (p) =>
+              String(p.id) === String(id) ||
+              String((p as any).org_record_id) === String(id) ||
+              String((p as any).public_id) === String(id)
+          );
           if (found) {
             setDrawerProduct(found);
           } else {
@@ -275,7 +292,7 @@ export function ProductsView({
               .catch(() => {});
           }
         }
-      } else if (hash === '#/products' || hash === '#/product') {
+      } else {
         setIsCreating(false);
         setEditingProductId(null);
         setDrawerProduct(null);

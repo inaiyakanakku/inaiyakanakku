@@ -242,7 +242,7 @@ export function createPaymentsRouter(db, authenticate) {
   });
 
   // 3. GET /api/v1/payments/:id - Detailed payment with allocations & refunds
-  router.get('/:id', async (req, res) => {
+  const handleGetPayment = async (req, res) => {
     try {
       const companyId = req.company.id;
       const lookup = buildRecordLookup(req.params.id, '', 1);
@@ -285,10 +285,13 @@ export function createPaymentsRouter(db, authenticate) {
       console.error('[PaymentsRoute] Error fetching payment:', err);
       return res.status(500).json({ error: { code: 'PAYMENT_FETCH_ERROR', message: 'Failed to fetch payment details.' } });
     }
-  });
+  };
+
+  router.get('/:id', handleGetPayment);
+  router.get('/:id/edit', handleGetPayment);
 
   // 4. POST /api/v1/payments - Record new payment with multi-invoice allocation & idempotency
-  router.post('/', async (req, res) => {
+  const handleCreatePayment = async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
@@ -502,7 +505,10 @@ export function createPaymentsRouter(db, authenticate) {
       console.error('[PaymentsRoute] Error recording payment:', err);
       return res.status(500).json({ error: { code: 'PAYMENT_CREATE_ERROR', message: err.message || 'Failed to record payment.' } });
     }
-  });
+  };
+
+  router.post('/', handleCreatePayment);
+  router.post('/create', handleCreatePayment);
 
   // 5. POST /api/v1/payments/:id/refund - Process refund/reversal preserving original payment
   router.post('/:id/refund', async (req, res) => {
@@ -721,7 +727,7 @@ export function createPaymentsRouter(db, authenticate) {
   });
 
   // PATCH /api/v1/payments/:id - Update payment details
-  router.patch('/:id', async (req, res) => {
+  const handleUpdatePayment = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { paymentMethod, referenceNumber, notes, paymentDate } = req.body;
@@ -752,10 +758,16 @@ export function createPaymentsRouter(db, authenticate) {
       console.error('[PaymentsRoute] Error updating payment:', err);
       return res.status(500).json({ error: { code: 'PAYMENT_UPDATE_ERROR', message: 'Failed to update payment.' } });
     }
-  });
+  };
+
+  router.patch('/:id', handleUpdatePayment);
+  router.put('/:id', handleUpdatePayment);
+  router.post('/:id/edit', handleUpdatePayment);
+  router.patch('/:id/edit', handleUpdatePayment);
+  router.put('/:id/edit', handleUpdatePayment);
 
   // DELETE /api/v1/payments/:id - Delete / Void payment
-  router.delete('/:id', async (req, res) => {
+  const handleDeletePayment = async (req, res) => {
     try {
       const companyId = req.company.id;
 
@@ -808,7 +820,11 @@ export function createPaymentsRouter(db, authenticate) {
       console.error('[PaymentsRoute] Error deleting payment:', err);
       return res.status(500).json({ error: { code: 'PAYMENT_DELETE_ERROR', message: 'Failed to delete payment.' } });
     }
-  });
+  };
+
+  router.delete('/:id', handleDeletePayment);
+  router.delete('/:id/delete', handleDeletePayment);
+  router.post('/:id/delete', handleDeletePayment);
 
   return router;
 }

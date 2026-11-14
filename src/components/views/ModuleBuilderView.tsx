@@ -184,6 +184,8 @@ interface ModuleBuilderViewProps {
   onModeChange?: (mode: 'list' | 'builder') => void;
   hideInnerBackButton?: boolean;
   initialModuleId?: string;
+  initialCreate?: boolean;
+  initialEdit?: boolean;
 }
 
 // 23 curated field types grouped by functional domain
@@ -409,6 +411,8 @@ export function ModuleBuilderView({
   onModeChange,
   hideInnerBackButton,
   initialModuleId,
+  initialCreate,
+  initialEdit,
 }: ModuleBuilderViewProps) {
   const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
 
@@ -436,13 +440,11 @@ export function ModuleBuilderView({
     setSelectedModule(null);
     if (typeof window !== 'undefined') {
       const isSettings = window.location.hash.startsWith('#/settings');
-      const listHash = isSettings ? '#/settings/modules' : '#/module-builder';
-      if (window.location.hash.startsWith(listHash + '/')) {
-        if (window.history.length > 1) {
-          window.history.back();
-        } else {
-          window.history.replaceState({ tab: 'modules' }, '', listHash);
-        }
+      const listHash = isSettings ? '#/settings/modules' : '#/custom-modules';
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'modules' }, '', listHash);
       }
     }
   };
@@ -776,10 +778,10 @@ export function ModuleBuilderView({
   // Open Studio for a specific module
   const handleOpenStudio = (mod: CustomModule) => {
     setSelectedModule(mod);
-    const modSlug = mod.api_name || mod.id;
+    const modSlug = mod.api_name || (mod as any).org_record_id || mod.id;
     if (typeof window !== 'undefined') {
       const isSettings = window.location.hash.startsWith('#/settings');
-      const targetHash = isSettings ? `#/settings/modules/${modSlug}` : `#/module-builder/${modSlug}`;
+      const targetHash = isSettings ? `#/settings/modules/${modSlug}/edit` : `#/custom-modules/${modSlug}/edit`;
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'modules', moduleId: modSlug }, '', targetHash);
       }
@@ -873,27 +875,42 @@ export function ModuleBuilderView({
     if (typeof window === 'undefined' || modules.length === 0) return;
 
     const syncModuleFromUrl = () => {
-      const hash = window.location.hash;
-      const isSettings = hash.startsWith('#/settings/modules');
-      const isDirect = hash.startsWith('#/module-builder') || hash.startsWith('#/custom-modules') || hash.startsWith('#/modules');
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      const isSettings = first === 'settings' && parts[1]?.toLowerCase() === 'modules';
+      const isDirect = first === 'custom-modules' || first === 'custom-module' || first === 'module-builder' || first === 'modules';
+
+      if (!isSettings && !isDirect) return;
+
+      const isCreate = initialCreate || parts.includes('create') || parts.includes('new');
       let targetId = initialModuleId;
-      if (!targetId && (isSettings || isDirect)) {
-        const parts = hash.split('?')[0].split('/');
-        const lastPart = parts[parts.length - 1];
-        if (lastPart && lastPart !== 'modules' && lastPart !== 'module-builder' && lastPart !== 'custom-modules' && lastPart !== 'new') {
-          targetId = lastPart;
+
+      if (!targetId) {
+        const idSegment = isSettings ? parts[2] : parts[1];
+        if (idSegment && idSegment !== 'create' && idSegment !== 'new' && idSegment !== 'edit') {
+          targetId = idSegment;
         }
       }
 
-      if (targetId) {
-        const match = modules.find((m) => m.api_name === targetId || m.id === targetId);
+      if (targetId && targetId !== 'edit' && targetId !== 'create' && targetId !== 'new') {
+        const match = modules.find(
+          (m) =>
+            m.api_name === targetId ||
+            String(m.id) === String(targetId) ||
+            String((m as any).org_record_id) === String(targetId) ||
+            String((m as any).public_id) === String(targetId)
+        );
         if (match && selectedModule?.id !== match.id && selectedModule?.api_name !== match.api_name) {
           handleOpenStudio(match);
         }
-      } else if (isSettings || isDirect) {
-        if (selectedModule !== null && mode !== 'builder') {
-          setSelectedModule(null);
-        }
+      } else if (isCreate) {
+        handleOpenCreateModuleModal();
+      } else if (selectedModule !== null && mode !== 'builder') {
+        setSelectedModule(null);
       }
     };
 
@@ -904,7 +921,7 @@ export function ModuleBuilderView({
       window.removeEventListener('popstate', syncModuleFromUrl);
       window.removeEventListener('hashchange', syncModuleFromUrl);
     };
-  }, [modules, initialModuleId, selectedModule?.id, mode]);
+  }, [modules, initialModuleId, initialCreate, initialEdit, selectedModule?.id, mode]);
 
   // Open New Custom Module Modal
   const handleOpenCreateModuleModal = () => {
@@ -912,6 +929,13 @@ export function ModuleBuilderView({
     setNewModSingular('');
     setNewModApiName('');
     setShowNewModuleModal(true);
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings');
+      const targetHash = isSettings ? '#/settings/modules/create' : '#/custom-modules/create';
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'modules', isCreate: true }, '', targetHash);
+      }
+    }
   };
 
   // Confirm Create Custom Module

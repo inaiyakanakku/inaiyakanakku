@@ -90,7 +90,7 @@ export function createCustomersRouter(db, authenticate) {
   });
 
   // GET /api/v1/customers/:id (Supports dual lookup: UUID public_id or 12-30 digit org_record_id)
-  router.get('/:id', authenticate, requirePermission('customers:view'), async (req, res) => {
+  const handleGetCustomer = async (req, res) => {
     try {
       const lookup = buildRecordLookup(req.params.id, '', 1);
       if (!lookup.isValid) {
@@ -110,7 +110,10 @@ export function createCustomersRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch customer.' } });
     }
-  });
+  };
+
+  router.get('/:id', authenticate, requirePermission('customers:view'), handleGetCustomer);
+  router.get('/:id/edit', authenticate, requirePermission('customers:view'), handleGetCustomer);
 
   const formatAddressHelper = (l1, l2, l3, l4, l5, city, state, pin) => {
     const parts = [l1, l2, l3, l4, l5].map((s) => s && String(s).trim()).filter(Boolean);
@@ -122,7 +125,7 @@ export function createCustomersRouter(db, authenticate) {
   };
 
   // POST /api/v1/customers
-  router.post('/', authenticate, requirePermission('customers:manage'), async (req, res) => {
+  const handleCreateCustomer = async (req, res) => {
     const {
       displayName,
       legalName,
@@ -264,10 +267,13 @@ export function createCustomersRouter(db, authenticate) {
       }
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create customer.' } });
     }
-  });
+  };
+
+  router.post('/', authenticate, requirePermission('customers:manage'), handleCreateCustomer);
+  router.post('/create', authenticate, requirePermission('customers:manage'), handleCreateCustomer);
 
   // PATCH /api/v1/customers/:id
-  router.patch('/:id', authenticate, requirePermission('customers:manage'), async (req, res) => {
+  const handleUpdateCustomer = async (req, res) => {
     const {
       displayName,
       legalName,
@@ -405,7 +411,13 @@ export function createCustomersRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update customer.' } });
     }
-  });
+  };
+
+  router.patch('/:id', authenticate, requirePermission('customers:manage'), handleUpdateCustomer);
+  router.put('/:id', authenticate, requirePermission('customers:manage'), handleUpdateCustomer);
+  router.post('/:id/edit', authenticate, requirePermission('customers:manage'), handleUpdateCustomer);
+  router.patch('/:id/edit', authenticate, requirePermission('customers:manage'), handleUpdateCustomer);
+  router.put('/:id/edit', authenticate, requirePermission('customers:manage'), handleUpdateCustomer);
 
   // DELETE or POST /api/v1/customers/:id/archive
   const handleArchive = async (req, res) => {
@@ -438,6 +450,8 @@ export function createCustomersRouter(db, authenticate) {
 
   router.post('/:id/archive', authenticate, requirePermission('customers:manage'), handleArchive);
   router.delete('/:id', authenticate, requirePermission('customers:manage'), handleArchive);
+  router.delete('/:id/delete', authenticate, requirePermission('customers:manage'), handleArchive);
+  router.post('/:id/delete', authenticate, requirePermission('customers:manage'), handleArchive);
 
   // POST /api/v1/customers/:id/restore
   router.post('/:id/restore', authenticate, requirePermission('customers:manage'), async (req, res) => {

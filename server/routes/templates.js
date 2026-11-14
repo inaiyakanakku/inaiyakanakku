@@ -258,7 +258,7 @@ export function createTemplatesRouter(db, authenticate) {
   });
 
   // 3. GET /api/v1/templates/:id - Get template details with version history (supports id='default')
-  router.get('/:id', requirePermission('templates:view'), async (req, res, next) => {
+  const handleGetTemplate = async (req, res, next) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -334,10 +334,13 @@ export function createTemplatesRouter(db, authenticate) {
     } catch (err) {
       next(err);
     }
-  });
+  };
+
+  router.get('/:id', requirePermission('templates:view'), handleGetTemplate);
+  router.get('/:id/edit', requirePermission('templates:view'), handleGetTemplate);
 
   // 4. POST /api/v1/templates - Create new template
-  router.post('/', requirePermission('templates:manage'), async (req, res, next) => {
+  const handleCreateTemplate = async (req, res, next) => {
     try {
       const companyId = req.company.id;
       const userId = req.user.id;
@@ -446,10 +449,13 @@ export function createTemplatesRouter(db, authenticate) {
     } catch (err) {
       next(err);
     }
-  });
+  };
+
+  router.post('/', requirePermission('templates:manage'), handleCreateTemplate);
+  router.post('/create', requirePermission('templates:manage'), handleCreateTemplate);
 
   // 5. PATCH /api/v1/templates/:id - Update template with automated versioning
-  router.patch('/:id', requirePermission('templates:manage'), async (req, res, next) => {
+  const handleUpdateTemplate = async (req, res, next) => {
     try {
       const companyId = req.company.id;
       const userId = req.user.id;
@@ -588,7 +594,13 @@ export function createTemplatesRouter(db, authenticate) {
     } catch (err) {
       next(err);
     }
-  });
+  };
+
+  router.patch('/:id', requirePermission('templates:manage'), handleUpdateTemplate);
+  router.put('/:id', requirePermission('templates:manage'), handleUpdateTemplate);
+  router.post('/:id/edit', requirePermission('templates:manage'), handleUpdateTemplate);
+  router.patch('/:id/edit', requirePermission('templates:manage'), handleUpdateTemplate);
+  router.put('/:id/edit', requirePermission('templates:manage'), handleUpdateTemplate);
 
   // 6. POST /api/v1/templates/:id/duplicate - Duplicate template
   router.post('/:id/duplicate', requirePermission('templates:manage'), async (req, res, next) => {
@@ -1139,7 +1151,7 @@ export function createTemplatesRouter(db, authenticate) {
   });
 
   // 8. DELETE /api/v1/templates/:id - Soft delete
-  router.delete('/:id', requirePermission('templates:manage'), async (req, res, next) => {
+  const handleDeleteTemplate = async (req, res, next) => {
     try {
       const companyId = req.company.id;
 
@@ -1171,7 +1183,11 @@ export function createTemplatesRouter(db, authenticate) {
     } catch (err) {
       next(err);
     }
-  });
+  };
+
+  router.delete('/:id', requirePermission('templates:manage'), handleDeleteTemplate);
+  router.delete('/:id/delete', requirePermission('templates:manage'), handleDeleteTemplate);
+  router.post('/:id/delete', requirePermission('templates:manage'), handleDeleteTemplate);
 
   return router;
 }

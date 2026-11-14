@@ -104,14 +104,14 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
   const openCreateOrder = () => {
     setIsCreating(true);
     setSelectedOrder(null);
-    if (typeof window !== 'undefined' && window.location.hash !== '#/orders/new') {
-      window.history.pushState({ tab: 'orders', isCreate: true }, '', '#/orders/new');
+    if (typeof window !== 'undefined' && !window.location.hash.includes('/orders/create') && !window.location.hash.includes('/orders/new')) {
+      window.history.pushState({ tab: 'orders', isCreate: true }, '', '#/orders/create');
     }
   };
 
   const closeCreateOrder = () => {
     setIsCreating(false);
-    if (typeof window !== 'undefined' && window.location.hash.includes('/orders/new')) {
+    if (typeof window !== 'undefined' && (window.location.hash.includes('/orders/new') || window.location.hash.includes('/orders/create'))) {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -123,8 +123,12 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
   const openOrderDetail = (ord: Order) => {
     setSelectedOrder(ord);
     setIsCreating(false);
-    if (typeof window !== 'undefined' && window.location.hash !== `#/orders/${ord.id}`) {
-      window.history.pushState({ tab: 'orders', orderId: ord.id }, '', `#/orders/${ord.id}`);
+    if (typeof window !== 'undefined') {
+      const targetId = (ord as any).org_record_id || ord.id;
+      const targetHash = `#/orders/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'orders', orderId: targetId }, '', targetHash);
+      }
     }
   };
 
@@ -142,23 +146,33 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash === '#/orders/new' || hash === '#/orders/create' || hash.startsWith('#/orders/new?')) {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'orders' && first !== 'order') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setSelectedOrder(null);
-      } else if (hash.startsWith('#/orders/') && !hash.includes('/new') && !hash.includes('/create')) {
-        const id = hash.replace(/^#\/orders\//, '').split('?')[0].trim();
-        if (id) {
-          setIsCreating(false);
-          setOrders((currentOrders) => {
-            const found = currentOrders.find((o) => o.id === id);
-            if (found) {
-              setSelectedOrder(found);
-            }
-            return currentOrders;
-          });
-        }
-      } else if (hash === '#/orders' || hash === '#/order') {
+      } else if (parts[1]) {
+        const id = parts[1];
+        setIsCreating(false);
+        setOrders((currentOrders) => {
+          const found = currentOrders.find(
+            (o) =>
+              String(o.id) === String(id) ||
+              String((o as any).org_record_id) === String(id) ||
+              String((o as any).public_id) === String(id)
+          );
+          if (found) {
+            setSelectedOrder(found);
+          }
+          return currentOrders;
+        });
+      } else {
         setIsCreating(false);
         setSelectedOrder(null);
       }

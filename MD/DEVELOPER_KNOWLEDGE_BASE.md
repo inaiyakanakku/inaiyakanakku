@@ -186,38 +186,68 @@ Below is the definitive mapping between every feature, its primary view, depende
 
 ## 5. URL Routing, Permalinks & Reload State Restoration
 
-Routing is powered by a hash-based permalink architecture in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) via `parseRouteFromLocation()` and `buildPermalink()`.
+Routing is powered by a standardized permalink and path-matching architecture in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) via `parseRouteFromLocation()`, `parseRouteFromPath()`, and `buildPermalink()`. It fully supports both hash-based permalinks (`#/template/create`, `#/records/:module/create`) and clean browser pathnames (`/template/create`, `/invoices/:id/edit`), guaranteeing seamless deep-linking and reload state restoration across all modules and devices.
 
-### Permalink Syntax Standards
-```
-#/invoices                           -> Invoices List (Table/Kanban/Icon View)
-#/invoices/new                       -> Full-Page Invoice Creation Form
-#/invoices/:invoiceId                -> Invoice Detail & Action Hub
-#/customers                          -> Customer CRM Directory
-#/customers/new                      -> Add Customer Full-Page Form
-#/customers/edit/:customerId         -> Customer Edit Full-Page Form
-#/products                           -> Product Catalog Hub
-#/products/new                       -> Add Product Full-Page Form
-#/products/edit/:productId           -> Product Edit Full-Page Form
-#/quotations                         -> Quotations List
-#/quotations/:quotationId            -> Quotation Detail Drawer
-#/payments                           -> Payments Ledger
-#/payments/:paymentId                -> Payment Receipt & Allocation Detail
-#/expenses                           -> Expenses List
-#/expenses/:expenseId                -> Expense Detail Drawer
-#/settings/:subtab                   -> Specific Settings Section (e.g. #/settings/gst, #/settings/appearance)
-#/settings/modules                   -> Modules Studio Catalog Hub
-#/settings/modules/:moduleId         -> Visual Module Builder Studio for that module
-#/settings/templates                 -> Templates & PDF Studio (Centralized under Settings, not in System Modules list)
-#/settings/templates/:templateId     -> Templates Visual WYSIWYG Designer for that template
-```
+### Standardized CRUD URL Architecture
 
-### Reload State Restoration Pattern
-When a user hits reload on a detail/editor page:
-1. `parseRouteFromLocation()` extracts the `{ tab, subTab, detailId, isCreate }` object.
-2. The active view receives `initial[Entity]Id` (e.g. `initialInvoiceId`, `initialCustomerId`, `initialTemplateId`, `initialModuleId`).
-3. If the item is already present in the loaded list, it is selected immediately; otherwise, an asynchronous fetch query fetches the single record by ID.
-4. On browser back or modal/drawer close, the application transitions history with `window.history.back()` or `window.history.replaceState(...)`, ensuring the URL cleanly returns to the parent list.
+All application modules, document templates, custom records, custom modules, and settings subtabs follow a standardized three-action CRUD URL convention:
+
+| Module / Feature | Create Route | Edit / View Route | Delete Route |
+| :--- | :--- | :--- | :--- |
+| **Document Templates** | `/template/create` (or `#/template/create`, `#/templates/create`) | `/template/:templateId/edit` (or `#/template/:templateId/edit`) | `/template/:templateId/delete` |
+| **Custom Records** | `/records/:module/create` (or `#/records/:module/create`) | `/records/:module/:recordId/edit` (or `#/records/:module/:recordId/edit`) | `/records/:module/:recordId/delete` |
+| **Custom Modules** | `/custom-modules/create` (or `#/custom-modules/create`) | `/custom-modules/:moduleId/edit` (or `#/custom-modules/:moduleId/edit`) | `/custom-modules/:moduleId/delete` |
+| **Module Fields** | `/custom-modules/:moduleId/fields/create` | `/custom-modules/:moduleId/fields/:fieldId/edit` | `/custom-modules/:moduleId/fields/:fieldId/delete` |
+| **Invoices** | `/invoices/create` (or `#/invoices/create`) | `/invoices/:invoiceId/edit` (or `#/invoices/:invoiceId/edit`) | `/invoices/:invoiceId/delete` |
+| **Customers** | `/customers/create` (or `#/customers/create`) | `/customers/:customerId/edit` (or `#/customers/:customerId/edit`) | `/customers/:customerId/delete` |
+| **Products** | `/products/create` (or `#/products/create`) | `/products/:productId/edit` (or `#/products/:productId/edit`) | `/products/:productId/delete` |
+| **Orders** | `/orders/create` (or `#/orders/create`) | `/orders/:orderId/edit` (or `#/orders/:orderId/edit`) | `/orders/:orderId/delete` |
+| **Quotations** | `/quotations/create` (or `#/quotations/create`) | `/quotations/:quotationId/edit` (or `#/quotations/:quotationId/edit`) | `/quotations/:quotationId/delete` |
+| **Payments** | `/payments/create` (or `#/payments/create`) | `/payments/:paymentId/edit` (or `#/payments/:paymentId/edit`) | `/payments/:paymentId/delete` |
+| **Expenses** | `/expenses/create` (or `#/expenses/create`) | `/expenses/:expenseId/edit` (or `#/expenses/:expenseId/edit`) | `/expenses/:expenseId/delete` |
+| **Accounts** | `/accounts/create` (or `#/accounts/create`) | `/accounts/:accountId/edit` (or `#/accounts/:accountId/edit`) | `/accounts/:accountId/delete` |
+| **Vendors** | `/vendors/create` (or `#/vendors/create`) | `/vendors/:vendorId/edit` (or `#/vendors/:vendorId/edit`) | `/vendors/:vendorId/delete` |
+| **Tasks** | `/tasks/create` (or `#/tasks/create`) | `/tasks/:taskId/edit` (or `#/tasks/:taskId/edit`) | `/tasks/:taskId/delete` |
+| **Workflows** | `/workflows/create` (or `#/workflows/create`) | `/workflows/:workflowId/edit` (or `#/workflows/:workflowId/edit`) | `/workflows/:workflowId/delete` |
+| **Settings Subtabs** | `/settings/:subtab/create` (e.g. `#/settings/payment_methods/create`) | `/settings/:subtab/:id/edit` (e.g. `#/settings/payment_methods/:id/edit`) | `/settings/:subtab/:id/delete` |
+
+*(Note: Legacy URLs like `#/invoices/new`, `#/customers/edit/:id`, and `#/settings/templates/:id` remain fully supported via backward-compatible aliases).*
+
+### Three-Level Universal Identifier Parity in URLs & APIs
+
+All `:id`, `:templateId`, `:recordId`, `:moduleId`, and `:fieldId` path parameters dynamically resolve against any of the three levels in the database architecture:
+1. **Organization Numeric Record ID (`org_record_id`)**: Standard 12-to-30 digit identifier (e.g. `100000000000`, `100000000003`).
+2. **Public API UUID (`public_id`)**: Immutable UUIDv7 identifier (e.g. `018f4a32-7c3e-72b1-8f52-87a3e71d3e21`).
+3. **Internal Primary Key / Legacy ID (`id`)**: Numeric integer/BIGINT or legacy identifier.
+
+### Reload State Restoration Pattern (Deep-Linking)
+
+When a user refreshes (`F5`, `Cmd+R`) or loads a permalink from browser history or bookmark:
+1. `parseRouteFromLocation()` extracts the route state object:
+   ```ts
+   export interface ParsedRoute {
+     tab: AppTab;
+     subTab: SettingsSubTab;
+     isCreate?: boolean;
+     isEdit?: boolean;
+     isDelete?: boolean;
+     detailId?: string;
+     customModule?: string;
+     fieldId?: string;
+   }
+   ```
+2. The active view receives initialized props (`initialCreate`, `initialEdit`, `initialTemplateId`, `initialRecordId`, `initialModuleApi`, etc.).
+3. The view mounts directly into the target state:
+   - If `isCreate: true`, automatically triggers the creation modal or designer step.
+   - If `isEdit: true` with a `detailId`, finds the record by `org_record_id`, `public_id`, or `id` (or fetches `/api/v1/<module>/<id>/edit` asynchronously), and opens the editor/designer immediately.
+4. When closing an editor, drawer, or modal, `window.history.back()` or `window.history.replaceState(...)` cleanly restores the parent list URL (`/template` -> `#/templates`, `/records/:mod/create` -> `#/records/:mod`).
+
+### REST API CRUD Route Parity
+
+All backend routers support explicit CRUD verbs and are mounted at both singular and plural route aliases in `server/app.js`:
+- **Create**: `POST /api/v1/<module>/create` (and `POST /api/v1/<module>`)
+- **Edit / Retrieve**: `GET /api/v1/<module>/:id/edit`, `POST /api/v1/<module>/:id/edit`, `PATCH /api/v1/<module>/:id/edit`, `PUT /api/v1/<module>/:id/edit`
+- **Delete**: `DELETE /api/v1/<module>/:id/delete`, `POST /api/v1/<module>/:id/delete`, `DELETE /api/v1/<module>/:id`
 
 ---
 

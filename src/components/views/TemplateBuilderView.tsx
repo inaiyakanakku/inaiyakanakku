@@ -40,6 +40,8 @@ import {
 
 export interface DocumentTemplate {
   id: string;
+  org_record_id?: string;
+  public_id?: string;
   name: string;
   description?: string;
   module_api_name: string;
@@ -229,6 +231,8 @@ interface TemplateBuilderViewProps {
   onDirtyChange?: (isDirty: boolean) => void;
   hideInnerBackButton?: boolean;
   initialTemplateId?: string;
+  initialCreate?: boolean;
+  initialEdit?: boolean;
 }
 
 async function parseJsonSafely(res: Response, fallbackErrMsg = 'Request failed'): Promise<any> {
@@ -257,6 +261,8 @@ export function TemplateBuilderView({
   onDirtyChange,
   hideInnerBackButton,
   initialTemplateId,
+  initialCreate,
+  initialEdit,
 }: TemplateBuilderViewProps) {
   const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
 
@@ -278,13 +284,11 @@ export function TemplateBuilderView({
     onDirtyChange?.(false);
     if (typeof window !== 'undefined') {
       const isSettings = window.location.hash.startsWith('#/settings');
-      const listHash = isSettings ? '#/settings/templates' : '#/template-builder';
-      if (window.location.hash.startsWith(listHash + '/')) {
-        if (window.history.length > 1) {
-          window.history.back();
-        } else {
-          window.history.replaceState({ tab: 'templates' }, '', listHash);
-        }
+      const listHash = isSettings ? '#/settings/templates' : '#/templates';
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'templates' }, '', listHash);
       }
     }
   };
@@ -426,6 +430,13 @@ export function TemplateBuilderView({
     setCreateModalName(defName);
     setCreateModalModule(defMod);
     setIsCreateModalOpen(true);
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings');
+      const targetHash = isSettings ? '#/settings/templates/create' : '#/template/create';
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'templates', isCreate: true }, '', targetHash);
+      }
+    }
   };
 
   // Step 1 -> Step 2: Continue to Gallery with selected module
@@ -511,9 +522,10 @@ export function TemplateBuilderView({
     setTemplateViewMode('designer');
     if (typeof window !== 'undefined') {
       const isSettings = window.location.hash.startsWith('#/settings');
-      const targetHash = isSettings ? `#/settings/templates/${tmpl.id}` : `#/template-builder/${tmpl.id}`;
+      const targetId = tmpl.org_record_id || tmpl.id;
+      const targetHash = isSettings ? `#/settings/templates/${targetId}/edit` : `#/template/${targetId}/edit`;
       if (window.location.hash !== targetHash) {
-        window.history.pushState({ tab: 'templates', templateId: tmpl.id }, '', targetHash);
+        window.history.pushState({ tab: 'templates', templateId: targetId }, '', targetHash);
       }
     }
   };
@@ -523,7 +535,7 @@ export function TemplateBuilderView({
     e?.stopPropagation();
     if (!window.confirm('Are you sure you want to delete this template?')) return;
     try {
-      const res = await fetch(`/api/v1/templates/${id}`, {
+      const res = await fetch(`/api/v1/templates/${id}/delete`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -595,28 +607,35 @@ export function TemplateBuilderView({
     if (typeof window === 'undefined' || !token) return;
 
     const syncTemplateFromUrl = () => {
-      const hash = window.location.hash;
-      const isSettings = hash.startsWith('#/settings/templates');
-      const isDirect = hash.startsWith('#/template-builder') || hash.startsWith('#/templates');
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      const isSettings = first === 'settings' && parts[1]?.toLowerCase() === 'templates';
+      const isDirect = first === 'template' || first === 'templates' || first === 'template-builder';
+
+      if (!isSettings && !isDirect) return;
+
+      const isCreate = initialCreate || parts.includes('create') || parts.includes('new');
       let targetId = initialTemplateId;
-      if (!targetId && (isSettings || isDirect)) {
-        const parts = hash.split('?')[0].split('/');
-        const lastPart = parts[parts.length - 1];
-        if (lastPart && lastPart !== 'templates' && lastPart !== 'template-builder' && lastPart !== 'new') {
-          targetId = lastPart;
+
+      if (!targetId) {
+        const idSegment = isSettings ? parts[2] : parts[1];
+        if (idSegment && idSegment !== 'create' && idSegment !== 'new' && idSegment !== 'edit') {
+          targetId = idSegment;
         }
       }
 
-      if (targetId) {
+      if (targetId && targetId !== 'edit' && targetId !== 'create' && targetId !== 'new') {
         setTemplateViewMode('designer');
         loadTemplateDetail(targetId);
-      } else if (isSettings || isDirect) {
-        if (hash.includes('/new')) {
-          setTemplateViewMode('gallery');
-        } else if (mode === undefined) {
-          setTemplateViewMode('manager');
-          setSelectedTemplate(null);
-        }
+      } else if (isCreate) {
+        openCreateModal();
+      } else if (mode === undefined) {
+        setTemplateViewMode('manager');
+        setSelectedTemplate(null);
       }
     };
 
@@ -627,7 +646,7 @@ export function TemplateBuilderView({
       window.removeEventListener('popstate', syncTemplateFromUrl);
       window.removeEventListener('hashchange', syncTemplateFromUrl);
     };
-  }, [token, initialTemplateId, mode]);
+  }, [token, initialTemplateId, initialCreate, initialEdit, mode]);
 
   // Load merge fields
   const loadMergeFields = async (modName: string) => {

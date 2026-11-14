@@ -53,7 +53,7 @@ export function createVendorsRouter(db, authenticate) {
   });
 
   // GET /api/v1/vendors/:id
-  router.get('/:id', authenticate, requirePermission('vendors:view'), async (req, res) => {
+  const handleGetVendor = async (req, res) => {
     try {
       const lookup = buildRecordLookup(req.params.id, 'vendors');
       if (!lookup.isValid) {
@@ -69,10 +69,13 @@ export function createVendorsRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR' } });
     }
-  });
+  };
+
+  router.get('/:id', authenticate, requirePermission('vendors:view'), handleGetVendor);
+  router.get('/:id/edit', authenticate, requirePermission('vendors:view'), handleGetVendor);
 
   // POST /api/v1/vendors
-  router.post('/', authenticate, requirePermission('vendors:manage'), async (req, res) => {
+  const handleCreateVendor = async (req, res) => {
     const {
       displayName,
       legalName,
@@ -142,10 +145,13 @@ export function createVendorsRouter(db, authenticate) {
       }
       return res.status(500).json({ error: { code: 'CREATE_ERROR', message: 'Failed to create vendor.' } });
     }
-  });
+  };
+
+  router.post('/', authenticate, requirePermission('vendors:manage'), handleCreateVendor);
+  router.post('/create', authenticate, requirePermission('vendors:manage'), handleCreateVendor);
 
   // PATCH /api/v1/vendors/:id
-  router.patch('/:id', authenticate, requirePermission('vendors:manage'), async (req, res) => {
+  const handleUpdateVendor = async (req, res) => {
     const {
       displayName,
       legalName,
@@ -202,10 +208,16 @@ export function createVendorsRouter(db, authenticate) {
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
-  });
+  };
+
+  router.patch('/:id', authenticate, requirePermission('vendors:manage'), handleUpdateVendor);
+  router.put('/:id', authenticate, requirePermission('vendors:manage'), handleUpdateVendor);
+  router.post('/:id/edit', authenticate, requirePermission('vendors:manage'), handleUpdateVendor);
+  router.patch('/:id/edit', authenticate, requirePermission('vendors:manage'), handleUpdateVendor);
+  router.put('/:id/edit', authenticate, requirePermission('vendors:manage'), handleUpdateVendor);
 
   // DELETE /api/v1/vendors/:id
-  router.delete('/:id', authenticate, requirePermission('vendors:manage'), async (req, res) => {
+  const handleDeleteVendor = async (req, res) => {
     try {
       const lookup = buildRecordLookup(req.params.id, 'vendors');
       if (!lookup.isValid) {
@@ -233,7 +245,11 @@ export function createVendorsRouter(db, authenticate) {
         error: { code: 'DELETE_ERROR', message: err.message || 'Failed to delete vendor.' }
       });
     }
-  });
+  };
+
+  router.delete('/:id', authenticate, requirePermission('vendors:manage'), handleDeleteVendor);
+  router.delete('/:id/delete', authenticate, requirePermission('vendors:manage'), handleDeleteVendor);
+  router.post('/:id/delete', authenticate, requirePermission('vendors:manage'), handleDeleteVendor);
 
   return router;
 }

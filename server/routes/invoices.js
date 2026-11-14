@@ -97,7 +97,7 @@ export function createInvoicesRouter(db, authenticate) {
   });
 
   // 3. GET /api/v1/invoices/:id - Get single invoice with snapshot (supports dual lookup)
-  router.get('/:id', async (req, res) => {
+  const handleGetInvoice = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
@@ -148,10 +148,13 @@ export function createInvoicesRouter(db, authenticate) {
       console.error('[InvoicesRoute] Error fetching invoice:', err);
       return res.status(500).json({ error: { code: 'INVOICE_FETCH_ERROR', message: 'Failed to fetch invoice.' } });
     }
-  });
+  };
+
+  router.get('/:id', handleGetInvoice);
+  router.get('/:id/edit', handleGetInvoice);
 
   // 4. POST /api/v1/invoices - Create invoice with server calculation authority & immutable snapshot
-  router.post('/', async (req, res) => {
+  const handleCreateInvoice = async (req, res) => {
     try {
       const companyId = req.company.id;
       let {
@@ -458,7 +461,10 @@ export function createInvoicesRouter(db, authenticate) {
       console.error('[InvoicesRoute] Error creating invoice:', err);
       return res.status(500).json({ error: { code: 'INVOICE_CREATE_ERROR', message: 'Failed to create invoice.' } });
     }
-  });
+  };
+
+  router.post('/', handleCreateInvoice);
+  router.post('/create', handleCreateInvoice);
 
   // 5. POST /api/v1/invoices/:id/cancel - Controlled invoice cancellation with mandatory reason (dual lookup)
   router.post('/:id/cancel', async (req, res) => {
@@ -565,6 +571,69 @@ export function createInvoicesRouter(db, authenticate) {
       return res.status(500).json({ error: { code: 'INVOICE_UPDATE_ERROR', message: 'Failed to update invoice.' } });
     }
   });
+
+  const handleUpdateInvoice = async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const { status, notes, dueDate, amountPaid } = req.body || {};
+
+      const lookup = buildRecordLookup(id, '', 2);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const updates = [];
+      const params = [companyId, lookup.param];
+      let pIdx = 3;
+
+      if (status) {
+        const validStatuses = ['DRAFT', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid invoice status.' } });
+        }
+        updates.push(`status = $${pIdx++}`);
+        params.push(status);
+      }
+      if (notes !== undefined) {
+        updates.push(`notes = $${pIdx++}`);
+        params.push(notes);
+      }
+      if (dueDate !== undefined) {
+        updates.push(`due_date = $${pIdx++}`);
+        params.push(dueDate);
+      }
+      if (amountPaid !== undefined) {
+        updates.push(`amount_paid = $${pIdx++}`);
+        params.push(amountPaid);
+      }
+
+      updates.push(`updated_at = now()`);
+
+      const result = await db.query(
+        `UPDATE invoices
+         SET ${updates.join(', ')}
+         WHERE company_id = $1 AND ${lookup.clause}
+         RETURNING *;`,
+        params
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
+    } catch (err) {
+      console.error('[InvoicesRoute] Error updating invoice:', err);
+      return res.status(500).json({ error: { code: 'INVOICE_UPDATE_ERROR', message: 'Failed to update invoice.' } });
+    }
+  };
+
+  router.patch('/:id', handleUpdateInvoice);
+  router.put('/:id', handleUpdateInvoice);
+  router.post('/:id/edit', handleUpdateInvoice);
+  router.patch('/:id/edit', handleUpdateInvoice);
+  router.put('/:id/edit', handleUpdateInvoice);
 
   // 7. POST /api/v1/invoices/bulk-status - Bulk update status (e.g. Bulk Mark as Paid)
   router.post('/bulk-status', async (req, res) => {
@@ -707,15 +776,20 @@ export function createInvoicesRouter(db, authenticate) {
     }
   });
 
-  // 10. DELETE /api/v1/invoices/:id - Delete single invoice
-  router.delete('/:id', async (req, res) => {
+  // 10. DELETE /api/v1/invoices/:id - Delete single invoice (dual lookup)
+  const handleDeleteInvoice = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
 
+      const lookup = buildRecordLookup(id, '', 2);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
       const result = await db.query(
-        `DELETE FROM invoices WHERE company_id = $1 AND id = $2 RETURNING id, invoice_number;`,
-        [companyId, id]
+        `DELETE FROM invoices WHERE company_id = $1 AND ${lookup.clause} RETURNING id, invoice_number;`,
+        [companyId, lookup.param]
       );
 
       if (result.rows.length === 0) {
@@ -727,7 +801,11 @@ export function createInvoicesRouter(db, authenticate) {
       console.error('[InvoicesRoute] Delete invoice error:', err);
       return res.status(500).json({ error: { code: 'DELETE_ERROR', message: err.message || 'Failed to delete invoice.' } });
     }
-  });
+  };
+
+  router.delete('/:id', handleDeleteInvoice);
+  router.delete('/:id/delete', handleDeleteInvoice);
+  router.post('/:id/delete', handleDeleteInvoice);
 
   return router;
 }

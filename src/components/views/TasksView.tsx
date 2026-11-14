@@ -111,8 +111,12 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
   const openTaskDetail = (task: TaskItem) => {
     setSelectedTaskForComments(task);
     loadComments(task.id);
-    if (typeof window !== 'undefined' && window.location.hash !== `#/tasks/${task.id}`) {
-      window.history.pushState({ tab: 'tasks', taskId: task.id }, '', `#/tasks/${task.id}`);
+    if (typeof window !== 'undefined') {
+      const targetId = (task as any).org_record_id || task.id;
+      const targetHash = `#/tasks/${targetId}/edit`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'tasks', taskId: targetId }, '', targetHash);
+      }
     }
   };
 
@@ -130,33 +134,47 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash.startsWith('#/tasks/') && !hash.includes('/new') && !hash.includes('/create')) {
-        const id = hash.replace(/^#\/tasks\//, '').split('?')[0].trim();
-        if (id) {
-          const found = tasks.find((t) => t.id === id);
-          if (found) {
-            setSelectedTaskForComments(found);
-            loadComments(found.id);
-          } else {
-            fetch(`/api/v1/tasks/${id}`, { headers: { Authorization: `Bearer ${token}` } })
-              .then((r) => r.json())
-              .then((d) => {
-                if (d.data) {
-                  setSelectedTaskForComments(d.data);
-                  loadComments(d.data.id);
-                }
-              })
-              .catch(() => {});
-          }
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'tasks' && first !== 'task') return;
+
+      if (parts[1] && parts[1] !== 'create' && parts[1] !== 'new') {
+        const id = parts[1];
+        const found = tasks.find(
+          (t) =>
+            String(t.id) === String(id) ||
+            String((t as any).org_record_id) === String(id) ||
+            String((t as any).public_id) === String(id)
+        );
+        if (found) {
+          setSelectedTaskForComments(found);
+          loadComments(found.id);
+        } else {
+          fetch(`/api/v1/tasks/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.data) {
+                setSelectedTaskForComments(d.data);
+                loadComments(d.data.id);
+              }
+            })
+            .catch(() => {});
         }
-      } else if (hash === '#/tasks' || hash === '#/task') {
+      } else {
         setSelectedTaskForComments(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
     syncFromLocation();
-    return () => window.removeEventListener('popstate', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, [tasks, token]);
 
   useEffect(() => {

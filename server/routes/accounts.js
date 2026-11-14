@@ -39,8 +39,35 @@ export function createAccountsRouter(db, authenticate) {
     }
   });
 
+  // 1.1 GET /api/v1/accounts/:id - Get single account
+  const handleGetAccount = async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const lookup = buildRecordLookup(req.params.id, 'accounts');
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
+      }
+
+      const result = await db.query(
+        `SELECT * FROM accounts WHERE company_id = $1 AND ${lookup.clause};`,
+        [companyId, lookup.param]
+      );
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Account not found.' } });
+      }
+
+      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
+    } catch (err) {
+      console.error('[AccountsRoute] Error fetching account:', err);
+      return res.status(500).json({ error: { code: 'ACCOUNT_FETCH_ERROR', message: 'Failed to fetch account.' } });
+    }
+  };
+
+  router.get('/:id', handleGetAccount);
+  router.get('/:id/edit', handleGetAccount);
+
   // 2. POST /api/v1/accounts - Create new ledger account
-  router.post('/', async (req, res) => {
+  const handleCreateAccount = async (req, res) => {
     try {
       const companyId = req.company.id;
       const {
@@ -87,10 +114,13 @@ export function createAccountsRouter(db, authenticate) {
       console.error('[AccountsRoute] Error creating account:', err);
       return res.status(500).json({ error: { code: 'ACCOUNT_CREATE_ERROR', message: 'Failed to create account.' } });
     }
-  });
+  };
+
+  router.post('/', handleCreateAccount);
+  router.post('/create', handleCreateAccount);
 
   // 3. PATCH /api/v1/accounts/:id - Update ledger account & photo
-  router.patch('/:id', async (req, res) => {
+  const handleUpdateAccount = async (req, res) => {
     try {
       const companyId = req.company.id;
       const accountId = req.params.id;
@@ -145,10 +175,16 @@ export function createAccountsRouter(db, authenticate) {
       console.error('[AccountsRoute] Error updating account:', err);
       return res.status(500).json({ error: { code: 'ACCOUNT_UPDATE_ERROR', message: 'Failed to update account.' } });
     }
-  });
+  };
+
+  router.patch('/:id', handleUpdateAccount);
+  router.put('/:id', handleUpdateAccount);
+  router.post('/:id/edit', handleUpdateAccount);
+  router.patch('/:id/edit', handleUpdateAccount);
+  router.put('/:id/edit', handleUpdateAccount);
 
   // 4. DELETE /api/v1/accounts/:id - Delete ledger account
-  router.delete('/:id', async (req, res) => {
+  const handleDeleteAccount = async (req, res) => {
     try {
       const companyId = req.company.id;
       const accountId = req.params.id;
@@ -176,7 +212,11 @@ export function createAccountsRouter(db, authenticate) {
       console.error('[AccountsRoute] Error deleting account:', err);
       return res.status(500).json({ error: { code: 'ACCOUNT_DELETE_ERROR', message: 'Failed to delete account.' } });
     }
-  });
+  };
+
+  router.delete('/:id', handleDeleteAccount);
+  router.delete('/:id/delete', handleDeleteAccount);
+  router.post('/:id/delete', handleDeleteAccount);
 
   return router;
 }

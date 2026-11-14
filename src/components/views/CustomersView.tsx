@@ -147,12 +147,12 @@ export function CustomersView({
     if (editId) {
       setEditingCustomerId(editId);
       if (typeof window !== 'undefined') {
-        window.history.pushState({ tab: 'customers', editId }, '', `#/customers/edit/${editId}`);
+        window.history.pushState({ tab: 'customers', editId }, '', `#/customers/${editId}/edit`);
       }
     } else {
       setEditingCustomerId(null);
-      if (typeof window !== 'undefined' && window.location.hash !== '#/customers/new') {
-        window.history.pushState({ tab: 'customers', isCreate: true }, '', '#/customers/new');
+      if (typeof window !== 'undefined' && !window.location.hash.includes('/customers/create') && !window.location.hash.includes('/customers/new')) {
+        window.history.pushState({ tab: 'customers', isCreate: true }, '', '#/customers/create');
       }
     }
   };
@@ -160,7 +160,7 @@ export function CustomersView({
   const closeCreateCustomer = () => {
     setIsCreating(false);
     setEditingCustomerId(null);
-    if (typeof window !== 'undefined' && (window.location.hash.includes('/customers/new') || window.location.hash.includes('/customers/edit'))) {
+    if (typeof window !== 'undefined') {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -171,14 +171,18 @@ export function CustomersView({
 
   const openCustomerDetail = (cust: Customer) => {
     setDrawerCustomer(cust);
-    if (typeof window !== 'undefined' && window.location.hash !== `#/customers/${cust.id}`) {
-      window.history.pushState({ tab: 'customers', customerId: cust.id }, '', `#/customers/${cust.id}`);
+    if (typeof window !== 'undefined') {
+      const targetId = (cust as any).org_record_id || cust.id;
+      const targetHash = `#/customers/${targetId}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'customers', customerId: targetId }, '', targetHash);
+      }
     }
   };
 
   const closeCustomerDetail = () => {
     setDrawerCustomer(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/customers/')) {
+    if (typeof window !== 'undefined') {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -190,23 +194,36 @@ export function CustomersView({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash === '#/customers/new' || hash === '#/customers/create' || hash.startsWith('#/customers/new?')) {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'customers' && first !== 'customer') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setEditingCustomerId(null);
-      } else if (hash.startsWith('#/customers/edit/')) {
-        const id = hash.replace(/^#\/customers\/edit\//, '').split('?')[0].trim();
-        if (id) {
+      } else if (parts[1] === 'edit' && parts[2]) {
+        setIsCreating(true);
+        setEditingCustomerId(parts[2]);
+        setDrawerCustomer(null);
+      } else if (parts[1]) {
+        const id = parts[1];
+        if (parts[2] === 'edit') {
           setIsCreating(true);
           setEditingCustomerId(id);
           setDrawerCustomer(null);
-        }
-      } else if (hash.startsWith('#/customers/') && !hash.includes('/new') && !hash.includes('/create')) {
-        const id = hash.replace(/^#\/customers\//, '').split('?')[0].trim();
-        if (id) {
+        } else {
           setIsCreating(false);
           setEditingCustomerId(null);
-          const found = customers.find((c) => c.id === id);
+          const found = customers.find(
+            (c) =>
+              String(c.id) === String(id) ||
+              String((c as any).org_record_id) === String(id) ||
+              String((c as any).public_id) === String(id)
+          );
           if (found) {
             setDrawerCustomer(found);
           } else {
@@ -216,10 +233,9 @@ export function CustomersView({
               .catch(() => {});
           }
         }
-      } else if (hash === '#/customers' || hash === '#/customer') {
+      } else {
         setIsCreating(false);
         setEditingCustomerId(null);
-        setDrawerCustomer(null);
       }
     };
     window.addEventListener('popstate', syncFromLocation);

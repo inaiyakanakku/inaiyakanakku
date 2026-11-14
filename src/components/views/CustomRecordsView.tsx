@@ -89,11 +89,25 @@ interface CustomRecordsViewProps {
   token: string;
   companyId: string;
   permissions: string[];
+  initialModuleApi?: string;
+  initialRecordId?: string;
+  initialCreate?: boolean;
+  initialEdit?: boolean;
+  initialDelete?: boolean;
 }
 
-export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) {
+export function CustomRecordsView({
+  token,
+  companyId,
+  permissions,
+  initialModuleApi,
+  initialRecordId,
+  initialCreate,
+  initialEdit,
+  initialDelete,
+}: CustomRecordsViewProps) {
   const [modules, setModules] = useState<CustomModule[]>([]);
-  const [selectedModuleApi, setSelectedModuleApi] = useState<string>('');
+  const [selectedModuleApi, setSelectedModuleApi] = useState<string>(initialModuleApi || '');
   const [fields, setFields] = useState<CustomField[]>([]);
   const [records, setRecords] = useState<CustomRecord[]>([]);
   const [loading, setLoading] = useState(false);
@@ -226,7 +240,16 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
       if (res.ok && data.data && data.data.length > 0) {
         setModules(data.data);
         if (!selectedModuleApi) {
-          setSelectedModuleApi(data.data[0].api_name);
+          const match = initialModuleApi
+            ? data.data.find(
+                (m: any) =>
+                  m.api_name === initialModuleApi ||
+                  String(m.id) === String(initialModuleApi) ||
+                  String(m.org_record_id) === String(initialModuleApi) ||
+                  String(m.public_id) === String(initialModuleApi)
+              )
+            : null;
+          setSelectedModuleApi(match ? match.api_name : data.data[0].api_name);
         }
       }
     } catch (e) {
@@ -279,6 +302,14 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
     loadModuleData();
   };
 
+  const handleCloseRecordModal = () => {
+    setShowRecordModal(false);
+    setEditingRecordId(null);
+    if (typeof window !== 'undefined' && selectedModuleApi) {
+      window.history.replaceState({ tab: 'custom-records' }, '', `#/records/${selectedModuleApi}`);
+    }
+  };
+
   // Open modal for new record
   const handleOpenCreateModal = () => {
     const initial: Record<string, any> = {};
@@ -293,6 +324,9 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
     setFormData(initial);
     setEditingRecordId(null);
     setShowRecordModal(true);
+    if (typeof window !== 'undefined' && selectedModuleApi) {
+      window.history.pushState({ tab: 'custom-records', isCreate: true }, '', `#/records/${selectedModuleApi}/create`);
+    }
   };
 
   // Open modal for editing record
@@ -300,7 +334,41 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
     setFormData({ ...rec.data });
     setEditingRecordId(rec.id);
     setShowRecordModal(true);
+    if (typeof window !== 'undefined' && selectedModuleApi) {
+      const targetId = (rec as any).org_record_id || rec.id;
+      window.history.pushState({ tab: 'custom-records', recordId: targetId }, '', `#/records/${selectedModuleApi}/${targetId}/edit`);
+    }
   };
+
+  // Deep-linking sync on load / reload
+  useEffect(() => {
+    if (initialCreate && fields.length > 0 && !showRecordModal) {
+      handleOpenCreateModal();
+    }
+  }, [initialCreate, fields.length]);
+
+  useEffect(() => {
+    if (initialEdit && initialRecordId && records.length > 0 && !showRecordModal) {
+      const match = records.find(
+        (r) =>
+          String(r.id) === String(initialRecordId) ||
+          String((r as any).org_record_id) === String(initialRecordId) ||
+          String((r as any).public_id) === String(initialRecordId)
+      );
+      if (match) {
+        handleOpenEditModal(match);
+      } else if (token && selectedModuleApi) {
+        fetch(`/api/v1/modules/${selectedModuleApi}/records/${initialRecordId}/edit`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((r) => r.json())
+          .then((d) => {
+            if (d.data) handleOpenEditModal(d.data);
+          })
+          .catch(() => {});
+      }
+    }
+  }, [initialEdit, initialRecordId, records.length]);
 
   const handleSaveRecord = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -308,8 +376,8 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
     setErrorMessage(null);
     try {
       const url = editingRecordId
-        ? `/api/v1/modules/${selectedModuleApi}/records/${editingRecordId}`
-        : `/api/v1/modules/${selectedModuleApi}/records`;
+        ? `/api/v1/modules/${selectedModuleApi}/records/${editingRecordId}/edit`
+        : `/api/v1/modules/${selectedModuleApi}/records/create`;
       const method = editingRecordId ? 'PATCH' : 'POST';
 
       const res = await fetch(url, {
@@ -323,7 +391,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to save record');
 
-      setShowRecordModal(false);
+      handleCloseRecordModal();
       const msg = editingRecordId ? 'Record updated successfully.' : 'Record created successfully.';
       setSuccessMessage(msg);
       notifySuccess(msg);
@@ -482,7 +550,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setShowRecordModal(false)}
+                onClick={handleCloseRecordModal}
                 className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-100 dark:hover:bg-muted transition-colors flex items-center gap-1 text-xs font-semibold"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -522,7 +590,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setShowRecordModal(false)}
+                onClick={handleCloseRecordModal}
                 disabled={savingRecord}
                 className="h-8 text-xs font-semibold"
               >
@@ -657,7 +725,7 @@ export function CustomRecordsView({ token, companyId }: CustomRecordsViewProps) 
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setShowRecordModal(false)}
+                onClick={handleCloseRecordModal}
                 disabled={savingRecord}
                 className="text-xs font-semibold"
               >

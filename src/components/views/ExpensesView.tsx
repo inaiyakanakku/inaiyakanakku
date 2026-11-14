@@ -127,15 +127,15 @@ export function ExpensesView({
     setIsCreating(true);
     setEditingExpenseId(null);
     setSelectedExpense(null);
-    if (typeof window !== 'undefined' && window.location.hash !== '#/expenses/new') {
-      window.history.pushState({ tab: 'expenses', isCreate: true }, '', '#/expenses/new');
+    if (typeof window !== 'undefined' && !window.location.hash.includes('/expenses/create') && !window.location.hash.includes('/expenses/new')) {
+      window.history.pushState({ tab: 'expenses', isCreate: true }, '', '#/expenses/create');
     }
   };
 
   const closeCreateExpense = () => {
     setIsCreating(false);
     setEditingExpenseId(null);
-    if (typeof window !== 'undefined' && window.location.hash.includes('/expenses/new')) {
+    if (typeof window !== 'undefined' && (window.location.hash.includes('/expenses/new') || window.location.hash.includes('/expenses/create'))) {
       if (window.history.length > 1) {
         window.history.back();
       } else {
@@ -161,9 +161,10 @@ export function ExpensesView({
   const openExpenseDetail = (exp: Expense) => {
     setSelectedExpense(exp);
     if (typeof window !== 'undefined') {
-      const targetHash = `#/expenses/${exp.id}`;
+      const targetId = (exp as any).org_record_id || exp.id;
+      const targetHash = `#/expenses/${targetId}/edit`;
       if (window.location.hash !== targetHash) {
-        window.history.pushState({ tab: 'expenses', expenseId: exp.id }, '', targetHash);
+        window.history.pushState({ tab: 'expenses', expenseId: targetId }, '', targetHash);
       }
     }
   };
@@ -182,32 +183,42 @@ export function ExpensesView({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncFromLocation = () => {
-      const hash = window.location.hash;
-      if (hash === '#/expenses/new' || hash === '#/expenses/create' || hash.startsWith('#/expenses/new?')) {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      if (parts.length === 0) return;
+
+      const first = parts[0].toLowerCase();
+      if (first !== 'expenses' && first !== 'expense') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setSelectedExpense(null);
-      } else if (hash.startsWith('#/expenses/')) {
-        const id = hash.replace(/^#\/expenses\//, '').split('?')[0].trim();
-        if (id) {
-          setIsCreating(false);
-          setExpenses((currentExpenses) => {
-            const found = currentExpenses.find((e) => e.id === id);
-            if (found) {
-              setSelectedExpense(found);
-            } else if (token) {
-              fetch(`/api/v1/expenses/${id}`, {
-                headers: { Authorization: `Bearer ${token}` },
+      } else if (parts[1]) {
+        const id = parts[1];
+        setIsCreating(false);
+        setExpenses((currentExpenses) => {
+          const found = currentExpenses.find(
+            (e) =>
+              String(e.id) === String(id) ||
+              String((e as any).org_record_id) === String(id) ||
+              String((e as any).public_id) === String(id)
+          );
+          if (found) {
+            setSelectedExpense(found);
+          } else if (token) {
+            fetch(`/api/v1/expenses/${id}`, {
+              headers: { Authorization: `Bearer ${token}` },
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.data) setSelectedExpense(d.data);
               })
-                .then((r) => r.json())
-                .then((d) => {
-                  if (d.data) setSelectedExpense(d.data);
-                })
-                .catch(() => {});
-            }
-            return currentExpenses;
-          });
-        }
-      } else if (hash === '#/expenses' || hash === '#/expense') {
+              .catch(() => {});
+          }
+          return currentExpenses;
+        });
+      } else {
         setIsCreating(false);
         setSelectedExpense(null);
       }
