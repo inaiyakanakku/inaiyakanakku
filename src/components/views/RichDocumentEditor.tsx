@@ -2957,20 +2957,24 @@ export function RichDocumentEditor({
   overflow: hidden !important;
 }
 [data-canvas-paper] .company-brand,
+[data-canvas-paper] .company-brand,
 [data-canvas-paper] [data-block="image-text"] {
   display: flex !important;
+  flex-direction: row !important;
   align-items: flex-start !important;
   width: 100% !important;
   max-width: 100% !important;
   min-width: 0 !important;
-  gap: 10px !important;
+  gap: 12px !important;
   overflow: hidden !important;
   box-sizing: border-box !important;
 }
+[data-canvas-paper] [data-block="image-text"] > span:empty {
+  display: none !important;
+}
 [data-canvas-paper] .company-logo-wrap,
-[data-canvas-paper] [data-block="image-text"] > div:first-of-type,
 [data-canvas-paper] [data-block="image-text"] > div[data-image-col="true"],
-[data-canvas-paper] [data-block="image-text"] > div:has(img) {
+[data-canvas-paper] [data-block="image-text"] > div:first-of-type {
   flex: 0 0 54px !important;
   width: 54px !important;
   max-width: 54px !important;
@@ -2994,12 +2998,12 @@ export function RichDocumentEditor({
   display: block !important;
 }
 [data-canvas-paper] .company-text,
-[data-canvas-paper] [data-block="image-text"] > div:last-of-type,
 [data-canvas-paper] [data-block="image-text"] > div[data-text-col="true"],
-[data-canvas-paper] [data-block="image-text"] > div:not(:has(img)) {
+[data-canvas-paper] [data-block="image-text"] > div:last-of-type {
   flex: 1 1 0% !important;
   min-width: 0 !important;
-  max-width: calc(100% - 64px) !important;
+  width: auto !important;
+  max-width: calc(100% - 66px) !important;
   box-sizing: border-box !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;

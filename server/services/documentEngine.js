@@ -1191,47 +1191,15 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
   // Normalize legacy .td-item font-weight: 600 so unbolded product names stay normal
   raw = raw.replace(/\.td-item\s*\{([^}]*?)font-weight:\s*600;?/gi, '.td-item {$1font-weight: inherit;');
 
-  // Sanitize [data-block="image-text"] to prevent image overflow and column overlap
-  const marker = 'data-block="image-text"';
-  let pos = 0;
-  while ((pos = raw.indexOf(marker, pos)) !== -1) {
-    const startIdx = raw.lastIndexOf('<div', pos);
-    if (startIdx === -1) break;
-    let depth = 0;
-    let cur = startIdx;
-    let endIdx = -1;
-    while (cur < raw.length) {
-      if (raw.startsWith('<div', cur)) {
-        depth++;
-        cur += 4;
-      } else if (raw.startsWith('</div>', cur)) {
-        depth--;
-        cur += 6;
-        if (depth === 0) {
-          endIdx = cur;
-          break;
-        }
-      } else {
-        cur++;
-      }
-    }
-    if (endIdx === -1) break;
+  // Clean up empty spans (inserted by toolbar font changes) that can disrupt CSS layout
+  raw = raw.replace(/<span\b[^>]*>\s*<\/span>/gi, '');
 
-    const blockHtml = raw.slice(startIdx, endIdx);
-    let sanitized = blockHtml.replace(/<span\b[^>]*>\s*<\/span>/gi, '');
-    sanitized = sanitized.replace(/(<div\b(?![^>]*data-image-col)[^>]*)(style="[^"]*")([^>]*>[\s\S]*?<img\b)/i, (m, p, s, suf) => {
-      return `${p}data-image-col="true" style="flex: 0 0 54px !important; width: 54px !important; max-width: 54px !important; min-width: 0 !important; height: 54px !important; max-height: 54px !important; overflow: hidden !important;"${suf}`;
-    });
-    sanitized = sanitized.replace(/(<img\b[^>]*)(style="[^"]*")/gi, (m, p) => {
-      return `${p}style="max-width: 54px !important; max-height: 54px !important; width: auto !important; height: auto !important; object-fit: contain !important; margin: 0 !important; float: none !important; display: block !important;"`;
-    });
-    sanitized = sanitized.replace(/(<div\b(?![^>]*data-image-col)[^>]*)(style="[^"]*")/i, (m, p) => {
-      return `${p}data-text-col="true" style="flex: 1 1 0% !important; min-width: 0 !important; max-width: calc(100% - 64px) !important; box-sizing: border-box !important; word-break: break-word !important; overflow-wrap: break-word !important; overflow: hidden !important;"`;
-    });
-
-    raw = raw.slice(0, startIdx) + sanitized + raw.slice(endIdx);
-    pos = startIdx + sanitized.length;
-  }
+  // Ensure [data-block="image-text"] outer container is never clamped or corrupted
+  raw = raw.replace(/(<div\b[^>]*data-block="image-text"[^>]*)/gi, (m) => {
+    return m
+      .replace(/\s*data-image-col="true"/gi, '')
+      .replace(/\s*data-text-col="true"/gi, '');
+  });
 
   const pdfPrintCss = `
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1366,18 +1334,21 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       .company-brand,
       [data-block="image-text"] {
         display: flex !important;
+        flex-direction: row !important;
         align-items: flex-start !important;
         width: 100% !important;
         max-width: 100% !important;
         min-width: 0 !important;
-        gap: 10px !important;
+        gap: 12px !important;
         overflow: hidden !important;
         box-sizing: border-box !important;
       }
+      [data-block="image-text"] > span:empty {
+        display: none !important;
+      }
       .company-logo-wrap,
-      [data-block="image-text"] > div:first-of-type,
       [data-block="image-text"] > div[data-image-col="true"],
-      [data-block="image-text"] > div:has(img) {
+      [data-block="image-text"] > div:first-of-type {
         flex: 0 0 54px !important;
         width: 54px !important;
         max-width: 54px !important;
@@ -1401,12 +1372,12 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         display: block !important;
       }
       .company-text,
-      [data-block="image-text"] > div:last-of-type,
       [data-block="image-text"] > div[data-text-col="true"],
-      [data-block="image-text"] > div:not(:has(img)) {
+      [data-block="image-text"] > div:last-of-type {
         flex: 1 1 0% !important;
         min-width: 0 !important;
-        max-width: calc(100% - 64px) !important;
+        width: auto !important;
+        max-width: calc(100% - 66px) !important;
         box-sizing: border-box !important;
         word-break: break-word !important;
         overflow-wrap: break-word !important;

@@ -442,47 +442,15 @@ export function InvoicePreviewModal({
             // 5. Ensure legacy .td-item doesn't force font-weight: 600 when user unbolded product names
             scoped = scoped.replace(/\.td-item\s*\{([^}]*?)font-weight:\s*600;?/gi, '.td-item {$1font-weight: inherit;');
 
-            // 6. Sanitize [data-block="image-text"] blocks to prevent column collision & overlap
-            const imgTextMarker = 'data-block="image-text"';
-            let ipPos = 0;
-            while ((ipPos = scoped.indexOf(imgTextMarker, ipPos)) !== -1) {
-              const startIdx = scoped.lastIndexOf('<div', ipPos);
-              if (startIdx === -1) break;
-              let depth = 0;
-              let cur = startIdx;
-              let endIdx = -1;
-              while (cur < scoped.length) {
-                if (scoped.startsWith('<div', cur)) {
-                  depth++;
-                  cur += 4;
-                } else if (scoped.startsWith('</div>', cur)) {
-                  depth--;
-                  cur += 6;
-                  if (depth === 0) {
-                    endIdx = cur;
-                    break;
-                  }
-                } else {
-                  cur++;
-                }
-              }
-              if (endIdx === -1) break;
+            // 6. Clean up empty spans (inserted by toolbar font changes) that can disrupt CSS layout
+            scoped = scoped.replace(/<span\b[^>]*>\s*<\/span>/gi, '');
 
-              const blockHtml = scoped.slice(startIdx, endIdx);
-              let sanitized = blockHtml.replace(/<span\b[^>]*>\s*<\/span>/gi, '');
-              sanitized = sanitized.replace(/(<div\b(?![^>]*data-image-col)[^>]*)(style="[^"]*")([^>]*>[\s\S]*?<img\b)/i, (_m: string, p: string, _s: string, suf: string) => {
-                return `${p}data-image-col="true" style="flex: 0 0 54px !important; width: 54px !important; max-width: 54px !important; min-width: 0 !important; height: 54px !important; max-height: 54px !important; overflow: hidden !important;"${suf}`;
-              });
-              sanitized = sanitized.replace(/(<img\b[^>]*)(style="[^"]*")/gi, (_m: string, p: string) => {
-                return `${p}style="max-width: 54px !important; max-height: 54px !important; width: auto !important; height: auto !important; object-fit: contain !important; margin: 0 !important; float: none !important; display: block !important;"`;
-              });
-              sanitized = sanitized.replace(/(<div\b(?![^>]*data-image-col)[^>]*)(style="[^"]*")/i, (_m: string, p: string) => {
-                return `${p}data-text-col="true" style="flex: 1 1 0% !important; min-width: 0 !important; max-width: calc(100% - 64px) !important; box-sizing: border-box !important; word-break: break-word !important; overflow-wrap: break-word !important; overflow: hidden !important;"`;
-              });
-
-              scoped = scoped.slice(0, startIdx) + sanitized + scoped.slice(endIdx);
-              ipPos = startIdx + sanitized.length;
-            }
+            // 7. Ensure [data-block="image-text"] outer container is never clamped or corrupted
+            scoped = scoped.replace(/(<div\b[^>]*data-block="image-text"[^>]*)/gi, (m: string) => {
+              return m
+                .replace(/\s*data-image-col="true"/gi, '')
+                .replace(/\s*data-text-col="true"/gi, '');
+            });
 
             // Inject authoritative A4 margins, 100% table widths, and end-of-page space
             const extraA4Css = `
@@ -616,18 +584,21 @@ export function InvoicePreviewModal({
                 .invoice-template-render-container .company-brand,
                 .invoice-template-render-container [data-block="image-text"] {
                   display: flex !important;
+                  flex-direction: row !important;
                   align-items: flex-start !important;
                   width: 100% !important;
                   max-width: 100% !important;
                   min-width: 0 !important;
-                  gap: 10px !important;
+                  gap: 12px !important;
                   overflow: hidden !important;
                   box-sizing: border-box !important;
                 }
+                .invoice-template-render-container [data-block="image-text"] > span:empty {
+                  display: none !important;
+                }
                 .invoice-template-render-container .company-logo-wrap,
-                .invoice-template-render-container [data-block="image-text"] > div:first-of-type,
                 .invoice-template-render-container [data-block="image-text"] > div[data-image-col="true"],
-                .invoice-template-render-container [data-block="image-text"] > div:has(img) {
+                .invoice-template-render-container [data-block="image-text"] > div:first-of-type {
                   flex: 0 0 54px !important;
                   width: 54px !important;
                   max-width: 54px !important;
@@ -651,12 +622,12 @@ export function InvoicePreviewModal({
                   display: block !important;
                 }
                 .invoice-template-render-container .company-text,
-                .invoice-template-render-container [data-block="image-text"] > div:last-of-type,
                 .invoice-template-render-container [data-block="image-text"] > div[data-text-col="true"],
-                .invoice-template-render-container [data-block="image-text"] > div:not(:has(img)) {
+                .invoice-template-render-container [data-block="image-text"] > div:last-of-type {
                   flex: 1 1 0% !important;
                   min-width: 0 !important;
-                  max-width: calc(100% - 64px) !important;
+                  width: auto !important;
+                  max-width: calc(100% - 66px) !important;
                   box-sizing: border-box !important;
                   word-break: break-word !important;
                   overflow-wrap: break-word !important;

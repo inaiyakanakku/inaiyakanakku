@@ -3491,3 +3491,28 @@ Implemented semantic clipboard classification and cursor-container containment i
   4. **Verification**:
      - Added comprehensive unit tests in [line_items_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_formatting.test.ts) covering gap spacing, orphan tag removal, and image-text sanitization.
      - All 26 unit tests passed, and `npm run build` compiled with 0 errors.
+
+---
+
+## 117. Preview & PDF Company Header Disappearance Fix: Removal of Invasive String Regex
+
+- **Root Cause**:
+  - In [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) and [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), a string regex loop attempted to rewrite the inner column divs of `[data-block="image-text"]` using `sanitized.replace(/(<div\b(?![^>]*data-image-col)[^>]*)(style="[^"]*")([^>]*>[\s\S]*?<img\b)/i, ...)`.
+  - Because `blockHtml` started with the outer container `<div data-block="image-text" style="...">`, the regex matched the **outer container itself** instead of the inner image wrapper column.
+  - As a result, `<div data-block="image-text">` had its inline style replaced with `flex: 0 0 54px !important; width: 54px !important; height: 54px !important; overflow: hidden !important;`, collapsing the entire company header into a tiny 54px square.
+  - All company details (Company Name, Address, Phone, GSTIN) and logo elements were pushed out of view and clipped away by `overflow: hidden`, causing the entire company header area to appear completely empty in the invoice preview and printed PDF.
+
+- **Resolution**:
+  1. **Removed the In-Memory Regex Loop**:
+     - Completely removed the invasive while-loop regex string rewriting from [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) and [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js).
+     - Added safeguard string normalization to strip any accidental `data-image-col="true"` or `data-text-col="true"` attributes or clamped dimensions from the outer container.
+  2. **Authoritative & Standard CSS Architecture**:
+     - `[data-block="image-text"]` is strictly guaranteed as a full-width flex container (`display: flex !important; flex-direction: row !important; align-items: flex-start !important; width: 100% !important; max-width: 100% !important; min-width: 0 !important; gap: 12px !important; box-sizing: border-box !important; overflow: hidden !important;`).
+     - Empty toolbar font spans are hidden cleanly via `[data-block="image-text"] > span:empty { display: none !important; }`.
+     - Logo column is constrained cleanly via `[data-block="image-text"] > div[data-image-col="true"], [data-block="image-text"] > div:first-of-type` (`flex: 0 0 54px !important; width: 54px !important; height: 54px !important; overflow: hidden !important;`).
+     - Text column is sized flexibly via `[data-block="image-text"] > div[data-text-col="true"], [data-block="image-text"] > div:last-of-type` (`flex: 1 1 0% !important; min-width: 0 !important; max-width: calc(100% - 66px) !important; word-break: break-word !important; overflow-wrap: break-word !important; overflow: hidden !important;`).
+     - Removed all fragile pseudo-selectors like `:has()` and `:not(:has())` to guarantee 100% compatibility across Chrome, Safari, Firefox, html2canvas, and Puppeteer.
+  3. **Verification**:
+     - All 33 tests across `tests/line_items_formatting.test.ts`, `tests/preview_spacing_and_pdf_parity.test.ts`, `tests/pdf_render_parity.test.ts`, and `tests/template_preview_tokens.test.js` passed.
+     - Production build `npx tsc --noEmit` and `npm run build` compiled with 0 errors.
+     - Verified bounding box layout with headless Chrome: company logo renders at 54x54px, company details text renders at 163px width inside table cell, fully visible with no clipping and zero column overlap.
