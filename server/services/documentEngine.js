@@ -1029,6 +1029,9 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     '<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> $1</div>'
   );
 
+  // F. Apply robust document layout sanitization so tables stay 100%, columns wrap cleanly, and logos stay bounded
+  compiled = sanitizeDocumentHtml(compiled);
+
   // 4. Wrap in standard printable HTML envelope
   const fullDocument = `<!DOCTYPE html>
 <html lang="en">
@@ -1160,11 +1163,135 @@ export async function inlineHtmlAssetsForPdf(html, db = null) {
 }
 
 /**
+ * Sanitizes and normalizes document HTML layout markup:
+ * 1. Resets fixed desktop table widths (e.g. 1266px) to 100% fixed layout so right page margins are never clipped.
+ * 2. Enforces overflow containment on table cells (td, th) so columns never bleed across borders.
+ * 3. Removes stray empty toolbar font spans.
+ * 4. Sizes and clamps image-text blocks (logo 54x54, text wrapping cleanly with word-break).
+ */
+export function sanitizeDocumentHtml(rawHtml) {
+  let s = String(rawHtml || '');
+
+  // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%
+  // This prevents desktop canvas widths (e.g. 1266px) from overflowing A4 print pages and cutting off right margins
+  s = s.replace(/<table\b([^>]*)>/gi, (match, attrs) => {
+    let cleanAttrs = attrs;
+    if (/style\s*=\s*["']/i.test(cleanAttrs)) {
+      cleanAttrs = cleanAttrs.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (m, q, styleBody) => {
+        const cleaned = styleBody
+          .replace(/width\s*:\s*[^;]+;?/gi, '')
+          .replace(/max-width\s*:\s*[^;]+;?/gi, '')
+          .replace(/table-layout\s*:\s*[^;]+;?/gi, '')
+          .trim();
+        const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+        return `style=${q}${cleaned}${sep}width: 100%; max-width: 100%; table-layout: fixed;${q}`;
+      });
+    } else {
+      cleanAttrs += ' style="width: 100%; max-width: 100%; table-layout: fixed;"';
+    }
+    return `<table${cleanAttrs}>`;
+  });
+
+  // 2. Sanitize td/th cells: ensure overflow: hidden and word-break: break-word
+  s = s.replace(/<(td|th)\b([^>]*)>/gi, (match, tag, attrs) => {
+    let cleanAttrs = attrs;
+    if (/style\s*=\s*["']/i.test(cleanAttrs)) {
+      cleanAttrs = cleanAttrs.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (m, q, styleBody) => {
+        const cleaned = styleBody
+          .replace(/overflow\s*:\s*[^;]+;?/gi, '')
+          .replace(/word-break\s*:\s*[^;]+;?/gi, '')
+          .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '')
+          .trim();
+        const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+        return `style=${q}${cleaned}${sep}overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box;${q}`;
+      });
+    } else {
+      cleanAttrs += ' style="overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box;"';
+    }
+    return `<${tag}${cleanAttrs}>`;
+  });
+
+  // 3. Remove stray empty spans (from font toolbar changes)
+  s = s.replace(/<span\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/span>/gi, '');
+
+  // 4. Sanitize [data-block="image-text"] outer container
+  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*)(style=\s*(['"])([\s\S]*?)\3)/gi, (m, p1, p2, q, styleBody) => {
+    const cleaned = styleBody
+      .replace(/gap\s*:\s*[^;]+;?/gi, '')
+      .replace(/overflow\s*:\s*[^;]+;?/gi, '')
+      .replace(/display\s*:\s*[^;]+;?/gi, '')
+      .replace(/flex-direction\s*:\s*[^;]+;?/gi, '')
+      .trim();
+    const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+    return `${p1}style=${q}${cleaned}${sep}display: flex; flex-direction: row; align-items: flex-start; gap: 10px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden;${q}`;
+  });
+
+  // Clamp img tags inside [data-block="image-text"]
+  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?)(<img\b[^>]*>)/gi, (match, prefix, imgTag) => {
+    const cleanImg = imgTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (m, q, styleBody) => {
+      const cleaned = styleBody
+        .replace(/margin[^;]*;?/gi, '')
+        .replace(/float[^;]*;?/gi, '')
+        .replace(/width[^;]*;?/gi, '')
+        .replace(/max-width[^;]*;?/gi, '')
+        .replace(/height[^;]*;?/gi, '')
+        .replace(/max-height[^;]*;?/gi, '')
+        .trim();
+      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+      return `style=${q}${cleaned}${sep}max-width: 54px; max-height: 54px; width: auto; height: auto; object-fit: contain; display: block; margin: 0; float: none;${q}`;
+    });
+    return prefix + cleanImg;
+  });
+
+  // Clamp the image-col div (the div containing img inside image-text)
+  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?)(<div\b[^>]*>)([\s\S]*?<img\b)/i, (m, start, imgDivTag, rest) => {
+    const cleanImgDiv = imgDivTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (m2, q, styleBody) => {
+      const cleaned = styleBody
+        .replace(/flex[^;]*;?/gi, '')
+        .replace(/width[^;]*;?/gi, '')
+        .replace(/max-width[^;]*;?/gi, '')
+        .replace(/min-width[^;]*;?/gi, '')
+        .replace(/height[^;]*;?/gi, '')
+        .replace(/max-height[^;]*;?/gi, '')
+        .replace(/min-height[^;]*;?/gi, '')
+        .replace(/overflow[^;]*;?/gi, '')
+        .trim();
+      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+      return `style=${q}${cleaned}${sep}flex: 0 0 54px; width: 54px; max-width: 54px; min-width: 0; height: 54px; max-height: 54px; min-height: 0; overflow: hidden; box-sizing: border-box; align-self: flex-start;${q}`;
+    });
+    return start + cleanImgDiv + rest;
+  });
+
+  // Clamp the text-col div (the sibling div inside image-text)
+  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?<img\b[\s\S]*?<\/div>\s*)(<div\b[^>]*>)/i, (m, start, textDivTag) => {
+    const cleanTextDiv = textDivTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (m2, q, styleBody) => {
+      const cleaned = styleBody
+        .replace(/flex[^;]*;?/gi, '')
+        .replace(/width[^;]*;?/gi, '')
+        .replace(/max-width[^;]*;?/gi, '')
+        .replace(/min-width[^;]*;?/gi, '')
+        .replace(/word-break[^;]*;?/gi, '')
+        .replace(/overflow-wrap[^;]*;?/gi, '')
+        .replace(/overflow[^;]*;?/gi, '')
+        .trim();
+      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+      return `style=${q}${cleaned}${sep}flex: 1 1 0%; min-width: 0; width: auto; max-width: calc(100% - 64px); word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;${q}`;
+    });
+    return start + cleanTextDiv;
+  });
+
+  // Ensure inner elements in company text wrap properly
+  s = s.replace(/display:\s*inline\s*!important/gi, 'display: inline; word-break: break-word; overflow-wrap: break-word; white-space: normal;');
+
+  return s;
+}
+
+/**
  * Normalizes HTML markup and print @page geometry so headless PDF export matches Print Preview.
  */
 export function prepareHtmlForPdf(renderedHtml, options = {}) {
   const { pageSize = 'A4', orientation = 'PORTRAIT' } = options;
-  let raw = String(renderedHtml || '');
+  let raw = sanitizeDocumentHtml(String(renderedHtml || ''));
   const sizeUpper = String(pageSize || 'A4').toUpperCase();
   const orientCss = String(orientation || 'PORTRAIT').toLowerCase() === 'landscape' ? 'landscape' : 'portrait';
   const isThermal = sizeUpper.includes('THERMAL');

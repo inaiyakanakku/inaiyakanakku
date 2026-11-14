@@ -2054,29 +2054,32 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
   if (!root) return modified;
 
   // Clean up any orphaned {{#lines}} or {{/lines}} empty tags from visual canvas DOM
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const textNodesToRemove: Text[] = [];
-  while (walker.nextNode()) {
-    const node = walker.currentNode as Text;
-    const txt = node.nodeValue || '';
-    if (txt.includes('{{#lines}}') || txt.includes('{{/lines}}') || txt.includes('{{#items}}') || txt.includes('{{/items}}')) {
-      const cleaned = txt.replace(/\{\{#(?:lines|items)\}\}/g, '').replace(/\{\{\/(?:lines|items)\}\}/g, '').trim();
-      if (!cleaned) {
-        textNodesToRemove.push(node);
-      } else {
-        node.nodeValue = cleaned;
-        modified = true;
+  const doc = root.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  if (doc && typeof doc.createTreeWalker === 'function' && typeof NodeFilter !== 'undefined') {
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const textNodesToRemove: Text[] = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const txt = node.nodeValue || '';
+      if (txt.includes('{{#lines}}') || txt.includes('{{/lines}}') || txt.includes('{{#items}}') || txt.includes('{{/items}}')) {
+        const cleaned = txt.replace(/\{\{#(?:lines|items)\}\}/g, '').replace(/\{\{\/(?:lines|items)\}\}/g, '').trim();
+        if (!cleaned) {
+          textNodesToRemove.push(node);
+        } else {
+          node.nodeValue = cleaned;
+          modified = true;
+        }
       }
     }
+    textNodesToRemove.forEach((tn) => {
+      const parent = tn.parentElement;
+      tn.remove();
+      if (parent && (parent.tagName === 'P' || parent.tagName === 'SPAN') && !parent.textContent?.trim() && parent !== root) {
+        parent.remove();
+      }
+      modified = true;
+    });
   }
-  textNodesToRemove.forEach((tn) => {
-    const parent = tn.parentElement;
-    tn.remove();
-    if (parent && (parent.tagName === 'P' || parent.tagName === 'SPAN') && !parent.textContent?.trim() && parent !== root) {
-      parent.remove();
-    }
-    modified = true;
-  });
 
   // Sanitize [data-block="image-text"] blocks to prevent column collision & overlap
   const imgTextBlocks = Array.from(root.querySelectorAll('[data-block="image-text"]')) as HTMLElement[];
@@ -2129,6 +2132,16 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
         textDiv.style.wordBreak = 'break-word';
         textDiv.style.overflowWrap = 'break-word';
         textDiv.style.overflow = 'hidden';
+
+        Array.from(textDiv.querySelectorAll('*')).forEach((child) => {
+          const el = child as HTMLElement;
+          if (el.style) {
+            el.style.wordBreak = 'break-word';
+            el.style.overflowWrap = 'break-word';
+            el.style.whiteSpace = 'normal';
+            el.style.maxWidth = '100%';
+          }
+        });
       }
     }
   }
@@ -2137,6 +2150,23 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
 
   for (const table of tables) {
     if (!root.contains(table)) continue;
+
+    // Normalize any fixed desktop pixel widths to 100% so tables never overflow pages
+    if (table.style.width && /^\d+px$/i.test(table.style.width.trim())) {
+      table.style.width = '100%';
+      table.style.maxWidth = '100%';
+      table.style.tableLayout = 'fixed';
+      modified = true;
+    }
+
+    // Ensure cell overflow containment
+    Array.from(table.querySelectorAll('td, th')).forEach((cell) => {
+      const el = cell as HTMLElement;
+      el.style.overflow = 'hidden';
+      el.style.wordBreak = 'break-word';
+      el.style.overflowWrap = 'break-word';
+      el.style.boxSizing = 'border-box';
+    });
 
     // 1. Un-nest any table that is accidentally trapped inside another table cell (td, th)
     const cellParent = table.closest('td, th');

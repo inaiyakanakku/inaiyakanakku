@@ -53,12 +53,135 @@ export function resolvePdfPageGeometry(pageSize = 'A4', orientation = 'PORTRAIT'
 }
 
 /**
+ * Sanitizes and normalizes document HTML layout markup:
+ * 1. Resets fixed desktop table widths (e.g. 1266px) to 100% fixed layout so right page margins are never clipped.
+ * 2. Enforces overflow containment on table cells (td, th) so columns never bleed across borders.
+ * 3. Removes stray empty toolbar font spans.
+ * 4. Sizes and clamps image-text blocks (logo 54x54, text wrapping cleanly with word-break).
+ */
+export function sanitizeDocumentHtml(rawHtml: string): string {
+  let s = String(rawHtml || '');
+
+  // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%
+  s = s.replace(/<table\b([^>]*)>/gi, (_match: string, attrs: string) => {
+    let cleanAttrs = attrs;
+    if (/style\s*=\s*["']/i.test(cleanAttrs)) {
+      cleanAttrs = cleanAttrs.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
+        const cleaned = styleBody
+          .replace(/width\s*:\s*[^;]+;?/gi, '')
+          .replace(/max-width\s*:\s*[^;]+;?/gi, '')
+          .replace(/table-layout\s*:\s*[^;]+;?/gi, '')
+          .trim();
+        const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+        return `style=${q}${cleaned}${sep}width: 100%; max-width: 100%; table-layout: fixed;${q}`;
+      });
+    } else {
+      cleanAttrs += ' style="width: 100%; max-width: 100%; table-layout: fixed;"';
+    }
+    return `<table${cleanAttrs}>`;
+  });
+
+  // 2. Sanitize td/th cells: ensure overflow: hidden and word-break: break-word
+  s = s.replace(/<(td|th)\b([^>]*)>/gi, (_match: string, tag: string, attrs: string) => {
+    let cleanAttrs = attrs;
+    if (/style\s*=\s*["']/i.test(cleanAttrs)) {
+      cleanAttrs = cleanAttrs.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
+        const cleaned = styleBody
+          .replace(/overflow\s*:\s*[^;]+;?/gi, '')
+          .replace(/word-break\s*:\s*[^;]+;?/gi, '')
+          .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '')
+          .trim();
+        const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+        return `style=${q}${cleaned}${sep}overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box;${q}`;
+      });
+    } else {
+      cleanAttrs += ' style="overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box;"';
+    }
+    return `<${tag}${cleanAttrs}>`;
+  });
+
+  // 3. Remove stray empty spans (from font toolbar changes)
+  s = s.replace(/<span\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/span>/gi, '');
+
+  // 4. Sanitize [data-block="image-text"] outer container
+  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*)(style=\s*(['"])([\s\S]*?)\3)/gi, (_m: string, p1: string, _p2: string, q: string, styleBody: string) => {
+    const cleaned = styleBody
+      .replace(/gap\s*:\s*[^;]+;?/gi, '')
+      .replace(/overflow\s*:\s*[^;]+;?/gi, '')
+      .replace(/display\s*:\s*[^;]+;?/gi, '')
+      .replace(/flex-direction\s*:\s*[^;]+;?/gi, '')
+      .trim();
+    const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+    return `${p1}style=${q}${cleaned}${sep}display: flex; flex-direction: row; align-items: flex-start; gap: 10px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden;${q}`;
+  });
+
+  // Clamp img tags inside [data-block="image-text"]
+  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?)(<img\b[^>]*>)/gi, (_match: string, prefix: string, imgTag: string) => {
+    const cleanImg = imgTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
+      const cleaned = styleBody
+        .replace(/margin[^;]*;?/gi, '')
+        .replace(/float[^;]*;?/gi, '')
+        .replace(/width[^;]*;?/gi, '')
+        .replace(/max-width[^;]*;?/gi, '')
+        .replace(/height[^;]*;?/gi, '')
+        .replace(/max-height[^;]*;?/gi, '')
+        .trim();
+      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+      return `style=${q}${cleaned}${sep}max-width: 54px; max-height: 54px; width: auto; height: auto; object-fit: contain; display: block; margin: 0; float: none;${q}`;
+    });
+    return prefix + cleanImg;
+  });
+
+  // Clamp the image-col div (the div containing img inside image-text)
+  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?)(<div\b[^>]*>)([\s\S]*?<img\b)/i, (_m: string, start: string, imgDivTag: string, rest: string) => {
+    const cleanImgDiv = imgDivTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m2: string, q: string, styleBody: string) => {
+      const cleaned = styleBody
+        .replace(/flex[^;]*;?/gi, '')
+        .replace(/width[^;]*;?/gi, '')
+        .replace(/max-width[^;]*;?/gi, '')
+        .replace(/min-width[^;]*;?/gi, '')
+        .replace(/height[^;]*;?/gi, '')
+        .replace(/max-height[^;]*;?/gi, '')
+        .replace(/min-height[^;]*;?/gi, '')
+        .replace(/overflow[^;]*;?/gi, '')
+        .trim();
+      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+      return `style=${q}${cleaned}${sep}flex: 0 0 54px; width: 54px; max-width: 54px; min-width: 0; height: 54px; max-height: 54px; min-height: 0; overflow: hidden; box-sizing: border-box; align-self: flex-start;${q}`;
+    });
+    return start + cleanImgDiv + rest;
+  });
+
+  // Clamp the text-col div (the sibling div inside image-text)
+  s = s.replace(/(<div\b[^>]*data-block="image-text"[^>]*>[\s\S]*?<img\b[\s\S]*?<\/div>\s*)(<div\b[^>]*>)/i, (_m: string, start: string, textDivTag: string) => {
+    const cleanTextDiv = textDivTag.replace(/style\s*=\s*(['"])([\s\S]*?)\1/i, (_m2: string, q: string, styleBody: string) => {
+      const cleaned = styleBody
+        .replace(/flex[^;]*;?/gi, '')
+        .replace(/width[^;]*;?/gi, '')
+        .replace(/max-width[^;]*;?/gi, '')
+        .replace(/min-width[^;]*;?/gi, '')
+        .replace(/word-break[^;]*;?/gi, '')
+        .replace(/overflow-wrap[^;]*;?/gi, '')
+        .replace(/overflow[^;]*;?/gi, '')
+        .trim();
+      const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+      return `style=${q}${cleaned}${sep}flex: 1 1 0%; min-width: 0; width: auto; max-width: calc(100% - 64px); word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;${q}`;
+    });
+    return start + cleanTextDiv;
+  });
+
+  // Ensure inner elements in company text wrap properly
+  s = s.replace(/display:\s*inline\s*!important/gi, 'display: inline; word-break: break-word; overflow-wrap: break-word; white-space: normal;');
+
+  return s;
+}
+
+/**
  * Injects print-preview CSS parity overrides & same-origin <base> into compiled document HTML before client capture.
  */
 export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfRenderOptions = {}): string {
   const { widthMm, cssWidthPx, isThermal } = resolvePdfPageGeometry(opts.pageSize, opts.orientation);
   // Strip <script> tags during static capture so external/inline script handlers don't interfere
-  const raw = String(rawHtml || '').replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  const raw = sanitizeDocumentHtml(String(rawHtml || '').replace(/<script\b[\s\S]*?<\/script>/gi, ''));
   const isSwipeSheet = /swipe-invoice-sheet/i.test(raw);
   let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
   const docMarginMatch = raw.match(/--document-margin\s*:\s*(\d+(?:\.\d+)?px)/i);
@@ -249,6 +372,21 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
  * and converts same-origin/SVG images into bitmap PNG data URIs so html2canvas never taints the canvas.
  */
 async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Promise<void> {
+  // Normalize all tables to 100% width and table-layout fixed so canvas never blows out right page margins
+  const tables = Array.from(root.querySelectorAll('table')) as HTMLTableElement[];
+  for (const table of tables) {
+    table.style.width = '100%';
+    table.style.maxWidth = '100%';
+    table.style.tableLayout = 'fixed';
+  }
+  const cells = Array.from(root.querySelectorAll('td, th')) as HTMLElement[];
+  for (const cell of cells) {
+    cell.style.overflow = 'hidden';
+    cell.style.wordBreak = 'break-word';
+    cell.style.overflowWrap = 'break-word';
+    cell.style.boxSizing = 'border-box';
+  }
+
   // Sanitize [data-block="image-text"] blocks for html2canvas to prevent column collisions
   const imgTextBlocks = Array.from(root.querySelectorAll('[data-block="image-text"]')) as HTMLElement[];
   for (const block of imgTextBlocks) {
@@ -257,6 +395,16 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
         child.remove();
       }
     });
+    block.style.display = 'flex';
+    block.style.flexDirection = 'row';
+    block.style.alignItems = 'flex-start';
+    block.style.gap = '10px';
+    block.style.width = '100%';
+    block.style.maxWidth = '100%';
+    block.style.minWidth = '0px';
+    block.style.boxSizing = 'border-box';
+    block.style.overflow = 'hidden';
+
     const divs = Array.from(block.querySelectorAll(':scope > div')) as HTMLElement[];
     if (divs.length >= 2) {
       const imgDiv = divs.find((d) => d.querySelector('img, [data-image-uploader]')) || divs[0];
@@ -269,17 +417,45 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
         imgDiv.style.minWidth = '0px';
         imgDiv.style.height = '54px';
         imgDiv.style.maxHeight = '54px';
+        imgDiv.style.minHeight = '0px';
         imgDiv.style.overflow = 'hidden';
+        imgDiv.style.boxSizing = 'border-box';
+        imgDiv.style.alignSelf = 'flex-start';
+
+        const img = imgDiv.querySelector('img') as HTMLImageElement | null;
+        if (img) {
+          img.style.maxWidth = '54px';
+          img.style.maxHeight = '54px';
+          img.style.width = 'auto';
+          img.style.height = 'auto';
+          img.style.objectFit = 'contain';
+          img.style.margin = '0';
+          img.style.float = 'none';
+          img.style.display = 'block';
+        }
       }
       if (textDiv) {
         textDiv.setAttribute('data-text-col', 'true');
         textDiv.style.flex = '1 1 0%';
         textDiv.style.minWidth = '0px';
+        textDiv.style.width = 'auto';
         textDiv.style.maxWidth = 'calc(100% - 64px)';
         textDiv.style.boxSizing = 'border-box';
         textDiv.style.wordBreak = 'break-word';
         textDiv.style.overflowWrap = 'break-word';
         textDiv.style.overflow = 'hidden';
+        Array.from(textDiv.querySelectorAll('*')).forEach((child) => {
+          const el = child as HTMLElement;
+          if (el.style) {
+            el.style.wordBreak = 'break-word';
+            el.style.overflowWrap = 'break-word';
+            el.style.whiteSpace = 'normal';
+            el.style.maxWidth = '100%';
+            if (el.style.display === 'inline') {
+              el.style.setProperty('display', 'inline', '');
+            }
+          }
+        });
       }
     }
   }
@@ -377,7 +553,9 @@ async function canvasToPdfBlob(
   pdf.addImage(imgData, 'PNG', 0, positionMm, widthMm, renderedHeightMm, undefined, 'FAST');
   remainingMm -= heightMm;
 
-  while (remainingMm > 14) {
+  // Only spawn a subsequent page if remaining content exceeds 25mm (~1 inch),
+  // preventing accidental empty second pages from bottom padding or sub-pixel overflow
+  while (remainingMm > 25) {
     positionMm -= heightMm;
     pdf.addPage([widthMm, heightMm], widthMm > heightMm ? 'landscape' : 'portrait');
     pdf.addImage(imgData, 'PNG', 0, positionMm, widthMm, renderedHeightMm, undefined, 'FAST');

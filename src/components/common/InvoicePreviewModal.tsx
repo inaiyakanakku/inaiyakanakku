@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
+import { downloadGeneratedDocumentPdf, sanitizeDocumentHtml } from '@/lib/clientPdfDownload';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -442,15 +442,8 @@ export function InvoicePreviewModal({
             // 5. Ensure legacy .td-item doesn't force font-weight: 600 when user unbolded product names
             scoped = scoped.replace(/\.td-item\s*\{([^}]*?)font-weight:\s*600;?/gi, '.td-item {$1font-weight: inherit;');
 
-            // 6. Clean up empty spans (inserted by toolbar font changes) that can disrupt CSS layout
-            scoped = scoped.replace(/<span\b[^>]*>\s*<\/span>/gi, '');
-
-            // 7. Ensure [data-block="image-text"] outer container is never clamped or corrupted
-            scoped = scoped.replace(/(<div\b[^>]*data-block="image-text"[^>]*)/gi, (m: string) => {
-              return m
-                .replace(/\s*data-image-col="true"/gi, '')
-                .replace(/\s*data-text-col="true"/gi, '');
-            });
+            // 6. Clean up empty spans, normalize fixed desktop tables, and size image-text layouts
+            scoped = sanitizeDocumentHtml(scoped);
 
             // Inject authoritative A4 margins, 100% table widths, and end-of-page space
             const extraA4Css = `

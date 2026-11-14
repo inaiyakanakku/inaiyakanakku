@@ -3516,3 +3516,40 @@ Implemented semantic clipboard classification and cursor-container containment i
      - All 33 tests across `tests/line_items_formatting.test.ts`, `tests/preview_spacing_and_pdf_parity.test.ts`, `tests/pdf_render_parity.test.ts`, and `tests/template_preview_tokens.test.js` passed.
      - Production build `npx tsc --noEmit` and `npm run build` compiled with 0 errors.
      - Verified bounding box layout with headless Chrome: company logo renders at 54x54px, company details text renders at 163px width inside table cell, fully visible with no clipping and zero column overlap.
+
+---
+
+## 118. PDF Export Parity: Table Width Normalization, Logo Dimension Bounding, Column Overflow Containment, and Blank Page Elimination
+
+- **Root Causes**:
+  1. **Table Width Blowout**: Custom document templates saved from the desktop editor often contained inline desktop pixel widths (e.g. `width: 1266px`). When compiled for A4 print/PDF (`794px`), these inline styles bypassed external CSS overrides in `html2canvas-pro`, blowing out past the right margin and causing content to clip and trigger unwanted multi-page overflows.
+  2. **Logo Oversizing & Gap Squeeze**: Logo containers with inline `min-width: 90px; height: 90px` and legacy `float: left; margin: 0 18px 12px 0` consumed over 108px of horizontal space, leaving only ~106px for company address lines in a 35% table cell.
+  3. **Column Collision & Divider Bleed**: Sibling flex items inside `[data-block="image-text"]` lacked `min-width: 0`. Long words or address lines (such as `"306B, Green lakes apartment,"`) exceeded cell boundaries and bled across the cell border into adjacent customer details.
+  4. **Blank Second Page Generation**: In `clientPdfDownload.ts`, the multi-page slicing loop used a sensitive threshold of `while (remainingMm > 14)`. Sub-pixel rounding artifacts and slight bottom padding (~15mm) routinely spawned an accidental, blank 2nd page in generated PDFs.
+
+- **Resolution**:
+  1. **Centralized HTML Layout Sanitizer (`sanitizeDocumentHtml`)**:
+     - Implemented in [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) and [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts):
+       - Normalizes all `<table>` elements by stripping arbitrary desktop pixel widths and enforcing `width: 100% !important; max-width: 100% !important; table-layout: fixed !important;`.
+       - Strips stray empty toolbar font spans.
+       - Enforces strict overflow containment on table cells (`td`, `th`): `overflow: hidden !important; word-break: break-word !important; overflow-wrap: break-word !important; box-sizing: border-box !important;`.
+       - Normalizes `[data-block="image-text"]` containers to `display: flex; flex-direction: row; align-items: flex-start; gap: 10px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden;`.
+       - Clamps logo image container to `54px x 54px` and resets `<img>` margins to 0 and float to none.
+       - Sets company text column to `flex: 1 1 0%; min-width: 0; width: auto; max-width: calc(100% - 64px); word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;`.
+  2. **Integration into Document Pipelines**:
+     - Applied `sanitizeDocumentHtml` to `compileTemplateHtml` and `prepareHtmlForPdf` in [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js).
+     - Applied `sanitizeDocumentHtml` in `prepareHtmlForClientPdfCapture` and `sanitizeImagesForCanvasCapture` in [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts).
+     - Applied `sanitizeDocumentHtml` in `fetchCompiledPreview` in [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx).
+     - Updated `separateEmbeddedTables` in [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) to prevent desktop pixel widths from persisting into saved template HTML.
+  3. **Blank Page Elimination**:
+     - In [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), increased the remaining slice threshold in `canvasToPdfBlob` from `14` mm to `25` mm. Any trailing sub-pixel sliver or bottom margin fluff is safely excluded from spawning a redundant empty page.
+  4. **Verification**:
+     - Verified rendered layout coordinates in headless Chrome:
+       - Table width: 794px (exact A4 width at 96 DPI).
+       - Logo bounding box: 54px x 54px.
+       - Company address text column: right edge at 267.6px.
+       - Customer details cell: left edge at 288.6px.
+       - Clear horizontal margin between columns: 21px, zero overlap or cross-cell bleed.
+     - Generated real PDF invoice: exactly 1 page (397 KB, no blank 2nd page).
+     - All 48 test suites and 368 tests passed cleanly.
+     - Full production build (`npm run build`) succeeded with 0 errors.
