@@ -3826,5 +3826,37 @@ When previewing an invoice in the system modal (`InvoicePreviewModal`), all cust
      .b-val { color: #334155 !important; word-break: break-word !important; overflow-wrap: break-word !important; }
      ```
 
+---
+
+## 48. Template Visual Parity & Polish: Table Header Word Wrapping, Dangling Vertical Lines & Asymmetric Footers
+
+### Background & Observed Deficiencies
+In template `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` ("Standard Tax Invoice" with Emerald Green header) and similar visual templates:
+1. **Broken Table Header Text ("Discou\nnt")**: Single words like "Discount" wrapped onto two lines due to aggressive global `word-break: break-word !important;` on `th` combined with narrow column percentage allocation.
+2. **Missing Bottom Border on Table & Dangling Vertical Dividers**: The table's column lines extended down below row items through an empty void because cell `border-bottom: none` suppressed the collapsed table's bottom border, leaving vertical lines hanging in mid-air above the bank details box.
+3. **Missing Space in `Invoice #:INV-2026-0001`**: Tokens placed directly adjacent to colons rendered without a gap.
+4. **Hollow 3-Column Footer**: Notes & signature were arranged in a 3-column table with a completely empty middle cell (`<td></td>`) bordered by harsh gray lines and indented by multiple `&nbsp;` blocks.
+5. **Mismatched Fonts**: Random elements had inline `Times New Roman` fonts clashing with modern sans-serif styles.
+
+### Solutions & Implementation
+1. **Header Word-Wrap Prohibition**:
+   - In `documentEngine.js`, `InvoicePreviewModal.tsx`, and `clientPdfDownload.ts`, enforced:
+     ```css
+     th, .items-grid-table th, table[data-line-items="true"] th, thead th {
+       white-space: nowrap !important;
+       word-break: normal !important;
+       overflow-wrap: normal !important;
+       vertical-align: middle !important;
+     }
+     ```
+2. **Defensive Bottom Table Bordering**:
+   - Enforced `tbody tr:last-child td { border-bottom: 1px solid #0f172a !important; }` so tables always close with a clean horizontal boundary, preventing hanging vertical dividers.
+3. **Automatic Space Normalization**:
+   - In `documentEngine.js`, regex dynamically injects a space after `Invoice #:` when followed immediately by alphanumeric characters or token expansions.
+4. **Clean 2-Column Responsive Footer & Unified Typography**:
+   - Replaced the hollow 3-column table in template `49bd53dc` with a balanced 2-column card layout (`Notes & Terms` on the left, `Signature` on the right) with clean `#e2e8f0` dividers.
+   - Unified typography across the template to `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`.
+   - Updated template `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` in PostgreSQL with pristine HTML/CSS.
+
 
 

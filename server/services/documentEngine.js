@@ -1049,7 +1049,13 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     '<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> $1</div>'
   );
 
-  // F. Apply robust document layout sanitization so tables stay 100%, columns wrap cleanly, and logos stay bounded
+  // F. Ensure clean spacing after Invoice #: label
+  compiled = compiled.replace(/(Invoice\s*#:\s*)(?=[A-Z0-9])/gi, 'Invoice #: ');
+
+  // G. Clean empty table cells that create ugly bordered boxes in footers
+  compiled = compiled.replace(/<td\b[^>]*>\s*<\/td>/gi, '<td style="border: none !important; background: transparent !important;"></td>');
+
+  // H. Apply robust document layout sanitization so tables stay 100%, columns wrap cleanly, and logos stay bounded
   compiled = sanitizeDocumentHtml(compiled);
 
   // 4. Wrap in standard printable HTML envelope
@@ -1441,6 +1447,19 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         white-space: normal !important;
         overflow: hidden !important;
         vertical-align: top;
+      }
+      th,
+      .items-grid-table th,
+      table[data-line-items="true"] th,
+      thead th {
+        white-space: nowrap !important;
+        word-break: normal !important;
+        overflow-wrap: normal !important;
+        vertical-align: middle !important;
+      }
+      table[data-line-items="true"] tbody tr:last-child td,
+      .items-grid-table tbody tr:last-child td {
+        border-bottom: 1px solid #0f172a !important;
       }
       td > *, th > *,
       .grid-col > *,

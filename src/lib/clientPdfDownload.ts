@@ -259,6 +259,19 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         word-break: break-word !important;
         overflow-wrap: break-word !important;
       }
+      th,
+      .items-grid-table th,
+      table[data-line-items="true"] th,
+      thead th {
+        white-space: nowrap !important;
+        word-break: normal !important;
+        overflow-wrap: normal !important;
+        vertical-align: middle !important;
+      }
+      table[data-line-items="true"] tbody tr:last-child td,
+      .items-grid-table tbody tr:last-child td {
+        border-bottom: 1px solid #0f172a !important;
+      }
       p:not([style*="margin"]),
       h1:not([style*="margin"]),
       h2:not([style*="margin"]),
