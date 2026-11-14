@@ -228,7 +228,7 @@ body {
 .meta-label { color: #475569; font-weight: 500; }
 .meta-value { color: #0f172a; }
 .meta-value.bold { font-weight: 800; color: #000000; }
-.items-grid-table { width: 100%; border-collapse: collapse; position: relative; z-index: 2; table-layout: fixed; }
+.items-grid-table { width: 100%; border-collapse: collapse; position: relative; z-index: 2; table-layout: fixed; border-bottom: 1px solid #000000; }
 .items-grid-table th {
   border-bottom: 1px solid #000000;
   border-right: 1px solid #000000;
@@ -237,6 +237,7 @@ body {
   font-weight: 700;
   color: #000000;
   background: #ffffff;
+  white-space: nowrap;
 }
 .items-grid-table th:last-child { border-right: none; }
 .th-num { width: 5%; text-align: center; }
@@ -246,8 +247,9 @@ body {
 .th-disc { width: 10%; text-align: center; }
 .th-qty { width: 10%; text-align: center; }
 .th-amt { width: 12%; text-align: right; }
-.items-grid-table td { border-right: 1px solid #000000; padding: 6px 8px; font-size: 11px; color: #0f172a; word-break: break-word; overflow-wrap: break-word; }
+.items-grid-table td { border-right: 1px solid #000000; padding: 6px 8px; font-size: 11px; color: #0f172a; word-break: break-word; overflow-wrap: break-word; overflow: visible; }
 .items-grid-table td:last-child { border-right: none; }
+.item-row td { border-bottom: 1px solid #e2e8f0; }
 .td-num { text-align: center; color: #475569; }
 .td-item { text-align: left; font-weight: inherit; color: #000000; word-break: break-word; overflow-wrap: break-word; }
 .td-hsn { text-align: center; }
@@ -255,7 +257,7 @@ body {
 .td-disc { text-align: center; }
 .td-qty { text-align: center; }
 .td-amt { text-align: right; font-weight: 600; }
-.spacer-fill-row td { height: 180px; }
+.spacer-fill-row td { height: 180px; border-bottom: none !important; }
 .totals-bank-grid { display: flex; margin-top: 16px; border-top: 1px solid #000000; border-bottom: 1px solid #000000; position: relative; z-index: 2; }
 .left-pane { width: 62%; border-right: 1px solid #000000; padding: 8px 12px; }
 .summary-line { font-size: 10.5px; margin-bottom: 4px; color: #0f172a; }

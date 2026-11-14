@@ -3858,5 +3858,42 @@ In template `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` ("Standard Tax Invoice" with 
    - Unified typography across the template to `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`.
    - Updated template `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` in PostgreSQL with pristine HTML/CSS.
 
+---
+
+## 49. Table Border Rendering Parity & PDF Engine Clarification (MCP vs Headless Chromium)
+
+### Core User Questions & Clarifications
+1. **"Can we use a free MCP to generate PDF?"**:
+   - **No, and here is why**: Model Context Protocol (MCP) is an AI developer protocol that connects an AI coding agent inside an IDE to developer tools during prompt turns. MCP servers **cannot** run in a production web application or execute when an end-user clicks "Download PDF" in their web browser.
+   - **The Good News**: The application already includes the industry gold-standard, 100% free PDF rendering engine: **Headless Google Chrome / Chromium (`--headless --print-to-pdf`)** in `server/services/documentEngine.js`. This is the exact same engine that powers Google Chrome, Puppeteer, and Playwright, creating pure vector-grade PDFs with full CSS print support.
+
+2. **Why Table Borders Were Not Coming Properly in Preview and Downloaded PDF**:
+   - **Root Cause 1: `overflow: hidden` on `<td>` and `<th>` cells**:
+     Per the W3C CSS table specification, setting `overflow: hidden` on table cells clips borders that lie along the table grid lines. In Blink (Chrome) and canvas rasterizers, this clipped 1px borders, causing vertical column lines and horizontal row dividers to vanish, fragment, or look like dashed lines.
+   - **Root Cause 2: Row Borders on `<tr>` Instead of `<td>`**:
+     In HTML tables, browsers and PDF canvas renderers do not reliably draw `border-bottom` on `<tr>` tags. In `html2canvas`, row borders are completely dropped. Row borders must be placed directly on the individual `<td>` and `<th>` elements.
+   - **Root Cause 3: Low-Contrast Border Colors (`#e2e8f0`)**:
+     `#e2e8f0` (slate-200) has very high luminance (92% white), making 1px lines appear faint, washed out, or invisible on paper and PDF viewers. Upgraded to crisp `#cbd5e1` (slate-300) and `#005a06` / `#007007` for high-contrast visibility.
+   - **Root Cause 4: Conflicting Dark `#0f172a` Bottom Border Override**:
+     The previously injected rule forced `#0f172a` (dark slate) onto the bottom of all tables, conflicting with green or slate borders.
+   - **Root Cause 5: Missing Horizontal Dividers in Default Grid Template**:
+     In `Default Invoice for orders` (`a3333333`), items had vertical dividers but no horizontal item row dividers.
+
+### Architecture Changes & Resolution
+1. **Removed `overflow: hidden` from `td` & `th`**:
+   - In `server/services/documentEngine.js`, `src/lib/clientPdfDownload.ts`, and `src/components/common/InvoicePreviewModal.tsx`, replaced `overflow: hidden` with `overflow: visible; word-break: break-word; overflow-wrap: break-word;` on table cells. Table borders are now 100% immune to bounding-box clipping.
+2. **Explicit Cell-Level Borders Across All Rows**:
+   - In `Standard Tax Invoice` (`49bd53dc`):
+     - `th` cells have `border-bottom: 1.5px solid #007007;` and `border-right: 1px solid #005a06;`.
+     - `td` cells have explicit `border-bottom: 1px solid #cbd5e1;` and `border-right: 1px solid #cbd5e1;`.
+     - Outer table has clean `border: 1.5px solid #007007;`.
+     - Top card table uses `border-collapse: separate; border-spacing: 0;` ensuring rounded corners with crisp `#cbd5e1` borders.
+   - In `Default Invoice for orders` (`a3333333`):
+     - Added `.item-row td { border-bottom: 1px solid #e2e8f0; }` so each product line has an explicit horizontal divider.
+     - Enforced `.items-grid-table { border-bottom: 1px solid #000000; }`.
+3. **Database Templates Synchronized**:
+   - Re-synced both `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` and `a3333333-3333-3333-3333-333333333333` in PostgreSQL with the hardened HTML and CSS.
+
+
 
 

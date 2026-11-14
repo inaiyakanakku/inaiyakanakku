@@ -536,7 +536,7 @@ export function InvoicePreviewModal({
                   word-break: break-word !important;
                   overflow-wrap: break-word !important;
                   white-space: normal !important;
-                  overflow: hidden !important;
+                  overflow: visible !important;
                   vertical-align: top;
                 }
                 .invoice-template-render-container th,
@@ -547,10 +547,6 @@ export function InvoicePreviewModal({
                   word-break: normal !important;
                   overflow-wrap: normal !important;
                   vertical-align: middle !important;
-                }
-                .invoice-template-render-container table[data-line-items="true"] tbody tr:last-child td,
-                .invoice-template-render-container .items-grid-table tbody tr:last-child td {
-                  border-bottom: 1px solid #0f172a !important;
                 }
                 .invoice-template-render-container .grid-col,
                 .invoice-template-render-container .company-col,

@@ -96,21 +96,21 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
     return `<table ${cleanAttrs} style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse;">`;
   });
 
-  // 2. Sanitize td/th cells: ensure overflow: hidden and word-break: break-word
+  // 2. Sanitize td/th cells: ensure overflow: visible (to prevent clipping cell borders) and word-break: break-word
   s = s.replace(/<(td|th)\b([^>]*)>/gi, (_match: string, tag: string, attrs: string) => {
     let cleanAttrs = attrs;
     if (/style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
       cleanAttrs = cleanAttrs.replace(/style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
         const cleaned = styleBody
-          .replace(/overflow\s*:\s*[^;]+;?/gi, '')
+          .replace(/overflow\s*:\s*hidden;?/gi, '')
           .replace(/word-break\s*:\s*[^;]+;?/gi, '')
           .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '')
           .trim();
         const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-        return `style=${q}${cleaned}${sep}overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;${q}`;
+        return `style=${q}${cleaned}${sep}overflow: visible; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;${q}`;
       });
     } else {
-      cleanAttrs += ' style="overflow: hidden; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;"';
+      cleanAttrs += ' style="overflow: visible; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;"';
     }
     return `<${tag}${cleanAttrs}>`;
   });
@@ -267,10 +267,6 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         word-break: normal !important;
         overflow-wrap: normal !important;
         vertical-align: middle !important;
-      }
-      table[data-line-items="true"] tbody tr:last-child td,
-      .items-grid-table tbody tr:last-child td {
-        border-bottom: 1px solid #0f172a !important;
       }
       p:not([style*="margin"]),
       h1:not([style*="margin"]),
