@@ -197,6 +197,7 @@ export function InvoicesView({
   const openInvoiceDetail = (inv: Invoice) => {
     setSelectedInvoice(inv);
     setIsCreating(false);
+    setPreviewInvoice(null);
     if (typeof window !== 'undefined') {
       const targetId = (inv as any).org_record_id || inv.id;
       const targetHash = `#/invoices/${targetId}/edit`;
@@ -233,8 +234,10 @@ export function InvoicesView({
       if (parts[1] === 'create' || parts[1] === 'new') {
         setIsCreating(true);
         setSelectedInvoice(null);
+        setPreviewInvoice(null);
       } else if (parts[1]) {
         const id = parts[1];
+        const isPreview = parts[2] === 'preview' || window.location.hash.includes('/preview');
         setIsCreating(false);
         setInvoices((currentInvoices) => {
           const found = currentInvoices.find(
@@ -244,14 +247,28 @@ export function InvoicesView({
               String((i as any).public_id) === String(id)
           );
           if (found) {
-            setSelectedInvoice(found);
+            if (isPreview) {
+              setPreviewInvoice(found);
+              setSelectedInvoice(null);
+            } else {
+              setSelectedInvoice(found);
+              setPreviewInvoice(null);
+            }
           } else if (token) {
             fetch(`/api/v1/invoices/${id}`, {
               headers: { Authorization: `Bearer ${token}` },
             })
               .then((r) => r.json())
               .then((d) => {
-                if (d.data) setSelectedInvoice(d.data);
+                if (d.data) {
+                  if (isPreview) {
+                    setPreviewInvoice(d.data);
+                    setSelectedInvoice(null);
+                  } else {
+                    setSelectedInvoice(d.data);
+                    setPreviewInvoice(null);
+                  }
+                }
               })
               .catch(() => {});
           }
@@ -260,6 +277,7 @@ export function InvoicesView({
       } else {
         setIsCreating(false);
         setSelectedInvoice(null);
+        setPreviewInvoice(null);
       }
     };
 
@@ -450,6 +468,13 @@ export function InvoicesView({
   const handleOpenPreview = async (inv: Invoice, targetTemplateId?: string) => {
     setPreviewTemplateId(targetTemplateId);
     setPreviewInvoice(inv);
+    if (typeof window !== 'undefined') {
+      const targetId = (inv as any).org_record_id || inv.id;
+      const targetHash = `#/invoices/${targetId}/preview`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState({ tab: 'invoices', previewId: targetId }, '', targetHash);
+      }
+    }
     try {
       const res = await fetch(`/api/v1/invoices/${inv.id}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -462,6 +487,18 @@ export function InvoicesView({
       }
     } catch (err) {
       console.warn('Could not fetch complete invoice details for preview:', err);
+    }
+  };
+
+  const closePreviewModal = () => {
+    setPreviewInvoice(null);
+    setPreviewTemplateId(undefined);
+    if (typeof window !== 'undefined' && window.location.hash.includes('/preview')) {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
+      }
     }
   };
 
@@ -1517,7 +1554,10 @@ export function InvoicesView({
           <td key={colKey} className="py-3 px-4 font-mono font-semibold text-xs text-foreground whitespace-nowrap">
             <button
               type="button"
-              onClick={() => openInvoiceDetail(inv)}
+              onClick={(e) => {
+                e.stopPropagation();
+                openInvoiceDetail(inv);
+              }}
               className="hover:text-blue-600 hover:underline font-bold text-left cursor-pointer"
             >
               {inv.invoice_number}
@@ -1544,7 +1584,10 @@ export function InvoicesView({
             <div>
               <div
                 className="font-semibold text-foreground cursor-pointer hover:underline"
-                onClick={() => openInvoiceDetail(inv)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openInvoiceDetail(inv);
+                }}
               >
                 {inv.customer_name}
               </div>
@@ -2180,7 +2223,7 @@ export function InvoicesView({
                   return (
                     <tr
                       key={inv.id}
-                      onClick={() => handleOpenPreview(inv)}
+                      onClick={() => openInvoiceDetail(inv)}
                       className={`transition-colors group cursor-pointer ${
                         isSelected
                           ? 'bg-blue-50/60 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/30'
@@ -2210,11 +2253,14 @@ export function InvoicesView({
                               type="button"
                               size="sm"
                               variant="outline"
-                              onClick={() => handleOpenPreview(inv)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenPreview(inv);
+                              }}
                               className={`h-7 px-2.5 text-[11px] font-semibold gap-1 text-foreground cursor-pointer ${
                                 availableTemplates.length > 0 ? 'rounded-r-none border-r-0' : ''
                               }`}
-                              title="Quick preview with default template"
+                              title="PDF Preview with default template"
                             >
                               <Eye className="h-3 w-3 text-muted-foreground" />
                               <span>View</span>
@@ -2295,7 +2341,7 @@ export function InvoicesView({
                                     className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                                   >
                                     <Eye className="h-3.5 w-3.5 text-blue-600" />
-                                    <span>Preview &amp; Share</span>
+                                    <span>PDF Preview</span>
                                   </button>
 
                                   <button
@@ -2318,20 +2364,8 @@ export function InvoicesView({
                                     }}
                                     className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer font-medium text-foreground"
                                   >
-                                    <Edit className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                                    <span>Edit Invoice</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInvoiceDetail(inv);
-                                      setOpenRowActionId(null);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
-                                  >
-                                    <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                                    <span>Full Invoice Record</span>
+                                    <FileText className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                                    <span>Record Detail View</span>
                                   </button>
 
                                   {inv.status !== 'PAID' && (
@@ -2450,7 +2484,8 @@ export function InvoicesView({
           {invoices.map((inv) => (
             <div
               key={inv.id}
-              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3"
+              onClick={() => openInvoiceDetail(inv)}
+              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3 cursor-pointer"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -2496,8 +2531,12 @@ export function InvoicesView({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => handleOpenPreview(inv)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleOpenPreview(inv);
+                    }}
                     className="h-7 px-2 text-xs gap-1 cursor-pointer"
+                    title="PDF Preview"
                   >
                     <Eye className="h-3 w-3 text-muted-foreground" />
                     <span>View</span>
@@ -2505,8 +2544,12 @@ export function InvoicesView({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => openInvoiceDetail(inv)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openInvoiceDetail(inv);
+                    }}
                     className="h-7 text-xs cursor-pointer"
+                    title="Record Detail View"
                   >
                     Details <ChevronRight className="h-3 w-3 ml-1" />
                   </Button>
@@ -2695,17 +2738,14 @@ export function InvoicesView({
       {previewInvoice && (
         <InvoicePreviewModal
           isOpen={Boolean(previewInvoice)}
-          onClose={() => {
-            setPreviewInvoice(null);
-            setPreviewTemplateId(undefined);
-          }}
+          onClose={closePreviewModal}
           invoice={previewInvoice}
           templateId={previewTemplateId}
           companyName={companyName}
           token={token}
           companyId={companyId}
           onEdit={(inv) => {
-            setPreviewInvoice(null);
+            closePreviewModal();
             openInvoiceDetail(inv);
           }}
           onOpenSettings={() => setIsDocumentSettingsOpen(true)}

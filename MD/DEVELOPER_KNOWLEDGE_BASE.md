@@ -3703,3 +3703,29 @@ Previously, passing `'SHOP_SALES'` or numeric IDs directly to PostgreSQL `custom
    - When selecting "Shop Sales", automatically links to the loaded Walk-in Counter Customer (`CUST-001`) if available.
    - Payloads safely send `null` when `id === 'SHOP_SALES'`, supported by both backend and database.
 
+---
+
+## 45. Record Detail View vs. Document PDF Preview Interaction Separation
+
+### Overview
+Clarified and enforced the separation of concerns between **Record Detail View** (`InvoiceDetailView`) and **Document PDF Preview** (`InvoicePreviewModal`) across transaction lists:
+- **Clicking a Table Row / Card Body**: Navigates directly to the comprehensive **Detailed Record View** (`#/invoices/:id` or `#/invoices/:id/edit`), displaying line items, customer details, banking information, payment allocations, audit history, and actions.
+- **Clicking the "View" Action Button / Preview Link**: Launches the high-fidelity **PDF Document Preview** modal (`#/invoices/:id/preview`), rendering the document with the selected template and providing instant PDF download and print options.
+
+### Architectural Enhancements
+1. **Row Click Behavior (`InvoicesView.tsx`)**:
+   - Table rows (`<tr onClick={() => openInvoiceDetail(inv)}>`) open the detailed record view (`selectedInvoice`) rather than intercepting with the preview modal.
+   - Individual cells (e.g. `bill_no` invoice number, customer name, financial values) route to the detailed record view.
+   - Card/Grid view (`viewMode === 'icon'`) cards execute `openInvoiceDetail(inv)` on card body click while keeping separate "View" (PDF Preview) and "Details" buttons.
+2. **"View" Button & Action Dropdown (`handleOpenPreview`)**:
+   - The primary "View" button in the Actions column (`<Eye /> View`) opens `InvoicePreviewModal` with template selection.
+   - The row context menu explicitly labels the options:
+     - `PDF Preview` (`handleOpenPreview(inv)`)
+     - `Download PDF` (`handleDownloadInvoiceDirectly(inv)`)
+     - `Record Detail View` (`openInvoiceDetail(inv)`)
+3. **Deep-linking & Reload State Synchronization**:
+   - `#/invoices/:id` and `#/invoices/:id/edit`: Restores and renders the full-page detailed record view.
+   - `#/invoices/:id/preview`: Restores and opens the PDF preview modal with the exact template.
+   - Closing the preview modal returns smoothly to the invoices list via browser history without losing filter or pagination state.
+
+
