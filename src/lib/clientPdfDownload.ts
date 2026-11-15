@@ -90,10 +90,26 @@ function findMatchingDiv(html: string, startIndex: number): number {
 export function sanitizeDocumentHtml(rawHtml: string): string {
   let s = String(rawHtml || '');
 
-  // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%
+  // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%, and border-collapse: collapse
+  // while PRESERVING all borders, backgrounds, margins, padding, and border-radius.
   s = s.replace(/<table\b([^>]*)>/gi, (_match: string, attrs: string) => {
-    let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
-    return `<table ${cleanAttrs} style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse;">`;
+    const styleMatch = attrs.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i);
+    const originalStyle = styleMatch ? styleMatch[2] : '';
+    const cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+
+    let cleanedStyle = originalStyle
+      .replace(/(?:^|;)\s*width\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*max-width\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*table-layout\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*box-sizing\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*border-collapse\s*:\s*[^;]+/gi, '')
+      .trim()
+      .replace(/^;+|;+$/g, '');
+
+    if (cleanedStyle) cleanedStyle += '; ';
+
+    const combinedStyle = `width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse; ${cleanedStyle}`.trim();
+    return `<table ${cleanAttrs} style="${combinedStyle}">`;
   });
 
   // 2. Sanitize td/th cells: ensure overflow: visible (to prevent clipping cell borders) and word-break: break-word

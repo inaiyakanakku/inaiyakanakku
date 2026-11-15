@@ -3917,6 +3917,33 @@ Installed and integrated `puppeteer` with automated fallback to `puppeteer-core`
    - **Tier 2 (Fallback)**: `renderHtmlWithHeadlessChrome` (direct Chromium CLI process).
    - **Tier 3 (Ultimate Fallback)**: `renderStructuredPdfKitFallback` (pure Node.js PDFKit stream).
 
+---
+
+## 51. Complete Table Border & Frame Integrity Fix in Preview and Downloaded PDF
+
+### Root Cause Analysis
+Diagnostic pixel inspection of downloaded PDFs and template previews revealed three interconnected root causes:
+1. **Outer Table Border Stripping via `sanitizeDocumentHtml`**:
+   `sanitizeDocumentHtml` used regex `attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '')` to strip fixed desktop widths, but inadvertently destroyed the entire `style="..."` attribute of every `<table>`. Outer table borders (e.g. `border: 1.5px solid #007007;`, `border: 1px solid #000000;`, `border: 1px solid #cbd5e1;`), border-radius, background, and margins were completely erased. Consequently, tables lost their perimeter frame (left border, right border, top border, bottom border).
+2. **Indiscriminate Empty-Cell Border Stripping**:
+   `compileTemplateHtml` executed `compiled.replace(/<td\b[^>]*>\s*<\/td>/gi, '<td style="border: none !important; background: transparent !important;"></td>')`. When line items had blank values (such as an empty Discount, missing HSN, or empty unit), this regex wiped out the cell's borders, creating gaping holes in column divider lines.
+3. **Subpixel Antialiasing Dilution & Contrast**:
+   Light cell borders using `#cbd5e1` (slate-300) interpolated to over 95% white on high-DPI PDF rasterizers, appearing faint or invisible.
+
+### Solution & Changes
+1. **Preserving Table Border Styles in `sanitizeDocumentHtml`**:
+   - In both `server/services/documentEngine.js` and `src/lib/clientPdfDownload.ts`, refined `sanitizeDocumentHtml` to preserve all `border`, `background`, `margin`, `padding`, and `border-radius` styles while ensuring `width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse;`.
+2. **Removed Global Empty-Cell Border Deletion**:
+   - Removed the global `/<td\b[^>]*>\s*<\/td>/gi` replacement in `server/services/documentEngine.js`. Empty data cells now retain their column divider borders and horizontal row lines.
+3. **Authoritative Print Table CSS in `prepareHtmlForPdf`**:
+   - In `server/services/documentEngine.js`, enforced `-webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;` on `table, th, td` and added authoritative border rules for `.items-grid-table` (`border: 1px solid #000000 !important;` with crisp black vertical and header dividers).
+4. **Enhanced Table Border Presets in `RichDocumentEditor.tsx`**:
+   - Updated `buildLineItemsTableBorders`: default line color now dynamically inherits theme border or high-contrast `#94a3b8` instead of washed-out `#cbd5e1`.
+5. **Database Templates Synchronized**:
+   - Upgraded both `Standard Tax Invoice` templates (`49bd53dc` in company `82aa7c25` and `b2d96658` in company `11111111`) to high-contrast `#94a3b8` cell dividers with emerald outer frames (`1.5px solid #007007`).
+   - Synced `Default Invoice for orders` (`a3333333`) and `Clean Grid Tax Invoice` (`a5555555`) with full outer table borders and horizontal dividers.
+
+
 
 
 

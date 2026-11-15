@@ -269,12 +269,12 @@ export function buildLineItemsTableBorders(opts: LineItemsBorderStyleOpts) {
     color: opts.headerTextColor || baseTheme.color,
     border: opts.borderColor || baseTheme.border,
   };
-  const lineColor = opts.borderColor || '#cbd5e1';
   const isLightHeader = curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' || opts.headerTheme === 'slate';
+  const lineColor = opts.borderColor || (isLightHeader ? '#94a3b8' : curTheme.border);
   const headerBottomColor = isLightHeader ? lineColor : curTheme.border;
   const headerVBorderColor = isLightHeader ? lineColor : curTheme.border;
 
-  const tableBorderCss = opts.showOuterBorder ? `1px solid ${lineColor}` : 'none';
+  const tableBorderCss = opts.showOuterBorder ? `1.5px solid ${isLightHeader ? '#94a3b8' : curTheme.border}` : 'none';
 
   const getThBorder = (colIdx: number, totalCols: number): CellBorderProps => ({
     borderTop: 'none',

@@ -1052,10 +1052,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   // F. Ensure clean spacing after Invoice #: label
   compiled = compiled.replace(/(Invoice\s*#:\s*)(?=[A-Z0-9])/gi, 'Invoice #: ');
 
-  // G. Clean empty table cells that create ugly bordered boxes in footers
-  compiled = compiled.replace(/<td\b[^>]*>\s*<\/td>/gi, '<td style="border: none !important; background: transparent !important;"></td>');
-
-  // H. Apply robust document layout sanitization so tables stay 100%, columns wrap cleanly, and logos stay bounded
+  // G. Apply robust document layout sanitization so tables stay 100%, columns wrap cleanly, and logos stay bounded
   compiled = sanitizeDocumentHtml(compiled);
 
   // 4. Wrap in standard printable HTML envelope
@@ -1225,10 +1222,26 @@ function findMatchingDiv(html, startIndex) {
 export function sanitizeDocumentHtml(rawHtml) {
   let s = String(rawHtml || '');
 
-  // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%
+  // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%, and border-collapse: collapse
+  // while PRESERVING all borders, backgrounds, margins, padding, and border-radius.
   s = s.replace(/<table\b([^>]*)>/gi, (match, attrs) => {
-    let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
-    return `<table ${cleanAttrs} style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse;">`;
+    const styleMatch = attrs.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i);
+    const originalStyle = styleMatch ? styleMatch[2] : '';
+    const cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+
+    let cleanedStyle = originalStyle
+      .replace(/(?:^|;)\s*width\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*max-width\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*table-layout\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*box-sizing\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*border-collapse\s*:\s*[^;]+/gi, '')
+      .trim()
+      .replace(/^;+|;+$/g, '');
+
+    if (cleanedStyle) cleanedStyle += '; ';
+
+    const combinedStyle = `width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse; ${cleanedStyle}`.trim();
+    return `<table ${cleanAttrs} style="${combinedStyle}">`;
   });
 
   // 2. Sanitize td/th cells: ensure overflow: visible (to prevent clipping cell borders) and word-break: break-word
@@ -1437,6 +1450,30 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         table-layout: fixed !important;
         border-collapse: collapse !important;
         box-sizing: border-box !important;
+      }
+      .items-grid-table {
+        width: 100% !important;
+        border: 1px solid #000000 !important;
+        border-collapse: collapse !important;
+      }
+      .items-grid-table th {
+        border-bottom: 1.5px solid #000000 !important;
+        border-right: 1px solid #000000 !important;
+      }
+      .items-grid-table th:last-child {
+        border-right: none !important;
+      }
+      .items-grid-table td {
+        border-right: 1px solid #000000 !important;
+      }
+      .items-grid-table td:last-child {
+        border-right: none !important;
+      }
+      .items-grid-table .item-row td {
+        border-bottom: 1px solid #cbd5e1 !important;
+      }
+      .items-grid-table .spacer-fill-row td {
+        border-bottom: none !important;
       }
       thead { display: table-header-group; }
       tr { page-break-inside: avoid; break-inside: avoid; }
