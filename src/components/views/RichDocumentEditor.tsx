@@ -5578,7 +5578,7 @@ export function RichDocumentEditor({
       const thCells = activeCols
         .map(
           (c, idx) =>
-            `<th style="padding: ${padding}; ${toCssStr(getThBorder(idx, totalCols))} text-align: ${c.align}; font-weight: 600; width: ${c.width};">${c.label}</th>`
+            `<th style="padding: ${padding}; ${toCssStr(getThBorder(idx, totalCols))} text-align: ${c.align}; font-weight: 600; width: ${c.width}; box-sizing: border-box; overflow: hidden; word-break: break-word;">${c.label}</th>`
         )
         .join('');
 
@@ -5602,7 +5602,7 @@ export function RichDocumentEditor({
           } else if (c.id === 'tax_amount') {
             content = `₹\${lines.tax_amount}`;
           }
-          return `<td style="padding: ${padding}; ${toCssStr(getTdBorder(idx, totalCols, false))} text-align: ${c.align};">${content}</td>`;
+          return `<td style="padding: ${padding}; ${toCssStr(getTdBorder(idx, totalCols, false))} text-align: ${c.align}; box-sizing: border-box; overflow: hidden; word-break: break-word;">${content}</td>`;
         })
         .join('');
 
@@ -5618,7 +5618,7 @@ export function RichDocumentEditor({
         : '';
 
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; border-collapse: collapse; border: ${tableBorderCss}; margin-top: 0; margin-bottom: 0px; font-size: ${fontSize}; background-color: ${rowBgColor};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse; border: ${tableBorderCss}; margin-top: 0; margin-bottom: 0px; font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}

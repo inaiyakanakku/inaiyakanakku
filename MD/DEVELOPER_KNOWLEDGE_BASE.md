@@ -4020,15 +4020,23 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
      - Run `sanitizeDocumentHtml(rawHtml)` to enforce `table-layout: fixed !important; box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;`.
      - Inject scoped custom CSS with `.template-builder-preview-sheet` geometry (standard 794px A4 width, 1123px min-height, `overflow: hidden !important`, and universal child `box-sizing: border-box !important`).
      - Center the preview sheet using `min-w-fit w-full flex justify-center py-2`.
-5. **Verification**:
-   - Puppeteer pixel measurements at 100% zoom:
-     - `leftMargin = 24px`, `rightMargin = 24px` (balanced margins).
-     - `tableRightHidden = false`, `canScrollRight = true`.
-   - Verified at 90% zoom:
-     - `leftMargin = 22px`, `rightMargin = 22px`.
-     - `tableRightHidden = false`.
-   - Verified TemplateBuilderView PDF Preview modal:
-     - `sheetWidth = 794px`, `table.width = 744px`, `leftMargin = 25px`, `rightMargin = 25px`, `overflowsRight = false`.
+5. **Template Builder Line Items Overflow & Scoped Sheet Bounds**:
+   - **Problem**: In `TemplateBuilderView.tsx` PDF Preview Modal, the line items table (headers `#`, `Item Description`, `Qty`, `Rate`, `Discount`, `GST (%)`, `Net total`) and totals card overflowed ~106px outside the 794px white A4 document sheet into the gray backdrop.
+   - **Root Cause**:
+     - `RichDocumentEditor.tsx` generated line items `<table>` markup with `width: 100%` but omitted `table-layout: fixed` and cell word-break handling. With multi-column headers and `white-space: nowrap`, standard browser CSS expanded the table to 886px.
+     - `TemplateBuilderView.tsx` preview modal prioritized stale `previewHtml` over updated `editorData.content_html`, and cells did not have strict `word-break: break-word` and `overflow: hidden` rules.
+   - **Fixes Applied**:
+     - `RichDocumentEditor.tsx`: In `generateLineItemsComponentHtml`, added `max-width: 100%; table-layout: fixed; box-sizing: border-box;` to the line items `<table>` inline style. Added `box-sizing: border-box; overflow: hidden; word-break: break-word;` to all `thCells` and `tdCells`.
+     - `TemplateBuilderView.tsx`: Updated HTML selection priority to `const rawHtml = editorData.content_html || selectedTemplate?.content_html || previewHtml || '<p>No content</p>';`. Added `.template-builder-preview-sheet table td, .template-builder-preview-sheet table th { box-sizing: border-box !important; word-break: break-word !important; overflow-wrap: break-word !important; overflow: hidden !important; }`.
+     - Database Templates Sanitization: Sanitized stored templates in PostgreSQL to inject `table-layout: fixed; box-sizing: border-box; max-width: 100%;` into existing line items tables.
+   - **Verification**:
+     - Puppeteer automated test executed against templates in PostgreSQL (`49bd53dc-6a6c-49da-a595-fcf6b3e082b4` and `b2d96658-4695-41b3-9e41-e9db2bb191cf`):
+       - Sheet width: `794px`.
+       - Table width: `762px` (left: `16px`, right: `778px`).
+       - `overflowsRight: false` on all tables, cells, and totals containers.
+     - Vitest template tests passed (20/20).
+     - Fresh production build compiled cleanly (`tsc -b && vite build` in 2.91s).
+
 
 
 

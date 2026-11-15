@@ -1631,7 +1631,7 @@ export function TemplateBuilderView({
             </div>
             <div className="flex-1 overflow-auto p-4 flex justify-center bg-muted/20">
               {(() => {
-                const rawHtml = previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>';
+                const rawHtml = editorData.content_html || selectedTemplate?.content_html || previewHtml || '<p>No content</p>';
                 const rawCss = editorData.content_css || selectedTemplate?.content_css || '';
 
                 const marginMatch = rawCss.match(/--document-margin:\s*([^;}]+)/i) || rawCss.match(/@page\s*\{[^}]*?margin:\s*([^;}]+)/i);
@@ -1691,7 +1691,9 @@ export function TemplateBuilderView({
                     .template-builder-preview-sheet table td,
                     .template-builder-preview-sheet table th {
                       box-sizing: border-box !important;
-                      overflow: visible !important;
+                      word-break: break-word !important;
+                      overflow-wrap: break-word !important;
+                      overflow: hidden !important;
                     }
                   </style>
                 `;
