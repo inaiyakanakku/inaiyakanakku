@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { RichDocumentEditor, optimizeHtmlImages } from './RichDocumentEditor';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { sanitizeDocumentHtml } from '@/lib/clientPdfDownload';
 import {
   TEMPLATE_GALLERY_PRESETS,
   type GalleryTemplatePreset,
@@ -1630,16 +1631,80 @@ export function TemplateBuilderView({
             </div>
             <div className="flex-1 overflow-auto p-4 flex justify-center bg-muted/20">
               {(() => {
-                const marginMatch = (editorData.content_css || selectedTemplate?.content_css || '').match(/--document-margin:\s*(\d+)px/);
-                const paddingStyle = marginMatch ? `${marginMatch[1]}px` : undefined;
+                const rawHtml = previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>';
+                const rawCss = editorData.content_css || selectedTemplate?.content_css || '';
+
+                const marginMatch = rawCss.match(/--document-margin:\s*([^;}]+)/i) || rawCss.match(/@page\s*\{[^}]*?margin:\s*([^;}]+)/i);
+                const paddingStyle = marginMatch ? (marginMatch[1].includes('px') || marginMatch[1].includes('mm') ? marginMatch[1].trim() : `${marginMatch[1].trim()}px`) : '24px';
+
+                const sanitizedBody = sanitizeDocumentHtml(rawHtml);
+
+                const scopedCustomCss = rawCss
+                  ? rawCss
+                      .replace(/<!DOCTYPE html>/gi, '')
+                      .replace(/\bbody\b/g, '.template-builder-preview-sheet')
+                      .replace(/@page\s*\{[^}]*\}/gi, '')
+                  : '';
+
+                const extraScopedStyles = `
+                  <style>
+                    ${scopedCustomCss}
+                    .template-builder-preview-sheet {
+                      width: 794px !important;
+                      min-width: 794px !important;
+                      max-width: 794px !important;
+                      min-height: 1123px !important;
+                      box-sizing: border-box !important;
+                      padding: ${paddingStyle} !important;
+                      background-color: #ffffff !important;
+                      overflow: hidden !important;
+                      display: flex !important;
+                      flex-direction: column !important;
+                      justify-content: flex-start !important;
+                      position: relative !important;
+                    }
+                    .template-builder-preview-sheet *,
+                    .template-builder-preview-sheet *::before,
+                    .template-builder-preview-sheet *::after {
+                      box-sizing: border-box !important;
+                    }
+                    .template-builder-preview-sheet table,
+                    .template-builder-preview-sheet [data-block],
+                    .template-builder-preview-sheet [data-block="table"],
+                    .template-builder-preview-sheet [data-block="line-items"],
+                    .template-builder-preview-sheet [data-block="totals"],
+                    .template-builder-preview-sheet [data-block="columns"],
+                    .template-builder-preview-sheet [data-block="image-text"],
+                    .template-builder-preview-sheet [data-block="text"],
+                    .template-builder-preview-sheet .header-grid,
+                    .template-builder-preview-sheet .items-grid-table,
+                    .template-builder-preview-sheet .totals-bank-grid,
+                    .template-builder-preview-sheet .footer-sign-row {
+                      width: 100% !important;
+                      max-width: 100% !important;
+                      min-width: 0 !important;
+                      box-sizing: border-box !important;
+                      table-layout: fixed !important;
+                      margin-left: 0 !important;
+                      margin-right: 0 !important;
+                    }
+                    .template-builder-preview-sheet table td,
+                    .template-builder-preview-sheet table th {
+                      box-sizing: border-box !important;
+                      overflow: visible !important;
+                    }
+                  </style>
+                `;
+
                 return (
-                  <div
-                    className={`bg-white text-slate-900 shadow-xl border border-slate-200 rounded-sm max-w-[800px] w-full min-h-[900px] box-border ${paddingStyle ? '' : 'p-6'}`}
-                    style={paddingStyle ? { padding: paddingStyle, boxSizing: 'border-box' } : { boxSizing: 'border-box' }}
-                    dangerouslySetInnerHTML={{
-                      __html: previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>',
-                    }}
-                  />
+                  <div className="min-w-fit w-full flex justify-center py-2">
+                    <div
+                      className="template-builder-preview-sheet bg-white text-slate-900 shadow-2xl border border-slate-200 rounded-sm"
+                      dangerouslySetInnerHTML={{
+                        __html: extraScopedStyles + sanitizedBody,
+                      }}
+                    />
+                  </div>
                 );
               })()}
             </div>

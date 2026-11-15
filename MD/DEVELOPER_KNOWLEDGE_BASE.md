@@ -4014,13 +4014,21 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
    - Updated the zoom reset button (`RotateCw`) to reset to `100`%.
 3. **Responsive Preview Card in InvoiceDetailView**:
    - Added `overflow-x-auto` to the preview card wrapper in `InvoiceDetailView.tsx`.
-4. **Verification**:
+4. **TemplateBuilderView PDF Preview Modal Sheet Bounds & Sanitization**:
+   - In `TemplateBuilderView.tsx`, the PDF Preview Modal (`pdfPreviewModalOpen`) was rendering un-sanitized template HTML without applying `sanitizeDocumentHtml` or scoping `content_css`.
+   - Updated the modal to:
+     - Run `sanitizeDocumentHtml(rawHtml)` to enforce `table-layout: fixed !important; box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;`.
+     - Inject scoped custom CSS with `.template-builder-preview-sheet` geometry (standard 794px A4 width, 1123px min-height, `overflow: hidden !important`, and universal child `box-sizing: border-box !important`).
+     - Center the preview sheet using `min-w-fit w-full flex justify-center py-2`.
+5. **Verification**:
    - Puppeteer pixel measurements at 100% zoom:
      - `leftMargin = 24px`, `rightMargin = 24px` (balanced margins).
      - `tableRightHidden = false`, `canScrollRight = true`.
    - Verified at 90% zoom:
      - `leftMargin = 22px`, `rightMargin = 22px`.
      - `tableRightHidden = false`.
+   - Verified TemplateBuilderView PDF Preview modal:
+     - `sheetWidth = 794px`, `table.width = 744px`, `leftMargin = 25px`, `rightMargin = 25px`, `overflowsRight = false`.
 
 
 
