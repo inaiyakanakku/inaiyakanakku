@@ -3971,6 +3971,57 @@ Diagnostic pixel measurements and screenshot analysis revealed why right-side ma
 5. **Pixel-Perfect Verification**:
    - Validated with Puppeteer pixel measurement: `tableLeftMargin = 16px`, `tableRightMargin = 16px` across standard 794px A4 sheets (100% margin symmetry).
 
+---
+
+## 53. Zoom-Scaled Stage Wrapper & Viewport Clipping Fix in Document Previews
+
+### Overview
+Resolves user-reported issue where at 100% zoom in the invoice preview modal, the table border and sheet margins appeared "hiding inside" or clipped by the right edge of the container, while lowering zoom to 90% made the table borders visible.
+
+### Root Cause Analysis
+1. **Flex Centering Overflow with Hidden Horizontal Scroll**:
+   - In `src/components/common/InvoicePreviewModal.tsx`, the scroll container was styled with:
+     ```tsx
+     <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center items-start bg-slate-700/60 min-h-0">
+     ```
+   - In CSS, `overflow-y: auto` automatically sets `overflow-x: hidden`.
+   - When modal width or viewport width was less than 842px (794px A4 sheet + 48px padding), flexbox `justify-center` split the overflow equally into negative left space and positive right space. Because `overflow-x` was hidden, the right side of the sheet (and the table's right border) was clipped offscreen and hiding inside the right edge.
+   - At 90% zoom (`scale(0.9)`), visual width shrunk from 794px to 714.6px (`714.6px + 48px = 762.6px`), which fit inside narrow containers without overflowing. This explained why 90% zoom rendered properly while 100% zoom clipped.
+2. **Missing Bounding Box Footprint on CSS Transform**:
+   - Applying `transform: scale(zoomLevel / 100)` with `transformOrigin: 'top center'` directly to the sheet left its DOM layout bounding box unscaled, causing the scroll container to miscalculate scrollable bounds.
+
+### Solution & Architectural Changes
+1. **Zoom-Scaled Stage Wrapper Pattern**:
+   - In `src/components/common/InvoicePreviewModal.tsx`:
+     - Changed scroll container from `overflow-y-auto` to `overflow-auto`, enabling both horizontal and vertical scrolling.
+     - Added a centering wrapper `<div className="min-w-full w-fit flex flex-col items-center py-1">` that centers the document when viewport space is abundant, but expands cleanly from `left: 0` when content overflows, preventing negative-space clipping.
+     - Wrapped the sheet inside an explicit Zoom-Scaled Stage Wrapper:
+       ```tsx
+       <div
+         style={{
+           width: `${Math.round(794 * (zoomLevel / 100))}px`,
+           height: `${Math.round(sheetHeight * (zoomLevel / 100))}px`,
+           minHeight: `${Math.round(1123 * (zoomLevel / 100))}px`,
+           position: 'relative',
+           flexShrink: 0,
+         }}
+       >
+       ```
+     - Anchored the inner A4 sheet to the top-left of the stage wrapper with `position: absolute; top: 0; left: 0; transformOrigin: 'top left'`, ensuring the visual sheet perfectly fills the stage wrapper.
+     - Added a `ResizeObserver` on `documentSheetRef` to automatically track dynamic multi-page content height changes.
+2. **Normalized Default Zoom & Reset**:
+   - Set default `zoomLevel` state to standard `100`% (previously held at 91%).
+   - Updated the zoom reset button (`RotateCw`) to reset to `100`%.
+3. **Responsive Preview Card in InvoiceDetailView**:
+   - Added `overflow-x-auto` to the preview card wrapper in `InvoiceDetailView.tsx`.
+4. **Verification**:
+   - Puppeteer pixel measurements at 100% zoom:
+     - `leftMargin = 24px`, `rightMargin = 24px` (balanced margins).
+     - `tableRightHidden = false`, `canScrollRight = true`.
+   - Verified at 90% zoom:
+     - `leftMargin = 22px`, `rightMargin = 22px`.
+     - `tableRightHidden = false`.
+
 
 
 

@@ -84,13 +84,29 @@ export function InvoicePreviewModal({
   // Copy selection: Customer, Transport, Supplier, Delivery Challan
   const [selectedCopies, setSelectedCopies] = useState<string[]>(['Customer']);
   const [activeCopy, setActiveCopy] = useState<string>('Customer');
-  const [zoomLevel, setZoomLevel] = useState<number>(91);
+  const [zoomLevel, setZoomLevel] = useState<number>(100);
+  const [sheetHeight, setSheetHeight] = useState<number>(1123);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [companyLogo, setCompanyLogo] = useState<string>('/ak-millet-snacks-logo.png');
   const [docSettings, setDocSettings] = useState<ModuleSettingsState>(() =>
     getDefaultSettingsForModule(moduleKey, companyName)
   );
   const documentSheetRef = useRef<HTMLDivElement>(null);
+
+  // ResizeObserver to track dynamic sheet height for stage wrapper
+  useEffect(() => {
+    if (!documentSheetRef.current) return;
+    const updateHeight = () => {
+      if (documentSheetRef.current) {
+        const h = documentSheetRef.current.offsetHeight;
+        if (h > 0) setSheetHeight(h);
+      }
+    };
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(documentSheetRef.current);
+    return () => observer.disconnect();
+  }, [templateHtml, loadingTemplate, activeCopy]);
 
   // Synchronize incoming templateId
   useEffect(() => {
@@ -1409,9 +1425,9 @@ export function InvoicePreviewModal({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setZoomLevel(91)}
+                  onClick={() => setZoomLevel(100)}
                   className="p-1 hover:text-white rounded hover:bg-white/10"
-                  title="Rotate / Reset"
+                  title="Reset Zoom (100%)"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
                 </button>
@@ -1436,20 +1452,34 @@ export function InvoicePreviewModal({
           </div>
 
           {/* PDF Viewer Document Body Area */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 flex justify-center items-start bg-slate-700/60 min-h-0">
-            {/* The A4 Invoice Sheet (794px × 1123px standard A4 geometry) */}
-            <div
-              ref={documentSheetRef}
-              style={{
-                transform: `scale(${zoomLevel / 100})`,
-                transformOrigin: 'top center',
-                width: '794px',
-                minWidth: '794px',
-                maxWidth: '794px',
-                minHeight: '1123px',
-              }}
-              className="relative bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 flex flex-col justify-start overflow-hidden"
-            >
+          <div className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-700/60 min-h-0">
+            <div className="min-w-full w-fit flex flex-col items-center py-1">
+              {/* Zoom-Scaled Stage Wrapper (Guarantees exact DOM scroll geometry and prevents border clipping at 100% zoom and above) */}
+              <div
+                style={{
+                  width: `${Math.round(794 * (zoomLevel / 100))}px`,
+                  height: `${Math.round(sheetHeight * (zoomLevel / 100))}px`,
+                  minHeight: `${Math.round(1123 * (zoomLevel / 100))}px`,
+                  position: 'relative',
+                  flexShrink: 0,
+                }}
+              >
+                {/* The A4 Invoice Sheet (794px × 1123px standard A4 geometry) */}
+                <div
+                  ref={documentSheetRef}
+                  style={{
+                    transform: `scale(${zoomLevel / 100})`,
+                    transformOrigin: 'top left',
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '794px',
+                    minWidth: '794px',
+                    maxWidth: '794px',
+                    minHeight: '1123px',
+                  }}
+                  className="bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 flex flex-col justify-start overflow-hidden"
+                >
               {loadingTemplate ? (
                 <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[500px] my-auto">
                   <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
@@ -1732,5 +1762,7 @@ export function InvoicePreviewModal({
         </div>
       </div>
     </div>
+  </div>
+</div>
   );
 }

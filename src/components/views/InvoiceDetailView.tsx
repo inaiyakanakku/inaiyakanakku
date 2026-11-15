@@ -999,7 +999,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           </div>
 
           {/* Rendered Preview Canvas */}
-          <div className="border border-border rounded-xl bg-white text-slate-900 p-8 shadow-sm min-h-[500px]">
+          <div className="border border-border rounded-xl bg-white text-slate-900 p-4 sm:p-8 shadow-sm min-h-[500px] overflow-x-auto">
             {loadingPreview ? (
               <div className="flex flex-col items-center justify-center p-12 text-slate-400 gap-2">
                 <RefreshCw className="h-6 w-6 animate-spin text-primary" />
