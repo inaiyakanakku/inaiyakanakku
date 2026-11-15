@@ -1110,7 +1110,7 @@ export function findChromiumExecutable() {
         cachedChromePath = p;
         return cachedChromePath;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   cachedChromePath = null;
   return null;
@@ -1141,7 +1141,7 @@ export async function inlineHtmlAssetsForPdf(html, db = null) {
           : `data:${row.mime_type || 'image/png'};base64,${row.image_data}`;
         assetCache.set(`/api/v1/templates/images/${row.id}`, dataUri);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   for (const [assetUrl, dataUri] of assetCache.entries()) {
@@ -1174,7 +1174,7 @@ export async function inlineHtmlAssetsForPdf(html, db = null) {
           break;
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   for (const [relUrl, dataUri] of publicReplacements.entries()) {
@@ -1704,7 +1704,7 @@ export async function renderHtmlWithPuppeteer(fullHtml, options = {}) {
       waitUntil: ['load', 'networkidle0'],
       timeout: timeoutMs,
     });
-    await page.evaluateHandle('document.fonts.ready').catch(() => {});
+    await page.evaluateHandle('document.fonts.ready').catch(() => { });
 
     const isLandscape = String(orientation || '').toLowerCase() === 'landscape';
     const isA5 = String(pageSize || '').toUpperCase() === 'A5';
@@ -1721,7 +1721,7 @@ export async function renderHtmlWithPuppeteer(fullHtml, options = {}) {
 
     return Buffer.isBuffer(pdfBuffer) ? pdfBuffer : Buffer.from(pdfBuffer);
   } finally {
-    await browser.close().catch(() => {});
+    await browser.close().catch(() => { });
   }
 }
 
@@ -1751,7 +1751,7 @@ async function renderHtmlWithHeadlessChrome(chromePath, fullHtml, timeoutMs = 20
     );
     return await fsp.readFile(pdfPath);
   } finally {
-    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => { });
   }
 }
 
@@ -1834,7 +1834,7 @@ function extractInlineLogoBuffersForPdfKit(htmlFragment) {
     try {
       const buf = Buffer.from(m[2], 'base64');
       if (buf.length > 100) imgs.push(buf);
-    } catch (_) {}
+    } catch (_) { }
   }
   return imgs;
 }
@@ -1892,7 +1892,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       try {
         doc.image(inlineLogos[0], margin, startY, { fit: [42, 42] });
         textX = margin + 52;
-      } catch (_) {}
+      } catch (_) { }
     }
 
     doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isThermal ? 10 : 14).text(companyName, textX, startY, {

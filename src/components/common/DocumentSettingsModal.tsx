@@ -254,39 +254,6 @@ function ToggleSwitch({
   );
 }
 
-// Upload Placeholder Card (Header/Footer/Banner)
-function ImageUploadCard({
-  label,
-  description,
-  buttonLabel = '+ Upload',
-  icon: Icon = Info,
-}: {
-  label: string;
-  description: string;
-  buttonLabel?: string;
-  icon?: any;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center gap-1.5">
-        <label className="font-semibold text-xs text-foreground dark:text-foreground">{label}</label>
-        <Icon className="h-3 w-3 text-muted-foreground" />
-      </div>
-      <div className="flex items-center justify-between p-2.5 rounded-lg border border-border bg-muted/40/50 dark:bg-muted/30">
-        <p className="text-[10px] text-muted-foreground max-w-[200px] leading-tight">{description}</p>
-        <button
-          type="button"
-          onClick={() => notifySuccess(`${label} upload selected.`)}
-          className="h-12 w-14 rounded-lg border-2 border-dashed border-border hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/20 flex flex-col items-center justify-center text-[10px] text-muted-foreground hover:text-blue-600 cursor-pointer transition-colors"
-        >
-          <Upload className="h-3.5 w-3.5 mb-0.5" />
-          <span className="font-semibold text-[9px]">Upload</span>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export function DocumentLayoutSettingsContent({
   moduleKey = 'INVOICES',
   companyName = 'AK ENTERPRISES',
@@ -303,7 +270,7 @@ export function DocumentLayoutSettingsContent({
   const [internalModule, setInternalModule] = useState<string>(moduleKey);
   const activeModuleKey = controlledModule || internalModule;
 
-  const [activeTab, setActiveTab] = useState<'display' | 'layout' | 'repeat' | 'branding' | 'labels' | 'email'>('layout');
+  const [activeTab, setActiveTab] = useState<'display' | 'print' | 'email'>('display');
   const [searchQuery, setSearchQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -551,35 +518,35 @@ export function DocumentLayoutSettingsContent({
         </div>
       </div>
 
-      {/* Sub-bar: Customisation (Matches Screenshot) */}
-      <div className="px-6 py-2 bg-muted/40/80 dark:bg-muted/30 border-b border-border">
-        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Customisation</span>
+      {/* Sub-bar: Customisation & Operations */}
+      <div className="px-6 py-2 bg-muted/40/80 dark:bg-muted/30 border-b border-border flex items-center justify-between">
+        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Module Operations &amp; Settings</span>
+        <span className="text-[11px] text-muted-foreground font-medium">Configuring: {currentModObj.label}</span>
       </div>
 
-      {/* Tab Navigation Bar (Display | Layout & Fonts | Repeat | Branding | Customise Labels | Email, TXT&WhatsApp templates) */}
+      {/* Tab Navigation Bar (File Naming & Formula | POS & Hardware Printing | Email & WhatsApp Sharing) */}
       <div className="px-6 border-b border-border bg-card flex items-center justify-between overflow-x-auto gap-4">
         <div className="flex items-center gap-1 sm:gap-2">
           {[
-            { id: 'display', label: 'Display' },
-            { id: 'layout', label: 'Layout & Fonts' },
-            { id: 'repeat', label: 'Repeat' },
-            { id: 'branding', label: 'Branding' },
-            { id: 'labels', label: 'Customise Labels' },
-            { id: 'email', label: 'Email, TXT&WhatsApp templates' },
+            { id: 'display', label: 'File Naming & Formula', icon: Tag },
+            { id: 'print', label: 'POS & Hardware Printing', icon: Printer },
+            { id: 'email', label: 'Email & WhatsApp Sharing', icon: Mail },
           ].map((tab) => {
+            const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`py-3 px-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+                className={`py-3 px-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
                   isActive
                     ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
                     : 'border-transparent text-muted-foreground dark:text-muted-foreground hover:text-foreground dark:hover:text-foreground'
                 }`}
               >
-                {tab.label}
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
               </button>
             );
           })}
@@ -597,436 +564,37 @@ export function DocumentLayoutSettingsContent({
         </div>
       </div>
 
+      {/* Visual Design Callout Banner */}
+      <div className="mx-6 mt-4 p-3.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <div className="p-1.5 rounded-lg bg-blue-600 text-white mt-0.5 shrink-0">
+            <Palette className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xs font-bold text-foreground">Visual Layout &amp; Template Design</div>
+            <p className="text-[11px] text-muted-foreground leading-normal mt-0.5">
+              Table borders, column headers, page margins, fonts, colors, and signatures are styled visually in <strong>Templates &amp; PDF Studio</strong>.
+            </p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            if (onClose && !isEmbedded) onClose();
+            window.location.hash = '#/settings/templates';
+          }}
+          className="h-7 px-3 text-xs font-semibold border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100/60 dark:hover:bg-blue-900/40 shrink-0 gap-1.5"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+          <span>Open Templates Studio</span>
+        </Button>
+      </div>
+
       {/* Drawer Scrollable Content */}
       <div className="flex-1 overflow-y-auto p-6 space-y-8 text-xs text-foreground dark:text-foreground bg-card">
-        {/* TAB 1: LAYOUT & FONTS (Matches User Uploaded Screenshot Exactly) */}
-        {activeTab === 'layout' && (
-          <div className="space-y-7 animate-in fade-in duration-150">
-            {/* 1. PDF font size */}
-            <div className="space-y-2">
-              <div className="flex items-baseline justify-between">
-                <label className="font-bold text-xs text-foreground">PDF font size</label>
-                <span className="text-[11px] text-muted-foreground">All PDFs.</span>
-              </div>
-              <div className="flex items-center gap-6 pt-1">
-                {[
-                  { id: 'small', label: 'Small' },
-                  { id: 'normal', label: 'Normal' },
-                  { id: 'large', label: 'Large' },
-                ].map((size) => (
-                  <label key={size.id} className="inline-flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="radio"
-                      name="pdfFontSize"
-                      value={size.id}
-                      checked={settings.pdfFontSize === size.id}
-                      onChange={() => setSettings((prev) => ({ ...prev, pdfFontSize: size.id as any }))}
-                      className="text-blue-600 focus:ring-blue-500 h-4 w-4 cursor-pointer"
-                    />
-                    <span className="font-medium text-xs">{size.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* 2. Page Setup */}
-            <div className="space-y-3 pt-2 border-t border-border">
-              <h4 className="font-bold text-xs text-foreground">Page Setup</h4>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* PDF Orientation */}
-                <div className="space-y-1">
-                  <label className="font-semibold text-xs text-foreground dark:text-foreground">PDF Orientation</label>
-                  <p className="text-[11px] text-muted-foreground">All PDF templates except Landscape (CH4)</p>
-                  <div className="pt-1">
-                    <select
-                      value={settings.pdfOrientation}
-                      onChange={(e) =>
-                        setSettings((prev) => ({ ...prev, pdfOrientation: e.target.value as any }))
-                      }
-                      className="w-full h-8 px-3 rounded-lg border border-border bg-card text-xs font-medium cursor-pointer"
-                    >
-                      <option value="default">PDF default</option>
-                      <option value="portrait">PDF A4 (Portrait)</option>
-                      <option value="landscape">Landscape A4</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Repeat Header */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold text-xs text-foreground dark:text-foreground">Repeat Header</label>
-                    <ToggleSwitch
-                      checked={settings.repeatHeader}
-                      onChange={(v) => setSettings((prev) => ({ ...prev, repeatHeader: v }))}
-                    />
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">Repeat the PDF Header on every page.</p>
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Table Content */}
-            <div className="space-y-3 pt-2 border-t border-border">
-              <h4 className="font-bold text-xs text-foreground">Table Content</h4>
-
-              <div className="space-y-3">
-                {/* Enable Item Headers */}
-                <div className="flex items-center justify-between py-1">
-                  <div>
-                    <div className="font-semibold text-xs flex items-center gap-1.5">
-                      <span>Enable Item Headers</span>
-                      <AlertTriangle className="h-3 w-3 text-amber-500" />
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Item list titles showed like groups on PDFs. Turn on to put it on separate column.
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={settings.enableItemHeaders}
-                    onChange={(v) => setSettings((prev) => ({ ...prev, enableItemHeaders: v }))}
-                  />
-                </div>
-
-                {/* Show %/Page */}
-                <div className="flex items-center justify-between py-1 border-t border-border/60">
-                  <div>
-                    <div className="font-semibold text-xs">Show %/page</div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Vintage, Evergreen, Compact, or Ragdoll PDFs only.
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={settings.showPercentagePerPage}
-                    onChange={(v) => setSettings((prev) => ({ ...prev, showPercentagePerPage: v }))}
-                  />
-                </div>
-
-                {/* Show Striped Rows */}
-                <div className="flex items-center justify-between py-1 border-t border-border/60">
-                  <div>
-                    <div className="font-semibold text-xs">Show Striped Rows</div>
-                    <p className="text-[11px] text-muted-foreground">Stripe rows in the PDF table.</p>
-                  </div>
-                  <ToggleSwitch
-                    checked={settings.showStripedRows}
-                    onChange={(v) => setSettings((prev) => ({ ...prev, showStripedRows: v }))}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Margins */}
-            <div className="space-y-3 pt-2 border-t border-border">
-              <h4 className="font-bold text-xs text-foreground">Margins</h4>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {/* Margin Top */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold text-xs">* PDF margin top</label>
-                    <input
-                      type="number"
-                      value={settings.margins.top ?? ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSettings((prev) => ({
-                          ...prev,
-                          margins: { ...prev.margins, top: val === '' ? ('' as any) : Number(val) },
-                        }));
-                      }}
-                      className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
-                    />
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Top space on the PDF. T16 allow 20, max 250.</p>
-                </div>
-
-                {/* Margin Bottom */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold text-xs">* PDF margin bottom</label>
-                    <input
-                      type="number"
-                      value={settings.margins.bottom ?? ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSettings((prev) => ({
-                          ...prev,
-                          margins: { ...prev.margins, bottom: val === '' ? ('' as any) : Number(val) },
-                        }));
-                      }}
-                      className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
-                    />
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Bottom space on the PDF. T16 allow 170 max 250.</p>
-                </div>
-
-                {/* Margin Left */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold text-xs">* PDF margin left</label>
-                    <input
-                      type="number"
-                      value={settings.margins.left ?? ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSettings((prev) => ({
-                          ...prev,
-                          margins: { ...prev.margins, left: val === '' ? ('' as any) : Number(val) },
-                        }));
-                      }}
-                      className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
-                    />
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Left PDF margin. 15 to 40; default 24.</p>
-                </div>
-
-                {/* Margin Right */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold text-xs">* PDF margin right</label>
-                    <input
-                      type="number"
-                      value={settings.margins.right ?? ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setSettings((prev) => ({
-                          ...prev,
-                          margins: { ...prev.margins, right: val === '' ? ('' as any) : Number(val) },
-                        }));
-                      }}
-                      className="w-20 h-7 text-right px-2 rounded border border-border font-mono text-xs"
-                    />
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Right PDF margin. 15 to 40; default 24.</p>
-                </div>
-              </div>
-            </div>
-
-            {/* 5. Export */}
-            <div className="space-y-3 pt-2 border-t border-border">
-              <h4 className="font-bold text-xs text-foreground">Export</h4>
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold text-xs">Show conversation on PDF</div>
-                    <p className="text-[11px] text-muted-foreground">Show conversation text on export PDFs.</p>
-                  </div>
-                  <ToggleSwitch
-                    checked={settings.export.showConversionRate}
-                    onChange={(v) =>
-                      setSettings((prev) => ({ ...prev, export: { ...prev.export, showConversionRate: v } }))
-                    }
-                  />
-                </div>
-
-                <div className="flex items-center justify-between border-t border-border/60 pt-2">
-                  <div>
-                    <div className="font-semibold text-xs">Show in Print</div>
-                    <p className="text-[11px] text-muted-foreground">Also show INR on export PDFs.</p>
-                  </div>
-                  <ToggleSwitch
-                    checked={settings.export.showInPrint}
-                    onChange={(v) =>
-                      setSettings((prev) => ({ ...prev, export: { ...prev.export, showInPrint: v } }))
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 6. Branding & Watermark */}
-            <div className="space-y-4 pt-2 border-t border-border">
-              <h4 className="font-bold text-xs text-foreground">Branding</h4>
-
-              {/* Color & Watermark */}
-              <div className="space-y-3">
-                <div className="text-[11px] font-semibold text-muted-foreground uppercase">Color &amp; Watermark</div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* PDF Accent Color */}
-                  <div className="space-y-1.5">
-                    <label className="font-semibold text-xs">PDF accent color (default #2196F3)</label>
-                    <p className="text-[10px] text-muted-foreground">Also used for PDF accent on templates that support tinting.</p>
-                    <div className="flex items-center gap-2 pt-1">
-                      <input
-                        type="color"
-                        value={settings.branding.accentColor}
-                        onChange={(e) =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            branding: { ...prev.branding, accentColor: e.target.value },
-                          }))
-                        }
-                        className="h-8 w-12 rounded cursor-pointer border border-border p-0"
-                      />
-                      <Input
-                        value={settings.branding.accentColor}
-                        onChange={(e) =>
-                          setSettings((prev) => ({
-                            ...prev,
-                            branding: { ...prev.branding, accentColor: e.target.value },
-                          }))
-                        }
-                        className="h-8 font-mono text-xs w-28 uppercase"
-                      />
-                      <div className="flex gap-1">
-                        {['#2196F3', '#4F46E5', '#16A34A', '#E11D48', '#0F172A'].map((col) => (
-                          <button
-                            key={col}
-                            type="button"
-                            onClick={() =>
-                              setSettings((prev) => ({
-                                ...prev,
-                                branding: { ...prev.branding, accentColor: col },
-                              }))
-                            }
-                            style={{ backgroundColor: col }}
-                            className="h-5 w-5 rounded-full border border-white shadow-xs cursor-pointer"
-                            title={col}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Watermark */}
-                  <div className="space-y-1.5">
-                    <label className="font-semibold text-xs">Watermark</label>
-                    <p className="text-[10px] text-muted-foreground">PNG or JPEG, 150*150 square. Transparency is handled for you.</p>
-                    <div className="flex items-center gap-3 pt-1">
-                      <div className="h-16 w-28 rounded-lg border border-border bg-muted flex items-center justify-center relative overflow-hidden">
-                        <span
-                          style={{ transform: 'rotate(-25deg)' }}
-                          className="text-xs font-black text-muted-foreground/50 tracking-widest font-mono select-none"
-                        >
-                          {settings.branding.watermarkText || 'SWIPE'}
-                        </span>
-                      </div>
-                      <div className="space-y-1 flex-1">
-                        <Input
-                          placeholder="Watermark text..."
-                          value={settings.branding.watermarkText}
-                          onChange={(e) =>
-                            setSettings((prev) => ({
-                              ...prev,
-                              branding: { ...prev.branding, watermarkText: e.target.value },
-                            }))
-                          }
-                          className="h-7 text-xs"
-                        />
-                        <label className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer text-muted-foreground dark:text-muted-foreground">
-                          <input
-                            type="checkbox"
-                            checked={settings.branding.showWatermark}
-                            onChange={(e) =>
-                              setSettings((prev) => ({
-                                ...prev,
-                                branding: { ...prev.branding, showWatermark: e.target.checked },
-                              }))
-                            }
-                            className="rounded text-blue-600 h-3.5 w-3.5"
-                          />
-                          <span>Enable Watermark</span>
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer Text */}
-              <div className="space-y-3 pt-2">
-                <div className="text-[11px] font-semibold text-muted-foreground uppercase">Footer Text</div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* PDF Footer */}
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5">
-                      <label className="font-semibold text-xs">PDF Footer</label>
-                      <AlertTriangle className="h-3 w-3 text-amber-500" />
-                    </div>
-                    <Textarea
-                      value={settings.branding.pdfFooter}
-                      onChange={(e) =>
-                        setSettings((prev) => ({
-                          ...prev,
-                          branding: { ...prev.branding, pdfFooter: e.target.value },
-                        }))
-                      }
-                      rows={2}
-                      className="text-xs resize-none"
-                      maxLength={150}
-                    />
-                    <p className="text-[10px] text-muted-foreground text-right">
-                      {settings.branding.pdfFooter.length}/150 characters on PDFs.
-                    </p>
-                  </div>
-
-                  {/* Thermal Print Footer */}
-                  <div className="space-y-1">
-                    <label className="font-semibold text-xs">Thermal Print Footer</label>
-                    <Textarea
-                      value={settings.branding.thermalFooter}
-                      onChange={(e) =>
-                        setSettings((prev) => ({
-                          ...prev,
-                          branding: { ...prev.branding, thermalFooter: e.target.value },
-                        }))
-                      }
-                      rows={2}
-                      className="text-xs resize-none"
-                      maxLength={250}
-                    />
-                    <p className="text-[10px] text-muted-foreground text-right">
-                      {settings.branding.thermalFooter.length}/250 characters on PDFs.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Header & Footer Images */}
-              <div className="space-y-3 pt-2">
-                <div className="text-[11px] font-semibold text-muted-foreground uppercase">Header &amp; Footer Images</div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <ImageUploadCard
-                    label="Header ID"
-                    description="PNG or JPEG, 1000*125 auto only. First PDF page only."
-                    icon={Info}
-                  />
-                  <ImageUploadCard
-                    label="Footer ID"
-                    description="PNG or JPEG, 1000*125 auto only."
-                    icon={Info}
-                  />
-                </div>
-              </div>
-
-              {/* Banner Images */}
-              <div className="space-y-3 pt-2">
-                <div className="text-[11px] font-semibold text-muted-foreground uppercase">Banner Images</div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <ImageUploadCard
-                    label="Banner Image - Top"
-                    description="PNG or JPEG, 1000*125. Above first hero on PDFs."
-                    icon={Info}
-                  />
-                  <ImageUploadCard
-                    label="Banner Image - Bottom"
-                    description="PNG or JPEG, 1000*125. Below first hero on PDFs."
-                    icon={Info}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: DISPLAY */}
+        {/* TAB 1: FILE NAMING & FORMULA */}
         {activeTab === 'display' && (
           <div className="space-y-6 animate-in fade-in duration-150">
             {/* Live Interactive Preview */}
@@ -1175,79 +743,51 @@ export function DocumentLayoutSettingsContent({
               </div>
             </div>
 
-            {/* Document Numbering */}
-            <div className="space-y-3 pt-2 border-t border-border">
-              <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                <Hash className="h-3.5 w-3.5 text-blue-600" />
-                <span>Document Sequence &amp; Numbering</span>
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <span className="text-[11px] text-muted-foreground">Prefix</span>
-                  <Input
-                    value={settings.display.documentPrefix}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        display: { ...prev.display, documentPrefix: e.target.value },
-                      }))
-                    }
-                    className="h-8 font-mono text-xs mt-1"
-                  />
+            {/* Document Numbering Sequence Integration */}
+            <div className="space-y-2 pt-2 border-t border-border">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Hash className="h-3.5 w-3.5 text-blue-600" />
+                  <span>Document Sequence &amp; Auto-Numbering</span>
+                </label>
+                <a
+                  href="#/settings/sequences"
+                  onClick={() => {
+                    if (onClose && !isEmbedded) onClose();
+                  }}
+                  className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-medium"
+                >
+                  <span>Configure in Document Sequences</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <div className="p-3.5 rounded-xl border border-border bg-muted/30 text-xs text-muted-foreground space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-foreground">Active Prefix:</span>
+                  <code className="px-1.5 py-0.5 rounded bg-muted font-mono text-[11px] font-bold text-foreground">
+                    {settings.display.documentPrefix || currentModObj.prefix}
+                  </code>
+                  <span className="text-muted-foreground">|</span>
+                  <span className="font-semibold text-foreground">Next Sequence #:</span>
+                  <code className="px-1.5 py-0.5 rounded bg-muted font-mono text-[11px] font-bold text-foreground">
+                    {settings.display.nextNumber || '0001'}
+                  </code>
                 </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground">Suffix</span>
-                  <Input
-                    value={settings.display.documentSuffix}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        display: { ...prev.display, documentSuffix: e.target.value },
-                      }))
-                    }
-                    placeholder="e.g. /26-27"
-                    className="h-8 font-mono text-xs mt-1"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground">Next Sequence #</span>
-                  <Input
-                    value={settings.display.nextNumber}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        display: { ...prev.display, nextNumber: e.target.value },
-                      }))
-                    }
-                    className="h-8 font-mono text-xs mt-1"
-                  />
-                </div>
+                <p className="text-[11px] leading-relaxed">
+                  Sequential counters, financial-year rollover rules, prefixes, and suffixes are centrally synchronized under <strong>Settings &rarr; Document Sequences</strong> to prevent accidental number duplicates across multiple registers.
+                </p>
               </div>
             </div>
           </div>
         )}
 
-        {/* TAB 3: REPEAT & PRINT */}
-        {(activeTab === 'repeat' || (activeTab as any) === 'print') && (
+        {/* TAB 2: POS & HARDWARE PRINTING */}
+        {activeTab === 'print' && (
           <div className="space-y-6 animate-in fade-in duration-150">
-            {/* Repeat Header */}
-            <div className="space-y-3 p-4 rounded-xl border border-border bg-muted/40/50 dark:bg-muted/20">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="font-bold text-xs text-foreground">Repeat PDF Header</h4>
-                  <p className="text-[11px] text-muted-foreground">
-                    Automatically duplicate company title, tax info, and customer billing address on every subsequent page.
-                  </p>
-                </div>
-                <ToggleSwitch
-                  checked={settings.repeatHeader}
-                  onChange={(v) => setSettings((prev) => ({ ...prev, repeatHeader: v }))}
-                />
-              </div>
-            </div>
-
+            {/* Default Paper Format */}
             <div className="space-y-3">
               <h4 className="font-bold text-xs text-foreground">Default Paper Format</h4>
+              <p className="text-[11px] text-muted-foreground">Select the default physical paper size for printer dialogs.</p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
                   { id: 'A4', label: 'Standard A4', desc: 'Full page sheet' },
@@ -1274,8 +814,30 @@ export function DocumentLayoutSettingsContent({
               </div>
             </div>
 
+            {/* Copies Count */}
+            <div className="space-y-2 pt-3 border-t border-border">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="font-bold text-xs text-foreground">Default Number of Copies</h4>
+                  <p className="text-[11px] text-muted-foreground">Number of copies sent to the printer per print job.</p>
+                </div>
+                <Input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={settings.print.copiesCount ?? 1}
+                  onChange={(e) => {
+                    const val = Math.max(1, Math.min(5, Number(e.target.value) || 1));
+                    setSettings((prev) => ({ ...prev, print: { ...prev.print, copiesCount: val } }));
+                  }}
+                  className="w-20 h-8 text-center text-xs font-semibold"
+                />
+              </div>
+            </div>
+
+            {/* Thermal POS Peripherals */}
             <div className="space-y-3 pt-3 border-t border-border">
-              <h4 className="font-bold text-xs text-foreground">Thermal POS Peripherals</h4>
+              <h4 className="font-bold text-xs text-foreground">Thermal POS Peripherals &amp; Hardware Automation</h4>
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
@@ -1320,139 +882,7 @@ export function DocumentLayoutSettingsContent({
           </div>
         )}
 
-        {/* TAB 4: BRANDING */}
-        {activeTab === 'branding' && (
-          <div className="space-y-6 animate-in fade-in duration-150">
-            <div className="space-y-3">
-              <h4 className="font-bold text-xs text-foreground">Authorized Signature &amp; Stamp</h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl border border-border space-y-2">
-                  <span className="font-semibold text-xs">Digital Signature</span>
-                  <p className="text-[11px] text-muted-foreground">Will be printed at the bottom right signature section.</p>
-                  <div className="h-20 border-2 border-dashed border-border rounded-lg flex items-center justify-center text-muted-foreground gap-1.5 cursor-pointer hover:bg-accent">
-                    <Upload className="h-4 w-4" />
-                    <span>Upload Signature Image</span>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl border border-border space-y-2">
-                  <span className="font-semibold text-xs">Rubber Stamp / Seal</span>
-                  <p className="text-[11px] text-muted-foreground">Semi-transparent overlay placed over the signature line.</p>
-                  <div className="h-20 border-2 border-dashed border-border rounded-lg flex items-center justify-center text-muted-foreground gap-1.5 cursor-pointer hover:bg-accent">
-                    <Upload className="h-4 w-4" />
-                    <span>Upload Stamp PNG</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 5: CUSTOMISE LABELS */}
-        {activeTab === 'labels' && (
-          <div className="space-y-6 animate-in fade-in duration-150">
-            <div className="space-y-3">
-              <h4 className="font-bold text-xs text-foreground">Customise Header &amp; Table Labels</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <span className="text-[11px] text-muted-foreground font-semibold">Document Header Title</span>
-                  <Input
-                    value={settings.labels.documentTitle}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        labels: { ...prev.labels, documentTitle: e.target.value },
-                      }))
-                    }
-                    className="h-8 text-xs mt-1"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground font-semibold">Item Column Name</span>
-                  <Input
-                    value={settings.labels.itemHeader}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        labels: { ...prev.labels, itemHeader: e.target.value },
-                      }))
-                    }
-                    className="h-8 text-xs mt-1"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground font-semibold">HSN / SAC Code Header</span>
-                  <Input
-                    value={settings.labels.hsnHeader}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        labels: { ...prev.labels, hsnHeader: e.target.value },
-                      }))
-                    }
-                    className="h-8 text-xs mt-1"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground font-semibold">Rate Column Name</span>
-                  <Input
-                    value={settings.labels.rateHeader}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        labels: { ...prev.labels, rateHeader: e.target.value },
-                      }))
-                    }
-                    className="h-8 text-xs mt-1"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground font-semibold">Quantity Column Name</span>
-                  <Input
-                    value={settings.labels.qtyHeader}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        labels: { ...prev.labels, qtyHeader: e.target.value },
-                      }))
-                    }
-                    className="h-8 text-xs mt-1"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] text-muted-foreground font-semibold">Amount Column Name</span>
-                  <Input
-                    value={settings.labels.amountHeader}
-                    onChange={(e) =>
-                      setSettings((prev) => ({
-                        ...prev,
-                        labels: { ...prev.labels, amountHeader: e.target.value },
-                      }))
-                    }
-                    className="h-8 text-xs mt-1"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-3 border-t border-border">
-              <span className="text-xs font-bold text-foreground">Terms &amp; Conditions Default Text</span>
-              <Textarea
-                value={settings.labels.termsConditions}
-                onChange={(e) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    labels: { ...prev.labels, termsConditions: e.target.value },
-                  }))
-                }
-                rows={3}
-                className="text-xs"
-              />
-            </div>
-          </div>
-        )}
-
-        {/* TAB 6: EMAIL, TXT & WHATSAPP TEMPLATES */}
+        {/* TAB 3: EMAIL & WHATSAPP SHARING */}
         {activeTab === 'email' && (
           <div className="space-y-6 animate-in fade-in duration-150">
             <div className="space-y-3">
@@ -1488,6 +918,7 @@ export function DocumentLayoutSettingsContent({
 
             <div className="space-y-3 pt-3 border-t border-border">
               <h4 className="font-bold text-xs text-foreground">WhatsApp Instant Message</h4>
+              <p className="text-[11px] text-muted-foreground">Template used when clicking Share on WhatsApp. Supports *bold* markdown.</p>
               <Textarea
                 value={settings.email.whatsappTemplate}
                 onChange={(e) =>
@@ -1498,6 +929,22 @@ export function DocumentLayoutSettingsContent({
                 }
                 rows={2}
                 className="text-xs font-mono"
+              />
+            </div>
+
+            <div className="space-y-3 pt-3 border-t border-border">
+              <h4 className="font-bold text-xs text-foreground">Tally Voucher Type Mapping</h4>
+              <p className="text-[11px] text-muted-foreground">Default voucher type when syncing documents to Tally Prime.</p>
+              <Input
+                value={settings.email.tallyVoucherType}
+                onChange={(e) =>
+                  setSettings((prev) => ({
+                    ...prev,
+                    email: { ...prev.email, tallyVoucherType: e.target.value },
+                  }))
+                }
+                className="h-8 text-xs max-w-xs"
+                placeholder="e.g. Sales, Receipt"
               />
             </div>
           </div>

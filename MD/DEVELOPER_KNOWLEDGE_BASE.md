@@ -4066,3 +4066,17 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 
 
 
+
+7. **Document Settings Modal De-duplication & Streamlined 3-Tab Architecture**:
+   - **Problem & Context**: `DocumentSettingsModal.tsx` previously contained 6 tabs and over 420 lines of redundant visual layout, margin, branding, and label controls (e.g., PDF font size, PDF orientation, page margins, table striped rows, accent color, watermark, PDF/thermal footer, image uploaders, document title, and table column names) that duplicated settings managed directly inside the visual WYSIWYG Template Studio (`RichDocumentEditor.tsx`) or other dedicated settings modules (`Document Sequences`, `Signatures`).
+   - **De-duplication Actions**:
+     - Removed redundant `layout` tab (PDF font size, orientation, page margins, striped rows, accent color, watermark, footers, image uploaders).
+     - Removed redundant `branding` tab (duplicate signature and rubber stamp uploader, centrally managed in `Settings ➔ Signatures & Sign-offs`).
+     - Removed redundant `labels` tab (document title and column header overrides, managed visually in Template Studio).
+     - Replaced static prefix/suffix text inputs with a live summary card linking directly to `Settings ➔ Document Sequences` (`#/settings/sequences`) to maintain atomic numbering sequences.
+   - **Consolidated 3-Tab Structure**:
+     1. **File Naming & Formula** (`display`): Interactive live file name preview (`evaluateFilenameFormula`), formula presets, pattern input, token pills, separators, and date formats.
+     2. **POS & Hardware Printing** (`print`): Default physical paper format (`A4`, `A5`, `Thermal POS 3"`, `Thermal POS 2"`), copies count (1-5), and POS hardware peripherals (auto-cut, cash drawer RJ11 kick pulse, merchant duplicate copy).
+     3. **Email & WhatsApp Sharing** (`email`): Automated email subject/body templates with token pills, WhatsApp instant message template, and Tally Prime voucher type mapping.
+   - **Visual Callout Banner**: Added a top banner in `DocumentSettingsModal.tsx` directing users to **Templates & PDF Studio** (`#/settings/templates`) for visual design, colors, margins, and column layouts.
+   - **Backward Compatibility**: Preserved `ModuleSettingsState` interface and `getDefaultSettingsForModule` so existing persisted settings in `page_layouts`, consumers (`InvoicePreviewModal.tsx`), and automated test suites (`tests/module_document_settings.test.js`) continue to function without any breaking changes.

@@ -95,7 +95,7 @@ export function createTemplatesRouter(db, authenticate) {
           if (sessionResult.rows.length > 0) {
             companyId = sessionResult.rows[0].active_company_id;
           }
-        } catch {}
+        } catch { }
       }
       if (!companyId) {
         try {
@@ -103,7 +103,7 @@ export function createTemplatesRouter(db, authenticate) {
           if (fallbackComp.rows.length > 0) {
             companyId = fallbackComp.rows[0].id;
           }
-        } catch {}
+        } catch { }
       }
 
       let { image_data, imageData, original_filename, filename, mime_type, mimeType } = req.body || {};
@@ -772,7 +772,7 @@ export function createTemplatesRouter(db, authenticate) {
                 try {
                   const parsed = JSON.parse(inv.issue_snapshot);
                   if (Array.isArray(parsed.items)) rawItems = parsed.items;
-                } catch (_) {}
+                } catch (_) { }
               }
             }
             if (!Array.isArray(rawItems) || rawItems.length === 0) {
@@ -980,7 +980,7 @@ export function createTemplatesRouter(db, authenticate) {
           [companyId]
         );
         defaultSig = sigRes.rows[0];
-      } catch (_) {}
+      } catch (_) { }
 
       // Normalize signature image URI to base64
       let sigImageUrl = defaultSig?.image_data ||
@@ -1083,7 +1083,7 @@ export function createTemplatesRouter(db, authenticate) {
         if (settRes.rows[0]) {
           let pmVal = settRes.rows[0].setting_value;
           if (typeof pmVal === 'string') {
-            try { pmVal = JSON.parse(pmVal); } catch (_) {}
+            try { pmVal = JSON.parse(pmVal); } catch (_) { }
           }
           if (Array.isArray(pmVal)) {
             const bankMethod =
@@ -1105,7 +1105,7 @@ export function createTemplatesRouter(db, authenticate) {
             }
           }
         }
-      } catch (_) {}
+      } catch (_) { }
 
       // Merge context cleanly (deep merge nested sections so partial overrides preserve base values)
       const baseCompanyCtx = {
