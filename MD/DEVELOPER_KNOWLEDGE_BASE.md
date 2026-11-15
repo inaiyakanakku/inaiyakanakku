@@ -4036,6 +4036,28 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
        - `overflowsRight: false` on all tables, cells, and totals containers.
      - Vitest template tests passed (20/20).
      - Fresh production build compiled cleanly (`tsc -b && vite build` in 2.91s).
+6. **Definitive Fix for Table Borders in Template Preview & PDF**:
+   - **Problem**: In the Template Preview Modal and generated PDFs, the line items table outer borders (top, bottom, left, right) disappeared, and table cells displayed without borders or wrapped tokens into narrow vertical slivers.
+   - **Root Causes**:
+     1. **`sanitizeDocumentHtml` Attribute Regex Collision**: In both `src/lib/clientPdfDownload.ts` and `server/services/documentEngine.js`, `attrs.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i)` lacked a whitespace or boundary prefix `(?:^|\s)`. As a result, it matched `data-border-style="grid"`, extracted `"grid"` as the inline style, stripped out the table's real inline style `border: 1.5px solid #94a3b8;`, and corrupted `data-border-style` into `data-border-`.
+     2. **Cell Tag Malformation (`<tdstyle>` & `<thstyle>`)**: In `sanitizeDocumentHtml`, `return \`<\${tag}\${cleanAttrs}>\`` lacked a space delimiter when `cleanAttrs` had no leading space, producing invalid HTML tags `<tdstyle="..."` and `<thstyle="..."`. Modern browsers fail to recognize these as table cells, dropping all table styling and borders.
+     3. **Missing Perimeter Cell Borders**: `RichDocumentEditor.tsx` `buildLineItemsTableBorders` only applied outer borders to the `<table>` element and set `borderLeft: 'none'` and `borderRight: 'none'` on boundary cells.
+     4. **Cell Overflow Border Clipping**: Scoped preview CSS had `table td, table th { overflow: hidden !important; }`, which clips collapsed borders in Chromium.
+     5. **Uncompiled Raw Merge Field Tokens**: `loadPreview` in `TemplateBuilderView.tsx` was short-circuiting with raw uncompiled `rawHtml` containing 21-character tokens like `${lines.item_number}` instead of compiling with realistic sample data.
+   - **Fixes Applied**:
+     - Fixed `sanitizeDocumentHtml` in both `src/lib/clientPdfDownload.ts` and `server/services/documentEngine.js` using `/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i` and guaranteed space delimiters `<${tag} ${cleanAttrs}>`.
+     - In `RichDocumentEditor.tsx` `buildLineItemsTableBorders`, perimeter cells now explicitly receive boundary borders (`borderLeft` on first column, `borderRight` on last column, `borderTop` on header row).
+     - In `TemplateBuilderView.tsx`, switched cell overflow to `overflow: visible !important`, added fallback perimeter border rules for `[data-line-items="true"]`, and updated `loadPreview` to pass live `content_html` and `content_css` to `/api/v1/templates/:id/preview`.
+     - In `server/routes/templates.js`, updated `/api/v1/templates/:id/preview` to accept `req.body.content_html` and `req.body.content_css` dynamically.
+     - Sanitized stored templates in PostgreSQL.
+   - **Verification**:
+     - Puppeteer metrics confirmed:
+       - Table width: `746px`, Sheet width: `794px` (Symmetric margins: `24px` left, `24px` right, `overflowsRight: false`).
+       - Table border top, bottom, left, right: `1px solid rgb(148, 163, 184)`.
+       - Perimeter cells `th0`, `thLast`, `td0`, `tdLast`: all borders fully intact.
+     - Vitest tests: 20/20 passed.
+     - Production build: `tsc -b && vite build` passed in 2.88s.
+
 
 
 

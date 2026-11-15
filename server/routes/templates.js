@@ -938,11 +938,24 @@ export function createTemplatesRouter(db, authenticate) {
           [lookup.param, companyId]
         );
         if (tmplRes.rows.length === 0) {
-          return res.status(404).json({
-            error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' },
-          });
+          if (req.body.content_html) {
+            template = {
+              id,
+              name: 'Draft Template',
+              content_html: req.body.content_html,
+              content_css: req.body.content_css || '',
+              version: 1,
+              output_format: 'HTML',
+              page_size: 'A4',
+            };
+          } else {
+            return res.status(404).json({
+              error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' },
+            });
+          }
+        } else {
+          template = tmplRes.rows[0];
         }
-        template = tmplRes.rows[0];
       }
 
       // Fetch company profile for tokens
@@ -1154,15 +1167,17 @@ export function createTemplatesRouter(db, authenticate) {
         },
       };
 
-      const renderedHtml = compileTemplateHtml(template.content_html, template.content_css, context);
+      const htmlToRender = req.body.content_html !== undefined ? req.body.content_html : (template ? template.content_html : '');
+      const cssToRender = req.body.content_css !== undefined ? req.body.content_css : (template ? template.content_css : '');
+      const renderedHtml = compileTemplateHtml(htmlToRender, cssToRender, context);
       const checksum = computeChecksum(renderedHtml);
 
       return res.status(200).json({
         data: {
-          templateId: template.id,
-          version: template.version,
-          outputFormat: template.output_format,
-          pageSize: template.page_size,
+          templateId: template?.id || id,
+          version: template?.version || 1,
+          outputFormat: template?.output_format || 'HTML',
+          pageSize: template?.page_size || 'A4',
           checksumSha256: checksum,
           html: renderedHtml,
           rendered_html: renderedHtml,

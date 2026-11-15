@@ -93,9 +93,9 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
   // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%, and border-collapse: collapse
   // while PRESERVING all borders, backgrounds, margins, padding, and border-radius.
   s = s.replace(/<table\b([^>]*)>/gi, (_match: string, attrs: string) => {
-    const styleMatch = attrs.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i);
+    const styleMatch = attrs.match(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i);
     const originalStyle = styleMatch ? styleMatch[2] : '';
-    const cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+    const cleanAttrs = attrs.replace(/(?:^|\s)style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
 
     let cleanedStyle = originalStyle
       .replace(/(?:^|;)\s*width\s*:\s*[^;]+/gi, '')
@@ -115,20 +115,21 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
   // 2. Sanitize td/th cells: ensure overflow: visible (to prevent clipping cell borders) and word-break: break-word
   s = s.replace(/<(td|th)\b([^>]*)>/gi, (_match: string, tag: string, attrs: string) => {
     let cleanAttrs = attrs;
-    if (/style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
-      cleanAttrs = cleanAttrs.replace(/style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
+    if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
+      cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
         const cleaned = styleBody
           .replace(/overflow\s*:\s*hidden;?/gi, '')
           .replace(/word-break\s*:\s*[^;]+;?/gi, '')
           .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '')
           .trim();
         const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-        return `style=${q}${cleaned}${sep}overflow: visible; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;${q}`;
+        return ` style=${q}${cleaned}${sep}overflow: visible; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;${q}`;
       });
     } else {
       cleanAttrs += ' style="overflow: visible; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;"';
     }
-    return `<${tag}${cleanAttrs}>`;
+    cleanAttrs = cleanAttrs.trim();
+    return `<${tag} ${cleanAttrs}>`;
   });
 
   // 3. Remove stray empty spans (from font toolbar changes)

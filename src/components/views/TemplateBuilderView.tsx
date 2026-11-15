@@ -670,25 +670,27 @@ export function TemplateBuilderView({
   // Load Preview
   const loadPreview = async (templateId?: string, rawHtml?: string, rawCss?: string) => {
     try {
-      if (rawHtml) {
-        setPreviewHtml(rawHtml);
-        return;
-      }
-      if (!templateId) return;
-      const res = await fetch(`/api/v1/templates/${templateId}/preview`, {
+      const targetId = templateId || selectedTemplate?.id || editorData.id || 'default';
+      const bodyPayload = rawHtml
+        ? { content_html: rawHtml, content_css: rawCss }
+        : {};
+      const res = await fetch(`/api/v1/templates/${targetId}/preview`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({}),
+        body: JSON.stringify(bodyPayload),
       });
       const data = await parseJsonSafely(res, 'Failed to generate preview');
       if (res.ok && data.data?.rendered_html) {
         setPreviewHtml(data.data.rendered_html);
+      } else if (rawHtml) {
+        setPreviewHtml(rawHtml);
       }
     } catch (err) {
       console.error(err);
+      if (rawHtml) setPreviewHtml(rawHtml);
     }
   };
 
@@ -1158,6 +1160,7 @@ export function TemplateBuilderView({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   loadTemplateDetail(tmpl.id);
+                                  loadPreview(tmpl.id);
                                   setPdfPreviewModalOpen(true);
                                 }}
                                 className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
@@ -1361,7 +1364,10 @@ export function TemplateBuilderView({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setPdfPreviewModalOpen(true)}
+                onClick={() => {
+                  loadPreview(selectedTemplate?.id || editorData.id || 'default', editorData.content_html, editorData.content_css);
+                  setPdfPreviewModalOpen(true);
+                }}
                 className="h-9 px-3.5 text-xs cursor-pointer"
               >
                 <Eye className="h-3.5 w-3.5 mr-1" />
@@ -1399,7 +1405,10 @@ export function TemplateBuilderView({
             currentModule={editorData.module_api_name || 'invoices'}
             onNameChange={(name) => setEditorData((prev) => ({ ...prev, name }))}
             onCancel={handleExitDesigner}
-            onPdfPreview={() => setPdfPreviewModalOpen(true)}
+            onPdfPreview={() => {
+              loadPreview(selectedTemplate?.id || editorData.id || 'default', editorData.content_html, editorData.content_css);
+              setPdfPreviewModalOpen(true);
+            }}
             onSave={() => handleSaveTemplate()}
             initialHtml={editorData.content_html}
             initialCss={editorData.content_css}
@@ -1631,7 +1640,7 @@ export function TemplateBuilderView({
             </div>
             <div className="flex-1 overflow-auto p-4 flex justify-center bg-muted/20">
               {(() => {
-                const rawHtml = editorData.content_html || selectedTemplate?.content_html || previewHtml || '<p>No content</p>';
+                const rawHtml = previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>';
                 const rawCss = editorData.content_css || selectedTemplate?.content_css || '';
 
                 const marginMatch = rawCss.match(/--document-margin:\s*([^;}]+)/i) || rawCss.match(/@page\s*\{[^}]*?margin:\s*([^;}]+)/i);
@@ -1693,7 +1702,26 @@ export function TemplateBuilderView({
                       box-sizing: border-box !important;
                       word-break: break-word !important;
                       overflow-wrap: break-word !important;
-                      overflow: hidden !important;
+                      overflow: visible !important;
+                    }
+                    .template-builder-preview-sheet table {
+                      border-collapse: collapse !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-border="true"],
+                    .template-builder-preview-sheet table[data-border-style="grid"],
+                    .template-builder-preview-sheet table[data-line-items="true"] {
+                      border: 1.5px solid #94a3b8 !important;
+                    }
+                    .template-builder-preview-sheet table[data-line-items="true"] th:first-child,
+                    .template-builder-preview-sheet table[data-line-items="true"] td:first-child {
+                      border-left: 1px solid #94a3b8 !important;
+                    }
+                    .template-builder-preview-sheet table[data-line-items="true"] th:last-child,
+                    .template-builder-preview-sheet table[data-line-items="true"] td:last-child {
+                      border-right: 1px solid #94a3b8 !important;
+                    }
+                    .template-builder-preview-sheet table[data-line-items="true"] thead th {
+                      border-top: 1px solid #94a3b8 !important;
                     }
                   </style>
                 `;
