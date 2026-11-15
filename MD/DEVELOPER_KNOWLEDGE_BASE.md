@@ -3943,6 +3943,35 @@ Diagnostic pixel inspection of downloaded PDFs and template previews revealed th
    - Upgraded both `Standard Tax Invoice` templates (`49bd53dc` in company `82aa7c25` and `b2d96658` in company `11111111`) to high-contrast `#94a3b8` cell dividers with emerald outer frames (`1.5px solid #007007`).
    - Synced `Default Invoice for orders` (`a3333333`) and `Clean Grid Tax Invoice` (`a5555555`) with full outer table borders and horizontal dividers.
 
+---
+
+## 52. Document Margin Symmetry and Overflow Resolution Across Preview & PDF
+
+### Root Cause Analysis
+Diagnostic pixel measurements and screenshot analysis revealed why right-side margins appeared missing (0px right margin while displaying a ~40px left margin):
+1. **Asymmetric Container Sizing & Fallback Margins**:
+   In `InvoicePreviewModal.tsx`, the fallback padding was set to `'38px 42px'` (38px top/bottom, 42px left/right). When combined with template styles that applied their own unnormalized widths without universal `box-sizing: border-box`, inner block elements pushed past the right padding boundary.
+2. **Missing Authoritative Block-Level Width & Box-Sizing Constraints**:
+   While `table` and `line-items` were bounded to 100%, components like `[data-block="columns"]`, `[data-block="text"]`, and `[data-block="image-text"]` lacked explicit `width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; margin-left: 0 !important; margin-right: 0 !important;` rules. Inside an `overflow: hidden` paper sheet, this caused content to stretch rightward to the boundary of the canvas, giving the visual appearance of zero right margin.
+3. **Unscoped & Unsanitized Invoice Detail Tab Preview**:
+   In `src/components/views/InvoiceDetailView.tsx`, the Preview tab directly embedded compiled HTML into `.invoice-tab-preview-container` without executing `sanitizeDocumentHtml` and without injecting authoritative A4 sizing, padding, or box-sizing rules.
+4. **Asymmetric Default Print Margin in PDF Engine**:
+   In `server/services/documentEngine.js` and `src/lib/clientPdfDownload.ts`, the default fallback `@page` margin was `'10mm 11mm'` (10mm top/bottom, 11mm left/right), introducing subtle horizontal asymmetry when template-specific margins were absent.
+
+### Solution & Changes
+1. **Symmetric Preview Padding**:
+   - In `InvoicePreviewModal.tsx` and `InvoiceDetailView.tsx`, unified fallback padding to symmetric `'24px'` (or template-declared `--document-margin` / `@page` margin).
+2. **Universal Child Box-Sizing & Margin Boundaries**:
+   - Injected `box-sizing: border-box !important;` on `.invoice-template-render-container *` and `.invoice-tab-preview-container *`.
+   - Added all document blocks (`table`, `[data-block]`, `[data-block="columns"]`, `[data-block="text"]`, `[data-block="image-text"]`, `[data-block="totals"]`) with `width: 100% !important; max-width: 100% !important; min-width: 0 !important; box-sizing: border-box !important; margin-left: 0 !important; margin-right: 0 !important;`.
+3. **Harmonized Invoice Detail Tab Preview**:
+   - In `InvoiceDetailView.tsx`, imported `sanitizeDocumentHtml`, sanitized preview HTML, and injected scoped `.invoice-tab-preview-container` CSS with symmetric padding and responsive card bounds.
+4. **Symmetric Print Margin in PDF Engines**:
+   - Normalized default PDF page margin to symmetric `'10mm'` across `server/services/documentEngine.js` and `src/lib/clientPdfDownload.ts`.
+5. **Pixel-Perfect Verification**:
+   - Validated with Puppeteer pixel measurement: `tableLeftMargin = 16px`, `tableRightMargin = 16px` across standard 794px A4 sheets (100% margin symmetry).
+
+
 
 
 

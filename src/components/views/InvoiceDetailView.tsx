@@ -32,7 +32,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { notifySuccess, notifyError } from '@/lib/notify';
-import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
+import { downloadGeneratedDocumentPdf, sanitizeDocumentHtml } from '@/lib/clientPdfDownload';
 import {
   evaluateFilenameFormula,
   getSavedFilenameFormula,
@@ -215,7 +215,17 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
       const json = await res.json();
       if (res.ok && (json.data?.html || json.data?.rendered_html)) {
         const raw = json.data.rendered_html || json.data.html;
-        const scoped = raw
+        const isSwipeSheet = raw.includes('swipe-invoice-sheet');
+        let previewPadding = isSwipeSheet ? '0' : '24px';
+        const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
+        const pageMarginMatch = raw.match(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/i);
+        if (docMarginMatch) {
+          previewPadding = docMarginMatch[1].trim();
+        } else if (pageMarginMatch) {
+          previewPadding = pageMarginMatch[1].trim();
+        }
+
+        let scoped = raw
           .replace(/<!DOCTYPE html>/gi, '')
           .replace(/<html[^>]*>/gi, '')
           .replace(/<\/html>/gi, '')
@@ -225,7 +235,67 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           .replace(/<\/body>/gi, '</div>')
           .replace(/\bbody\s*\{/gi, '.invoice-tab-preview-container, .invoice-template-body-wrap {')
           .replace(/\bbody\s*,/gi, '.invoice-tab-preview-container, .invoice-template-body-wrap,');
-        setPreviewHtml(scoped);
+
+        scoped = sanitizeDocumentHtml(scoped);
+
+        const extraCss = `
+          <style>
+            .invoice-tab-preview-container {
+              width: 100% !important;
+              max-width: 100% !important;
+              box-sizing: border-box !important;
+              padding: ${previewPadding} !important;
+              background-color: #ffffff !important;
+              display: flex !important;
+              flex-direction: column !important;
+              justify-content: flex-start !important;
+              position: relative !important;
+            }
+            .invoice-tab-preview-container *,
+            .invoice-tab-preview-container *::before,
+            .invoice-tab-preview-container *::after {
+              box-sizing: border-box !important;
+            }
+            .invoice-tab-preview-container .invoice-template-body-wrap {
+              width: 100% !important;
+              box-sizing: border-box !important;
+              display: flex !important;
+              flex-direction: column !important;
+              justify-content: flex-start !important;
+              flex: 1 0 auto !important;
+            }
+            .invoice-tab-preview-container table,
+            .invoice-tab-preview-container [data-block],
+            .invoice-tab-preview-container [data-block="table"],
+            .invoice-tab-preview-container [data-block="line-items"],
+            .invoice-tab-preview-container [data-block="totals"],
+            .invoice-tab-preview-container [data-block="columns"],
+            .invoice-tab-preview-container [data-block="image-text"],
+            .invoice-tab-preview-container [data-block="text"],
+            .invoice-tab-preview-container .header-grid,
+            .invoice-tab-preview-container .items-grid-table,
+            .invoice-tab-preview-container .totals-bank-grid,
+            .invoice-tab-preview-container .footer-sign-row {
+              width: 100% !important;
+              max-width: 100% !important;
+              min-width: 0 !important;
+              box-sizing: border-box !important;
+              table-layout: fixed !important;
+              margin-left: 0 !important;
+              margin-right: 0 !important;
+            }
+            .invoice-tab-preview-container table td,
+            .invoice-tab-preview-container table th,
+            .invoice-tab-preview-container table tr {
+              box-sizing: border-box !important;
+              word-break: break-word !important;
+              overflow-wrap: break-word !important;
+              vertical-align: top;
+            }
+          </style>
+        `;
+
+        setPreviewHtml(`${scoped}\n${extraCss}`);
       }
     } catch (err) {
       console.error('Preview error:', err);

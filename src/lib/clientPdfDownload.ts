@@ -213,7 +213,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
   // Strip <script> tags during static capture so external/inline script handlers don't interfere
   const raw = sanitizeDocumentHtml(String(rawHtml || '').replace(/<script\b[\s\S]*?<\/script>/gi, ''));
   const isSwipeSheet = /swipe-invoice-sheet/i.test(raw);
-  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
+  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm';
   const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   if (docMarginMatch) {
     const val = docMarginMatch[1].trim();
@@ -295,6 +295,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       table,
       table[data-block="table"],
       table[data-line-items="true"],
+      [data-block],
       [data-block="table"],
       [data-block="line-items"],
       [data-block="totals"],
@@ -307,7 +308,10 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       .footer-sign-row {
         width: 100% !important;
         max-width: 100% !important;
+        min-width: 0 !important;
         box-sizing: border-box !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
       }
       table {
         width: 100% !important;

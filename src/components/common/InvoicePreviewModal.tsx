@@ -406,7 +406,7 @@ export function InvoicePreviewModal({
             const isSwipeSheet = raw.includes('swipe-invoice-sheet');
 
             // Honor explicit document margins from CSS (:root { --document-margin: ... } or @page { margin: ... })
-            let previewPadding = isSwipeSheet ? '0' : '38px 42px';
+            let previewPadding = isSwipeSheet ? '0' : '24px';
             const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
             const pageMarginMatch = raw.match(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/i);
             if (docMarginMatch) {
@@ -462,6 +462,11 @@ export function InvoicePreviewModal({
                   background-color: #ffffff !important;
                   position: relative !important;
                 }
+                .invoice-template-render-container *,
+                .invoice-template-render-container *::before,
+                .invoice-template-render-container *::after {
+                  box-sizing: border-box !important;
+                }
                 .invoice-template-body-wrap {
                   width: 100% !important;
                   min-height: ${isSwipeSheet || previewPadding === '0' || previewPadding === '0px' ? '1123px' : '1043px'} !important;
@@ -496,18 +501,24 @@ export function InvoicePreviewModal({
                   margin: 0 !important;
                 }
                 .invoice-template-render-container table,
+                .invoice-template-render-container [data-block],
                 .invoice-template-render-container [data-block="table"],
                 .invoice-template-render-container [data-block="line-items"],
                 .invoice-template-render-container [data-block="totals"],
+                .invoice-template-render-container [data-block="columns"],
+                .invoice-template-render-container [data-block="image-text"],
+                .invoice-template-render-container [data-block="text"],
                 .invoice-template-render-container .header-grid,
                 .invoice-template-render-container .items-grid-table,
                 .invoice-template-render-container .totals-bank-grid,
                 .invoice-template-render-container .footer-sign-row {
                   width: 100% !important;
                   max-width: 100% !important;
-                  min-width: 100% !important;
+                  min-width: 0 !important;
                   box-sizing: border-box !important;
                   table-layout: fixed !important;
+                  margin-left: 0 !important;
+                  margin-right: 0 !important;
                 }
                 .invoice-template-render-container table td,
                 .invoice-template-render-container table th,

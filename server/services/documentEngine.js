@@ -1355,7 +1355,7 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
   else if (sizeUpper === 'THERMAL_80MM') cssPageSize = '80mm 297mm';
 
   // Honor explicit custom margin if template CSS configured --document-margin or custom @page margin
-  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm 11mm';
+  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm';
   const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   if (docMarginMatch) {
     const val = docMarginMatch[1].trim();
@@ -1430,6 +1430,7 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       table,
       table[data-block="table"],
       table[data-line-items="true"],
+      [data-block],
       [data-block="table"],
       [data-block="line-items"],
       [data-block="totals"],
@@ -1442,7 +1443,10 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       .footer-sign-row {
         width: 100% !important;
         max-width: 100% !important;
+        min-width: 0 !important;
         box-sizing: border-box !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
       }
       table {
         width: 100% !important;
