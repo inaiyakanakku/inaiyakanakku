@@ -1623,6 +1623,66 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
 </html>`;
 }
 
+export async function renderHtmlWithPuppeteer(fullHtml, options = {}) {
+  const { pageSize = 'A4', orientation = 'PORTRAIT', timeoutMs = 25000 } = options;
+  let puppeteer = null;
+  try {
+    const mod = await import('puppeteer');
+    puppeteer = mod.default || mod;
+  } catch {
+    try {
+      const modCore = await import('puppeteer-core');
+      puppeteer = modCore.default || modCore;
+    } catch {
+      return null;
+    }
+  }
+
+  const chromePath = findChromiumExecutable();
+  const launchOptions = {
+    headless: true,
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--font-render-hinting=medium',
+    ],
+    timeout: timeoutMs,
+  };
+  if (chromePath) {
+    launchOptions.executablePath = chromePath;
+  }
+
+  const browser = await puppeteer.launch(launchOptions);
+  try {
+    const page = await browser.newPage();
+    await page.setContent(fullHtml, {
+      waitUntil: ['load', 'networkidle0'],
+      timeout: timeoutMs,
+    });
+    await page.evaluateHandle('document.fonts.ready').catch(() => {});
+
+    const isLandscape = String(orientation || '').toLowerCase() === 'landscape';
+    const isA5 = String(pageSize || '').toUpperCase() === 'A5';
+    const isLetter = String(pageSize || '').toUpperCase() === 'LETTER';
+    const format = isA5 ? 'A5' : isLetter ? 'Letter' : 'A4';
+
+    const pdfBuffer = await page.pdf({
+      format,
+      landscape: isLandscape,
+      printBackground: true,
+      preferCSSPageSize: true,
+      margin: { top: 0, right: 0, bottom: 0, left: 0 },
+    });
+
+    return Buffer.isBuffer(pdfBuffer) ? pdfBuffer : Buffer.from(pdfBuffer);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 async function renderHtmlWithHeadlessChrome(chromePath, fullHtml, timeoutMs = 20000) {
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ak-invoice-pdf-'));
   const htmlPath = path.join(tmpDir, 'document.html');
@@ -1871,14 +1931,26 @@ export async function generatePdfResult(renderedHtml, options = {}) {
 
   const shouldUseBrowser = !process.env.VITEST || forceHtmlPdf;
   if (shouldUseBrowser) {
+    const printableHtml = prepareHtmlForPdf(htmlWithAssets, options);
+
+    // 1. Try Puppeteer first (best vector quality, waits for fonts & assets, respects @page CSS)
+    try {
+      const puppeteerBuffer = await renderHtmlWithPuppeteer(printableHtml, options);
+      if (puppeteerBuffer && puppeteerBuffer.length > 0) {
+        return { buffer: puppeteerBuffer, renderer: 'chromium' };
+      }
+    } catch (puppeteerErr) {
+      console.warn('[PDF Engine] Puppeteer PDF rendering failed, attempting CLI Chrome fallback:', puppeteerErr?.message);
+    }
+
+    // 2. Fall back to Headless Chrome CLI if Puppeteer fails
     const chromePath = findChromiumExecutable();
     if (chromePath) {
       try {
-        const printableHtml = prepareHtmlForPdf(htmlWithAssets, options);
         const buffer = await renderHtmlWithHeadlessChrome(chromePath, printableHtml);
         return { buffer, renderer: 'chromium' };
       } catch (chromeErr) {
-        console.warn('[PDF Engine] Headless Chrome PDF rendering failed, falling back to PDFKit:', chromeErr?.message);
+        console.warn('[PDF Engine] Headless Chrome CLI PDF rendering failed, falling back to PDFKit:', chromeErr?.message);
       }
     }
   }

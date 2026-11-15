@@ -3894,6 +3894,30 @@ In template `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` ("Standard Tax Invoice" with 
 3. **Database Templates Synchronized**:
    - Re-synced both `49bd53dc-6a6c-49da-a595-fcf6b3e082b4` and `a3333333-3333-3333-3333-333333333333` in PostgreSQL with the hardened HTML and CSS.
 
+---
+
+## 50. Puppeteer / Chromium Integration for Pure Vector PDF Generation
+
+### Background & Motivation
+Direct Chrome CLI execution (`execFile('chrome', ['--headless=new', '--print-to-pdf'])`) to temporary files has limitations:
+1. It does not await asynchronous web fonts (`document.fonts.ready`), occasionally rendering default serif/sans fallback fonts.
+2. It lacks fine-grained page setup: margins, print background overrides, and network idle assertions.
+3. It cannot handle warm browser caching.
+
+### Architecture & Implementation
+Installed and integrated `puppeteer` with automated fallback to `puppeteer-core` and system Chrome:
+1. **Dynamic Engine Selection (`server/services/documentEngine.js`)**:
+   - `renderHtmlWithPuppeteer(fullHtml, options)`:
+     - Automatically resolves `puppeteer` (bundled Chromium) or `puppeteer-core` (system Chrome / `@sparticuz/chromium`).
+     - Launches with production flags: `--no-sandbox`, `--disable-setuid-sandbox`, `--disable-gpu`, `--disable-dev-shm-usage`, `--font-render-hinting=medium`.
+     - Waits for `load`, `networkidle0`, and `document.fonts.ready` so Google Fonts, QR codes, and SVGs are 100% loaded.
+     - Calls `page.pdf({ printBackground: true, preferCSSPageSize: true, margin: { top: 0, right: 0, bottom: 0, left: 0 } })`.
+2. **Multi-Tier Fault Tolerance**:
+   - **Tier 1 (Primary)**: `renderHtmlWithPuppeteer` (pure vector output, exact CSS `@page` sizing, 100% font fidelity).
+   - **Tier 2 (Fallback)**: `renderHtmlWithHeadlessChrome` (direct Chromium CLI process).
+   - **Tier 3 (Ultimate Fallback)**: `renderStructuredPdfKitFallback` (pure Node.js PDFKit stream).
+
+
 
 
 
