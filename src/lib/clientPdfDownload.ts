@@ -355,6 +355,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       table[data-border-style="grid"] {
         border-collapse: collapse !important;
         border: 1.5px solid #94a3b8 !important;
+        margin-bottom: 0 !important;
       }
       table[data-line-items="true"] th:first-child,
       table[data-line-items="true"] td:first-child {
@@ -465,13 +466,26 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         overflow-wrap: break-word !important;
         overflow: hidden !important;
       }
+      [data-block="text"] {
+        margin-top: 4px !important;
+        margin-bottom: 14px !important;
+        box-sizing: border-box !important;
+      }
+      [data-block="line-items"] {
+        margin-top: 0 !important;
+        margin-bottom: 16px !important;
+        box-sizing: border-box !important;
+      }
       [data-block="totals"],
       .totals-bank-grid {
         margin-top: 16px !important;
+        margin-bottom: 0 !important;
         box-sizing: border-box !important;
       }
-      [data-totals-top-gap] [data-block="totals"] {
-        margin-top: inherit !important;
+      [data-block="columns"] {
+        margin-top: 16px !important;
+        margin-bottom: 16px !important;
+        box-sizing: border-box !important;
       }
       img { max-width: 100%; height: auto; }
       img[src=""] { display: none !important; }

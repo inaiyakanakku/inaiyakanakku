@@ -189,4 +189,18 @@ describe('HTML-to-PDF Fidelity & Print Preview Parity', () => {
     expect(Buffer.isBuffer(dlRes.body)).toBe(true);
     expect(dlRes.body.subarray(0, 5).toString('utf8')).toBe('%PDF-');
   });
+
+  it('prepareHtmlForClientPdfCapture enforces consistent 16px totals/bank-details margin without inherit overrides', async () => {
+    const { prepareHtmlForClientPdfCapture } = await import('../src/lib/clientPdfDownload');
+    const compiled = compileTemplateHtml(SWIPE_GRID_TEMPLATE_HTML, SWIPE_GRID_TEMPLATE_CSS, SWIPE_GRID_SAMPLE_DATA);
+    const clientHtml = prepareHtmlForClientPdfCapture(compiled, { pageSize: 'A4', orientation: 'PORTRAIT' });
+
+    // Assert that the bad inherit rule is completely absent
+    expect(clientHtml).not.toContain('margin-top: inherit');
+
+    // Assert that totals and line-items section margin rules are properly injected
+    expect(clientHtml).toMatch(/\[data-block="totals"\],\s*\.totals-bank-grid\s*\{[^}]*margin-top:\s*16px !important/);
+    expect(clientHtml).toMatch(/table\[data-line-items="true"\][\s\S]*?margin-bottom:\s*0 !important/);
+    expect(clientHtml).toMatch(/\[data-block="line-items"\]\s*\{[^}]*margin-bottom:\s*16px !important/);
+  });
 });

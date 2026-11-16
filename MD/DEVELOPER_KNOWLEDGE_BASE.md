@@ -4152,3 +4152,66 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
           - `scrollWidth` = 794px with 0px horizontal overflow.
         - `tests/pdf_render_parity.test.ts` passed 4/4.
         - Production build (`tsc -b && vite build`) passed in 2.98s.
+
+10. **Resolution for Line Items Table to Bank Details / Totals Vertical Gap Discrepancy (0px Collapse in Downloaded PDF)**:
+   - **Problem Reported**:
+     - In the downloaded PDF (specifically when exported on serverless environments such as Vercel using `prepareHtmlForClientPdfCapture`), the vertical space between the line items table and the Bank Details card collapsed to 0px, causing the Bank Details box and Totals block to directly touch the bottom border of the line items table.
+     - In contrast, the Template Designer and Invoice Preview Modal displayed a 16px gap, creating a visual discrepancy between preview and exported PDF.
+   - **Root Cause Analysis**:
+     1. **`margin-top: inherit !important` Collision**:
+        - In `src/lib/clientPdfDownload.ts`, a legacy rule was still present:
+          ```css
+          [data-totals-top-gap] [data-block="totals"] {
+            margin-top: inherit !important;
+          }
+          ```
+        - The parent element `<div data-block="line-items" data-totals-top-gap="16" style="margin-top: 0px; margin-bottom: 16px;">` has `margin-top: 0px`.
+        - Because of CSS specificity, `[data-totals-top-gap] [data-block="totals"]` overrode `[data-block="totals"] { margin-top: 16px !important; }`, forcing the totals container to inherit `margin-top: 0px` from the parent `line-items` container.
+     2. **Missing `margin-bottom: 0 !important;` on Line Items Table**:
+        - `table[data-line-items="true"]` in `clientPdfDownload.ts` lacked `margin-bottom: 0 !important;`, whereas `InvoicePreviewModal.tsx`, `TemplateBuilderView.tsx`, and `documentEngine.js` already enforced it.
+     3. **Missing Uniform Block Spacing Rules in Client PDF Capture**:
+        - `[data-block="text"]`, `[data-block="line-items"]`, and `[data-block="columns"]` lacked explicit unified margin declarations in `clientPdfDownload.ts`.
+   - **Architectural Fixes Applied**:
+     1. **Removed `margin-top: inherit !important` completely from `src/lib/clientPdfDownload.ts`**:
+        - Eradicated the conflicting `[data-totals-top-gap] [data-block="totals"]` selector.
+     2. **Enforced Unified Margin Rules across All Rendering Engines**:
+        - Standardized across `clientPdfDownload.ts`, `InvoicePreviewModal.tsx`, `TemplateBuilderView.tsx`, `InvoiceDetailView.tsx`, and `server/services/documentEngine.js`:
+          ```css
+          table[data-line-items="true"],
+          table[data-outer-border="true"],
+          table[data-border-style="grid"] {
+            border-collapse: collapse !important;
+            border: 1.5px solid #94a3b8 !important;
+            margin-bottom: 0 !important;
+          }
+          [data-block="text"] {
+            margin-top: 4px !important;
+            margin-bottom: 14px !important;
+            box-sizing: border-box !important;
+          }
+          [data-block="line-items"] {
+            margin-top: 0 !important;
+            margin-bottom: 16px !important;
+            box-sizing: border-box !important;
+          }
+          [data-block="totals"],
+          .totals-bank-grid {
+            margin-top: 16px !important;
+            margin-bottom: 0 !important;
+            box-sizing: border-box !important;
+          }
+          [data-block="columns"] {
+            margin-top: 16px !important;
+            margin-bottom: 16px !important;
+            box-sizing: border-box !important;
+          }
+          ```
+     3. **Automated Vitest Regression Guard**:
+        - Added dedicated test `prepareHtmlForClientPdfCapture enforces consistent 16px totals/bank-details margin without inherit overrides` in `tests/pdf_render_parity.test.ts`.
+     4. **Pixel-Perfect Verification**:
+        - Measured exact computed styles and DOM bounding rects:
+          - `gapToTotals`: 16px in Modal Preview, 16px in Client Capture PDF, 16px in Server Chromium PDF.
+          - `gapToBankBox`: 16px across all rendering targets.
+          - `totalsMarginTop`: `16px`.
+          - `tableMarginBottom`: `0px`.
+        - All 5 parity tests passed. Production build succeeded.
