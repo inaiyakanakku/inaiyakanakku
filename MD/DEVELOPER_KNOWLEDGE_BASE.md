@@ -4117,3 +4117,38 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
        - 6px rounded corners verified via corner pixel arc scan.
      - Spacings verified: `gap_table0_to_table1` = 16px, `gap_table1_to_totals` = 16px.
      - Production build (`tsc -b && vite build`) passed in 2.93s.
+
+9. **Resolution for Downloaded PDF Page Margins Asymmetry (0px / Nil Right Margin) & Bank Details Spacing Parity**:
+   - **Problem Reported**:
+     - In the downloaded PDF (both server Headless Chromium and client-side html2canvas capture on serverless hosts like Vercel), the left margin was ~38px while the right margin was 0px (nil), causing table headers, line item rows, and the Totals container to touch the extreme right edge of the page.
+     - Spacing between Bank Details (left card) and Totals (right aligned) appeared distorted due to the unbalanced margin geometry.
+     - Left and top margins differed between the Template Studio designer, the Preview modal, and the exported PDF.
+   - **Root Cause Analysis**:
+     1. **`html, body` Selector Compounding in `clientPdfDownload.ts` (`prepareHtmlForClientPdfCapture`)**:
+        - CSS selector `html, body { padding: ${pageMarginCss} !important; width: ${cssWidthPx}px !important; }` applied padding to BOTH `html` and `body`.
+        - `html` took `padding: 16px` (or 24px), which shifted `body` to `x = 16px`.
+        - `body` also took `width: 794px` and `padding: 16px`. Its right edge extended to `16 + 794 = 810px` (beyond the 794px viewport).
+        - Inside `body`, content started at `16 + 16 = 32px` and ended at `32 + 762 = 794px`.
+        - When `html2canvas` captured `width: 794px`, the left margin became 32px, the right margin became 0px (nil), and the right 16px of `body`'s padding was pushed out of the viewport.
+     2. **Puppeteer DevTools Print Override in `server/services/documentEngine.js` (`renderHtmlWithPuppeteer`)**:
+        - `page.pdf({ margin: { top: 0, right: 0, bottom: 0, left: 0 } })` was passed while CSS had `@page { margin: ${pageMarginCss} }` and `html, body { margin: 0; padding: 0; width: 100%; }`.
+        - In the Chrome DevTools Protocol, explicit zero margins override CSS `@page` margins, creating page geometry discrepancies.
+     3. **Container Padding Normalization**:
+        - `.invoice-template-body-wrap` in `InvoicePreviewModal.tsx` had hardcoded `min-height: 1043px`, which could stretch vertical spacings inconsistently.
+   - **Architectural Fixes Applied**:
+     1. **Strictly Decoupled Root (`html`) and Document Sheet (`body`) Rules**:
+        - In `src/lib/clientPdfDownload.ts` and `server/services/documentEngine.js`:
+          - `html { margin: 0 !important; padding: 0 !important; width: ${cssWidthPx}px !important; overflow-x: hidden !important; }`
+          - `body { margin: 0 auto !important; padding: ${pageMarginCss} !important; width: ${cssWidthPx}px !important; max-width: ${cssWidthPx}px !important; box-sizing: border-box !important; overflow-x: hidden !important; }`
+     2. **Unified Margin Detection & Symmetrical Defaults**:
+        - Checked `--document-margin` and `@page margin` with unified fallback `isThermal ? '3mm' : isSwipeSheet ? '0' : '24px'`.
+        - Ensured server PDF engine uses `@page { margin: 0 !important; }` with `page.setViewport({ width: vpWidth, height: vpHeight })` and delegates page padding to `body { padding: ${pageMarginCss} }`, matching `InvoicePreviewModal` and `TemplateBuilderView` exactly.
+     3. **Pixel-Perfect Verification**:
+        - Measured exact bounding rects across both Client Capture and Server Chromium engines:
+          - Header Table: Left margin = 16px (or 24px), Right margin = 16px (or 24px).
+          - Line Items Table: Left margin = 16px (or 24px), Right margin = 16px (or 24px).
+          - Totals Block: Left margin = 16px (or 24px), Right margin = 16px (or 24px).
+          - Bank Details (left): Left margin = 16px, Right box (totals): Right margin = 16px.
+          - `scrollWidth` = 794px with 0px horizontal overflow.
+        - `tests/pdf_render_parity.test.ts` passed 4/4.
+        - Production build (`tsc -b && vite build`) passed in 2.98s.

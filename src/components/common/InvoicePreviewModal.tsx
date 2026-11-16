@@ -485,12 +485,14 @@ export function InvoicePreviewModal({
                 }
                 .invoice-template-body-wrap {
                   width: 100% !important;
-                  min-height: ${isSwipeSheet || previewPadding === '0' || previewPadding === '0px' ? '1123px' : '1043px'} !important;
+                  min-height: 0 !important;
                   display: flex !important;
                   flex-direction: column !important;
                   justify-content: flex-start !important;
                   box-sizing: border-box !important;
                   flex: 1 0 auto !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
                 }
                 .invoice-template-render-container .swipe-invoice-sheet {
                   min-height: 1123px !important;

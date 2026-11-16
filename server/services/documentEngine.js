@@ -1362,19 +1362,18 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
   else if (sizeUpper === 'THERMAL_80MM') cssPageSize = '80mm 297mm';
 
   // Honor explicit custom margin if template CSS configured --document-margin or custom @page margin
-  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm';
+  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '0' : '24px';
   const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
+  const pageMarginMatch = raw.match(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/i);
   if (docMarginMatch) {
     const val = docMarginMatch[1].trim();
     if (val !== '0' && val !== '0px' && val !== '0mm') {
       pageMarginCss = val;
     }
-  } else {
-    const customPageMargins = [...raw.matchAll(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/gi)]
-      .map((m) => m[1].trim())
-      .filter((m) => m !== '0' && m !== '0px' && m !== '0mm');
-    if (customPageMargins.length > 0) {
-      pageMarginCss = customPageMargins[customPageMargins.length - 1];
+  } else if (pageMarginMatch) {
+    const val = pageMarginMatch[1].trim();
+    if (val !== '0' && val !== '0px' && val !== '0mm') {
+      pageMarginCss = val;
     }
   }
 
@@ -1391,19 +1390,28 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
     <style id="antigravity-pdf-print-override">
       @page {
         size: ${cssPageSize} !important;
-        margin: ${pageMarginCss} !important;
+        margin: 0 !important;
       }
       *, *::before, *::after {
         box-sizing: border-box !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
-      html, body {
+      html {
         margin: 0 !important;
         padding: 0 !important;
         background: #ffffff !important;
         width: 100% !important;
         max-width: 100% !important;
+        overflow-x: hidden !important;
+      }
+      body {
+        margin: 0 auto !important;
+        padding: ${pageMarginCss} !important;
+        background: #ffffff !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
         overflow-x: hidden !important;
       }
       ${isSwipeSheet ? `
@@ -1756,6 +1764,9 @@ export async function renderHtmlWithPuppeteer(fullHtml, options = {}) {
     const isA5 = String(pageSize || '').toUpperCase() === 'A5';
     const isLetter = String(pageSize || '').toUpperCase() === 'LETTER';
     const format = isA5 ? 'A5' : isLetter ? 'Letter' : 'A4';
+    const vpWidth = isLandscape ? 1123 : isA5 ? 559 : 794;
+    const vpHeight = isLandscape ? 794 : isA5 ? 794 : 1123;
+    await page.setViewport({ width: vpWidth, height: vpHeight });
 
     const pdfBuffer = await page.pdf({
       format,

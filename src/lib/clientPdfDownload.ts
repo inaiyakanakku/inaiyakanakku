@@ -220,10 +220,16 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
   // Strip <script> tags during static capture so external/inline script handlers don't interfere
   const raw = sanitizeDocumentHtml(String(rawHtml || '').replace(/<script\b[\s\S]*?<\/script>/gi, ''));
   const isSwipeSheet = /swipe-invoice-sheet/i.test(raw);
-  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '8mm' : '10mm';
+  let pageMarginCss = isThermal ? '3mm' : isSwipeSheet ? '0' : '24px';
   const docMarginMatch = raw.match(/--document-margin\s*:\s*([^;}\s]+)/i);
+  const pageMarginMatch = raw.match(/@page\s*\{[^}]*?margin\s*:\s*([^;}]+)[;}]/i);
   if (docMarginMatch) {
     const val = docMarginMatch[1].trim();
+    if (val !== '0' && val !== '0px' && val !== '0mm') {
+      pageMarginCss = val;
+    }
+  } else if (pageMarginMatch) {
+    const val = pageMarginMatch[1].trim();
     if (val !== '0' && val !== '0px' && val !== '0mm') {
       pageMarginCss = val;
     }
@@ -237,8 +243,15 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
   const parityCss = `
     <style id="antigravity-client-pdf-parity">
       *, *::before, *::after { box-sizing: border-box !important; }
-      html, body {
+      html {
         margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        width: ${cssWidthPx}px !important;
+        overflow-x: hidden !important;
+      }
+      body {
+        margin: 0 auto !important;
         padding: ${pageMarginCss} !important;
         background: #ffffff !important;
         width: ${cssWidthPx}px !important;
@@ -742,7 +755,9 @@ export async function renderHtmlSnapshotToPdfBlob(
   hostDiv.style.top = '0';
   hostDiv.style.width = `${cssWidthPx}px`;
   hostDiv.style.background = '#ffffff';
-  hostDiv.style.padding = /swipe-invoice-sheet/i.test(fullHtml) ? '24px' : '32px';
+  const marginMatch = fullHtml.match(/padding\s*:\s*([^;!]+)[;!]/i) || fullHtml.match(/--document-margin\s*:\s*([^;}\s]+)/i);
+  const fallbackPadding = marginMatch ? marginMatch[1].trim() : (/swipe-invoice-sheet/i.test(fullHtml) ? '0' : '24px');
+  hostDiv.style.padding = fallbackPadding;
   hostDiv.style.opacity = '0.001';
   hostDiv.style.pointerEvents = 'none';
   hostDiv.innerHTML = `${styleBlocks}${bodyMatch ? bodyMatch[1] : compiledHtml}`;
