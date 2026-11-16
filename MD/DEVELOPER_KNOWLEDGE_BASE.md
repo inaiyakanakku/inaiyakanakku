@@ -4248,3 +4248,25 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
      5. **Verification**:
         - All 6 parity tests in `tests/pdf_render_parity.test.ts` passed (6/6).
         - Full production build (`tsc -b && vite build`) passed with zero errors.
+
+12. **Resolution for Empty/Blank Canvas PDF Bug (`opacity: 0.01` Alpha-Blending Eradication and Direct Live Capture)**:
+   - **Problem Reported**:
+     - User reported *"the en tire PDF is empty"* / *"the downloaded entire PDF is empty"*. The downloaded PDF file had valid page dimensions and metadata but was completely blank white.
+   - **Root Cause Analysis**:
+     1. **`html2canvas-pro` Alpha-Blending Trap with `opacity: 0.01`**:
+        - In commit `dca12e8`, `clone.style.opacity = '0.01'` and `hostDiv.style.opacity = '0.01'` were introduced in `src/lib/clientPdfDownload.ts` to hide elements from view during DOM rasterization.
+        - `html2canvas-pro` computes actual CSS opacity during rendering and blends text, table borders, and container backgrounds against the canvas `backgroundColor: '#ffffff'` at 1% opacity.
+        - Result: Every pixel was rendered as pure white or near-white (`rgba(255, 252, 252, 1)`), resulting in an invisible, completely blank PDF canvas.
+     2. **Redundant DOM Cloning in Live Element Capture**:
+        - `renderElementToPdfBlob` previously cloned the live element and placed it into the body. Cloning lost computed styles, required font re-syncing, and triggered layout shifts.
+   - **Architectural Fixes Applied**:
+     1. **Direct Live Element Rasterization without Opacity in `renderElementToPdfBlob`**:
+        - `renderElementToPdfBlob` now renders the live `element` (`documentSheetRef.current`) directly.
+        - Temporarily saves `prevTransform`, `prevWidth`, `prevMinWidth`, and `prevMaxWidth`, sets `transform = 'none'` (so the modal zoom scale does not shrink or offset the rasterized canvas), runs `html2canvas`, and cleanly restores previous style properties in a `finally` block.
+        - Leaves opacity untouched at `1` so all text, navy table headers (`#334155`), borders, and bank details render at full 100% opacity.
+     2. **Host Container Positioning without Opacity in `renderHtmlSnapshotToPdfBlob`**:
+        - Eradicated all `opacity: 0.01` rules.
+        - Positioned off-screen host capture container at `position: fixed; left: -9999px; top: 0; pointer-events: none;` with default `opacity: 1`. In Blink engines, attached host elements are fully styled and rasterized by `html2canvas` without paint throttling.
+   - **Verification**:
+     - Vitest suite `tests/pdf_render_parity.test.ts` passed 6/6.
+     - Production build (`tsc -b && vite build`) passed with 0 errors.

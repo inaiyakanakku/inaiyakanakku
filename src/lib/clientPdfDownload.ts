@@ -710,24 +710,19 @@ export async function renderElementToPdfBlob(
   const h2cMod = await import('html2canvas-pro');
   const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
 
-  const clone = element.cloneNode(true) as HTMLElement;
-  clone.style.transform = 'none';
-  clone.style.width = `${cssWidthPx}px`;
-  clone.style.minWidth = `${cssWidthPx}px`;
-  clone.style.maxWidth = `${cssWidthPx}px`;
-  clone.style.margin = '0';
-  clone.style.position = 'fixed';
-  clone.style.left = '0';
-  clone.style.top = '0';
-  clone.style.zIndex = '-9999';
-  clone.style.opacity = '0.01';
-  clone.style.pointerEvents = 'none';
-  clone.style.visibility = 'visible';
-  document.body.appendChild(clone);
+  const prevTransform = element.style.transform;
+  const prevWidth = element.style.width;
+  const prevMinWidth = element.style.minWidth;
+  const prevMaxWidth = element.style.maxWidth;
+
+  element.style.transform = 'none';
+  element.style.width = `${cssWidthPx}px`;
+  element.style.minWidth = `${cssWidthPx}px`;
+  element.style.maxWidth = `${cssWidthPx}px`;
 
   try {
-    await sanitizeImagesForCanvasCapture(clone);
-    const canvas = await html2canvas(clone, {
+    await sanitizeImagesForCanvasCapture(element);
+    const canvas = await html2canvas(element, {
       scale: 2,
       useCORS: true,
       allowTaint: false,
@@ -738,13 +733,15 @@ export async function renderElementToPdfBlob(
     });
     return await canvasToPdfBlob(canvas, widthMm, heightMm);
   } finally {
-    clone.remove();
+    element.style.transform = prevTransform;
+    element.style.width = prevWidth;
+    element.style.minWidth = prevMinWidth;
+    element.style.maxWidth = prevMaxWidth;
   }
 }
 
 /**
- * Renders compiled HTML into a true styled multi-page PDF Blob inside an isolated same-origin frame
- * (with direct off-screen DOM capture fallback) when server-side Chromium is unavailable.
+ * Renders compiled HTML into a true styled multi-page PDF Blob inside an isolated off-screen host container.
  */
 export async function renderHtmlSnapshotToPdfBlob(
   compiledHtml: string,
@@ -755,76 +752,18 @@ export async function renderHtmlSnapshotToPdfBlob(
   const h2cMod = await import('html2canvas-pro');
   const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
 
-  // Primary strategy: isolated same-origin iframe (preserves <style> & @page parity cleanly without app Tailwind leakage)
-  const iframe = document.createElement('iframe');
-  iframe.setAttribute('aria-hidden', 'true');
-  iframe.style.position = 'fixed';
-  iframe.style.left = '0';
-  iframe.style.top = '0';
-  iframe.style.width = `${cssWidthPx}px`;
-  iframe.style.height = '1400px';
-  iframe.style.border = '0';
-  iframe.style.opacity = '0.01';
-  iframe.style.zIndex = '-9999';
-  iframe.style.pointerEvents = 'none';
-  iframe.style.visibility = 'visible';
-  document.body.appendChild(iframe);
-
-  try {
-    const doc = iframe.contentDocument;
-    if (doc) {
-      doc.open();
-      doc.write(fullHtml);
-      doc.close();
-
-      await Promise.race([
-        Promise.all([
-          doc.fonts?.ready?.catch(() => undefined) ?? Promise.resolve(),
-          sanitizeImagesForCanvasCapture(doc),
-        ]),
-        new Promise<void>((res) => setTimeout(res, 2500)),
-      ]);
-
-      const captureTarget = doc.body || doc.documentElement;
-      const captureHeight = Math.max(captureTarget.scrollHeight || 0, doc.documentElement.scrollHeight || 0, 400);
-      iframe.style.height = `${captureHeight}px`;
-
-      const canvas = await html2canvas(captureTarget, {
-        scale: 2,
-        useCORS: true,
-        allowTaint: false,
-        backgroundColor: '#ffffff',
-        width: cssWidthPx,
-        windowWidth: cssWidthPx,
-        logging: false,
-      });
-
-      if (canvas.width > 0 && canvas.height > 0) {
-        return await canvasToPdfBlob(canvas, widthMm, heightMm);
-      }
-    }
-  } catch (iframeErr) {
-    console.warn('Iframe HTML-to-PDF capture fell back to direct container capture:', iframeErr);
-  } finally {
-    iframe.remove();
-  }
-
-  // Fallback strategy: direct off-screen <div> capture in host document
   const bodyMatch = fullHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
   const styleBlocks = [...fullHtml.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map((m) => m[0]).join('\n');
   const hostDiv = document.createElement('div');
   hostDiv.style.position = 'fixed';
-  hostDiv.style.left = '0';
+  hostDiv.style.left = '-9999px';
   hostDiv.style.top = '0';
   hostDiv.style.width = `${cssWidthPx}px`;
   hostDiv.style.background = '#ffffff';
   const marginMatch = fullHtml.match(/padding\s*:\s*([^;!]+)[;!]/i) || fullHtml.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   const fallbackPadding = marginMatch ? marginMatch[1].trim() : (/swipe-invoice-sheet/i.test(fullHtml) ? '0' : '24px');
   hostDiv.style.padding = fallbackPadding;
-  hostDiv.style.opacity = '0.01';
-  hostDiv.style.zIndex = '-9999';
   hostDiv.style.pointerEvents = 'none';
-  hostDiv.style.visibility = 'visible';
   hostDiv.innerHTML = `${styleBlocks}${bodyMatch ? bodyMatch[1] : compiledHtml}`;
   document.body.appendChild(hostDiv);
 
