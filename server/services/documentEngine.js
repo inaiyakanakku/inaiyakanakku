@@ -1222,12 +1222,17 @@ function findMatchingDiv(html, startIndex) {
 export function sanitizeDocumentHtml(rawHtml) {
   let s = String(rawHtml || '');
 
-  // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%, and border-collapse: collapse
-  // while PRESERVING all borders, backgrounds, margins, padding, and border-radius.
+  // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%
+  // Preserving borders, backgrounds, margins, padding, and border-radius.
+  // Tables with border-radius or explicit separate collapse KEEP border-collapse: separate; border-spacing: 0;
+  // so rounded corners and outer table borders are never stripped by Chromium collapse algorithms.
   s = s.replace(/<table\b([^>]*)>/gi, (match, attrs) => {
     const styleMatch = attrs.match(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i);
     const originalStyle = styleMatch ? styleMatch[2] : '';
     const cleanAttrs = attrs.replace(/(?:^|\s)style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+
+    const isSeparateOrRounded = /border-collapse\s*:\s*separate/i.test(originalStyle) || /border-radius/i.test(originalStyle);
+    const collapseRule = isSeparateOrRounded ? 'border-collapse: separate; border-spacing: 0;' : 'border-collapse: collapse;';
 
     let cleanedStyle = originalStyle
       .replace(/(?:^|;)\s*width\s*:\s*[^;]+/gi, '')
@@ -1235,12 +1240,13 @@ export function sanitizeDocumentHtml(rawHtml) {
       .replace(/(?:^|;)\s*table-layout\s*:\s*[^;]+/gi, '')
       .replace(/(?:^|;)\s*box-sizing\s*:\s*[^;]+/gi, '')
       .replace(/(?:^|;)\s*border-collapse\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*border-spacing\s*:\s*[^;]+/gi, '')
       .trim()
       .replace(/^;+|;+$/g, '');
 
     if (cleanedStyle) cleanedStyle += '; ';
 
-    const combinedStyle = `width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse; ${cleanedStyle}`.trim();
+    const combinedStyle = `width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; ${collapseRule} ${cleanedStyle}`.trim();
     return `<table ${cleanAttrs} style="${combinedStyle}">`;
   });
 
@@ -1453,8 +1459,35 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         width: 100% !important;
         max-width: 100% !important;
         table-layout: fixed !important;
-        border-collapse: collapse !important;
         box-sizing: border-box !important;
+      }
+      table:not([data-block="table"]:not([data-line-items="true"])) {
+        border-collapse: collapse !important;
+      }
+      table[data-block="table"]:not([data-line-items="true"]) {
+        border: 1px solid #94a3b8 !important;
+        border-radius: 6px !important;
+        border-collapse: separate !important;
+        border-spacing: 0 !important;
+        overflow: hidden !important;
+        margin-bottom: 16px !important;
+      }
+      table[data-line-items="true"],
+      table[data-outer-border="true"],
+      table[data-border-style="grid"] {
+        border-collapse: collapse !important;
+        border: 1.5px solid #94a3b8 !important;
+      }
+      table[data-line-items="true"] th:first-child,
+      table[data-line-items="true"] td:first-child {
+        border-left: 1px solid #94a3b8 !important;
+      }
+      table[data-line-items="true"] th:last-child,
+      table[data-line-items="true"] td:last-child {
+        border-right: 1px solid #94a3b8 !important;
+      }
+      table[data-line-items="true"] thead th {
+        border-top: 1px solid #94a3b8 !important;
       }
       .items-grid-table {
         width: 100% !important;
@@ -1599,13 +1632,26 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         overflow-wrap: break-word !important;
         overflow: hidden !important;
       }
+      [data-block="text"] {
+        margin-top: 4px !important;
+        margin-bottom: 14px !important;
+        box-sizing: border-box !important;
+      }
+      [data-block="line-items"] {
+        margin-top: 0 !important;
+        margin-bottom: 16px !important;
+        box-sizing: border-box !important;
+      }
       [data-block="totals"],
       .totals-bank-grid {
         margin-top: 16px !important;
+        margin-bottom: 0 !important;
         box-sizing: border-box !important;
       }
-      [data-totals-top-gap] [data-block="totals"] {
-        margin-top: inherit !important;
+      [data-block="columns"] {
+        margin-top: 16px !important;
+        margin-bottom: 16px !important;
+        box-sizing: border-box !important;
       }
       .company-name,
       .company-address,

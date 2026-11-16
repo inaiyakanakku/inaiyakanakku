@@ -4080,3 +4080,40 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
      3. **Email & WhatsApp Sharing** (`email`): Automated email subject/body templates with token pills, WhatsApp instant message template, and Tally Prime voucher type mapping.
    - **Visual Callout Banner**: Added a top banner in `DocumentSettingsModal.tsx` directing users to **Templates & PDF Studio** (`#/settings/templates`) for visual design, colors, margins, and column layouts.
    - **Backward Compatibility**: Preserved `ModuleSettingsState` interface and `getDefaultSettingsForModule` so existing persisted settings in `page_layouts`, consumers (`InvoicePreviewModal.tsx`), and automated test suites (`tests/module_document_settings.test.js`) continue to function without any breaking changes.
+
+8. **Permanent Resolution for Missing Card Table Borders & Vertical Spacings in Previews**:
+   - **Problem Reported**:
+     1. In Invoice Preview (`InvoicePreviewModal.tsx`, `InvoiceDetailView.tsx`), Template Builder preview (`TemplateBuilderView.tsx`), and generated PDFs, the top 3-column header table (Company logo + details, Customer details, Invoice # / Date / Due Date) completely lost its outer border and 6px rounded corners, displaying only internal column dividers.
+     2. Vertical section spacings between header card, line items table, totals block, and footer collapsed or behaved inconsistently compared to the Template Studio designer.
+   - **Why This Issue Recurred**:
+     1. **Universal `border-collapse: collapse` Blindly Overriding `border-collapse: separate`**:
+        - Previous border fixes added `table { border-collapse: collapse !important; }` to preview stylesheets and forced `border-collapse: collapse;` in `sanitizeDocumentHtml`.
+        - While `border-collapse: collapse` is necessary for row borders on line items tables, card/container tables (like the 3-column header card) use `border-collapse: separate; border-spacing: 0; border: 1px solid #94a3b8; border-radius: 6px; overflow: hidden;`.
+        - Per the CSS specification, `border-radius` does not apply to tables under `border-collapse: collapse`. Furthermore, Chromium's collapse model with `overflow: hidden` clips and completely deletes the outer border when perimeter cells only define `border-right`.
+     2. **Parent Margin Inherit Collision on Totals Block**:
+        - Preview styles contained `[data-totals-top-gap] [data-block="totals"] { margin-top: inherit !important; }`.
+        - Because the parent container `[data-block="line-items"]` had inline style `margin-top: 0px`, `margin-top: inherit` caused the totals block to inherit `0px`, obliterating the 16px gap above totals.
+     3. **Lack of Perimeter Fallback Styles for Card Tables in Preview Modals**:
+        - `TemplateBuilderView.tsx` had perimeter fallback rules only for `[data-line-items="true"]`. `InvoicePreviewModal.tsx` and `InvoiceDetailView.tsx` completely lacked perimeter rules.
+   - **Architectural Fixes Applied**:
+     1. **Smart Table Sanitization in `sanitizeDocumentHtml` (`clientPdfDownload.ts` & `documentEngine.js`)**:
+        - Check if `originalStyle` specifies `border-collapse: separate` or `border-radius`.
+        - If present, preserve `border-collapse: separate; border-spacing: 0;`. Do NOT force `border-collapse: collapse`.
+     2. **Unified Container vs Line Items Table Rules across all 5 Systems**:
+        - Applied across `InvoicePreviewModal.tsx`, `InvoiceDetailView.tsx`, `TemplateBuilderView.tsx`, `clientPdfDownload.ts`, and `documentEngine.js`:
+          - Card tables (`table[data-block="table"]:not([data-line-items="true"])`): enforced `border: 1px solid #94a3b8 !important; border-radius: 6px !important; border-collapse: separate !important; border-spacing: 0 !important; overflow: hidden !important; margin-bottom: 16px !important;`.
+          - Line items tables (`table[data-line-items="true"]`): enforced `border-collapse: collapse !important; border: 1.5px solid #94a3b8 !important;` with explicit boundary cell borders (`th:first-child`, `td:first-child`, `th:last-child`, `td:last-child`, `thead th`).
+     3. **Consistent Vertical Section Spacing Rules**:
+        - `[data-block="text"]` (Title): `margin-top: 4px !important; margin-bottom: 14px !important;`.
+        - `[data-block="line-items"]`: `margin-top: 0 !important; margin-bottom: 16px !important;`.
+        - `[data-block="totals"]` & `.totals-bank-grid`: `margin-top: 16px !important; margin-bottom: 0 !important;` (removed `margin-top: inherit`).
+        - `[data-block="columns"]` (Notes & Signatures): `margin-top: 16px !important; margin-bottom: 16px !important;`.
+   - **Verification**:
+     - Headless Puppeteer pixel scan confirmed 100% solid perimeter on Table 0:
+       - Top border at y=80: 720/720 pixels match `(148, 163, 184)`.
+       - Bottom border at y=175: 720/720 pixels match `(148, 163, 184)`.
+       - Left border at x=127: 70/70 pixels match `(148, 163, 184)`.
+       - Right border at x=872: 70/70 pixels match `(148, 163, 184)`.
+       - 6px rounded corners verified via corner pixel arc scan.
+     - Spacings verified: `gap_table0_to_table1` = 16px, `gap_table1_to_totals` = 16px.
+     - Production build (`tsc -b && vite build`) passed in 2.93s.

@@ -1704,12 +1704,21 @@ export function TemplateBuilderView({
                       overflow-wrap: break-word !important;
                       overflow: visible !important;
                     }
-                    .template-builder-preview-sheet table {
+                    .template-builder-preview-sheet table:not([data-block="table"]:not([data-line-items="true"])) {
                       border-collapse: collapse !important;
+                    }
+                    .template-builder-preview-sheet table[data-block="table"]:not([data-line-items="true"]) {
+                      border: 1px solid #94a3b8 !important;
+                      border-radius: 6px !important;
+                      border-collapse: separate !important;
+                      border-spacing: 0 !important;
+                      overflow: hidden !important;
+                      margin-bottom: 16px !important;
                     }
                     .template-builder-preview-sheet table[data-outer-border="true"],
                     .template-builder-preview-sheet table[data-border-style="grid"],
                     .template-builder-preview-sheet table[data-line-items="true"] {
+                      border-collapse: collapse !important;
                       border: 1.5px solid #94a3b8 !important;
                     }
                     .template-builder-preview-sheet table[data-line-items="true"] th:first-child,
@@ -1722,6 +1731,27 @@ export function TemplateBuilderView({
                     }
                     .template-builder-preview-sheet table[data-line-items="true"] thead th {
                       border-top: 1px solid #94a3b8 !important;
+                    }
+                    .template-builder-preview-sheet [data-block="text"] {
+                      margin-top: 4px !important;
+                      margin-bottom: 14px !important;
+                      box-sizing: border-box !important;
+                    }
+                    .template-builder-preview-sheet [data-block="line-items"] {
+                      margin-top: 0 !important;
+                      margin-bottom: 16px !important;
+                      box-sizing: border-box !important;
+                    }
+                    .template-builder-preview-sheet [data-block="totals"],
+                    .template-builder-preview-sheet .totals-bank-grid {
+                      margin-top: 16px !important;
+                      margin-bottom: 0 !important;
+                      box-sizing: border-box !important;
+                    }
+                    .template-builder-preview-sheet [data-block="columns"] {
+                      margin-top: 16px !important;
+                      margin-bottom: 16px !important;
+                      box-sizing: border-box !important;
                     }
                   </style>
                 `;

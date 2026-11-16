@@ -284,6 +284,55 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               margin-left: 0 !important;
               margin-right: 0 !important;
             }
+            .invoice-tab-preview-container table:not([data-block="table"]:not([data-line-items="true"])) {
+              border-collapse: collapse !important;
+            }
+            .invoice-tab-preview-container table[data-block="table"]:not([data-line-items="true"]) {
+              border: 1px solid #94a3b8 !important;
+              border-radius: 6px !important;
+              border-collapse: separate !important;
+              border-spacing: 0 !important;
+              overflow: hidden !important;
+              margin-bottom: 16px !important;
+            }
+            .invoice-tab-preview-container table[data-line-items="true"],
+            .invoice-tab-preview-container table[data-outer-border="true"],
+            .invoice-tab-preview-container table[data-border-style="grid"] {
+              border-collapse: collapse !important;
+              border: 1.5px solid #94a3b8 !important;
+            }
+            .invoice-tab-preview-container table[data-line-items="true"] th:first-child,
+            .invoice-tab-preview-container table[data-line-items="true"] td:first-child {
+              border-left: 1px solid #94a3b8 !important;
+            }
+            .invoice-tab-preview-container table[data-line-items="true"] th:last-child,
+            .invoice-tab-preview-container table[data-line-items="true"] td:last-child {
+              border-right: 1px solid #94a3b8 !important;
+            }
+            .invoice-tab-preview-container table[data-line-items="true"] thead th {
+              border-top: 1px solid #94a3b8 !important;
+            }
+            .invoice-tab-preview-container [data-block="text"] {
+              margin-top: 4px !important;
+              margin-bottom: 14px !important;
+              box-sizing: border-box !important;
+            }
+            .invoice-tab-preview-container [data-block="line-items"] {
+              margin-top: 0 !important;
+              margin-bottom: 16px !important;
+              box-sizing: border-box !important;
+            }
+            .invoice-tab-preview-container [data-block="totals"],
+            .invoice-tab-preview-container .totals-bank-grid {
+              margin-top: 16px !important;
+              margin-bottom: 0 !important;
+              box-sizing: border-box !important;
+            }
+            .invoice-tab-preview-container [data-block="columns"] {
+              margin-top: 16px !important;
+              margin-bottom: 16px !important;
+              box-sizing: border-box !important;
+            }
             .invoice-tab-preview-container table td,
             .invoice-tab-preview-container table th,
             .invoice-tab-preview-container table tr {

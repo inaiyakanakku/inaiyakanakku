@@ -536,6 +536,34 @@ export function InvoicePreviewModal({
                   margin-left: 0 !important;
                   margin-right: 0 !important;
                 }
+                .invoice-template-render-container table:not([data-block="table"]:not([data-line-items="true"])) {
+                  border-collapse: collapse !important;
+                }
+                .invoice-template-render-container table[data-block="table"]:not([data-line-items="true"]) {
+                  border: 1px solid #94a3b8 !important;
+                  border-radius: 6px !important;
+                  border-collapse: separate !important;
+                  border-spacing: 0 !important;
+                  overflow: hidden !important;
+                  margin-bottom: 16px !important;
+                }
+                .invoice-template-render-container table[data-line-items="true"],
+                .invoice-template-render-container table[data-outer-border="true"],
+                .invoice-template-render-container table[data-border-style="grid"] {
+                  border-collapse: collapse !important;
+                  border: 1.5px solid #94a3b8 !important;
+                }
+                .invoice-template-render-container table[data-line-items="true"] th:first-child,
+                .invoice-template-render-container table[data-line-items="true"] td:first-child {
+                  border-left: 1px solid #94a3b8 !important;
+                }
+                .invoice-template-render-container table[data-line-items="true"] th:last-child,
+                .invoice-template-render-container table[data-line-items="true"] td:last-child {
+                  border-right: 1px solid #94a3b8 !important;
+                }
+                .invoice-template-render-container table[data-line-items="true"] thead th {
+                  border-top: 1px solid #94a3b8 !important;
+                }
                 .invoice-template-render-container table td,
                 .invoice-template-render-container table th,
                 .invoice-template-render-container table tr {
@@ -665,13 +693,26 @@ export function InvoicePreviewModal({
                   overflow-wrap: break-word !important;
                   overflow: hidden !important;
                 }
+                .invoice-template-render-container [data-block="text"] {
+                  margin-top: 4px !important;
+                  margin-bottom: 14px !important;
+                  box-sizing: border-box !important;
+                }
+                .invoice-template-render-container [data-block="line-items"] {
+                  margin-top: 0 !important;
+                  margin-bottom: 16px !important;
+                  box-sizing: border-box !important;
+                }
                 .invoice-template-render-container [data-block="totals"],
                 .invoice-template-render-container .totals-bank-grid {
                   margin-top: 16px !important;
+                  margin-bottom: 0 !important;
                   box-sizing: border-box !important;
                 }
-                .invoice-template-render-container [data-totals-top-gap] [data-block="totals"] {
-                  margin-top: inherit !important;
+                .invoice-template-render-container [data-block="columns"] {
+                  margin-top: 16px !important;
+                  margin-bottom: 16px !important;
+                  box-sizing: border-box !important;
                 }
                 .invoice-template-render-container .company-name,
                 .invoice-template-render-container .company-address,
