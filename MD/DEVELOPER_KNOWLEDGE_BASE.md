@@ -4317,3 +4317,36 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
      - Vitest suite `tests/line_items_formatting.test.ts` passed 19/19 tests.
      - Vitest suite `tests/pdf_render_parity.test.ts` passed 8/8 tests.
      - Production build (`tsc -b && vite build`) passed with zero errors.
+
+---
+
+### Component Settings Toolbars: Option Grouping & Compaction (Rich Document Editor)
+- **Problem Reported**:
+  - The floating contextual component settings toolbar in `RichDocumentEditor.tsx` was sprawling, wide, and loose:
+    - Alignment options (Left, Center, Right) were rendered as 3 separate wide buttons.
+    - Spacing options were spread across 3 loose buttons: `-Sp`, `+Sp`, and a wide `Spacing` trigger.
+    - Component tools (Text, Table, Columns, Button, Image) were scattered without visual container grouping.
+    - As a result, the toolbar exceeded ~550px in width, obscuring canvas content and overflowing smaller viewports or component widths.
+- **Architectural Enhancements Applied**:
+  1. **Unified Segmented Pill Architecture**:
+     - Standardized all toolbar groups into cohesive, compact segmented pills (`inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0`).
+     - Items within groups use compact `h-5.5` height and `text-[10px]` typography.
+  2. **Alignment Segmented Control**:
+     - Collapsed loose Left, Center, Right buttons into a single 3-button segmented pill (`[ AlignLeft | AlignCenter | AlignRight ]`).
+     - The active alignment receives prominent elevation, crisp border, and theme accent (`bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs font-bold border border-slate-200/60 dark:border-slate-600`), cutting width from ~80px down to ~50px.
+  3. **Spacing Stepper & Presets Pill**:
+     - Consolidated `-Sp`, `+Sp`, and `Spacing` into a unified segmented stepper pill:
+       `[ ⇥ - | Spacing ▾ | ⇤ + ]`
+     - Steppers nudge top/bottom component vertical margin by `-4px` / `+4px`.
+     - Clicking `Spacing ▾` opens a streamlined quick-presets popover (0px, 4px, 8px, 16px, 24px, 36px presets + quick nudge steppers).
+     - Applied the identical compact Spacing stepper across both the **Block Floating Toolbar** (`data-block-toolbar="true"`) and the **Image Overlay Toolbar** (`data-image-overlay="true"`).
+  4. **Component-Specific & Actions Grouping**:
+     - **Text blocks**: Grouped `Full Row (100%)`, `Typography Settings`, and `Theme Fill` into a cohesive segmented pill.
+     - **Table blocks**: Grouped `Height Decrement (-H)`, `Height Increment (+H)`, and `Table Properties` into a segmented pill.
+     - **Image blocks / Image Overlay**: Grouped quick actions (`Full Row`, `Settings`, `Crop`), presets (`Size`, `Align`, `Layout`), and `Spacing`.
+     - **Component Actions**: Grouped `Duplicate` and `Delete` into a dedicated compact pill.
+  5. **Verification**:
+     - Vitest suite `tests/component_toolbars_grouping.test.ts` passed 4/4 tests.
+     - Vitest suites `tests/line_items_formatting.test.ts` and `tests/pdf_render_parity.test.ts` passed 27/27 tests.
+     - Production build (`npm run build`) passed with zero errors in 2.82s.
+
