@@ -4270,3 +4270,50 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
    - **Verification**:
      - Vitest suite `tests/pdf_render_parity.test.ts` passed 6/6.
      - Production build (`tsc -b && vite build`) passed with 0 errors.
+
+13. **Resolution for Line Item Table Border Presets & "Vertical Only (No Row Lines)" Option**:
+   - **Problem Reported**:
+     - In Line item Table borders and line settings, user chose the "Vertical Only (no row lines)" option, but the entire table and all horizontal row borders were still rendered.
+   - **Root Cause Analysis**:
+     1. **`opts.showOuterBorder` Polluting `td` Row Border Calculation**:
+        - In `src/components/views/RichDocumentEditor.tsx`, `buildLineItemsTableBorders` calculated cell bottom borders via:
+          ```typescript
+          borderBottom: !isFiller && (opts.showHorizontalLines || opts.showOuterBorder) ? `1px solid ${lineColor}` : 'none'
+          ```
+        - Because the "Vertical Only" preset sets `showOuterBorder: true` (outer table frame) and `showHorizontalLines: false` (no row lines in between), `(opts.showHorizontalLines || opts.showOuterBorder)` evaluated to `true`.
+        - Result: Every single `<td>` cell received an inline style `border-bottom: 1px solid ${lineColor}`, forcing row divider lines across every item.
+     2. **Global Stylesheet Overrides Colliding with Border Presets**:
+        - In `InvoicePreviewModal.tsx`, `TemplateBuilderView.tsx`, `InvoiceDetailView.tsx`, `clientPdfDownload.ts`, and `server/services/documentEngine.js`, `table[data-line-items="true"]` was unconditionally matched by rules applying `border: 1.5px solid #94a3b8 !important` and boundary borders, overriding presets where `data-outer-border="false"` (e.g. `horizontal`, `borderless`).
+        - In `server/services/documentEngine.js`, legacy rule `.items-grid-table .item-row td { border-bottom: 1px solid #cbd5e1 !important; }` lacked attribute gating, preventing row line removal.
+   - **Architectural Fixes Applied**:
+     1. **Decoupled Row Lines from Outer Borders in `buildLineItemsTableBorders`**:
+        - In [RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx#L273-L295):
+          ```typescript
+          const tableBorderCss = opts.showOuterBorder ? `1px solid ${lineColor}` : 'none';
+          const getTdBorder = (colIdx: number, totalCols: number, isFiller = false): CellBorderProps => ({
+            borderTop: 'none',
+            borderBottom: !isFiller && opts.showHorizontalLines ? `1px solid ${lineColor}` : 'none',
+            borderLeft: 'none',
+            borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `1px solid ${lineColor}` : 'none',
+          });
+          ```
+        - When `showHorizontalLines` is `false`, `td.borderBottom` is strictly `'none'`.
+        - When `showVerticalLines` is `true`, vertical column dividers are placed between columns `colIdx < totalCols - 1`.
+        - When `showOuterBorder` is `true`, the outer perimeter is drawn crisply by `tableBorderCss`.
+     2. **Scoped Border Rules Across All 5 Rendering Engines**:
+        - In [InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [TemplateBuilderView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), [InvoiceDetailView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), and [documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js):
+          - Added `table[data-h-lines="false"] tbody td, table[data-border-style="vertical"] tbody td, table[data-border-style="outline"] tbody td, table[data-border-style="borderless"] tbody td { border-bottom: none !important; }`.
+          - Added `table[data-outer-border="false"], table[data-border-style="horizontal"], table[data-border-style="borderless"] { border: none !important; }`.
+          - Added `table[data-v-lines="false"] th:not(:last-child), table[data-v-lines="false"] td:not(:last-child) { border-right: none !important; }`.
+          - Added `table[data-header-line="false"] thead th { border-bottom: none !important; }`.
+   - **Verification**:
+     - All 5 border presets tested and verified:
+       - **Vertical Only**: Outer border ON, header line ON, vertical column dividers ON, horizontal row lines in between STRICTLY NONE (0px).
+       - **Full Grid**: Outer border ON, header line ON, vertical column dividers ON, horizontal row lines in between ON.
+       - **Horizontal Only**: Outer border NONE, vertical dividers NONE, horizontal row lines ON.
+       - **Outer Box**: Outer border ON, header line ON, vertical dividers NONE, horizontal row lines NONE.
+       - **Borderless**: Outer border NONE, vertical dividers NONE, horizontal row lines NONE, header line ON.
+       - **Custom Toggles**: Granular checkboxes for row lines, column lines, outer border, and header line all independently control their respective lines.
+     - Vitest suite `tests/line_items_formatting.test.ts` passed 19/19 tests.
+     - Vitest suite `tests/pdf_render_parity.test.ts` passed 8/8 tests.
+     - Production build (`tsc -b && vite build`) passed with zero errors.

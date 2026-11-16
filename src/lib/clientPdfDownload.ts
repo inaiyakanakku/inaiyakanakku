@@ -351,23 +351,88 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         overflow: hidden !important;
         margin-bottom: 16px !important;
       }
-      table[data-line-items="true"],
+      table[data-line-items="true"] {
+        border-collapse: collapse !important;
+        margin-bottom: 0 !important;
+      }
       table[data-outer-border="true"],
-      table[data-border-style="grid"] {
+      table[data-border-style="grid"],
+      table[data-border-style="vertical"],
+      table[data-border-style="outline"] {
         border-collapse: collapse !important;
         border: 1.5px solid #94a3b8 !important;
         margin-bottom: 0 !important;
       }
-      table[data-line-items="true"] th:first-child,
-      table[data-line-items="true"] td:first-child {
+      table[data-outer-border="true"] th:first-child,
+      table[data-outer-border="true"] td:first-child,
+      table[data-border-style="grid"] th:first-child,
+      table[data-border-style="grid"] td:first-child,
+      table[data-border-style="vertical"] th:first-child,
+      table[data-border-style="vertical"] td:first-child,
+      table[data-border-style="outline"] th:first-child,
+      table[data-border-style="outline"] td:first-child {
         border-left: 1px solid #94a3b8 !important;
       }
-      table[data-line-items="true"] th:last-child,
-      table[data-line-items="true"] td:last-child {
+      table[data-outer-border="true"] th:last-child,
+      table[data-outer-border="true"] td:last-child,
+      table[data-border-style="grid"] th:last-child,
+      table[data-border-style="grid"] td:last-child,
+      table[data-border-style="vertical"] th:last-child,
+      table[data-border-style="vertical"] td:last-child,
+      table[data-border-style="outline"] th:last-child,
+      table[data-border-style="outline"] td:last-child {
         border-right: 1px solid #94a3b8 !important;
       }
-      table[data-line-items="true"] thead th {
+      table[data-outer-border="true"] thead th,
+      table[data-border-style="grid"] thead th,
+      table[data-border-style="vertical"] thead th,
+      table[data-border-style="outline"] thead th {
         border-top: 1px solid #94a3b8 !important;
+      }
+      table[data-outer-border="false"],
+      table[data-border-style="horizontal"],
+      table[data-border-style="borderless"] {
+        border: none !important;
+      }
+      table[data-outer-border="false"] th:first-child,
+      table[data-outer-border="false"] td:first-child,
+      table[data-border-style="horizontal"] th:first-child,
+      table[data-border-style="horizontal"] td:first-child,
+      table[data-border-style="borderless"] th:first-child,
+      table[data-border-style="borderless"] td:first-child {
+        border-left: none !important;
+      }
+      table[data-outer-border="false"] th:last-child,
+      table[data-outer-border="false"] td:last-child,
+      table[data-border-style="horizontal"] th:last-child,
+      table[data-border-style="horizontal"] td:last-child,
+      table[data-border-style="borderless"] th:last-child,
+      table[data-border-style="borderless"] td:last-child {
+        border-right: none !important;
+      }
+      table[data-outer-border="false"] thead th,
+      table[data-border-style="horizontal"] thead th,
+      table[data-border-style="borderless"] thead th {
+        border-top: none !important;
+      }
+      table[data-h-lines="false"] tbody td,
+      table[data-border-style="vertical"] tbody td,
+      table[data-border-style="outline"] tbody td,
+      table[data-border-style="borderless"] tbody td {
+        border-bottom: none !important;
+      }
+      table[data-header-line="false"] thead th {
+        border-bottom: none !important;
+      }
+      table[data-v-lines="false"] th:not(:last-child),
+      table[data-v-lines="false"] td:not(:last-child),
+      table[data-border-style="horizontal"] th:not(:last-child),
+      table[data-border-style="horizontal"] td:not(:last-child),
+      table[data-border-style="outline"] th:not(:last-child),
+      table[data-border-style="outline"] td:not(:last-child),
+      table[data-border-style="borderless"] th:not(:last-child),
+      table[data-border-style="borderless"] td:not(:last-child) {
+        border-right: none !important;
       }
       td, th {
         box-sizing: border-box !important;
@@ -635,7 +700,7 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
               }
             }
           }
-        } catch {}
+        } catch { }
       }
 
       if (img.naturalWidth === 0) {
@@ -658,7 +723,7 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
             ctx.drawImage(img, 0, 0, w * 2, h * 2);
             img.src = tmpCanvas.toDataURL('image/png');
           }
-        } catch {}
+        } catch { }
       }
     })
   );
@@ -710,19 +775,24 @@ export async function renderElementToPdfBlob(
   const h2cMod = await import('html2canvas-pro');
   const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
 
-  const prevTransform = element.style.transform;
-  const prevWidth = element.style.width;
-  const prevMinWidth = element.style.minWidth;
-  const prevMaxWidth = element.style.maxWidth;
-
-  element.style.transform = 'none';
-  element.style.width = `${cssWidthPx}px`;
-  element.style.minWidth = `${cssWidthPx}px`;
-  element.style.maxWidth = `${cssWidthPx}px`;
+  const clone = element.cloneNode(true) as HTMLElement;
+  clone.style.transform = 'none';
+  clone.style.width = `${cssWidthPx}px`;
+  clone.style.minWidth = `${cssWidthPx}px`;
+  clone.style.maxWidth = `${cssWidthPx}px`;
+  clone.style.margin = '0';
+  clone.style.position = 'fixed';
+  clone.style.left = '0';
+  clone.style.top = '0';
+  clone.style.zIndex = '-9999';
+  clone.style.opacity = '0.01';
+  clone.style.pointerEvents = 'none';
+  clone.style.visibility = 'visible';
+  document.body.appendChild(clone);
 
   try {
-    await sanitizeImagesForCanvasCapture(element);
-    const canvas = await html2canvas(element, {
+    await sanitizeImagesForCanvasCapture(clone);
+    const canvas = await html2canvas(clone, {
       scale: 2,
       useCORS: true,
       allowTaint: false,
@@ -733,15 +803,13 @@ export async function renderElementToPdfBlob(
     });
     return await canvasToPdfBlob(canvas, widthMm, heightMm);
   } finally {
-    element.style.transform = prevTransform;
-    element.style.width = prevWidth;
-    element.style.minWidth = prevMinWidth;
-    element.style.maxWidth = prevMaxWidth;
+    clone.remove();
   }
 }
 
 /**
- * Renders compiled HTML into a true styled multi-page PDF Blob inside an isolated off-screen host container.
+ * Renders compiled HTML into a true styled multi-page PDF Blob inside an isolated same-origin frame
+ * (with direct off-screen DOM capture fallback) when server-side Chromium is unavailable.
  */
 export async function renderHtmlSnapshotToPdfBlob(
   compiledHtml: string,
@@ -752,18 +820,76 @@ export async function renderHtmlSnapshotToPdfBlob(
   const h2cMod = await import('html2canvas-pro');
   const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
 
+  // Primary strategy: isolated same-origin iframe (preserves <style> & @page parity cleanly without app Tailwind leakage)
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.position = 'fixed';
+  iframe.style.left = '0';
+  iframe.style.top = '0';
+  iframe.style.width = `${cssWidthPx}px`;
+  iframe.style.height = '1400px';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0.01';
+  iframe.style.zIndex = '-9999';
+  iframe.style.pointerEvents = 'none';
+  iframe.style.visibility = 'visible';
+  document.body.appendChild(iframe);
+
+  try {
+    const doc = iframe.contentDocument;
+    if (doc) {
+      doc.open();
+      doc.write(fullHtml);
+      doc.close();
+
+      await Promise.race([
+        Promise.all([
+          doc.fonts?.ready?.catch(() => undefined) ?? Promise.resolve(),
+          sanitizeImagesForCanvasCapture(doc),
+        ]),
+        new Promise<void>((res) => setTimeout(res, 2500)),
+      ]);
+
+      const captureTarget = doc.body || doc.documentElement;
+      const captureHeight = Math.max(captureTarget.scrollHeight || 0, doc.documentElement.scrollHeight || 0, 400);
+      iframe.style.height = `${captureHeight}px`;
+
+      const canvas = await html2canvas(captureTarget, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: '#ffffff',
+        width: cssWidthPx,
+        windowWidth: cssWidthPx,
+        logging: false,
+      });
+
+      if (canvas.width > 0 && canvas.height > 0) {
+        return await canvasToPdfBlob(canvas, widthMm, heightMm);
+      }
+    }
+  } catch (iframeErr) {
+    console.warn('Iframe HTML-to-PDF capture fell back to direct container capture:', iframeErr);
+  } finally {
+    iframe.remove();
+  }
+
+  // Fallback strategy: direct off-screen <div> capture in host document
   const bodyMatch = fullHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
   const styleBlocks = [...fullHtml.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map((m) => m[0]).join('\n');
   const hostDiv = document.createElement('div');
   hostDiv.style.position = 'fixed';
-  hostDiv.style.left = '-9999px';
+  hostDiv.style.left = '0';
   hostDiv.style.top = '0';
   hostDiv.style.width = `${cssWidthPx}px`;
   hostDiv.style.background = '#ffffff';
   const marginMatch = fullHtml.match(/padding\s*:\s*([^;!]+)[;!]/i) || fullHtml.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   const fallbackPadding = marginMatch ? marginMatch[1].trim() : (/swipe-invoice-sheet/i.test(fullHtml) ? '0' : '24px');
   hostDiv.style.padding = fallbackPadding;
+  hostDiv.style.opacity = '0.01';
+  hostDiv.style.zIndex = '-9999';
   hostDiv.style.pointerEvents = 'none';
+  hostDiv.style.visibility = 'visible';
   hostDiv.innerHTML = `${styleBlocks}${bodyMatch ? bodyMatch[1] : compiledHtml}`;
   document.body.appendChild(hostDiv);
 

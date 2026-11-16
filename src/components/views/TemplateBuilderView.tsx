@@ -1715,22 +1715,86 @@ export function TemplateBuilderView({
                       overflow: hidden !important;
                       margin-bottom: 16px !important;
                     }
+                    .template-builder-preview-sheet table[data-line-items="true"] {
+                      border-collapse: collapse !important;
+                    }
                     .template-builder-preview-sheet table[data-outer-border="true"],
                     .template-builder-preview-sheet table[data-border-style="grid"],
-                    .template-builder-preview-sheet table[data-line-items="true"] {
+                    .template-builder-preview-sheet table[data-border-style="vertical"],
+                    .template-builder-preview-sheet table[data-border-style="outline"] {
                       border-collapse: collapse !important;
                       border: 1.5px solid #94a3b8 !important;
                     }
-                    .template-builder-preview-sheet table[data-line-items="true"] th:first-child,
-                    .template-builder-preview-sheet table[data-line-items="true"] td:first-child {
+                    .template-builder-preview-sheet table[data-outer-border="true"] th:first-child,
+                    .template-builder-preview-sheet table[data-outer-border="true"] td:first-child,
+                    .template-builder-preview-sheet table[data-border-style="grid"] th:first-child,
+                    .template-builder-preview-sheet table[data-border-style="grid"] td:first-child,
+                    .template-builder-preview-sheet table[data-border-style="vertical"] th:first-child,
+                    .template-builder-preview-sheet table[data-border-style="vertical"] td:first-child,
+                    .template-builder-preview-sheet table[data-border-style="outline"] th:first-child,
+                    .template-builder-preview-sheet table[data-border-style="outline"] td:first-child {
                       border-left: 1px solid #94a3b8 !important;
                     }
-                    .template-builder-preview-sheet table[data-line-items="true"] th:last-child,
-                    .template-builder-preview-sheet table[data-line-items="true"] td:last-child {
+                    .template-builder-preview-sheet table[data-outer-border="true"] th:last-child,
+                    .template-builder-preview-sheet table[data-outer-border="true"] td:last-child,
+                    .template-builder-preview-sheet table[data-border-style="grid"] th:last-child,
+                    .template-builder-preview-sheet table[data-border-style="grid"] td:last-child,
+                    .template-builder-preview-sheet table[data-border-style="vertical"] th:last-child,
+                    .template-builder-preview-sheet table[data-border-style="vertical"] td:last-child,
+                    .template-builder-preview-sheet table[data-border-style="outline"] th:last-child,
+                    .template-builder-preview-sheet table[data-border-style="outline"] td:last-child {
                       border-right: 1px solid #94a3b8 !important;
                     }
-                    .template-builder-preview-sheet table[data-line-items="true"] thead th {
+                    .template-builder-preview-sheet table[data-outer-border="true"] thead th,
+                    .template-builder-preview-sheet table[data-border-style="grid"] thead th,
+                    .template-builder-preview-sheet table[data-border-style="vertical"] thead th,
+                    .template-builder-preview-sheet table[data-border-style="outline"] thead th {
                       border-top: 1px solid #94a3b8 !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-border="false"],
+                    .template-builder-preview-sheet table[data-border-style="horizontal"],
+                    .template-builder-preview-sheet table[data-border-style="borderless"] {
+                      border: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-border="false"] th:first-child,
+                    .template-builder-preview-sheet table[data-outer-border="false"] td:first-child,
+                    .template-builder-preview-sheet table[data-border-style="horizontal"] th:first-child,
+                    .template-builder-preview-sheet table[data-border-style="horizontal"] td:first-child,
+                    .template-builder-preview-sheet table[data-border-style="borderless"] th:first-child,
+                    .template-builder-preview-sheet table[data-border-style="borderless"] td:first-child {
+                      border-left: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-border="false"] th:last-child,
+                    .template-builder-preview-sheet table[data-outer-border="false"] td:last-child,
+                    .template-builder-preview-sheet table[data-border-style="horizontal"] th:last-child,
+                    .template-builder-preview-sheet table[data-border-style="horizontal"] td:last-child,
+                    .template-builder-preview-sheet table[data-border-style="borderless"] th:last-child,
+                    .template-builder-preview-sheet table[data-border-style="borderless"] td:last-child {
+                      border-right: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-border="false"] thead th,
+                    .template-builder-preview-sheet table[data-border-style="horizontal"] thead th,
+                    .template-builder-preview-sheet table[data-border-style="borderless"] thead th {
+                      border-top: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-h-lines="false"] tbody td,
+                    .template-builder-preview-sheet table[data-border-style="vertical"] tbody td,
+                    .template-builder-preview-sheet table[data-border-style="outline"] tbody td,
+                    .template-builder-preview-sheet table[data-border-style="borderless"] tbody td {
+                      border-bottom: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-header-line="false"] thead th {
+                      border-bottom: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-v-lines="false"] th:not(:last-child),
+                    .template-builder-preview-sheet table[data-v-lines="false"] td:not(:last-child),
+                    .template-builder-preview-sheet table[data-border-style="horizontal"] th:not(:last-child),
+                    .template-builder-preview-sheet table[data-border-style="horizontal"] td:not(:last-child),
+                    .template-builder-preview-sheet table[data-border-style="outline"] th:not(:last-child),
+                    .template-builder-preview-sheet table[data-border-style="outline"] td:not(:last-child),
+                    .template-builder-preview-sheet table[data-border-style="borderless"] th:not(:last-child),
+                    .template-builder-preview-sheet table[data-border-style="borderless"] td:not(:last-child) {
+                      border-right: none !important;
                     }
                     .template-builder-preview-sheet [data-block="text"] {
                       margin-top: 4px !important;

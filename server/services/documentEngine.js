@@ -1480,22 +1480,90 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         overflow: hidden !important;
         margin-bottom: 16px !important;
       }
-      table[data-line-items="true"],
+      table[data-line-items="true"] {
+        border-collapse: collapse !important;
+      }
       table[data-outer-border="true"],
-      table[data-border-style="grid"] {
+      table[data-border-style="grid"],
+      table[data-border-style="vertical"],
+      table[data-border-style="outline"] {
         border-collapse: collapse !important;
         border: 1.5px solid #94a3b8 !important;
       }
-      table[data-line-items="true"] th:first-child,
-      table[data-line-items="true"] td:first-child {
+      table[data-outer-border="true"] th:first-child,
+      table[data-outer-border="true"] td:first-child,
+      table[data-border-style="grid"] th:first-child,
+      table[data-border-style="grid"] td:first-child,
+      table[data-border-style="vertical"] th:first-child,
+      table[data-border-style="vertical"] td:first-child,
+      table[data-border-style="outline"] th:first-child,
+      table[data-border-style="outline"] td:first-child {
         border-left: 1px solid #94a3b8 !important;
       }
-      table[data-line-items="true"] th:last-child,
-      table[data-line-items="true"] td:last-child {
+      table[data-outer-border="true"] th:last-child,
+      table[data-outer-border="true"] td:last-child,
+      table[data-border-style="grid"] th:last-child,
+      table[data-border-style="grid"] td:last-child,
+      table[data-border-style="vertical"] th:last-child,
+      table[data-border-style="vertical"] td:last-child,
+      table[data-border-style="outline"] th:last-child,
+      table[data-border-style="outline"] td:last-child {
         border-right: 1px solid #94a3b8 !important;
       }
-      table[data-line-items="true"] thead th {
+      table[data-outer-border="true"] thead th,
+      table[data-border-style="grid"] thead th,
+      table[data-border-style="vertical"] thead th,
+      table[data-border-style="outline"] thead th {
         border-top: 1px solid #94a3b8 !important;
+      }
+      table[data-outer-border="false"],
+      table[data-border-style="horizontal"],
+      table[data-border-style="borderless"] {
+        border: none !important;
+      }
+      table[data-outer-border="false"] th:first-child,
+      table[data-outer-border="false"] td:first-child,
+      table[data-border-style="horizontal"] th:first-child,
+      table[data-border-style="horizontal"] td:first-child,
+      table[data-border-style="borderless"] th:first-child,
+      table[data-border-style="borderless"] td:first-child {
+        border-left: none !important;
+      }
+      table[data-outer-border="false"] th:last-child,
+      table[data-outer-border="false"] td:last-child,
+      table[data-border-style="horizontal"] th:last-child,
+      table[data-border-style="horizontal"] td:last-child,
+      table[data-border-style="borderless"] th:last-child,
+      table[data-border-style="borderless"] td:last-child {
+        border-right: none !important;
+      }
+      table[data-outer-border="false"] thead th,
+      table[data-border-style="horizontal"] thead th,
+      table[data-border-style="borderless"] thead th {
+        border-top: none !important;
+      }
+      .items-grid-table[data-h-lines="false"] td,
+      .items-grid-table[data-border-style="vertical"] td,
+      .items-grid-table[data-border-style="outline"] td,
+      .items-grid-table[data-border-style="borderless"] td,
+      table[data-h-lines="false"] tbody td,
+      table[data-border-style="vertical"] tbody td,
+      table[data-border-style="outline"] tbody td,
+      table[data-border-style="borderless"] tbody td {
+        border-bottom: none !important;
+      }
+      table[data-header-line="false"] thead th {
+        border-bottom: none !important;
+      }
+      table[data-v-lines="false"] th:not(:last-child),
+      table[data-v-lines="false"] td:not(:last-child),
+      table[data-border-style="horizontal"] th:not(:last-child),
+      table[data-border-style="horizontal"] td:not(:last-child),
+      table[data-border-style="outline"] th:not(:last-child),
+      table[data-border-style="outline"] td:not(:last-child),
+      table[data-border-style="borderless"] th:not(:last-child),
+      table[data-border-style="borderless"] td:not(:last-child) {
+        border-right: none !important;
       }
       .items-grid-table {
         width: 100% !important;

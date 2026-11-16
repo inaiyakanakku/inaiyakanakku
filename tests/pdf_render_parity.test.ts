@@ -248,4 +248,63 @@ describe('HTML-to-PDF Fidelity & Print Preview Parity', () => {
     expect(fullDecompressedText).toContain('Bank Details');
     expect(fullDecompressedText).toContain('Total');
   });
+
+  it('prepareHtmlForClientPdfCapture enforces consistent 16px totals/bank-details margin without inherit overrides', async () => {
+    const { prepareHtmlForClientPdfCapture } = await import('../src/lib/clientPdfDownload');
+    const compiled = compileTemplateHtml(SWIPE_GRID_TEMPLATE_HTML, SWIPE_GRID_TEMPLATE_CSS, SWIPE_GRID_SAMPLE_DATA);
+    const clientHtml = prepareHtmlForClientPdfCapture(compiled, { pageSize: 'A4', orientation: 'PORTRAIT' });
+
+    // Assert that the bad inherit rule is completely absent
+    expect(clientHtml).not.toContain('margin-top: inherit');
+
+    // Assert that totals and line-items section margin rules are properly injected
+    expect(clientHtml).toMatch(/\[data-block="totals"\],\s*\.totals-bank-grid\s*\{[^}]*margin-top:\s*16px !important/);
+    expect(clientHtml).toMatch(/table\[data-line-items="true"\][\s\S]*?margin-bottom:\s*0 !important/);
+    expect(clientHtml).toMatch(/\[data-block="line-items"\]\s*\{[^}]*margin-bottom:\s*16px !important/);
+  });
+
+  it('renderStructuredPdfKitFallback formats dual-column bank details and totals without vertical collapse', async () => {
+    const zlib = await import('zlib');
+    const compiled = compileTemplateHtml(SWIPE_GRID_TEMPLATE_HTML, SWIPE_GRID_TEMPLATE_CSS, {
+      ...SWIPE_GRID_SAMPLE_DATA,
+      document: { ...SWIPE_GRID_SAMPLE_DATA.document, document_number: 'INV-FALLBACK-01' },
+    });
+
+    const pdfBuf = await generatePdfBuffer(compiled, {
+      pageSize: 'A4',
+      orientation: 'PORTRAIT',
+      documentNumber: 'INV-FALLBACK-01',
+      companyName: 'AK MILLET SNACKS',
+      forceHtmlPdf: false,
+    });
+
+    expect(Buffer.isBuffer(pdfBuf)).toBe(true);
+    expect(pdfBuf.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+    expect(pdfBuf.length).toBeGreaterThan(3000);
+
+    const pdfStr = pdfBuf.toString('latin1');
+    expect(pdfStr).toContain('AK MILLET SNACKS');
+    expect(pdfStr).toContain('INV-FALLBACK-01');
+
+    // Extract and decompress stream text from the PDF
+    const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+    let fullDecompressedText = '';
+    for (const match of pdfStr.matchAll(streamRegex)) {
+      try {
+        const decompressed = zlib.inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1');
+        // Decode hex literals inside PDF TJ operators e.g. [<54> 20 <6f74616c>] TJ
+        const decoded = decompressed.replace(/\[([\s\S]*?)\]\s*TJ/g, (_, inner) => {
+          return inner
+            .replace(/<([0-9a-fA-F]+)>/g, (__, hex) => {
+              try { return Buffer.from(hex, 'hex').toString('utf8'); } catch { return ''; }
+            })
+            .replace(/\s*-?\d+\s*/g, '');
+        });
+        fullDecompressedText += decoded;
+      } catch {}
+    }
+
+    expect(fullDecompressedText).toContain('Bank Details');
+    expect(fullDecompressedText).toContain('Total');
+  });
 });

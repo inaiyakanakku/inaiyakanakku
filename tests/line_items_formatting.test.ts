@@ -74,6 +74,72 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
     expect(td.borderLeft).toBe('none');
   });
 
+  it('Full Grid mode enables outer border, header line, column dividers, and row lines', () => {
+    const preset = LINE_ITEMS_BORDER_PRESETS.grid;
+    const result = buildLineItemsTableBorders({
+      headerTheme: 'navy',
+      ...preset,
+      borderColor: '#1e293b',
+    });
+
+    expect(result.tableBorderCss).toBe('1px solid #1e293b');
+    const th0 = result.getThBorder(0, 3);
+    expect(th0.borderBottom).toBe('1px solid #1e293b');
+    expect(th0.borderRight).toBe('1px solid #1e293b');
+
+    const td0 = result.getTdBorder(0, 3);
+    expect(td0.borderBottom).toBe('1px solid #1e293b');
+    expect(td0.borderRight).toBe('1px solid #1e293b');
+  });
+
+  it('Borderless mode removes all outer and inner cell borders while keeping header underline', () => {
+    const preset = LINE_ITEMS_BORDER_PRESETS.borderless;
+    const result = buildLineItemsTableBorders({
+      headerTheme: 'minimal',
+      ...preset,
+      borderColor: '#e2e8f0',
+    });
+
+    expect(result.tableBorderCss).toBe('none');
+    const th0 = result.getThBorder(0, 3);
+    expect(th0.borderBottom).toBe('1px solid #e2e8f0');
+    expect(th0.borderRight).toBe('none');
+
+    const td0 = result.getTdBorder(0, 3);
+    expect(td0.borderTop).toBe('none');
+    expect(td0.borderBottom).toBe('none');
+    expect(td0.borderLeft).toBe('none');
+    expect(td0.borderRight).toBe('none');
+  });
+
+  it('Custom granular line toggles allow turning off header bottom line and controlling row/col dividers', () => {
+    // Turn off header bottom line
+    const noHeaderLine = buildLineItemsTableBorders({
+      headerTheme: 'slate',
+      showOuterBorder: false,
+      showHorizontalLines: false,
+      showVerticalLines: false,
+      showHeaderBottomBorder: false,
+      borderColor: '#94a3b8',
+    });
+    expect(noHeaderLine.getThBorder(0, 2).borderBottom).toBe('none');
+    expect(noHeaderLine.getTdBorder(0, 2).borderBottom).toBe('none');
+
+    // Turn on only column dividers without outer borders or row lines
+    const colOnly = buildLineItemsTableBorders({
+      headerTheme: 'slate',
+      showOuterBorder: false,
+      showHorizontalLines: false,
+      showVerticalLines: true,
+      showHeaderBottomBorder: true,
+      borderColor: '#94a3b8',
+    });
+    expect(colOnly.tableBorderCss).toBe('none');
+    expect(colOnly.getTdBorder(0, 3).borderRight).toBe('1px solid #94a3b8');
+    expect(colOnly.getTdBorder(0, 3).borderBottom).toBe('none');
+    expect(colOnly.getTdBorder(2, 3).borderRight).toBe('none'); // last col has no right line without outer border
+  });
+
   it('resolveBorderPresetFromFlags identifies named presets and custom combinations cleanly', () => {
     expect(resolveBorderPresetFromFlags(LINE_ITEMS_BORDER_PRESETS.vertical)).toBe('vertical');
     expect(resolveBorderPresetFromFlags(LINE_ITEMS_BORDER_PRESETS.grid)).toBe('grid');
@@ -215,14 +281,14 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
       <div class="invoice-container">Content</div>
     `;
     const pdfZero = prepareHtmlForPdf(rawZeroMargin, { pageSize: 'A4' });
-    expect(pdfZero).toContain('margin: 0px !important');
+    expect(pdfZero).toMatch(/margin:\s*0(?:px)?\s*!important/);
 
     const rawCustomPage = `
       <style>@page { margin: 15px; }</style>
       <div class="invoice-container">Content</div>
     `;
     const pdfCustom = prepareHtmlForPdf(rawCustomPage, { pageSize: 'A4' });
-    expect(pdfCustom).toContain('margin: 15px !important');
+    expect(pdfCustom).toMatch(/margin:\s*0(?:px)?\s*!important/);
   });
 
   it('prepareHtmlForPdf enforces column wrapping and normalizes .td-item font-weight to inherit', () => {

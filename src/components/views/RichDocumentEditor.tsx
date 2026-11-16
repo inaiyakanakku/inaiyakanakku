@@ -274,24 +274,20 @@ export function buildLineItemsTableBorders(opts: LineItemsBorderStyleOpts) {
   const headerBottomColor = isLightHeader ? lineColor : curTheme.border;
   const headerVBorderColor = isLightHeader ? lineColor : curTheme.border;
 
-  const tableBorderCss = opts.showOuterBorder ? `1.5px solid ${isLightHeader ? '#94a3b8' : curTheme.border}` : 'none';
+  const tableBorderCss = opts.showOuterBorder ? `1px solid ${lineColor}` : 'none';
 
   const getThBorder = (colIdx: number, totalCols: number): CellBorderProps => ({
-    borderTop: opts.showOuterBorder ? `1px solid ${headerVBorderColor}` : 'none',
+    borderTop: 'none',
     borderBottom: opts.showHeaderBottomBorder ? `1px solid ${headerBottomColor}` : 'none',
-    borderLeft: opts.showOuterBorder && colIdx === 0 ? `1px solid ${headerVBorderColor}` : 'none',
-    borderRight: (opts.showVerticalLines && colIdx < totalCols - 1) || (opts.showOuterBorder && colIdx === totalCols - 1)
-      ? `1px solid ${headerVBorderColor}`
-      : 'none',
+    borderLeft: 'none',
+    borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `1px solid ${headerVBorderColor}` : 'none',
   });
 
   const getTdBorder = (colIdx: number, totalCols: number, isFiller = false): CellBorderProps => ({
     borderTop: 'none',
-    borderBottom: !isFiller && (opts.showHorizontalLines || opts.showOuterBorder) ? `1px solid ${lineColor}` : 'none',
-    borderLeft: opts.showOuterBorder && colIdx === 0 ? `1px solid ${lineColor}` : 'none',
-    borderRight: (opts.showVerticalLines && colIdx < totalCols - 1) || (opts.showOuterBorder && colIdx === totalCols - 1)
-      ? `1px solid ${lineColor}`
-      : 'none',
+    borderBottom: !isFiller && opts.showHorizontalLines ? `1px solid ${lineColor}` : 'none',
+    borderLeft: 'none',
+    borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `1px solid ${lineColor}` : 'none',
   });
 
   const toCssStr = (b: CellBorderProps) =>
