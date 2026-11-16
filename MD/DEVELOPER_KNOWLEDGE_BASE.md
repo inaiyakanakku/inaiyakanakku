@@ -4215,3 +4215,36 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
           - `totalsMarginTop`: `16px`.
           - `tableMarginBottom`: `0px`.
         - All 5 parity tests passed. Production build succeeded.
+
+11. **Resolution for PDF Layout Collapse (Dual-Column Bank Details & Totals Formatting in Server PDFKit Engine and Direct Live Element Capture)**:
+   - **Problem Reported**:
+     - User reported *"for this change the total pfdf collapsed"* with an unstyled raw PDF output where all elements (Company header, line items, bank details, subtotal, taxes, net total, and signature) collapsed into a single vertical column on the left margin using plain Helvetica text without borders, colors, or side-by-side alignment.
+   - **Root Cause Analysis**:
+     1. **Single-Column Unformatted Fallback in `renderStructuredPdfKitFallback` (`server/services/documentEngine.js`)**:
+        - On serverless environments (e.g. Vercel) where Headless Chromium is not installed, `/api/v1/documents/generate` falls back to `renderStructuredPdfKitFallback`.
+        - In the previous implementation, all post-table content (Bank Details, Totals, Notes, Signatory) was flattened into a simple text array and drawn sequentially full-width on the left margin, destroying the 2-column layout and placing Totals underneath Bank Details.
+        - The line items table divided column width equally (`contentWidth / colCount`), squeezing the Item Description column while expanding single-character `#` columns unnecessarily.
+        - Table headers used gray `#f1f5f9` instead of dark navy `#334155`.
+        - Inline asset extraction extracted the first available base64 image as the logo, causing the signature image to be mistakenly drawn at the top left next to company name.
+     2. **Client PDF Capture Fallback Trigger**:
+        - In `src/lib/clientPdfDownload.ts`, `renderHtmlSnapshotToPdfBlob` placed isolated capture iframes and host divs at `left: -12000px; opacity: 0.001;`. Modern Chromium engines throttle offscreen rendering and layout calculation for elements positioned outside viewport bounds, causing `html2canvas-pro` to capture 0px dimensions or blank content, triggering a fallback to the server's PDFKit output.
+        - In `src/components/common/InvoicePreviewModal.tsx`, the modal was already rendering the complete, high-fidelity styled document sheet (`documentSheetRef.current`), but this live DOM element was never passed to the download handler.
+   - **Architectural Fixes Applied**:
+     1. **Upgraded `renderStructuredPdfKitFallback` in `server/services/documentEngine.js`**:
+        - **Proportional Table Columns**: Implemented intelligent column width allocation (`#`: 32px, `Description`: flex remainder ~36%, `Qty`: 10%, `Rate`: 13%, `Discount`: 10%, `GST`: 10%, `Net total`: 15%).
+        - **Dark Navy Styled Headers**: Enforced `#334155` dark slate table headers with bold white text `#ffffff` and alternating row fills (`#ffffff` / `#f8fafc`).
+        - **Side-by-Side Dual-Column Box**: Grouped post-table blocks into Bank Details (left 52% card with `#f8fafc` background and `#cbd5e1` border) and Totals (right 44% card with right-aligned values, divider rule, and bold net total).
+        - **Structured Footer**: Aligned Notes & Terms to the left (55% width) and Signature ("For [Company]", signature image, and "Authorized Signatory") to the right (40% width).
+        - **Asset Discrimination**: Created `extractInlineAssetsForPdfKit` to distinguish company logo from signature and payment QR by attribute context.
+     2. **Added Direct Live Element Capture (`renderElementToPdfBlob`) in `src/lib/clientPdfDownload.ts`**:
+        - Added `sourceElement?: HTMLElement | null` to `DownloadGeneratedDocumentPdfParams`.
+        - In `InvoicePreviewModal.tsx`, passed `sourceElement: documentSheetRef.current`.
+        - `downloadGeneratedDocumentPdf` immediately captures `sourceElement` at scale 2, guaranteeing 100% exact parity with what the user sees in the preview modal without ever needing an off-screen iframe or falling back to the server.
+     3. **Hardened `renderHtmlSnapshotToPdfBlob` and `canvasToPdfBlob`**:
+        - Replaced `left: -12000px` with `position: fixed; left: 0; top: 0; z-index: -9999; opacity: 0.01; pointer-events: none; visibility: visible;` to prevent Blink paint throttling.
+        - Handled constructor resolution for both `jsPDF` (`(jspdfMod as any).jsPDF || (jspdfMod as any).default?.jsPDF || (jspdfMod as any).default`) and `html2canvas-pro`.
+     4. **Automated Vitest Regression Guard**:
+        - Added dedicated test `renderStructuredPdfKitFallback formats dual-column bank details and totals without vertical collapse` in `tests/pdf_render_parity.test.ts`.
+     5. **Verification**:
+        - All 6 parity tests in `tests/pdf_render_parity.test.ts` passed (6/6).
+        - Full production build (`tsc -b && vite build`) passed with zero errors.

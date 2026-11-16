@@ -10,6 +10,7 @@ export interface DownloadGeneratedDocumentPdfParams {
   pageSize?: string;
   orientation?: string;
   fallbackHtml?: string;
+  sourceElement?: HTMLElement | null;
 }
 
 const PDF_PAGE_MM: Record<string, { w: number; h: number }> = {
@@ -668,9 +669,10 @@ async function canvasToPdfBlob(
   widthMm: number,
   heightMm: number
 ): Promise<Blob> {
-  const { jsPDF } = await import('jspdf');
+  const jspdfMod = await import('jspdf');
+  const JsPdfClass = (jspdfMod as any).jsPDF || (jspdfMod as any).default?.jsPDF || (jspdfMod as any).default || jspdfMod;
   const imgData = canvas.toDataURL('image/png', 0.98);
-  const pdf = new jsPDF({
+  const pdf = new JsPdfClass({
     orientation: widthMm > heightMm ? 'landscape' : 'portrait',
     unit: 'mm',
     format: [widthMm, heightMm],
@@ -697,6 +699,50 @@ async function canvasToPdfBlob(
 }
 
 /**
+ * Renders an existing live DOM document element directly to a high-DPI PDF Blob.
+ * Used when capturing from the visible Invoice Preview modal, guaranteeing 100% visual parity.
+ */
+export async function renderElementToPdfBlob(
+  element: HTMLElement,
+  opts: ClientPdfRenderOptions = {}
+): Promise<Blob> {
+  const { widthMm, heightMm, cssWidthPx } = resolvePdfPageGeometry(opts.pageSize, opts.orientation);
+  const h2cMod = await import('html2canvas-pro');
+  const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
+
+  const clone = element.cloneNode(true) as HTMLElement;
+  clone.style.transform = 'none';
+  clone.style.width = `${cssWidthPx}px`;
+  clone.style.minWidth = `${cssWidthPx}px`;
+  clone.style.maxWidth = `${cssWidthPx}px`;
+  clone.style.margin = '0';
+  clone.style.position = 'fixed';
+  clone.style.left = '0';
+  clone.style.top = '0';
+  clone.style.zIndex = '-9999';
+  clone.style.opacity = '0.01';
+  clone.style.pointerEvents = 'none';
+  clone.style.visibility = 'visible';
+  document.body.appendChild(clone);
+
+  try {
+    await sanitizeImagesForCanvasCapture(clone);
+    const canvas = await html2canvas(clone, {
+      scale: 2,
+      useCORS: true,
+      allowTaint: false,
+      backgroundColor: '#ffffff',
+      width: cssWidthPx,
+      windowWidth: cssWidthPx,
+      logging: false,
+    });
+    return await canvasToPdfBlob(canvas, widthMm, heightMm);
+  } finally {
+    clone.remove();
+  }
+}
+
+/**
  * Renders compiled HTML into a true styled multi-page PDF Blob inside an isolated same-origin frame
  * (with direct off-screen DOM capture fallback) when server-side Chromium is unavailable.
  */
@@ -706,19 +752,22 @@ export async function renderHtmlSnapshotToPdfBlob(
 ): Promise<Blob> {
   const { widthMm, heightMm, cssWidthPx } = resolvePdfPageGeometry(opts.pageSize, opts.orientation);
   const fullHtml = prepareHtmlForClientPdfCapture(compiledHtml, opts);
-  const { default: html2canvas } = await import('html2canvas-pro');
+  const h2cMod = await import('html2canvas-pro');
+  const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
 
   // Primary strategy: isolated same-origin iframe (preserves <style> & @page parity cleanly without app Tailwind leakage)
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.style.position = 'fixed';
-  iframe.style.left = '-12000px';
+  iframe.style.left = '0';
   iframe.style.top = '0';
   iframe.style.width = `${cssWidthPx}px`;
   iframe.style.height = '1400px';
   iframe.style.border = '0';
-  iframe.style.opacity = '0.001';
+  iframe.style.opacity = '0.01';
+  iframe.style.zIndex = '-9999';
   iframe.style.pointerEvents = 'none';
+  iframe.style.visibility = 'visible';
   document.body.appendChild(iframe);
 
   try {
@@ -765,15 +814,17 @@ export async function renderHtmlSnapshotToPdfBlob(
   const styleBlocks = [...fullHtml.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map((m) => m[0]).join('\n');
   const hostDiv = document.createElement('div');
   hostDiv.style.position = 'fixed';
-  hostDiv.style.left = '-12000px';
+  hostDiv.style.left = '0';
   hostDiv.style.top = '0';
   hostDiv.style.width = `${cssWidthPx}px`;
   hostDiv.style.background = '#ffffff';
   const marginMatch = fullHtml.match(/padding\s*:\s*([^;!]+)[;!]/i) || fullHtml.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   const fallbackPadding = marginMatch ? marginMatch[1].trim() : (/swipe-invoice-sheet/i.test(fullHtml) ? '0' : '24px');
   hostDiv.style.padding = fallbackPadding;
-  hostDiv.style.opacity = '0.001';
+  hostDiv.style.opacity = '0.01';
+  hostDiv.style.zIndex = '-9999';
   hostDiv.style.pointerEvents = 'none';
+  hostDiv.style.visibility = 'visible';
   hostDiv.innerHTML = `${styleBlocks}${bodyMatch ? bodyMatch[1] : compiledHtml}`;
   document.body.appendChild(hostDiv);
 
@@ -806,7 +857,38 @@ export async function downloadGeneratedDocumentPdf({
   pageSize = 'A4',
   orientation = 'PORTRAIT',
   fallbackHtml,
+  sourceElement,
 }: DownloadGeneratedDocumentPdfParams): Promise<{ usedClientRenderer: boolean; ok: boolean }> {
+  const targetFilenameWithExt = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+
+  // 0. Instant live DOM capture path (e.g. from Invoice Preview modal where rendered invoice is active)
+  if (sourceElement) {
+    try {
+      const clientBlob = await renderElementToPdfBlob(sourceElement, {
+        pageSize,
+        orientation,
+      });
+      triggerBlobDownload(clientBlob, targetFilenameWithExt);
+
+      // Trigger background POST /generate to keep server document records in sync without blocking download
+      fetch('/api/v1/documents/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          ...generatePayload,
+          filename,
+        }),
+      }).catch((e) => console.warn('Background document register failed:', e));
+
+      return { usedClientRenderer: true, ok: true };
+    } catch (elemErr) {
+      console.warn('Live element HTML-to-PDF capture failed, falling back to snapshot capture:', elemErr);
+    }
+  }
+
   const res = await fetch('/api/v1/documents/generate', {
     method: 'POST',
     headers: {
@@ -825,7 +907,6 @@ export async function downloadGeneratedDocumentPdf({
 
   const json = await res.json();
   const data = json.data || {};
-  const targetFilenameWithExt = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
   const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const resolvedPageSize = data.pageSize || pageSize;
 

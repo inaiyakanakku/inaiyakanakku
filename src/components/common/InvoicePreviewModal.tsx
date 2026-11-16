@@ -987,6 +987,7 @@ export function InvoicePreviewModal({
         },
         orientation: docSettings?.pdfOrientation === 'landscape' ? 'LANDSCAPE' : 'PORTRAIT',
         fallbackHtml: rawTemplateHtml || undefined,
+        sourceElement: documentSheetRef.current || undefined,
       });
 
       if (result.ok) {

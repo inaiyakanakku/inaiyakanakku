@@ -1884,16 +1884,38 @@ function pushTextLines(htmlChunk, blocks) {
   }
 }
 
-function extractInlineLogoBuffersForPdfKit(htmlFragment) {
-  const imgs = [];
-  const regex = /<img\b[^>]*src=["'](data:image\/(?:png|jpe?g);base64,([^"']+))["'][^>]*>/gi;
+function extractInlineAssetsForPdfKit(htmlFragment) {
+  let logoBuffer = null;
+  let signatureBuffer = null;
+  const all = [];
+  const regex = /<img\b([^>]*?)src=["'](data:image\/(?:png|jpe?g);base64,([^"']+))["']([^>]*?)>/gi;
   for (const m of String(htmlFragment || '').matchAll(regex)) {
+    const attrs = (m[1] + ' ' + m[4]).toLowerCase();
     try {
-      const buf = Buffer.from(m[2], 'base64');
-      if (buf.length > 100) imgs.push(buf);
+      const buf = Buffer.from(m[3], 'base64');
+      if (buf.length > 50) {
+        all.push({ buf, attrs });
+      }
     } catch (_) { }
   }
-  return imgs;
+  for (const item of all) {
+    if (/signature|auth-sign|signature_url/i.test(item.attrs)) {
+      if (!signatureBuffer) signatureBuffer = item.buf;
+    } else if (/logo|brand|avatar|company/i.test(item.attrs)) {
+      if (!logoBuffer) logoBuffer = item.buf;
+    }
+  }
+  if (!logoBuffer && all.length > 0) {
+    if (all.length === 1 && /signature/i.test(all[0].attrs)) {
+      signatureBuffer = all[0].buf;
+    } else {
+      logoBuffer = all[0].buf;
+      if (all.length > 1 && !signatureBuffer) {
+        signatureBuffer = all[all.length - 1].buf;
+      }
+    }
+  }
+  return { logoBuffer, signatureBuffer };
 }
 
 function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
@@ -1942,12 +1964,12 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       }
     };
 
-    const inlineLogos = extractInlineLogoBuffersForPdfKit(renderedHtml);
+    const { logoBuffer, signatureBuffer } = extractInlineAssetsForPdfKit(renderedHtml);
     const startY = doc.y;
     let textX = margin;
-    if (inlineLogos.length > 0 && !isThermal) {
+    if (logoBuffer && !isThermal) {
       try {
-        doc.image(inlineLogos[0], margin, startY, { fit: [42, 42] });
+        doc.image(logoBuffer, margin, startY, { fit: [42, 42] });
         textX = margin + 52;
       } catch (_) { }
     }
@@ -1956,7 +1978,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       width: contentWidth - (textX - margin),
     });
     doc.fillColor('#475569').font('Helvetica').fontSize(isThermal ? 7.5 : 9).text(`Document #: ${documentNumber}`, textX, doc.y + 2);
-    const dividerY = Math.max(doc.y + 6, inlineLogos.length > 0 && !isThermal ? startY + 48 : doc.y + 6);
+    const dividerY = Math.max(doc.y + 6, logoBuffer && !isThermal ? startY + 48 : doc.y + 6);
     doc.moveTo(margin, dividerY).lineTo(margin + contentWidth, dividerY).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
     doc.y = dividerY + 10;
 
@@ -1968,10 +1990,57 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
     const blocks = extractStructuredBlocksForPdfKit(cleanedHtml);
     const fontSize = isThermal ? 7 : 8.5;
 
-    for (const block of blocks) {
+    // Find the primary line items table (contains description or product columns)
+    const lineItemsTableIdx = blocks.findIndex(
+      (b) => b.type === 'table' && b.rows.some((r) => r.cells.some((c) => /item\s*description|description|product/i.test(c)))
+    );
+
+    // Render blocks up to and including the line items table
+    const preAndTableBlocks = lineItemsTableIdx >= 0 ? blocks.slice(0, lineItemsTableIdx + 1) : blocks;
+    const postBlocks = lineItemsTableIdx >= 0 ? blocks.slice(lineItemsTableIdx + 1) : [];
+
+    for (const block of preAndTableBlocks) {
       if (block.type === 'table') {
+        const headerRow = block.rows.find((r) => r.isHeaderRow) || block.rows[0];
         const colCount = Math.max(...block.rows.map((r) => r.cells.length), 1);
-        const colWidth = contentWidth / colCount;
+        const isLineItems = block.rows.some((r) => r.cells.some((c) => /item\s*description|description|product/i.test(c)));
+
+        // Calculate proportional column widths for invoice item tables
+        const colWidths = [];
+        if (isLineItems && colCount >= 5 && !isThermal) {
+          const headerCells = headerRow.cells;
+          let flexColIdx = 1;
+          let allocated = 0;
+          for (let cIdx = 0; cIdx < colCount; cIdx++) {
+            const hTxt = (headerCells[cIdx] || '').toLowerCase();
+            let w = contentWidth / colCount;
+            if (cIdx === 0 && (hTxt.includes('#') || hTxt.includes('s.no') || hTxt.length <= 3)) {
+              w = 32;
+            } else if (hTxt.includes('item') || hTxt.includes('description') || hTxt.includes('product')) {
+              flexColIdx = cIdx;
+              w = 0; // will be resolved from flex remainder
+            } else if (hTxt.includes('qty') || hTxt.includes('quantity')) {
+              w = Math.round(contentWidth * 0.10);
+            } else if (hTxt.includes('rate') || hTxt.includes('price')) {
+              w = Math.round(contentWidth * 0.13);
+            } else if (hTxt.includes('disc')) {
+              w = Math.round(contentWidth * 0.10);
+            } else if (hTxt.includes('gst') || hTxt.includes('tax')) {
+              w = Math.round(contentWidth * 0.10);
+            } else if (hTxt.includes('net') || hTxt.includes('total') || hTxt.includes('amount')) {
+              w = Math.round(contentWidth * 0.15);
+            } else {
+              w = Math.round(contentWidth * 0.11);
+            }
+            if (cIdx !== flexColIdx) allocated += w;
+            colWidths.push(w);
+          }
+          colWidths[flexColIdx] = Math.max(80, contentWidth - allocated);
+        } else {
+          const uniformW = contentWidth / colCount;
+          for (let cIdx = 0; cIdx < colCount; cIdx++) colWidths.push(uniformW);
+        }
+
         doc.y += 4;
         for (let rIdx = 0; rIdx < block.rows.length; rIdx++) {
           const row = block.rows[rIdx];
@@ -1979,28 +2048,40 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           doc.font(row.isHeaderRow ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
           for (let cIdx = 0; cIdx < colCount; cIdx++) {
             const cellTxt = row.cells[cIdx] || '';
-            const h = doc.heightOfString(cellTxt, { width: Math.max(20, colWidth - 8) }) + 8;
+            const cWidth = colWidths[cIdx] || (contentWidth / colCount);
+            const h = doc.heightOfString(cellTxt, { width: Math.max(16, cWidth - 8) }) + 8;
             if (h > maxCellH) maxCellH = h;
           }
           ensureSpace(maxCellH + 4);
           const rowY = doc.y;
-          const bgFill = row.isHeaderRow ? '#f1f5f9' : rIdx % 2 === 1 ? '#f8fafc' : '#ffffff';
-          doc.rect(margin, rowY, contentWidth, maxCellH).fillAndStroke(bgFill, '#cbd5e1');
+          const bgFill = row.isHeaderRow && isLineItems
+            ? '#334155'
+            : row.isHeaderRow
+              ? '#f1f5f9'
+              : rIdx % 2 === 1
+                ? '#f8fafc'
+                : '#ffffff';
+          const borderStroke = row.isHeaderRow && isLineItems ? '#1e293b' : '#cbd5e1';
+
+          doc.rect(margin, rowY, contentWidth, maxCellH).fillAndStroke(bgFill, borderStroke);
+          let colX = margin;
           for (let cIdx = 0; cIdx < colCount; cIdx++) {
-            const cellX = margin + cIdx * colWidth;
+            const cWidth = colWidths[cIdx] || (contentWidth / colCount);
             if (cIdx > 0) {
-              doc.moveTo(cellX, rowY).lineTo(cellX, rowY + maxCellH).strokeColor('#e2e8f0').lineWidth(0.5).stroke();
+              const divStroke = row.isHeaderRow && isLineItems ? '#475569' : '#e2e8f0';
+              doc.moveTo(colX, rowY).lineTo(colX, rowY + maxCellH).strokeColor(divStroke).lineWidth(0.5).stroke();
             }
             const cellTxt = row.cells[cIdx] || '';
             const isNumeric = /^(?:Rs\.|\d|%)/.test(cellTxt) && cIdx > 0;
             doc
-              .fillColor(row.isHeaderRow ? '#0f172a' : '#1e293b')
+              .fillColor(row.isHeaderRow && isLineItems ? '#ffffff' : row.isHeaderRow ? '#0f172a' : '#1e293b')
               .font(row.isHeaderRow ? 'Helvetica-Bold' : 'Helvetica')
               .fontSize(fontSize)
-              .text(cellTxt, cellX + 4, rowY + 4, {
-                width: Math.max(12, colWidth - 8),
+              .text(cellTxt, colX + 4, rowY + 4, {
+                width: Math.max(12, cWidth - 8),
                 align: isNumeric && colCount >= 4 ? 'right' : 'left',
               });
+            colX += cWidth;
           }
           doc.y = rowY + maxCellH;
         }
@@ -2013,6 +2094,151 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           .font(isBoldLine ? 'Helvetica-Bold' : 'Helvetica')
           .fontSize(isThermal ? 7.5 : isBoldLine ? 9.5 : 8.5)
           .text(block.text, margin, doc.y, { width: contentWidth });
+      }
+    }
+
+    // Now process bottom sections: group into dual columns (Bank Details on Left, Totals on Right)
+    if (postBlocks.length > 0) {
+      const bankLines = [];
+      const totalsLines = [];
+      const notesLines = [];
+      const signatoryLines = [];
+      const miscLines = [];
+
+      for (const b of postBlocks) {
+        if (b.type !== 'text') {
+          miscLines.push(b);
+          continue;
+        }
+        const t = b.text.trim();
+        if (!t) continue;
+
+        if (/^(?:Bank Details|Bank:|Account (?:No|#)|IFSC|Branch:|A\/C Holder|Account Holder|Gpay)/i.test(t)) {
+          bankLines.push(t);
+        } else if (/^(?:Total:|Total Items|Total amount|Subtotal|Discount:|Taxes|GST|Net total:|Amount Payable:|Round Off:)/i.test(t)) {
+          totalsLines.push(t);
+        } else if (/^(?:Notes & Terms|Terms & Conditions|Thank you)/i.test(t)) {
+          notesLines.push(t);
+        } else if (/^(?:For |Authorized Signatory)/i.test(t)) {
+          signatoryLines.push(t);
+        } else {
+          miscLines.push(t);
+        }
+      }
+
+      if (bankLines.length > 0 || totalsLines.length > 0) {
+        const leftW = isThermal ? contentWidth : Math.round(contentWidth * 0.52);
+        const rightW = isThermal ? contentWidth : Math.round(contentWidth * 0.44);
+        const rightX = isThermal ? margin : margin + contentWidth - rightW;
+
+        const bankBoxH = Math.max(54, 18 + bankLines.filter((l) => !/^Bank Details/i.test(l)).length * 13 + 8);
+        const totalsBoxH = Math.max(54, totalsLines.length * 15 + 14);
+        const dualH = Math.max(bankBoxH, totalsBoxH);
+
+        ensureSpace(dualH + 24);
+        const dualStartY = doc.y + 10;
+
+        // Render Bank Details Card on LEFT
+        if (bankLines.length > 0 && !isThermal) {
+          doc.roundedRect(margin, dualStartY, leftW, bankBoxH, 4).fillAndStroke('#f8fafc', '#cbd5e1');
+          doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9).text('Bank Details:', margin + 10, dualStartY + 8);
+          let bY = dualStartY + 23;
+          for (const line of bankLines) {
+            if (/^Bank Details/i.test(line)) continue;
+            const colonIdx = line.indexOf(':');
+            if (colonIdx > 0) {
+              const lbl = line.slice(0, colonIdx + 1).trim();
+              const val = line.slice(colonIdx + 1).trim();
+              doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(8).text(lbl, margin + 10, bY);
+              const lblW = doc.widthOfString(lbl) + 4;
+              doc.fillColor('#334155').font('Helvetica').fontSize(8).text(val, margin + 10 + lblW, bY, { width: leftW - lblW - 16 });
+            } else {
+              doc.fillColor('#334155').font('Helvetica').fontSize(8).text(line, margin + 10, bY, { width: leftW - 20 });
+            }
+            bY += 13;
+          }
+        }
+
+        // Render Totals Summary on RIGHT
+        if (totalsLines.length > 0) {
+          let tY = dualStartY + (isThermal ? bankBoxH + 8 : 4);
+          for (const line of totalsLines) {
+            const isNetTotal = /Net total|Grand Total|Amount Payable/i.test(line);
+            const colonIdx = line.indexOf(':');
+            let lbl = line;
+            let val = '';
+            if (colonIdx > 0) {
+              lbl = line.slice(0, colonIdx + 1).trim();
+              val = line.slice(colonIdx + 1).trim();
+            }
+            if (isNetTotal) {
+              tY += 4;
+              doc.moveTo(rightX, tY).lineTo(rightX + rightW, tY).strokeColor('#94a3b8').lineWidth(1).stroke();
+              tY += 6;
+              doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(10.5).text(lbl, rightX, tY);
+              if (val) {
+                doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(11).text(val, rightX, tY, { width: rightW, align: 'right' });
+              }
+              tY += 18;
+            } else {
+              doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(lbl, rightX, tY);
+              if (val) {
+                doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(8.5).text(val, rightX, tY, { width: rightW, align: 'right' });
+              }
+              tY += 14;
+            }
+          }
+        }
+
+        doc.y = Math.max(dualStartY + bankBoxH, dualStartY + totalsBoxH) + 16;
+      }
+
+      // Render Notes and Signature Footer
+      if (notesLines.length > 0 || signatoryLines.length > 0 || signatureBuffer) {
+        ensureSpace(48);
+        const footerY = doc.y;
+
+        // Notes on left
+        if (notesLines.length > 0) {
+          doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8.5).text('Notes & Terms:', margin, footerY);
+          const notesText = notesLines.filter((l) => !/^Notes/i.test(l)).join('\n');
+          doc.fillColor('#475569').font('Helvetica').fontSize(8).text(notesText, margin, footerY + 12, {
+            width: Math.round(contentWidth * 0.55),
+          });
+        }
+
+        // Signatory on right
+        const signW = Math.round(contentWidth * 0.40);
+        const signX = margin + contentWidth - signW;
+        doc.fillColor('#475569').font('Helvetica').fontSize(8).text(`For ${companyName}`, signX, footerY, {
+          width: signW,
+          align: 'right',
+        });
+
+        let signBottomY = footerY + 14;
+        if (signatureBuffer) {
+          try {
+            doc.image(signatureBuffer, margin + contentWidth - 90, signBottomY, { fit: [90, 30] });
+            signBottomY += 34;
+          } catch (_) { }
+        } else {
+          signBottomY += 24;
+        }
+
+        doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8.5).text('Authorized Signatory', signX, signBottomY, {
+          width: signW,
+          align: 'right',
+        });
+        doc.y = signBottomY + 16;
+      }
+
+      // Any remaining misc lines
+      for (const m of miscLines) {
+        if (typeof m === 'string' || m.text) {
+          const txt = m.text || m;
+          ensureSpace(14);
+          doc.fillColor('#475569').font('Helvetica').fontSize(fontSize).text(txt, margin, doc.y, { width: contentWidth });
+        }
       }
     }
 
