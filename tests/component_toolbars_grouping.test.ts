@@ -101,4 +101,13 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain("handleSetBlockSpacing(null, s.val)");
     expect(editorCode).toContain("handleSetBlockSpacing(s.val, null)");
   });
+
+  it('provides an expand/collapse toggle for Reorder Columns & Header Titles in Line Items modal', () => {
+    // Verifies lineItemsColumnsCollapsed state and interactive toggle header
+    expect(editorCode).toContain('const [lineItemsColumnsCollapsed, setLineItemsColumnsCollapsed] = useState(false);');
+    expect(editorCode).toContain('setLineItemsColumnsCollapsed(!lineItemsColumnsCollapsed)');
+    expect(editorCode).toContain("lineItemsColumnsCollapsed ? 'Expand' : 'Collapse'");
+    expect(editorCode).toContain('!lineItemsColumnsCollapsed && (');
+    expect(editorCode).toContain('Reorder Columns &amp; Header Titles');
+  });
 });

@@ -3259,6 +3259,7 @@ export function RichDocumentEditor({
   const [lineItemsGstMode, setLineItemsGstMode] = useState<'with-gst' | 'without-gst'>('with-gst');
   const [lineItemsTotalsFormat, setLineItemsTotalsFormat] = useState<'standard-discount' | 'gst-breakdown'>('standard-discount');
   const [lineItemsColumns, setLineItemsColumns] = useState<LineItemColumnConfig[]>(DEFAULT_LINE_ITEM_COLUMNS);
+  const [lineItemsColumnsCollapsed, setLineItemsColumnsCollapsed] = useState(false);
   const [lineItemsShowDescription, setLineItemsShowDescription] = useState(true);
   const [lineItemsIncludeUom, setLineItemsIncludeUom] = useState(true);
   const [lineItemsHeaderTheme, setLineItemsHeaderTheme] = useState<LineItemsHeaderThemeId>('slate');
@@ -17290,19 +17291,55 @@ export function RichDocumentEditor({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto pr-1 flex-1">
               {/* Left Column: Column Settings & Styling (7 Cols) */}
               <div className="lg:col-span-7 space-y-4">
-                {/* Column Chooser, Reordering & Rename Table */}
+                {/* Column Chooser, Reordering & Rename Table (Collapsible) */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                      <Table className="h-3.5 w-3.5 text-blue-600" />
-                      Reorder Columns &amp; Header Titles
-                    </label>
-                    <span className="text-[11px] text-muted-foreground">
-                      {lineItemsColumns.filter(c => c.enabled).length} of {lineItemsColumns.length} active (Drag or use ↑ ↓ to reorder)
-                    </span>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setLineItemsColumnsCollapsed(!lineItemsColumnsCollapsed)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setLineItemsColumnsCollapsed(!lineItemsColumnsCollapsed);
+                      }
+                    }}
+                    className="flex items-center justify-between p-2.5 rounded-xl border border-border bg-card hover:bg-muted/40 cursor-pointer transition-all select-none group"
+                    title={lineItemsColumnsCollapsed ? "Click to expand columns customization" : "Click to collapse columns customization"}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={`p-1.5 rounded-lg transition-colors shrink-0 ${
+                        lineItemsColumnsCollapsed
+                          ? 'bg-muted text-muted-foreground group-hover:bg-blue-50 group-hover:text-blue-600 dark:group-hover:bg-blue-950'
+                          : 'bg-blue-50 dark:bg-blue-950 text-blue-600'
+                      }`}>
+                        <Table className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                          <span>Reorder Columns &amp; Header Titles</span>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {lineItemsColumns.filter(c => c.enabled).length} of {lineItemsColumns.length} columns active
+                          {!lineItemsColumnsCollapsed && ' (Drag or use ↑ ↓ to reorder)'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                        {lineItemsColumnsCollapsed ? 'Expand' : 'Collapse'}
+                      </span>
+                      <div className="h-6 w-6 rounded-md bg-muted/60 group-hover:bg-muted flex items-center justify-center text-muted-foreground transition-colors">
+                        {lineItemsColumnsCollapsed ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        )}
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="border border-border rounded-xl overflow-hidden divide-y divide-border bg-background">
+                  {!lineItemsColumnsCollapsed && (
+                    <div className="border border-border rounded-xl overflow-hidden divide-y divide-border bg-background animate-in fade-in-50 duration-150">
                     {lineItemsColumns.map((col, idx) => (
                       <div
                         key={col.id}
@@ -17419,6 +17456,7 @@ export function RichDocumentEditor({
                       </div>
                     ))}
                   </div>
+                  )}
                 </div>
 
                 {/* Additional Item Options */}

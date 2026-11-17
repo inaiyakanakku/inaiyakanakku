@@ -4521,3 +4521,22 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 - **Verification**:
   - `tests/component_toolbars_grouping.test.ts` passed 10/10 tests, verifying `spacingTargetSide` selection, default bottom behavior, and preset/stepper side targeting.
   - Full production build (`tsc -b && vite build`) passed with zero errors in ~4.6s.
+
+### Visual Document Editor — Collapsible "Reorder Columns & Header Titles" in Line Items Settings (November 2026)
+- **Problem & User Requirement**:
+  - In the Line Items Customizer modal, the "Reorder Columns & Header Titles" section contains up to 11 column items with drag handles, enabled checkboxes, text inputs, width selectors, and alignment controls, occupying several hundred vertical pixels.
+  - Users configuring table styling, row lines, borders, alternating zebra colors, filler heights, or totals had to constantly scroll past this massive section, making it awkward and tedious to adjust visual settings while watching the real-time live preview on the right.
+  - The user requested an option to expand and collapse "Reorder Columns & Header Titles" so they can easily access and test other customizations alongside the preview.
+- **Architectural Solution**:
+  1. **Collapsible State (`lineItemsColumnsCollapsed`)**:
+     - Added `const [lineItemsColumnsCollapsed, setLineItemsColumnsCollapsed] = useState(false)` in `RichDocumentEditor.tsx`.
+  2. **Interactive Header Card with One-Click Toggle**:
+     - Transformed the static section title into an interactive, clickable card:
+       - Displays `<Table className="h-4 w-4 text-blue-600" />`, title `"Reorder Columns & Header Titles"`, and live status count: `{enabled} of {total} columns active`.
+       - Right-side action pill displaying `"Collapse" / "Expand"` and animated `<ChevronUp /> / <ChevronDown />`.
+       - Keyboard accessible with `role="button"` and `onKeyDown` support for Enter/Space.
+  3. **Visual Compaction & Parity with Live Preview**:
+     - When collapsed, section height drops from ~450px to ~46px, instantly elevating table formatting, header theme colors, alternating row shading, row spacing, and totals into full simultaneous view alongside the Live Interactive Preview.
+- **Verification**:
+  - `tests/component_toolbars_grouping.test.ts` passed 11/11 tests.
+  - Full production build (`tsc -b && vite build`) passed with zero errors in ~4.4s.
