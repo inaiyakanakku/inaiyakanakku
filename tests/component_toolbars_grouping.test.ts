@@ -117,4 +117,12 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain('lg:col-span-7 space-y-4 lg:overflow-y-auto lg:pr-3 min-h-0 h-full [scrollbar-width:thin]');
     expect(editorCode).toContain('lg:col-span-5 space-y-2 flex flex-col min-h-0 h-full');
   });
+
+  it('supports minimum table rows and empty space configuration in Line Items modal', () => {
+    expect(editorCode).toContain('const [lineItemsMinRows, setLineItemsMinRows] = useState<number>(0);');
+    expect(editorCode).toContain("const [lineItemsEmptyRowsStyle, setLineItemsEmptyRowsStyle] = useState<'continuous' | 'grid'>('continuous');");
+    expect(editorCode).toContain('Minimum Table Height &amp; Empty Rows');
+    expect(editorCode).toContain('data-min-rows="${minRows}"');
+    expect(editorCode).toContain('data-empty-rows-style="${emptyRowsStyle}"');
+  });
 });

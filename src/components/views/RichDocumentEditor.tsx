@@ -3277,6 +3277,9 @@ export function RichDocumentEditor({
   const [lineItemsAltRowBgColor, setLineItemsAltRowBgColor] = useState('#f1f5f9');
   const [lineItemsIncludeFillerRow, setLineItemsIncludeFillerRow] = useState(false);
   const [lineItemsFillerHeight, setLineItemsFillerHeight] = useState<number>(40);
+  const [lineItemsMinRows, setLineItemsMinRows] = useState<number>(0);
+  const [lineItemsMinHeight, setLineItemsMinHeight] = useState<number>(0);
+  const [lineItemsEmptyRowsStyle, setLineItemsEmptyRowsStyle] = useState<'continuous' | 'grid'>('continuous');
   const [lineItemsSpaceBefore, setLineItemsSpaceBefore] = useState<number>(0);
   const [lineItemsSpaceAfter, setLineItemsSpaceAfter] = useState<number>(0);
   const [lineItemsIncludeTotals, setLineItemsIncludeTotals] = useState(true);
@@ -3483,7 +3486,7 @@ export function RichDocumentEditor({
       }
       if (attrAltBg) setLineItemsAltRowBgColor(attrAltBg);
 
-      // Restore filler row setting
+      // Restore filler row & minimum rows/height settings
       const attrFiller = metaSource.getAttribute('data-filler-row');
       const attrFillerHeight = metaSource.getAttribute('data-filler-height');
       if (attrFiller !== null) {
@@ -3494,6 +3497,29 @@ export function RichDocumentEditor({
       if (attrFillerHeight) {
         const parsedH = parseInt(attrFillerHeight, 10);
         if (!isNaN(parsedH) && parsedH >= 0) setLineItemsFillerHeight(parsedH);
+      }
+
+      const attrMinRows = metaSource.getAttribute('data-min-rows') ?? el.getAttribute('data-min-rows');
+      if (attrMinRows !== null) {
+        const parsedMinRows = parseInt(attrMinRows, 10);
+        setLineItemsMinRows(!isNaN(parsedMinRows) && parsedMinRows >= 0 ? parsedMinRows : 0);
+      } else {
+        setLineItemsMinRows(0);
+      }
+
+      const attrMinHeight = metaSource.getAttribute('data-min-height') ?? el.getAttribute('data-min-height');
+      if (attrMinHeight !== null) {
+        const parsedMinHeight = parseInt(attrMinHeight, 10);
+        setLineItemsMinHeight(!isNaN(parsedMinHeight) && parsedMinHeight >= 0 ? parsedMinHeight : 0);
+      } else {
+        setLineItemsMinHeight(0);
+      }
+
+      const attrEmptyStyle = metaSource.getAttribute('data-empty-rows-style') ?? el.getAttribute('data-empty-rows-style');
+      if (attrEmptyStyle === 'grid' || attrEmptyStyle === 'continuous') {
+        setLineItemsEmptyRowsStyle(attrEmptyStyle);
+      } else {
+        setLineItemsEmptyRowsStyle('continuous');
       }
 
       // Restore before/after vertical spacing around Line Items
@@ -5538,6 +5564,9 @@ export function RichDocumentEditor({
       altRowBgColor?: string;
       includeFillerRow?: boolean;
       fillerHeight?: number;
+      minRows?: number;
+      minHeight?: number;
+      emptyRowsStyle?: 'continuous' | 'grid';
       spaceBefore?: number;
       spaceAfter?: number;
       totalsTopGap?: number;
@@ -5555,6 +5584,9 @@ export function RichDocumentEditor({
     const altRowBgColor = formatting.altRowBgColor ?? lineItemsAltRowBgColor;
     const includeFillerRow = formatting.includeFillerRow ?? lineItemsIncludeFillerRow;
     const fillerHeight = formatting.fillerHeight ?? lineItemsFillerHeight;
+    const minRows = formatting.minRows ?? lineItemsMinRows;
+    const minHeight = formatting.minHeight ?? lineItemsMinHeight;
+    const emptyRowsStyle = formatting.emptyRowsStyle ?? lineItemsEmptyRowsStyle;
     const spaceBefore = formatting.spaceBefore ?? lineItemsSpaceBefore;
     const spaceAfter = formatting.spaceAfter ?? lineItemsSpaceAfter;
     const totalsTopGap = formatting.totalsTopGap ?? lineItemsTotalsTopGap;
@@ -5652,19 +5684,32 @@ export function RichDocumentEditor({
         })
         .join('');
 
-      const fillerRowHtml = includeFillerRow
-        ? `\n      <tr data-filler-row="true" style="background-color: ${rowBgColor}; height: ${fillerHeight}px;">
-        ${activeCols
-          .map(
-            (_, idx) =>
-              `<td style="padding: 0 8px; ${toCssStr(getTdBorder(idx, totalCols, true))} height: ${fillerHeight}px;">&nbsp;</td>`
-          )
-          .join('')}
-      </tr>`
-        : '';
+      let fillerRowHtml = '';
+      const rowHeightPx = density === 'compact' ? 28 : density === 'relaxed' ? 44 : 36;
+      if (minRows > 1 || minHeight > 0) {
+        const missingRows = Math.max(0, minRows - 1);
+        const neededHeight = minHeight > 0 ? Math.max(missingRows * rowHeightPx, minHeight - rowHeightPx) : (missingRows * rowHeightPx);
+        if (emptyRowsStyle === 'grid' && missingRows > 0) {
+          const perRowHeight = Math.max(24, Math.round(neededHeight / missingRows));
+          fillerRowHtml = Array.from({ length: missingRows })
+            .map(() => `\n      <tr data-filler-row="true" style="background-color: ${rowBgColor}; height: ${perRowHeight}px;">
+        ${activeCols.map((_, idx) => `<td style="padding: 0 8px; ${toCssStr(getTdBorder(idx, totalCols, false))} height: ${perRowHeight}px;">&nbsp;</td>`).join('')}
+      </tr>`)
+            .join('');
+        } else {
+          // Continuous single block with vertical lines extending down (clean open space)
+          fillerRowHtml = `\n      <tr data-filler-row="true" style="background-color: ${rowBgColor}; height: ${neededHeight}px;">
+        ${activeCols.map((_, idx) => `<td style="padding: 0 8px; ${toCssStr(getTdBorder(idx, totalCols, true))} height: ${neededHeight}px;">&nbsp;</td>`).join('')}
+      </tr>`;
+        }
+      } else if (includeFillerRow) {
+        fillerRowHtml = `\n      <tr data-filler-row="true" style="background-color: ${rowBgColor}; height: ${fillerHeight}px;">
+        ${activeCols.map((_, idx) => `<td style="padding: 0 8px; ${toCssStr(getTdBorder(idx, totalCols, true))} height: ${fillerHeight}px;">&nbsp;</td>`).join('')}
+      </tr>`;
+      }
 
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse; border: ${tableBorderCss}; margin-top: 0; margin-bottom: 0px; font-size: ${fontSize}; background-color: ${rowBgColor};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse; border: ${tableBorderCss}; margin-top: 0; margin-bottom: 0px; font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}
@@ -5729,7 +5774,7 @@ export function RichDocumentEditor({
     }
 
     return `
-<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-totals-top-gap="${totalsTopGap}" style="width: 100%; box-sizing: border-box; margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;">
+<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-totals-top-gap="${totalsTopGap}" style="width: 100%; box-sizing: border-box; margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;">
   ${itemsContentHtml}
   ${totalsHtml}
 </div>`.trim();
@@ -17789,10 +17834,10 @@ export function RichDocumentEditor({
                     )}
                   </div>
 
-                  {/* Row Spacing, Outer Section Gaps & Filler Row Extension */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60 items-end">
+                  {/* Row Spacing & Density */}
+                  <div className="pt-2 border-t border-border/60">
                     <div className="space-y-1">
-                      <label className="text-xs text-muted-foreground font-medium">Row Spacing</label>
+                      <label className="text-xs text-muted-foreground font-medium">Row Spacing &amp; Density</label>
                       <select
                         value={lineItemsDensity}
                         onChange={(e) => setLineItemsDensity(e.target.value as any)}
@@ -17803,8 +17848,98 @@ export function RichDocumentEditor({
                         <option value="relaxed">Spacious (12px padding)</option>
                       </select>
                     </div>
-                    {lineItemsDisplayMode === 'table' && (
-                      <div className="flex items-center justify-between gap-2 pb-1">
+                  </div>
+
+                  {/* Minimum Table Height & Empty Rows Fill (for Professional Full-Page Invoices) */}
+                  {lineItemsDisplayMode === 'table' && (
+                    <div className="p-3 rounded-xl border border-blue-200/70 dark:border-blue-900/40 bg-blue-50/40 dark:bg-blue-950/20 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                          <FoldVertical className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                          <span>Minimum Table Height &amp; Empty Rows</span>
+                        </label>
+                        <span className="text-[10px] text-blue-700 dark:text-blue-300 font-semibold bg-blue-100/70 dark:bg-blue-900/50 px-2 py-0.5 rounded-full">
+                          {lineItemsMinRows > 0 ? `${lineItemsMinRows} Rows Minimum` : lineItemsMinHeight > 0 ? `${lineItemsMinHeight}px Min Height` : 'Auto (Dynamic)'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">
+                        Keeps the table full and uniform on the page. If an invoice has fewer items (e.g. only 2 items with 10 min rows), the remaining 8 rows are filled with clean empty space.
+                      </p>
+
+                      {/* Minimum Rows Presets & Custom Input */}
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="text-[11px] font-semibold text-foreground">Minimum Rows:</span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {[0, 5, 8, 10, 12, 15].map((rows) => (
+                              <button
+                                key={rows}
+                                type="button"
+                                onClick={() => setLineItemsMinRows(rows)}
+                                className={`px-2 py-0.5 text-[10.5px] rounded border transition-colors cursor-pointer ${
+                                  lineItemsMinRows === rows
+                                    ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
+                                    : 'border-border hover:bg-muted text-foreground bg-card'
+                                }`}
+                              >
+                                {rows === 0 ? 'Auto' : `${rows} Rows`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <span className="text-[10.5px] text-muted-foreground">Custom rows:</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={50}
+                            value={lineItemsMinRows || ''}
+                            onChange={(e) => {
+                              const v = parseInt(e.target.value, 10);
+                              setLineItemsMinRows(!isNaN(v) && v >= 0 ? v : 0);
+                            }}
+                            placeholder="e.g. 10"
+                            className="w-20 h-7 px-2 text-xs rounded border border-border bg-background focus:ring-1 focus:ring-blue-500 font-medium"
+                          />
+                          <span className="text-[10.5px] text-muted-foreground">rows minimum target</span>
+                        </div>
+                      </div>
+
+                      {/* Empty Space Visual Style */}
+                      {lineItemsMinRows > 0 && (
+                        <div className="flex items-center justify-between pt-1 border-t border-blue-100 dark:border-blue-900/30">
+                          <span className="text-[11px] font-semibold text-foreground">Empty Space Style:</span>
+                          <div className="inline-flex rounded-lg border border-border p-0.5 bg-background">
+                            <button
+                              type="button"
+                              onClick={() => setLineItemsEmptyRowsStyle('continuous')}
+                              className={`px-2 py-1 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer ${
+                                lineItemsEmptyRowsStyle === 'continuous'
+                                  ? 'bg-blue-50 text-blue-700 dark:bg-slate-700 dark:text-blue-300 font-bold shadow-2xs'
+                                  : 'text-muted-foreground hover:text-foreground'
+                              }`}
+                              title="Continuous vertical column borders without horizontal dividers (Clean swipe look)"
+                            >
+                              Continuous Columns
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLineItemsEmptyRowsStyle('grid')}
+                              className={`px-2 py-1 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer ${
+                                lineItemsEmptyRowsStyle === 'grid'
+                                  ? 'bg-blue-50 text-blue-700 dark:bg-slate-700 dark:text-blue-300 font-bold shadow-2xs'
+                                  : 'text-muted-foreground hover:text-foreground'
+                              }`}
+                              title="Discrete individual empty rows with horizontal dividers"
+                            >
+                              Grid Rows
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Optional Fixed Bottom Filler */}
+                      <div className="flex items-center justify-between pt-1 border-t border-blue-100 dark:border-blue-900/30">
                         <label className="flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
                           <input
                             type="checkbox"
@@ -17812,7 +17947,7 @@ export function RichDocumentEditor({
                             onChange={(e) => setLineItemsIncludeFillerRow(e.target.checked)}
                             className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                           />
-                          <span>Bottom filler space</span>
+                          <span>Extra bottom cushion space</span>
                         </label>
                         {lineItemsIncludeFillerRow && (
                           <select
@@ -17833,7 +17968,11 @@ export function RichDocumentEditor({
                           </select>
                         )}
                       </div>
-                    )}
+                    </div>
+                  )}
+
+                  {/* Outer Section Gaps */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
                         <label className="text-xs text-muted-foreground font-medium">Space Before Table</label>
@@ -18210,28 +18349,94 @@ export function RichDocumentEditor({
                                   </tr>
                                 );
                               })}
-                              {lineItemsIncludeFillerRow && (
-                                <tr style={{ backgroundColor: lineItemsRowBgColor, height: `${Math.min(lineItemsFillerHeight, 48)}px` }}>
-                                  {activeCols.map((c, idx) => {
-                                    const b = getTdBorder(idx, activeCols.length, true);
-                                    return (
-                                      <td
-                                        key={c.id}
-                                        style={{
-                                          padding: '0 8px',
-                                          borderTop: b.borderTop,
-                                          borderBottom: b.borderBottom,
-                                          borderLeft: b.borderLeft,
-                                          borderRight: b.borderRight,
-                                          height: `${Math.min(lineItemsFillerHeight, 48)}px`,
-                                        }}
-                                      >
-                                        &nbsp;
-                                      </td>
-                                    );
-                                  })}
-                                </tr>
-                              )}
+                              {(() => {
+                                const sampleCount = samplePreviewRows.length; // 4
+                                const missingRows = lineItemsMinRows > 0 ? Math.max(0, lineItemsMinRows - sampleCount) : 0;
+                                const previewRowH = lineItemsDensity === 'compact' ? 24 : lineItemsDensity === 'relaxed' ? 36 : 28;
+                                const neededFillerH = lineItemsMinHeight > 0
+                                  ? Math.max(missingRows * previewRowH, Math.max(20, Math.round(lineItemsMinHeight * 0.75) - (sampleCount * previewRowH)))
+                                  : (missingRows * previewRowH);
+
+                                if (missingRows > 0 || neededFillerH > 0) {
+                                  if (lineItemsEmptyRowsStyle === 'grid' && missingRows > 0) {
+                                    return Array.from({ length: missingRows }).map((_, rIdx) => {
+                                      const rowBg = lineItemsZebra && (sampleCount + rIdx) % 2 === 1 ? lineItemsAltRowBgColor : lineItemsRowBgColor;
+                                      return (
+                                        <tr key={`filler-row-${rIdx}`} style={{ backgroundColor: rowBg, height: `${previewRowH}px` }}>
+                                          {activeCols.map((c, idx) => {
+                                            const b = getTdBorder(idx, activeCols.length, false);
+                                            return (
+                                              <td
+                                                key={c.id}
+                                                style={{
+                                                  padding: '0 8px',
+                                                  borderTop: b.borderTop,
+                                                  borderBottom: b.borderBottom,
+                                                  borderLeft: b.borderLeft,
+                                                  borderRight: b.borderRight,
+                                                  height: `${previewRowH}px`,
+                                                }}
+                                              >
+                                                &nbsp;
+                                              </td>
+                                            );
+                                          })}
+                                        </tr>
+                                      );
+                                    });
+                                  }
+
+                                  // Continuous Columns (Clean open vertical space with column lines extending down)
+                                  return (
+                                    <tr style={{ backgroundColor: lineItemsRowBgColor, height: `${neededFillerH}px` }}>
+                                      {activeCols.map((c, idx) => {
+                                        const b = getTdBorder(idx, activeCols.length, true);
+                                        return (
+                                          <td
+                                            key={c.id}
+                                            style={{
+                                              padding: '0 8px',
+                                              borderTop: b.borderTop,
+                                              borderBottom: b.borderBottom,
+                                              borderLeft: b.borderLeft,
+                                              borderRight: b.borderRight,
+                                              height: `${neededFillerH}px`,
+                                            }}
+                                          >
+                                            &nbsp;
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  );
+                                }
+
+                                if (lineItemsIncludeFillerRow) {
+                                  return (
+                                    <tr style={{ backgroundColor: lineItemsRowBgColor, height: `${Math.min(lineItemsFillerHeight, 48)}px` }}>
+                                      {activeCols.map((c, idx) => {
+                                        const b = getTdBorder(idx, activeCols.length, true);
+                                        return (
+                                          <td
+                                            key={c.id}
+                                            style={{
+                                              padding: '0 8px',
+                                              borderTop: b.borderTop,
+                                              borderBottom: b.borderBottom,
+                                              borderLeft: b.borderLeft,
+                                              borderRight: b.borderRight,
+                                              height: `${Math.min(lineItemsFillerHeight, 48)}px`,
+                                            }}
+                                          >
+                                            &nbsp;
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  );
+                                }
+                                return null;
+                              })()}
                             </tbody>
                           </table>
                         )}

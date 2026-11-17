@@ -409,4 +409,92 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
     expect(compiled).not.toContain('{{/lines}}');
     expect(compiled).toContain('Item A');
   });
+
+  it('compileTemplateHtml fills empty rows up to data-min-rows when invoice has fewer products', () => {
+    const templateHtml = `
+      <table data-block="table" data-line-items="true" data-min-rows="10" data-empty-rows-style="continuous" data-density="normal">
+        <thead>
+          <tr>
+            <th style="width: 10%;">#</th>
+            <th style="width: 50%;">Item Description</th>
+            <th style="width: 20%;">Qty</th>
+            <th style="width: 20%;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-line-row="true">
+            <td>\${lines.item_number}</td>
+            <td>\${lines.product_name}</td>
+            <td>\${lines.quantity}</td>
+            <td>\${lines.line_total}</td>
+          </tr>
+          <tr data-filler-row="true" style="height: 40px;">
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    // Test with only 2 items (8 missing rows)
+    const compiledWith2Items = compileTemplateHtml(templateHtml, '', {
+      lines: [
+        { item_number: 1, product_name: 'Product 1', quantity: 2, line_total: '200.00' },
+        { item_number: 2, product_name: 'Product 2', quantity: 1, line_total: '100.00' },
+      ],
+    });
+
+    expect(compiledWith2Items).toContain('Product 1');
+    expect(compiledWith2Items).toContain('Product 2');
+    expect(compiledWith2Items).toContain('data-filler-row="true"');
+    // 8 missing rows * 36px normal density = 288px
+    expect(compiledWith2Items).toContain('height: 288px');
+
+    // Test with 12 items (exceeds min-rows 10): should render all 12 and not add extra filler height
+    const twelveItems = Array.from({ length: 12 }).map((_, i) => ({
+      item_number: i + 1,
+      product_name: `Product ${i + 1}`,
+      quantity: 1,
+      line_total: '10.00',
+    }));
+    const compiledWith12Items = compileTemplateHtml(templateHtml, '', { lines: twelveItems });
+    expect(compiledWith12Items).toContain('Product 12');
+    expect(compiledWith12Items).not.toContain('height: 288px');
+  });
+
+  it('compileTemplateHtml generates individual grid rows when data-empty-rows-style is grid', () => {
+    const gridTemplateHtml = `
+      <table data-block="table" data-line-items="true" data-min-rows="5" data-empty-rows-style="grid" data-density="normal">
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Qty</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-line-row="true">
+            <td>\${lines.product_name}</td>
+            <td>\${lines.quantity}</td>
+          </tr>
+          <tr data-filler-row="true">
+            <td>&nbsp;</td>
+            <td>&nbsp;</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    // 2 items provided with min-rows=5 -> 3 empty rows generated
+    const compiled = compileTemplateHtml(gridTemplateHtml, '', {
+      lines: [
+        { product_name: 'A', quantity: 1 },
+        { product_name: 'B', quantity: 2 },
+      ],
+    });
+
+    const fillerRowMatches = compiled.match(/<tr\b[^>]*data-filler-row=["']true["']/gi);
+    expect(fillerRowMatches).toHaveLength(3);
+  });
 });

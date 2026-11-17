@@ -773,6 +773,115 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     });
   }
 
+  // 1d. Process Minimum Rows and Minimum Height for Line Items Tables
+  compiled = compiled.replace(
+    /(<table\b[^>]*data-line-items=["']true["'][^>]*>)([\s\S]*?)(<\/table>)/gi,
+    (tableMatch, tableOpenTag, tableInnerHtml, tableCloseTag) => {
+      // Check if table specifies min-rows, min-height, or filler-row
+      const minRowsMatch = tableOpenTag.match(/data-min-rows=["'](\d+)["']/i);
+      const minHeightMatch = tableOpenTag.match(/data-min-height=["'](\d+)["']/i);
+      const emptyStyleMatch = tableOpenTag.match(/data-empty-rows-style=["'](grid|continuous)["']/i);
+      const densityMatch = tableOpenTag.match(/data-density=["'](compact|normal|relaxed)["']/i);
+      const rowBgMatch = tableOpenTag.match(/data-row-bg=["']([^"']+)["']/i);
+      const fillerRowFlagMatch = tableOpenTag.match(/data-filler-row=["'](true|false)["']/i);
+      const fillerHeightMatch = tableOpenTag.match(/data-filler-height=["'](\d+)["']/i);
+
+      const minRows = minRowsMatch ? parseInt(minRowsMatch[1], 10) : 0;
+      const minHeight = minHeightMatch ? parseInt(minHeightMatch[1], 10) : 0;
+      const emptyStyle = emptyStyleMatch ? emptyStyleMatch[1] : 'continuous';
+      const density = densityMatch ? densityMatch[1] : 'normal';
+      const rowBgColor = rowBgMatch ? rowBgMatch[1] : '#ffffff';
+      const hasExplicitFillerFlag = fillerRowFlagMatch ? fillerRowFlagMatch[1] === 'true' : false;
+      const explicitFillerHeight = fillerHeightMatch ? parseInt(fillerHeightMatch[1], 10) : 40;
+
+      if (minRows <= 0 && minHeight <= 0 && !hasExplicitFillerFlag) {
+        return tableMatch;
+      }
+
+      // Count actual line rows in this table
+      const actualLineRows = Array.isArray(lines) ? lines.length : 1;
+      const rowHeight = density === 'compact' ? 28 : density === 'relaxed' ? 44 : 36;
+      const missingRows = minRows > 0 ? Math.max(0, minRows - actualLineRows) : 0;
+
+      let neededFillerHeight = 0;
+      if (minHeight > 0) {
+        const actualRenderedHeight = actualLineRows * rowHeight;
+        neededFillerHeight = Math.max(0, minHeight - actualRenderedHeight, missingRows * rowHeight);
+      } else if (missingRows > 0) {
+        neededFillerHeight = missingRows * rowHeight;
+      }
+
+      // If minRows / minHeight are satisfied (or not set), but explicit filler flag is true:
+      if (neededFillerHeight === 0 && missingRows === 0) {
+        if (!hasExplicitFillerFlag) {
+          // Table already satisfies minimum space: remove placeholder filler row so no redundant gap is added
+          const cleanedInner = tableInnerHtml.replace(/<tr\b[^>]*data-filler-row=["']true["'][\s\S]*?<\/tr>/gi, '');
+          return `${tableOpenTag}${cleanedInner}${tableCloseTag}`;
+        }
+        neededFillerHeight = explicitFillerHeight;
+      }
+
+      // Extract existing filler row or cell template to preserve exact column widths & borders
+      const fillerRowMatch = tableInnerHtml.match(/<tr\b[^>]*data-filler-row=["']true["'][^>]*>([\s\S]*?)<\/tr>/i);
+      let fillerCellsHtml = '';
+      if (fillerRowMatch) {
+        fillerCellsHtml = fillerRowMatch[1];
+      } else {
+        const firstRowCells = [...tableInnerHtml.matchAll(/<(?:td|th)\b([^>]*)>[\s\S]*?<\/(?:td|th)>/gi)];
+        if (firstRowCells.length > 0) {
+          fillerCellsHtml = firstRowCells
+            .map((c) => {
+              const rawAttrs = c[1] || '';
+              const cleanedAttrs = rawAttrs.replace(/style\s*=\s*(["'])([\s\S]*?)\1/i, (_, q, s) => {
+                const borderStyles = s
+                  .split(';')
+                  .filter((rule) => /border/i.test(rule) || /width/i.test(rule))
+                  .join(';');
+                return `style=${q}${borderStyles}; padding: 0 8px;${q}`;
+              });
+              return `<td ${cleanedAttrs}>&nbsp;</td>`;
+            })
+            .join('');
+        }
+      }
+
+      if (!fillerCellsHtml) {
+        return tableMatch;
+      }
+
+      let emptyRowsHtml = '';
+      if (emptyStyle === 'grid' && missingRows > 0) {
+        // Discrete individual empty rows with horizontal dividers
+        const perRowHeight = Math.max(24, Math.round(neededFillerHeight / missingRows));
+        emptyRowsHtml = Array.from({ length: missingRows })
+          .map(() => {
+            const cells = fillerCellsHtml.replace(/<td\b([^>]*)>/gi, (tdTag, tdAttrs) => {
+              const updatedAttrs = tdAttrs.replace(/height\s*:\s*[^;]+;?/gi, '');
+              return `<td ${updatedAttrs} style="height: ${perRowHeight}px; padding: 0 8px;">`;
+            });
+            return `<tr data-filler-row="true" style="background-color: ${rowBgColor}; height: ${perRowHeight}px;">${cells}</tr>`;
+          })
+          .join('\n');
+      } else {
+        // Continuous single block with vertical lines extending down (clean open space)
+        const cells = fillerCellsHtml.replace(/<td\b([^>]*)>/gi, (tdTag, tdAttrs) => {
+          const updatedAttrs = tdAttrs.replace(/height\s*:\s*[^;]+;?/gi, '');
+          return `<td ${updatedAttrs} style="height: ${neededFillerHeight}px; padding: 0 8px;">`;
+        });
+        emptyRowsHtml = `<tr data-filler-row="true" style="background-color: ${rowBgColor}; height: ${neededFillerHeight}px;">${cells}</tr>`;
+      }
+
+      let updatedInner = tableInnerHtml;
+      if (fillerRowMatch) {
+        updatedInner = updatedInner.replace(fillerRowMatch[0], emptyRowsHtml);
+      } else if (/<\/tbody>/i.test(updatedInner)) {
+        updatedInner = updatedInner.replace(/<\/tbody>/i, `${emptyRowsHtml}\n</tbody>`);
+      }
+
+      return `${tableOpenTag}${updatedInner}${tableCloseTag}`;
+    }
+  );
+
   // Signature asset normalization & visual stamp rendering
   let rawSig = ctx.signature?.image_url || '';
   if (rawSig.startsWith('data:image/svg+xml;utf8,')) {

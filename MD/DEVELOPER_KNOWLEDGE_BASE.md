@@ -4561,3 +4561,28 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 - **Verification**:
   - `tests/component_toolbars_grouping.test.ts` passed 12/12 tests.
   - Full production build (`tsc -b && vite build`) passed with zero errors in ~3.1s.
+
+### Visual Document Editor & PDF Engine — Minimum Table Height & Empty Rows Configuration (November 2026)
+- **Problem & User Requirement**:
+  - In standard billing and tax invoices (e.g. Swipe / Tally / Vyapar), line items tables often need to maintain a fixed minimum height or minimum number of rows (e.g., minimum 8 or 10 rows) so that invoices with only 1 or 2 products don't collapse into a narrow band with awkward whitespace before the footer.
+  - The user requested: *"I want to set min height for th line item. So that if 1 row alone is the the page will be full and for example, I have set 10 ros min, and i added only two product, other 8 space will be emply in the table. Need configuration for this to control min space kindl of for line iten"*.
+- **Architectural Solution**:
+  1. **Configuration Controls in Line Items Modal (`RichDocumentEditor.tsx`)**:
+     - Introduced `lineItemsMinRows`, `lineItemsMinHeight`, and `lineItemsEmptyRowsStyle` state variables.
+     - Added a dedicated configuration card: **"Minimum Table Height & Empty Rows"** with quick preset buttons (`Auto`, `5 Rows`, `8 Rows`, `10 Rows`, `12 Rows`, `15 Rows`) and custom number input.
+     - Added an **Empty Space Style** selector:
+       - **Continuous Columns** (`'continuous'`, default): Clean open vertical space with column borders extending seamlessly down to the totals row (matches the user's uploaded sample).
+       - **Grid Rows** (`'grid'`): Discrete individual empty rows with horizontal dividers.
+     - Configured attributes on the generated template: `data-min-rows="${minRows}"`, `data-min-height="${minHeight}"`, and `data-empty-rows-style="${emptyRowsStyle}"`.
+  2. **Live Interactive Preview Parity**:
+     - When `lineItemsMinRows` is configured, the live preview compares sample rows (4) against `lineItemsMinRows` and immediately displays the remaining empty rows or continuous column block live.
+  3. **High-Fidelity Compilation in `documentEngine.js`**:
+     - Added step 1d in `compileTemplateHtml`:
+       - Inspects `<table data-line-items="true" ...>` for `data-min-rows`, `data-min-height`, and `data-empty-rows-style`.
+       - Computes missing rows: `Math.max(0, minRows - lines.length)`.
+       - If `lines.length < minRows`: dynamically generates empty filler rows or continuous vertical columns filling the exact missing height (`missingRows * rowHeight`).
+       - If `lines.length >= minRows`: removes placeholder filler so full/overflowing invoices do not accumulate unwanted extra blank space.
+- **Verification**:
+  - Vitest suite `tests/line_items_formatting.test.ts` passed 21/21 tests (including tests for 2 items with 10 min rows -> 8 filler rows, and 12 items -> 0 extra filler).
+  - Vitest suite `tests/component_toolbars_grouping.test.ts` passed 13/13 tests.
+  - Production build (`tsc -b && vite build`) passed with zero errors in ~3.08s.
