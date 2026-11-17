@@ -3681,6 +3681,7 @@ export function RichDocumentEditor({
 
   // Component Spacing State
   const [blockSpacingOpen, setBlockSpacingOpen] = useState(false);
+  const [spacingTargetSide, setSpacingTargetSide] = useState<'bottom' | 'top' | 'both'>('bottom');
   const [tableHeightMenuOpen, setTableHeightMenuOpen] = useState(false);
   const [customTableRowHeightInput, setCustomTableRowHeightInput] = useState<string>('');
   const [tableHeightApplyAll, setTableHeightApplyAll] = useState<boolean>(true);
@@ -7371,6 +7372,25 @@ export function RichDocumentEditor({
     return null;
   };
 
+  // Helper to read current top and bottom margins of active component
+  const getActiveBlockSpacing = (): { top: number; bottom: number } => {
+    const blockEl = resolveActiveSpacingTarget();
+    if (!blockEl) return { top: 0, bottom: 0 };
+    const readPx = (inlineVal: string, fallbackAttr: string | null, prop: 'marginTop' | 'marginBottom'): number => {
+      const raw = inlineVal !== '' ? inlineVal : (fallbackAttr ?? '');
+      const n = parseFloat(raw);
+      if (Number.isFinite(n)) return Math.round(n);
+      try {
+        const comp = parseFloat(window.getComputedStyle(blockEl)[prop]);
+        if (Number.isFinite(comp)) return Math.round(comp);
+      } catch {}
+      return 0;
+    };
+    const t = readPx(blockEl.style.marginTop, blockEl.getAttribute('data-space-before'), 'marginTop');
+    const b = readPx(blockEl.style.marginBottom, blockEl.getAttribute('data-space-after'), 'marginBottom');
+    return { top: t, bottom: b };
+  };
+
   // Adjust spacing / vertical margins between components (allows reducing empty space)
   const handleSetBlockSpacing = (topPx: number | null, botPx: number | null) => {
     const blockEl = resolveActiveSpacingTarget();
@@ -7386,11 +7406,17 @@ export function RichDocumentEditor({
     syncDomContent();
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
     if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
-    showEditorToast(`Component spacing: ${topPx !== null ? `${topPx}px` : ''} ${botPx !== null ? ` ${botPx}px` : ''}`, true);
+    if (topPx !== null && botPx !== null) {
+      showEditorToast(`Component spacing: ${topPx}px (top) / ${botPx}px (bottom)`, true);
+    } else if (botPx !== null) {
+      showEditorToast(`Bottom spacing: ${botPx}px`, true);
+    } else if (topPx !== null) {
+      showEditorToast(`Top spacing: ${topPx}px`, true);
+    }
   };
 
   // Step-adjust spacing (+4px / -4px) to easily reduce or increase space between components
-  const handleAdjustBlockSpacing = (deltaPx: number) => {
+  const handleAdjustBlockSpacing = (deltaPx: number, side?: 'bottom' | 'top' | 'both') => {
     const blockEl = resolveActiveSpacingTarget();
     if (!blockEl) {
       showEditorToast('Select a block or line-items table first, or use "Apply Document-Wide" in Spacing.', false);
@@ -7404,21 +7430,39 @@ export function RichDocumentEditor({
         const comp = parseFloat(window.getComputedStyle(blockEl)[prop]);
         if (Number.isFinite(comp)) return Math.round(comp);
       } catch {}
-      return 8;
+      return 0;
     };
+    const targetSide = side || spacingTargetSide || 'bottom';
     const curTop = readPx(blockEl.style.marginTop, blockEl.getAttribute('data-space-before'), 'marginTop');
     const curBot = readPx(blockEl.style.marginBottom, blockEl.getAttribute('data-space-after'), 'marginBottom');
-    const newTop = Math.max(0, Math.min(64, curTop + deltaPx));
-    const newBot = Math.max(0, Math.min(64, curBot + deltaPx));
+
+    let newTop: number | null = null;
+    let newBot: number | null = null;
+
+    if (targetSide === 'bottom') {
+      newBot = Math.max(0, Math.min(64, curBot + deltaPx));
+    } else if (targetSide === 'top') {
+      newTop = Math.max(0, Math.min(64, curTop + deltaPx));
+    } else {
+      newTop = Math.max(0, Math.min(64, curTop + deltaPx));
+      newBot = Math.max(0, Math.min(64, curBot + deltaPx));
+    }
+
     applyVerticalSpacingToBlock(blockEl, newTop, newBot);
     if (blockEl.getAttribute('data-block') === 'line-items' || blockEl.getAttribute('data-line-items') === 'true') {
-      setLineItemsSpaceBefore(newTop);
-      setLineItemsSpaceAfter(newBot);
+      if (newTop !== null) setLineItemsSpaceBefore(newTop);
+      if (newBot !== null) setLineItemsSpaceAfter(newBot);
     }
     syncDomContent();
     if (selectedImageEl) setImageOverlayRect(getRelativeRect(selectedImageEl));
     if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
-    showEditorToast(`Component spacing: ${newTop}px (top) / ${newBot}px (bottom)`, true);
+    if (targetSide === 'bottom') {
+      showEditorToast(`Bottom spacing: ${newBot}px`, true);
+    } else if (targetSide === 'top') {
+      showEditorToast(`Top spacing: ${newTop}px`, true);
+    } else {
+      showEditorToast(`Component spacing: ${newTop}px (top) / ${newBot}px (bottom)`, true);
+    }
   };
 
   // Apply uniform spacing across ALL components in the entire document
@@ -13642,13 +13686,50 @@ export function RichDocumentEditor({
             {toolbarSpacingDropdownOpen && (
               <div className="absolute top-full right-0 mt-1 w-64 bg-popover border border-border rounded-xl shadow-xl z-50 p-2.5 text-xs animate-in fade-in-50 duration-100 flex flex-col gap-2.5">
                 <div>
-                  <div className="text-[10px] text-muted-foreground font-semibold uppercase mb-1.5">Selected Block Gap</div>
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold uppercase mb-1.5">
+                    <span>Selected Block Gap</span>
+                    <div className="inline-flex rounded-md border border-border p-0.5 bg-muted/40">
+                      <button
+                        type="button"
+                        onClick={() => setSpacingTargetSide('bottom')}
+                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                          spacingTargetSide === 'bottom'
+                            ? 'bg-background text-blue-600 shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Bottom
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSpacingTargetSide('top')}
+                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                          spacingTargetSide === 'top'
+                            ? 'bg-background text-blue-600 shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Top
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSpacingTargetSide('both')}
+                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                          spacingTargetSide === 'both'
+                            ? 'bg-background text-blue-600 shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Both
+                      </button>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 gap-1 mb-2">
                     <button
                       type="button"
                       onClick={() => handleAdjustBlockSpacing(-4)}
                       className="px-2 py-1.5 rounded-lg border border-border bg-background hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950 flex items-center justify-center gap-1 font-semibold text-[11px] cursor-pointer"
-                      title="Reduce space by 4px"
+                      title={`Reduce ${spacingTargetSide} space by 4px`}
                     >
                       <FoldVertical className="h-3 w-3 text-blue-600" />
                       <span>-4px Reduce</span>
@@ -13657,7 +13738,7 @@ export function RichDocumentEditor({
                       type="button"
                       onClick={() => handleAdjustBlockSpacing(4)}
                       className="px-2 py-1.5 rounded-lg border border-border bg-background hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950 flex items-center justify-center gap-1 font-semibold text-[11px] cursor-pointer"
-                      title="Expand space by 4px"
+                      title={`Expand ${spacingTargetSide} space by 4px`}
                     >
                       <FoldVertical className="h-3 w-3 text-blue-600 rotate-180" />
                       <span>+4px Expand</span>
@@ -13676,7 +13757,13 @@ export function RichDocumentEditor({
                         key={p.label}
                         type="button"
                         onClick={() => {
-                          handleSetBlockSpacing(p.val, p.val);
+                          if (spacingTargetSide === 'bottom') {
+                            handleSetBlockSpacing(null, p.val);
+                          } else if (spacingTargetSide === 'top') {
+                            handleSetBlockSpacing(p.val, null);
+                          } else {
+                            handleSetBlockSpacing(p.val, p.val);
+                          }
                           setToolbarSpacingDropdownOpen(false);
                         }}
                         className="px-1.5 py-1 rounded text-center border border-border/70 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950 text-[11px] cursor-pointer"
@@ -15132,14 +15219,72 @@ export function RichDocumentEditor({
                               <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
                                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
                                   <span>Vertical Spacing</span>
-                                  <span className="text-[9px] text-blue-600 dark:text-blue-400 font-normal">Top & Bottom</span>
+                                  {/* Target Side Selector Pill: Bottom (Default) | Top | Both */}
+                                  <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSpacingTargetSide('bottom')}
+                                      title="Apply vertical spacing to Bottom only"
+                                      className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                        spacingTargetSide === 'bottom'
+                                          ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                      }`}
+                                    >
+                                      Bottom
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSpacingTargetSide('top')}
+                                      title="Apply vertical spacing to Top only"
+                                      className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                        spacingTargetSide === 'top'
+                                          ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                      }`}
+                                    >
+                                      Top
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSpacingTargetSide('both')}
+                                      title="Apply vertical spacing to both Top and Bottom"
+                                      className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                        spacingTargetSide === 'both'
+                                          ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                      }`}
+                                    >
+                                      Both
+                                    </button>
+                                  </div>
                                 </div>
+
+                                {/* Current Spacing Indicator */}
+                                {(() => {
+                                  const curSpacing = getActiveBlockSpacing();
+                                  return (
+                                    <div className="flex items-center justify-between text-[9px] text-slate-400 dark:text-slate-500 mb-1.5 px-0.5">
+                                      <span>
+                                        Target: <strong className="text-blue-600 dark:text-blue-400 uppercase">{spacingTargetSide}</strong>
+                                      </span>
+                                      <span>
+                                        {spacingTargetSide === 'bottom'
+                                          ? `Current: ${curSpacing.bottom}px`
+                                          : spacingTargetSide === 'top'
+                                          ? `Current: ${curSpacing.top}px`
+                                          : `Top: ${curSpacing.top}px · Bot: ${curSpacing.bottom}px`}
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
+
                                 <div className="grid grid-cols-2 gap-1 mb-1.5">
                                   <button
                                     type="button"
                                     onClick={() => handleAdjustBlockSpacing(-4)}
                                     className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer transition-colors"
-                                    title="Reduce vertical space (-4px)"
+                                    title={`Reduce ${spacingTargetSide} vertical space (-4px)`}
                                   >
                                     <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
                                     <span>-4px Reduce</span>
@@ -15148,33 +15293,53 @@ export function RichDocumentEditor({
                                     type="button"
                                     onClick={() => handleAdjustBlockSpacing(4)}
                                     className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer transition-colors"
-                                    title="Expand vertical space (+4px)"
+                                    title={`Expand ${spacingTargetSide} vertical space (+4px)`}
                                   >
                                     <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
                                     <span>+4px Expand</span>
                                   </button>
                                 </div>
-                                <div className="grid grid-cols-2 gap-1 text-[11px]">
+                                <div className="grid grid-cols-3 gap-1 text-[11px]">
                                   {[
                                     { label: '0px (None)', val: 0 },
-                                    { label: '4px (Compact)', val: 4 },
-                                    { label: '8px (Small)', val: 8 },
-                                    { label: '16px (Normal)', val: 16 },
-                                    { label: '24px (Large)', val: 24 },
-                                    { label: '36px (Spacious)', val: 36 },
-                                  ].map((s) => (
-                                    <button
-                                      key={s.label}
-                                      type="button"
-                                      onClick={() => {
-                                        handleSetBlockSpacing(s.val, s.val);
-                                        setFloatingImageAlignOpen(false);
-                                      }}
-                                      className="px-2 py-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-left border border-slate-100 dark:border-slate-700 cursor-pointer transition-colors"
-                                    >
-                                      {s.label}
-                                    </button>
-                                  ))}
+                                    { label: '4px', val: 4 },
+                                    { label: '8px', val: 8 },
+                                    { label: '16px', val: 16 },
+                                    { label: '24px', val: 24 },
+                                    { label: '36px', val: 36 },
+                                  ].map((s) => {
+                                    const curSpacing = getActiveBlockSpacing();
+                                    const isCurrent =
+                                      spacingTargetSide === 'bottom'
+                                        ? curSpacing.bottom === s.val
+                                        : spacingTargetSide === 'top'
+                                        ? curSpacing.top === s.val
+                                        : curSpacing.top === s.val && curSpacing.bottom === s.val;
+
+                                    return (
+                                      <button
+                                        key={s.label}
+                                        type="button"
+                                        onClick={() => {
+                                          if (spacingTargetSide === 'bottom') {
+                                            handleSetBlockSpacing(null, s.val);
+                                          } else if (spacingTargetSide === 'top') {
+                                            handleSetBlockSpacing(s.val, null);
+                                          } else {
+                                            handleSetBlockSpacing(s.val, s.val);
+                                          }
+                                          setFloatingImageAlignOpen(false);
+                                        }}
+                                        className={`py-1 px-1 rounded text-center border text-[10.5px] cursor-pointer transition-colors ${
+                                          isCurrent
+                                            ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold dark:bg-blue-950 dark:border-blue-600 dark:text-blue-300'
+                                            : 'border-slate-100 dark:border-slate-700 hover:bg-blue-50/60 hover:text-blue-600 dark:hover:bg-blue-950/50 text-slate-700 dark:text-slate-200'
+                                        }`}
+                                      >
+                                        {s.label}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               </div>
                             </div>
@@ -16144,15 +16309,73 @@ export function RichDocumentEditor({
                                     <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
                                       <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
                                         <span>Vertical Spacing</span>
-                                        <span className="text-[9px] text-blue-600 dark:text-blue-400 font-normal">Top & Bottom</span>
+                                        {/* Target Side Selector Pill: Bottom (Default) | Top | Both */}
+                                        <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
+                                          <button
+                                            type="button"
+                                            onClick={() => setSpacingTargetSide('bottom')}
+                                            title="Apply vertical spacing to Bottom only (Recommended)"
+                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                              spacingTargetSide === 'bottom'
+                                                ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                            }`}
+                                          >
+                                            Bottom
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setSpacingTargetSide('top')}
+                                            title="Apply vertical spacing to Top only"
+                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                              spacingTargetSide === 'top'
+                                                ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                            }`}
+                                          >
+                                            Top
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setSpacingTargetSide('both')}
+                                            title="Apply vertical spacing to both Top and Bottom"
+                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                              spacingTargetSide === 'both'
+                                                ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
+                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                            }`}
+                                          >
+                                            Both
+                                          </button>
+                                        </div>
                                       </div>
+
+                                      {/* Current Spacing Value Indicator */}
+                                      {(() => {
+                                        const curSpacing = getActiveBlockSpacing();
+                                        return (
+                                          <div className="flex items-center justify-between text-[9px] text-slate-400 dark:text-slate-500 mb-1.5 px-0.5">
+                                            <span>
+                                              Target: <strong className="text-blue-600 dark:text-blue-400 uppercase">{spacingTargetSide}</strong>
+                                            </span>
+                                            <span>
+                                              {spacingTargetSide === 'bottom'
+                                                ? `Current: ${curSpacing.bottom}px`
+                                                : spacingTargetSide === 'top'
+                                                ? `Current: ${curSpacing.top}px`
+                                                : `Top: ${curSpacing.top}px · Bot: ${curSpacing.bottom}px`}
+                                            </span>
+                                          </div>
+                                        );
+                                      })()}
+
                                       {/* Quick Nudge Steppers */}
                                       <div className="grid grid-cols-2 gap-1 mb-1.5">
                                         <button
                                           type="button"
                                           onClick={() => handleAdjustBlockSpacing(-4)}
                                           className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                          title="Reduce component vertical margin by 4px"
+                                          title={`Reduce ${spacingTargetSide} vertical margin by 4px`}
                                         >
                                           <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
                                           <span>-4px Reduce</span>
@@ -16161,12 +16384,13 @@ export function RichDocumentEditor({
                                           type="button"
                                           onClick={() => handleAdjustBlockSpacing(4)}
                                           className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                          title="Increase component vertical margin by 4px"
+                                          title={`Increase ${spacingTargetSide} vertical margin by 4px`}
                                         >
                                           <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
                                           <span>+4px Expand</span>
                                         </button>
                                       </div>
+
                                       {/* Spacing Presets */}
                                       <div className="grid grid-cols-3 gap-1">
                                         {[
@@ -16176,19 +16400,39 @@ export function RichDocumentEditor({
                                           { label: '16px', val: 16 },
                                           { label: '24px', val: 24 },
                                           { label: '36px', val: 36 },
-                                        ].map((s) => (
-                                          <button
-                                            key={s.label}
-                                            type="button"
-                                            onClick={() => {
-                                              handleSetBlockSpacing(s.val, s.val);
-                                              setBlockSpacingOpen(false);
-                                            }}
-                                            className="py-1 px-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-center border border-slate-100 dark:border-slate-700 text-[10.5px] cursor-pointer"
-                                          >
-                                            {s.label}
-                                          </button>
-                                        ))}
+                                        ].map((s) => {
+                                          const curSpacing = getActiveBlockSpacing();
+                                          const isCurrent =
+                                            spacingTargetSide === 'bottom'
+                                              ? curSpacing.bottom === s.val
+                                              : spacingTargetSide === 'top'
+                                              ? curSpacing.top === s.val
+                                              : curSpacing.top === s.val && curSpacing.bottom === s.val;
+
+                                          return (
+                                            <button
+                                              key={s.label}
+                                              type="button"
+                                              onClick={() => {
+                                                if (spacingTargetSide === 'bottom') {
+                                                  handleSetBlockSpacing(null, s.val);
+                                                } else if (spacingTargetSide === 'top') {
+                                                  handleSetBlockSpacing(s.val, null);
+                                                } else {
+                                                  handleSetBlockSpacing(s.val, s.val);
+                                                }
+                                                setBlockSpacingOpen(false);
+                                              }}
+                                              className={`py-1 px-1 rounded text-center border text-[10.5px] cursor-pointer transition-colors ${
+                                                isCurrent
+                                                  ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold dark:bg-blue-950 dark:border-blue-600 dark:text-blue-300'
+                                                  : 'border-slate-100 dark:border-slate-700 hover:bg-blue-50/60 hover:text-blue-600 dark:hover:bg-blue-950/50 text-slate-700 dark:text-slate-200'
+                                              }`}
+                                            >
+                                              {s.label}
+                                            </button>
+                                          );
+                                        })}
                                       </div>
                                     </div>
                                   </div>

@@ -91,4 +91,14 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain('setHoveredRowIndex(null);');
     expect(editorCode).toContain('setHoveredTableEl(null);');
   });
+
+  it('allows targeting vertical spacing to Bottom Only (default), Top Only, or Both', () => {
+    // Verifies spacingTargetSide defaults to bottom and provides 3-way toggle
+    expect(editorCode).toContain("useState<'bottom' | 'top' | 'both'>('bottom')");
+    expect(editorCode).toContain("setSpacingTargetSide('bottom')");
+    expect(editorCode).toContain("setSpacingTargetSide('top')");
+    expect(editorCode).toContain("setSpacingTargetSide('both')");
+    expect(editorCode).toContain("handleSetBlockSpacing(null, s.val)");
+    expect(editorCode).toContain("handleSetBlockSpacing(s.val, null)");
+  });
 });

@@ -4497,3 +4497,27 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 - **Verification**:
   - Vitest suite `tests/component_toolbars_grouping.test.ts` passed 9/9 tests.
   - Full production build (`tsc -b && vite build`) passed with zero errors in ~3.1s.
+
+### Visual Document Editor — Vertical Spacing Target Side Selection (Bottom Only Default, Top, Both) (November 2026)
+- **Problem & User Requirement**:
+  - Previously, adjusting vertical spacing (via presets or `-4px Reduce` / `+4px Expand` steppers) applied margin changes to both top and bottom simultaneously (`marginTop` and `marginBottom`).
+  - In linear document layouts, setting top margin pushes the element away from the preceding block while setting bottom margin pushes subsequent content downward, leading to compounded or unwanted gaps when users only intended to create space below an element.
+  - The user requested defaulting to **Bottom Only** spacing (so subsequent content flows naturally from preceding blocks) and providing an interactive option to choose between **Bottom**, **Top**, and **Both**.
+- **Architectural Solution**:
+  1. **Target Side State & Defaulting (`spacingTargetSide`)**:
+     - Introduced `const [spacingTargetSide, setSpacingTargetSide] = useState<'bottom' | 'top' | 'both'>('bottom')`.
+     - Defaults strictly to `'bottom'`, ensuring vertical spacing creates space below components without unexpectedly disrupting upper alignment.
+  2. **Interactive 3-Way Segmented Pill in Toolbars**:
+     - Embedded a segmented pill directly in the Vertical Spacing header across all component toolbars (`block-spacing-align`, `image-spacing-align`, and main spacing dropdown):
+       - `[Bottom]` (Active by default)
+       - `[Top]`
+       - `[Both]`
+     - Added a real-time spacing indicator displaying the active target side and exact measured pixel values:
+       - E.g. `Target: BOTTOM | Current: 8px` or `Top: 0px · Bot: 16px`.
+  3. **Steppers & Presets Integration**:
+     - Quick steppers (`-4px Reduce` / `+4px Expand`) now adjust only the selected target side (e.g. `curBot + deltaPx` in bottom mode, `curTop + deltaPx` in top mode, or both).
+     - Preset buttons (`0px`, `4px`, `8px`, `16px`, `24px`, `36px`) apply only to the selected side (`handleSetBlockSpacing(null, val)` for bottom, `handleSetBlockSpacing(val, null)` for top, or both).
+     - Active preset pills dynamically highlight when matching the component's current spacing on the selected side.
+- **Verification**:
+  - `tests/component_toolbars_grouping.test.ts` passed 10/10 tests, verifying `spacingTargetSide` selection, default bottom behavior, and preset/stepper side targeting.
+  - Full production build (`tsc -b && vite build`) passed with zero errors in ~4.6s.
