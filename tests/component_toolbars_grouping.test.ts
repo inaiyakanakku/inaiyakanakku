@@ -110,4 +110,11 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain('!lineItemsColumnsCollapsed && (');
     expect(editorCode).toContain('Reorder Columns &amp; Header Titles');
   });
+
+  it('pins the Live Interactive Preview fixed in place with independent left-column scrolling in Line Items modal', () => {
+    // Verifies the two-column grid uses independent scroll boundaries
+    expect(editorCode).toContain('grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto lg:overflow-hidden pr-1 flex-1 min-h-0');
+    expect(editorCode).toContain('lg:col-span-7 space-y-4 lg:overflow-y-auto lg:pr-3 min-h-0 h-full [scrollbar-width:thin]');
+    expect(editorCode).toContain('lg:col-span-5 space-y-2 flex flex-col min-h-0 h-full');
+  });
 });

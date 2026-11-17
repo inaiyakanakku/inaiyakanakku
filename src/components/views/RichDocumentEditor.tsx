@@ -17086,7 +17086,7 @@ export function RichDocumentEditor({
       {lineItemsModalOpen && (
         <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150 overflow-y-auto">
           <div
-            className="bg-card border border-border rounded-2xl shadow-2xl max-w-5xl w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground max-h-[92vh] flex flex-col"
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-5xl xl:max-w-6xl w-full p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground max-h-[92vh] h-[92vh] flex flex-col"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-border pb-3 shrink-0">
@@ -17287,10 +17287,10 @@ export function RichDocumentEditor({
               </button>
             </div>
 
-            {/* Two-Column Main Content (Scrollable) */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto pr-1 flex-1">
-              {/* Left Column: Column Settings & Styling (7 Cols) */}
-              <div className="lg:col-span-7 space-y-4">
+            {/* Two-Column Main Content (Scrollable Left Settings, Fixed Live Preview) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto lg:overflow-hidden pr-1 flex-1 min-h-0">
+              {/* Left Column: Column Settings & Styling (7 Cols - Independently Scrollable) */}
+              <div className="lg:col-span-7 space-y-4 lg:overflow-y-auto lg:pr-3 min-h-0 h-full [scrollbar-width:thin]">
                 {/* Column Chooser, Reordering & Rename Table (Collapsible) */}
                 <div className="space-y-2">
                   <div
@@ -18029,9 +18029,9 @@ export function RichDocumentEditor({
                 </div>
               </div>
 
-              {/* Right Column: Live Real-Time Preview (5 Cols) */}
-              <div className="lg:col-span-5 space-y-2 flex flex-col">
-                <div className="flex items-center justify-between">
+              {/* Right Column: Live Real-Time Preview (5 Cols - Fixed & Stationary) */}
+              <div className="lg:col-span-5 space-y-2 flex flex-col min-h-0 h-full">
+                <div className="flex items-center justify-between shrink-0">
                   <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <Eye className="h-3.5 w-3.5 text-blue-600" />
                     Live Interactive Preview
@@ -18041,7 +18041,7 @@ export function RichDocumentEditor({
                   </span>
                 </div>
 
-                <div className="flex-1 border border-border rounded-xl bg-white dark:bg-slate-950 p-4 shadow-sm overflow-x-auto space-y-3">
+                <div className="flex-1 border border-border rounded-xl bg-white dark:bg-slate-950 p-4 shadow-sm overflow-y-auto overflow-x-auto space-y-3 min-h-0 [scrollbar-width:thin]">
                   {/* Render Preview Content */}
                   {(() => {
                     const { curTheme, lineColor, tableBorderCss, getThBorder, getTdBorder } = buildLineItemsTableBorders({

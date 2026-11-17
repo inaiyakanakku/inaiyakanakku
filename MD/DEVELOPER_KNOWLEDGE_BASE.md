@@ -4540,3 +4540,24 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 - **Verification**:
   - `tests/component_toolbars_grouping.test.ts` passed 11/11 tests.
   - Full production build (`tsc -b && vite build`) passed with zero errors in ~4.4s.
+
+### Visual Document Editor — Fixed Live Interactive Preview & Independent Left Scroll in Line Items Modal (November 2026)
+- **Problem & User Requirement**:
+  - In the Line Items Customizer modal, the outer two-column grid (`grid-cols-1 lg:grid-cols-12`) had `overflow-y-auto` placed on the outer grid container.
+  - When users scrolled down to adjust styling, borders, colors, or summary totals, the entire grid scrolled upwards, causing the **Live Interactive Preview** on the right (`lg:col-span-5`) to scroll completely out of view.
+  - Users had to repeatedly scroll back up to check how their setting changes looked on the preview, and then scroll back down to make further adjustments.
+  - The user requested: *"Live interactive preview should be fixed, and left we will have scroll, its hard to apply the setting and scroll to see the preview."*
+- **Architectural Solution**:
+  1. **Fixed Modal Viewport & Isolated Scroll Boundaries**:
+     - Constrained the modal dialog card to `h-[92vh] max-h-[92vh] flex flex-col` (with responsive width `max-w-5xl xl:max-w-6xl`).
+     - Added `min-h-0 overflow-y-auto lg:overflow-hidden` to the two-column grid container.
+  2. **Independent Left Settings Column (`lg:col-span-7`)**:
+     - Configured `lg:overflow-y-auto lg:pr-3 min-h-0 h-full [scrollbar-width:thin]`.
+     - Users can scroll through column reordering, table formatting, colors, lines, filler heights, and totals completely independently.
+  3. **Stationary / Fixed Live Interactive Preview (`lg:col-span-5`)**:
+     - Configured `min-h-0 h-full flex flex-col`.
+     - The Live Interactive Preview remains permanently fixed and visible beside the controls at all times.
+     - The inner preview card features `overflow-y-auto overflow-x-auto min-h-0 [scrollbar-width:thin]` to gracefully accommodate long sample tables if needed without disrupting the stationary panel.
+- **Verification**:
+  - `tests/component_toolbars_grouping.test.ts` passed 12/12 tests.
+  - Full production build (`tsc -b && vite build`) passed with zero errors in ~3.1s.
