@@ -88,6 +88,27 @@ describe('Template Editor Canvas Space & Zoom Scaling', () => {
 
     const editorSrc = fs.readFileSync(path.resolve('src/components/views/RichDocumentEditor.tsx'), 'utf8');
     expect(editorSrc).toContain('const [zoomLevel, setZoomLevel] = useState<number>(100);');
+    expect(editorSrc).toContain("const [canvasWidthMode, setCanvasWidthMode] = useState<'expanded' | 'actual'>('actual');");
+    expect(editorSrc).toContain("pageSize = 'A4'");
     expect(editorSrc).toContain('Reset to Wide (100%)');
+  });
+
+  it('defaults template canvas paper layout to authoritative A4 size view (794px width)', () => {
+    // Verifies that with default actual mode and base A4 size, paper layout matches A4 dimensions
+    const defaultA4Layout = computeEditorPaperLayout({
+      basePaperWidthPx: 794,
+      basePaperMinHeightPx: 1123,
+      orientation: 'PORTRAIT',
+      isThermalRoll: false,
+      canvasWidthMode: 'actual',
+      containerWidthPx: 1400,
+      zoomPercent: 100,
+      measuredPaperHeightPx: 1123,
+    });
+
+    expect(defaultA4Layout.paperWidthPx).toBe(794);
+    expect(defaultA4Layout.paperMinHeightPx).toBe(1123);
+    expect(defaultA4Layout.stageWidthPx).toBe(794);
+    expect(defaultA4Layout.zoomScale).toBe(1.0);
   });
 });

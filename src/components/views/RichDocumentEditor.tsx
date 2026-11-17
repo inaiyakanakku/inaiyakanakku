@@ -2766,8 +2766,8 @@ export function unscaleRectByZoom(
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
-  pageSize,
-  orientation,
+  pageSize = 'A4',
+  orientation = 'PORTRAIT',
   currentModule = 'invoices',
   mergeGroups,
   onChange,
@@ -3117,12 +3117,12 @@ export function RichDocumentEditor({
   const [viewMode, setViewMode] = useState<'visual' | 'code' | 'split'>('visual');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoomLevel, setZoomLevel] = useState<number>(100);
-  const [canvasWidthMode, setCanvasWidthMode] = useState<'expanded' | 'actual'>('expanded');
+  const [canvasWidthMode, setCanvasWidthMode] = useState<'expanded' | 'actual'>('actual');
   const [zoomDropdownOpen, setZoomDropdownOpen] = useState(false);
   const [canvasContainerWidth, setCanvasContainerWidth] = useState<number>(0);
   const [paperMeasuredHeight, setPaperMeasuredHeight] = useState<number>(0);
   const canvasScrollRef = useRef<HTMLDivElement | null>(null);
-  const zoomScaleRef = useRef<number>(1.15);
+  const zoomScaleRef = useRef<number>(1.0);
   const paperWidthRef = useRef<number>(794);
 
   // Active Formatting States
@@ -13760,7 +13760,18 @@ export function RichDocumentEditor({
                     {zoomLevel === preset && <Check className="h-3.5 w-3.5 shrink-0" />}
                   </button>
                 ))}
-                <div className="mt-1 pt-1 border-t border-border">
+                <div className="mt-1 pt-1 border-t border-border flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCanvasWidthMode('actual');
+                      setZoomLevel(100);
+                      setZoomDropdownOpen(false);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                  >
+                    Reset to {pageSize || 'A4'} (100%)
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -13768,7 +13779,7 @@ export function RichDocumentEditor({
                       setZoomLevel(100);
                       setZoomDropdownOpen(false);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:bg-muted cursor-pointer"
                   >
                     Reset to Wide (100%)
                   </button>

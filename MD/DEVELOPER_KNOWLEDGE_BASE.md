@@ -4368,3 +4368,24 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 - **Verification**:
   - `tests/component_toolbars_grouping.test.ts` passes with 100% assertions met.
   - Full TypeScript check and production build (`tsc -b && vite build`) compiled in ~3.0s with zero errors.
+
+### Visual Document Editor — Default A4 Paper Size View for Templates (November 2026)
+- **Problem & User Requirement**:
+  - When opening the document template editor, the canvas was previously initializing in `'expanded'` (Wide) width mode, stretching across the viewport up to 1280px rather than presenting the authentic A4 sheet view.
+  - The user required the template editor to display the standard A4 size view by default.
+- **Architectural Solution**:
+  1. **Default Canvas Width Mode**:
+     - In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), updated `canvasWidthMode` state to initialize to `'actual'` instead of `'expanded'`:
+       ```typescript
+       const [canvasWidthMode, setCanvasWidthMode] = useState<'expanded' | 'actual'>('actual');
+       ```
+     - Initialized `paperWidthRef` to `794` and `zoomScaleRef` to `1.0`.
+  2. **Page Size & Orientation Defaults**:
+     - Defaulted `pageSize` to `'A4'` and `orientation` to `'PORTRAIT'` in `RichDocumentEditorProps`.
+     - At standard A4 96 DPI geometry, the paper canvas measures exactly `794px` width by `1123px` minimum height, centered in the workspace with realistic page drop-shadow and margins matching actual PDF output.
+  3. **Toolbar Controls**:
+     - The canvas width toggle button in the toolbar displays `"A4"` by default with the option to click and expand to `"Wide"` if desired.
+     - Added `"Reset to A4 (100%)"` quick action in the Zoom dropdown menu alongside `"Reset to Wide (100%)"`.
+- **Verification**:
+  - `tests/editor_canvas_space.test.ts` passed (5/5 tests), verifying default A4 canvas layout dimensions (794px × 1123px).
+  - Production build (`tsc -b && vite build`) compiled in ~3.0s with zero errors.
