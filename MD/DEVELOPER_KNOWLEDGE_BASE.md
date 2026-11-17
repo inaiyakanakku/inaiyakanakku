@@ -4470,3 +4470,30 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 - **Verification**:
   - `tests/module_document_settings.test.js` passed (4/4 tests), verifying watermark state schema, UI configuration, live preview, and server-side PDF injection.
   - Production build (`tsc -b && vite build`) compiled cleanly in ~3.0s.
+
+### Visual Document Editor — Table Height Increase & Adjustment Options Menu Grouping (November 2026)
+- **Problem & User Requirement**:
+  - Previously, table component toolbars displayed loose `-H` and `+H` adjustment buttons directly on the floating toolbar.
+  - This consumed excessive horizontal toolbar space, cluttering table settings and conflicting with surrounding handles.
+  - The user requested grouping table height increase and adjustment options into a single compact menu trigger that reduces toolbar space and reveals all height options on click.
+- **Architectural Solution**:
+  1. **Consolidated Height Menu Trigger (`RichDocumentEditor.tsx`)**:
+     - Replaced individual `-H` and `+H` buttons with a single compact menu button on `data-block-toolbar="true"`:
+       - Displays `<MoveVertical className="..." />`, label `"Height"`, and `<ChevronDown className="..." />`.
+       - Data attribute: `data-toolbar-dropdown="table-height"`.
+       - Placed adjacent to a dedicated `<Table />` properties button in a compact segmented pill.
+  2. **Comprehensive Height Options Popover Menu (`tableHeightMenuOpen`)**:
+     - When clicked, opens a structured 5-section popover at `z-70` featuring:
+       - **Active Row Height Display**: Shows the detected height and row index of the selected row in real-time (`Row X: Ypx`).
+       - **Quick Adjust Steppers**: Primary adjustments (`-20px Reduce`, `+20px Expand`) and fine nudges (`-5px Fine`, `+5px Fine`).
+       - **Instant Height Presets**: Direct one-click presets for `24px (Compact)`, `32px (Tight)`, `40px (Default)`, `48px (Normal)`, `64px (Spacious)`, and `80px (Tall)`.
+       - **Custom Height Input**: Number input with `Set` button (15px to 600px) supporting Enter key submission.
+       - **Target Scope Toggle**: Toggle between applying height adjustments to `"Selected Row"` or `"All Rows"`.
+       - **Reset to Default**: One-click reset to standard 40px table row height.
+  3. **Event Isolation & Stacking Coordination**:
+     - Added `tableHeightMenuOpen` to `isAnyPopoverOpen`, disabling background table splitters and hover controls while the menu is open.
+     - `e.stopPropagation()` on all pointer/mouse events prevents background table hover tooltips from bleeding through.
+     - Document-level outside click handler automatically dismisses the menu when clicking elsewhere.
+- **Verification**:
+  - Vitest suite `tests/component_toolbars_grouping.test.ts` passed 9/9 tests.
+  - Full production build (`tsc -b && vite build`) passed with zero errors in ~3.1s.

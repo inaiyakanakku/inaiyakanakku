@@ -63,10 +63,26 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
 
   it('disables table splitters and hover controls when toolbar popovers are open', () => {
     // Verifies isAnyPopoverOpen disables pointer events on data-table-toolbar and table splitters
-    expect(editorCode).toContain('const isAnyPopoverOpen = blockSpacingOpen || floatingImageAlignOpen');
+    expect(editorCode).toContain('const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen');
     expect(editorCode).toContain('isAnyPopoverOpen ? \'pointer-events-none\' : \'pointer-events-auto\'');
     expect(editorCode).toContain('isAnyPopoverOpen || (activeResizingColIndex !== null && !isResizingThis)');
     expect(editorCode).toContain('isAnyPopoverOpen || (activeResizingRowIndex !== null && !isResizingThis)');
+  });
+
+  it('groups table height increase and adjustment options into a single compact menu dropdown', () => {
+    // Verifies data-toolbar-dropdown="table-height" exists on table components
+    expect(editorCode).toContain('data-toolbar-dropdown="table-height"');
+    expect(editorCode).toContain('title="Table Row / Column Height Options Menu"');
+    expect(editorCode).toContain('<span>Height</span>');
+
+    // Verifies options inside the dropdown menu: quick adjustments, presets, custom height, and scope toggle
+    expect(editorCode).toContain('handleAdjustTableRowHeight(-20)');
+    expect(editorCode).toContain('handleAdjustTableRowHeight(20)');
+    expect(editorCode).toContain('-20px Reduce');
+    expect(editorCode).toContain('+20px Expand');
+    expect(editorCode).toContain('handleSetTableRowHeight(p.val)');
+    expect(editorCode).toContain('Custom Height (px)');
+    expect(editorCode).toContain('Target Scope');
   });
 
   it('isolates mouse move and enter events on toolbars from background table splitters', () => {

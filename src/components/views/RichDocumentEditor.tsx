@@ -3681,6 +3681,9 @@ export function RichDocumentEditor({
 
   // Component Spacing State
   const [blockSpacingOpen, setBlockSpacingOpen] = useState(false);
+  const [tableHeightMenuOpen, setTableHeightMenuOpen] = useState(false);
+  const [customTableRowHeightInput, setCustomTableRowHeightInput] = useState<string>('');
+  const [tableHeightApplyAll, setTableHeightApplyAll] = useState<boolean>(true);
 
   // General Block Customization State (Text, Columns, Media, Cards)
   const [activeBlockEl, setActiveBlockEl] = useState<HTMLElement | null>(null);
@@ -4947,7 +4950,7 @@ export function RichDocumentEditor({
   };
 
   // Quick Column / Row Height Adjuster (+ / - px)
-  const handleAdjustTableRowHeight = (delta: number) => {
+  const handleAdjustTableRowHeight = (delta: number, forceAllRows?: boolean) => {
     const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl;
     if (!table) return;
     const rows = Array.from(table.rows);
@@ -4955,9 +4958,10 @@ export function RichDocumentEditor({
 
     const targetRow = (activeTableCellEl?.closest('tr') as HTMLTableRowElement | null) || rows[0];
     const curHeight = targetRow.offsetHeight || parseFloat(targetRow.style.height) || 40;
-    const newHeight = Math.max(20, curHeight + delta);
+    const newHeight = Math.max(15, curHeight + delta);
+    const applyToSingleRow = !forceAllRows && !tableHeightApplyAll && activeTableCellEl && activeTableCellEl.closest('table') === table;
 
-    if (activeTableCellEl && activeTableCellEl.closest('table') === table) {
+    if (applyToSingleRow) {
       targetRow.style.height = `${newHeight}px`;
       Array.from(targetRow.cells).forEach((c) => {
         c.style.height = `${newHeight}px`;
@@ -4983,7 +4987,47 @@ export function RichDocumentEditor({
     const freshRect = getRelativeRect(table);
     setTableOverlayRect(freshRect);
     setBlockOverlayRect(freshRect);
-    showEditorToast(`Column height adjusted to ${newHeight}px!`, true);
+    showEditorToast(`Row height adjusted to ${newHeight}px!`, true);
+  };
+
+  // Exact Row / Column Height Setter
+  const handleSetTableRowHeight = (targetHeight: number, forceAllRows?: boolean) => {
+    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl;
+    if (!table) return;
+    const rows = Array.from(table.rows);
+    if (rows.length === 0) return;
+
+    const newHeight = Math.max(15, Math.min(600, targetHeight));
+    const applyToSingleRow = !forceAllRows && !tableHeightApplyAll && activeTableCellEl && activeTableCellEl.closest('table') === table;
+
+    if (applyToSingleRow) {
+      const targetRow = (activeTableCellEl?.closest('tr') as HTMLTableRowElement | null) || rows[0];
+      targetRow.style.height = `${newHeight}px`;
+      Array.from(targetRow.cells).forEach((c) => {
+        c.style.height = `${newHeight}px`;
+        c.style.minHeight = `${newHeight}px`;
+        c.style.boxSizing = 'border-box';
+      });
+    } else {
+      rows.forEach((r) => {
+        r.style.height = `${newHeight}px`;
+        Array.from(r.cells).forEach((c) => {
+          c.style.height = `${newHeight}px`;
+          c.style.minHeight = `${newHeight}px`;
+          c.style.boxSizing = 'border-box';
+        });
+      });
+    }
+
+    const totalHeight = rows.reduce((acc, r) => acc + (r.offsetHeight || newHeight), 0);
+    table.style.removeProperty('height');
+    table.style.minHeight = `${totalHeight}px`;
+
+    syncDomContent();
+    const freshRect = getRelativeRect(table);
+    setTableOverlayRect(freshRect);
+    setBlockOverlayRect(freshRect);
+    showEditorToast(`Row height set to ${newHeight}px!`, true);
   };
 
   const handleAddTableRow = (position: 'below' | 'above' = 'below') => {
@@ -6221,6 +6265,7 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="zoom"]')) setZoomDropdownOpen(false);
       if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
       if (!target.closest('[data-toolbar-dropdown="block-spacing-align"]')) setBlockSpacingOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="table-height"]')) setTableHeightMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="image-spacing-align"]')) setFloatingImageAlignOpen(false);
 
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
@@ -6230,6 +6275,7 @@ export function RichDocumentEditor({
         setFloatingImageAlignOpen(false);
         setFloatingImageLayoutOpen(false);
         setBlockSpacingOpen(false);
+        setTableHeightMenuOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
@@ -15286,7 +15332,7 @@ export function RichDocumentEditor({
                   const firstRowCells = Array.from(directRows[0].cells);
                   const effectiveRect = currentTableRect;
 
-                  const isAnyPopoverOpen = blockSpacingOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen;
+                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen;
 
                   return (
                     <div
@@ -15633,26 +15679,217 @@ export function RichDocumentEditor({
                           </div>
 
                           {/* Group 2: Contextual Tools (Specific to Component Type) */}
-                          {activeBlockType === 'table' && (
+                          {(activeBlockType === 'table' || isTableComponent) && (
                             <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleAdjustTableRowHeight(-20)}
-                                title="Decrease Column / Row Height (-20px)"
-                                className="h-5.5 px-1 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-colors"
-                              >
-                                <FoldVertical className="h-2.5 w-2.5" />
-                                <span>-H</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleAdjustTableRowHeight(20)}
-                                title="Increase Column / Row Height (+20px)"
-                                className="h-5.5 px-1 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center gap-0.5 text-[10px] font-semibold cursor-pointer transition-colors"
-                              >
-                                <ArrowUpToLine className="h-2.5 w-2.5 rotate-180" />
-                                <span>+H</span>
-                              </button>
+                              <div className="relative shrink-0" data-toolbar-dropdown="table-height">
+                                <button
+                                  type="button"
+                                  onClick={() => setTableHeightMenuOpen(!tableHeightMenuOpen)}
+                                  title="Table Row / Column Height Options Menu"
+                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                                    tableHeightMenuOpen
+                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                      : 'border-transparent hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400'
+                                  }`}
+                                >
+                                  <MoveVertical className={tableHeightMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-blue-600 dark:text-blue-400"} />
+                                  <span>Height</span>
+                                  <ChevronDown className="h-2 w-2 opacity-60" />
+                                </button>
+
+                                {tableHeightMenuOpen && (() => {
+                                  const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl;
+                                  const rows = table ? Array.from(table.rows) : [];
+                                  const targetRow = (activeTableCellEl?.closest('tr') as HTMLTableRowElement | null) || rows[0];
+                                  const curHeight = targetRow ? (targetRow.offsetHeight || parseFloat(targetRow.style.height) || 40) : 40;
+                                  const selectedRowIdx = targetRow && rows.indexOf(targetRow) >= 0 ? rows.indexOf(targetRow) + 1 : 1;
+
+                                  return (
+                                    <div
+                                      className="absolute top-full left-0 mt-1.5 w-60 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
+                                      onClick={(e) => e.stopPropagation()}
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onMouseMove={(e) => e.stopPropagation()}
+                                      onMouseEnter={(e) => {
+                                        e.stopPropagation();
+                                        setHoveredColIndex(null);
+                                        setHoveredRowIndex(null);
+                                        setHoveredTableEl(null);
+                                      }}
+                                    >
+                                      {/* Header: Title and Active Height */}
+                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                                        <span>Row Height</span>
+                                        <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono font-bold">
+                                          {curHeight}px
+                                        </span>
+                                      </div>
+
+                                      {/* Section 1: Quick Adjust (Increase & Decrease) */}
+                                      <div>
+                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                          Quick Adjust
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1 mb-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAdjustTableRowHeight(-20)}
+                                            title="Decrease Column / Row Height (-20px)"
+                                            className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
+                                          >
+                                            <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
+                                            <span>-20px Reduce</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAdjustTableRowHeight(20)}
+                                            title="Increase Column / Row Height (+20px)"
+                                            className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
+                                          >
+                                            <ArrowUpToLine className="h-2.5 w-2.5 text-blue-600 rotate-180" />
+                                            <span>+20px Expand</span>
+                                          </button>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAdjustTableRowHeight(-5)}
+                                            title="Fine Decrease (-5px)"
+                                            className="py-1 px-1.5 rounded-md bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1 text-[10px] border border-slate-200/50 dark:border-slate-600 cursor-pointer"
+                                          >
+                                            <Minus className="h-2.5 w-2.5 text-slate-500" />
+                                            <span>-5px Fine</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAdjustTableRowHeight(5)}
+                                            title="Fine Increase (+5px)"
+                                            className="py-1 px-1.5 rounded-md bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1 text-[10px] border border-slate-200/50 dark:border-slate-600 cursor-pointer"
+                                          >
+                                            <Plus className="h-2.5 w-2.5 text-slate-500" />
+                                            <span>+5px Fine</span>
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {/* Section 2: Height Presets */}
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                          Presets
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-1">
+                                          {[
+                                            { label: '24px', sub: 'Compact', val: 24 },
+                                            { label: '32px', sub: 'Tight', val: 32 },
+                                            { label: '40px', sub: 'Default', val: 40 },
+                                            { label: '48px', sub: 'Normal', val: 48 },
+                                            { label: '64px', sub: 'Spacious', val: 64 },
+                                            { label: '80px', sub: 'Tall', val: 80 },
+                                          ].map((p) => (
+                                            <button
+                                              key={p.label}
+                                              type="button"
+                                              onClick={() => {
+                                                handleSetTableRowHeight(p.val);
+                                                setTableHeightMenuOpen(false);
+                                              }}
+                                              className={`py-1 px-1 rounded-md text-center border cursor-pointer transition-colors ${
+                                                curHeight === p.val
+                                                  ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold dark:bg-blue-950 dark:border-blue-600 dark:text-blue-300'
+                                                  : 'border-slate-100 dark:border-slate-700 hover:bg-blue-50/60 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                              }`}
+                                            >
+                                              <div className="text-[10.5px] font-semibold">{p.label}</div>
+                                              <div className="text-[8.5px] text-slate-400 dark:text-slate-500">{p.sub}</div>
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+
+                                      {/* Section 3: Custom Exact Height */}
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                          Custom Height (px)
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                          <Input
+                                            type="number"
+                                            min={15}
+                                            max={600}
+                                            placeholder={`${curHeight}`}
+                                            value={customTableRowHeightInput}
+                                            onChange={(e) => setCustomTableRowHeightInput(e.target.value)}
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter') {
+                                                const val = parseInt(customTableRowHeightInput, 10);
+                                                if (!isNaN(val) && val >= 15) {
+                                                  handleSetTableRowHeight(val);
+                                                  setTableHeightMenuOpen(false);
+                                                }
+                                              }
+                                            }}
+                                            className="h-7 text-xs flex-1"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const val = parseInt(customTableRowHeightInput, 10);
+                                              if (!isNaN(val) && val >= 15) {
+                                                handleSetTableRowHeight(val);
+                                                setTableHeightMenuOpen(false);
+                                              }
+                                            }}
+                                            className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
+                                          >
+                                            Set
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {/* Section 4: Target Scope Toggle */}
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                                        <span>Target Scope</span>
+                                        <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
+                                          <button
+                                            type="button"
+                                            onClick={() => setTableHeightApplyAll(false)}
+                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                              !tableHeightApplyAll ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                                            }`}
+                                          >
+                                            Row {selectedRowIdx} Only
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setTableHeightApplyAll(true)}
+                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                              tableHeightApplyAll ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs' : 'text-slate-600 dark:text-slate-400'
+                                            }`}
+                                          >
+                                            All Rows
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {/* Section 5: Reset Button */}
+                                      <div className="pt-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            handleSetTableRowHeight(40);
+                                            setTableHeightMenuOpen(false);
+                                          }}
+                                          className="w-full py-1 rounded-md text-[10px] text-slate-600 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-center gap-1 border border-dashed border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
+                                        >
+                                          <RotateCcw className="h-2.5 w-2.5" />
+                                          <span>Reset to Default (40px)</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+
                               <button
                                 type="button"
                                 onClick={() => {
