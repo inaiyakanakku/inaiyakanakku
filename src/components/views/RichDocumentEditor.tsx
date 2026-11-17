@@ -3259,7 +3259,7 @@ export function RichDocumentEditor({
   const [lineItemsGstMode, setLineItemsGstMode] = useState<'with-gst' | 'without-gst'>('with-gst');
   const [lineItemsTotalsFormat, setLineItemsTotalsFormat] = useState<'standard-discount' | 'gst-breakdown'>('standard-discount');
   const [lineItemsColumns, setLineItemsColumns] = useState<LineItemColumnConfig[]>(DEFAULT_LINE_ITEM_COLUMNS);
-  const [lineItemsColumnsCollapsed, setLineItemsColumnsCollapsed] = useState(false);
+  const [lineItemsColumnsCollapsed, setLineItemsColumnsCollapsed] = useState(true);
   const [lineItemsShowDescription, setLineItemsShowDescription] = useState(true);
   const [lineItemsIncludeUom, setLineItemsIncludeUom] = useState(true);
   const [lineItemsHeaderTheme, setLineItemsHeaderTheme] = useState<LineItemsHeaderThemeId>('slate');

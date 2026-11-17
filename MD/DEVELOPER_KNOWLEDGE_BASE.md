@@ -4529,7 +4529,7 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - The user requested an option to expand and collapse "Reorder Columns & Header Titles" so they can easily access and test other customizations alongside the preview.
 - **Architectural Solution**:
   1. **Collapsible State (`lineItemsColumnsCollapsed`)**:
-     - Added `const [lineItemsColumnsCollapsed, setLineItemsColumnsCollapsed] = useState(false)` in `RichDocumentEditor.tsx`.
+     - Added `const [lineItemsColumnsCollapsed, setLineItemsColumnsCollapsed] = useState(true)` in `RichDocumentEditor.tsx`, defaulted to `true` (collapsed by default) so users opening the Line Items modal immediately see table styling, row borders, header colors, and totals above the fold alongside the live preview without having to scroll past 11 column configuration blocks.
   2. **Interactive Header Card with One-Click Toggle**:
      - Transformed the static section title into an interactive, clickable card:
        - Displays `<Table className="h-4 w-4 text-blue-600" />`, title `"Reorder Columns & Header Titles"`, and live status count: `{enabled} of {total} columns active`.
