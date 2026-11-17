@@ -14491,7 +14491,7 @@ export function RichDocumentEditor({
           ref={canvasScrollRef}
           className="flex-1 min-h-0 min-w-0 overflow-auto p-1.5 sm:p-2 bg-slate-100/70 dark:bg-muted/20 relative z-10 overscroll-contain"
         >
-          <div className="min-w-full w-fit flex flex-col items-center py-0.5">
+          <div className="min-w-full w-fit flex flex-col items-center pt-8 pb-16 px-4">
             {/* Hidden file input for image placeholder uploads */}
             <input
               ref={placeholderFileInputRef}
@@ -14699,15 +14699,27 @@ export function RichDocumentEditor({
                     }}
                   >
                     {/* Floating Action Bar */}
-                    <div
-                      className="absolute bg-white/95 dark:bg-slate-800/95 text-slate-800 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/90 rounded-lg px-1.5 py-1 flex items-center gap-1 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-md whitespace-nowrap"
-                      style={{
-                        left: `${getClampedToolbarLeft(imageOverlayRect, 220)}px`,
-                        transform: 'translateX(-50%)',
-                        top: imageOverlayRect.top < 45 ? `${imageOverlayRect.height + 8}px` : '-42px',
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    {(() => {
+                      const paperW = paperWidthRef.current || canvasWidthPx || 794;
+                      const estimatedImageBarW = 390;
+                      const minPaperLeft = 12;
+                      const maxPaperLeft = Math.max(minPaperLeft, paperW - estimatedImageBarW - 12);
+                      const targetPaperLeft = Math.max(minPaperLeft, Math.min(maxPaperLeft, imageOverlayRect.left));
+                      const imageToolbarLeft = targetPaperLeft - imageOverlayRect.left;
+                      const isImageInTable = Boolean(selectedImageEl?.closest('table'));
+                      const imageBarTop = isImageInTable || imageOverlayRect.top < 45
+                        ? `${imageOverlayRect.height + 8}px`
+                        : '-42px';
+
+                      return (
+                        <div
+                          className="absolute bg-white/95 dark:bg-slate-800/95 text-slate-800 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/90 rounded-lg px-1.5 py-1 flex items-center gap-1 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-md whitespace-nowrap"
+                          style={{
+                            left: `${imageToolbarLeft}px`,
+                            top: imageBarTop,
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
                       {/* Group 1: Image Quick Actions */}
                       <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
                         <button
@@ -15187,6 +15199,8 @@ export function RichDocumentEditor({
                         </button>
                       </div>
                     </div>
+                  );
+                })()}
 
                     {/* 4 Corner Resize Handles ("Dots to Expand") */}
                     <div
@@ -15214,6 +15228,7 @@ export function RichDocumentEditor({
 
                 {/* Interactive Table Row & Column Controls and Column Resizing Splitters */}
                 {(() => {
+                  if (selectedImageEl) return null;
                   const tableEl = (activeBlockType === 'table' && activeBlockEl ? (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null)) : null) ||
                     (activeTableEl && editableRef.current?.contains(activeTableEl) ? activeTableEl : null);
                   if (!tableEl) return null;
@@ -15486,17 +15501,24 @@ export function RichDocumentEditor({
                   >
                     {/* Floating Action Bar OUTSIDE of the editable content area */}
                     {(() => {
-                      const paperW = paperWidthRef.current || canvasWidthPx || 800;
-                      // Align with the left edge / icon position of the component, but clamp inside [8px, paperW - 8px]
-                      let barLeft = 0;
-                      if (blockOverlayRect.left < 8) {
-                        barLeft = 8 - blockOverlayRect.left;
-                      } else if (blockOverlayRect.left + 320 > paperW - 8) {
-                        barLeft = Math.max(8 - blockOverlayRect.left, (paperW - 8) - (blockOverlayRect.left + 320));
-                      }
+                      const paperW = paperWidthRef.current || canvasWidthPx || 794;
+                      const estimatedToolbarWidth = 360;
+                      const minPaperLeft = 12;
+                      const maxPaperLeft = Math.max(minPaperLeft, paperW - estimatedToolbarWidth - 12);
+                      const targetPaperLeft = Math.max(minPaperLeft, Math.min(maxPaperLeft, blockOverlayRect.left));
+                      const barLeft = targetPaperLeft - (blockOverlayRect.left - 2);
 
-                      // Position on top of the block, or below only if near the top canvas boundary (<44px)
-                      const barTop = blockOverlayRect.top < 44 ? `${blockOverlayRect.height + 8}px` : '-42px';
+                      const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
+                      const isLineItems = activeBlockType === 'line-items' || !!(
+                        (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
+                        (tableTarget && (tableTarget.getAttribute('data-line-items') === 'true' || (tableTarget.innerHTML || '').includes('lines.')))
+                      );
+                      const isTableComponent = activeBlockType === 'table' || isLineItems || !!tableTarget || activeBlockEl?.tagName === 'TABLE' || !!activeBlockEl?.closest('table');
+
+                      // For table components, toolbar comes at the bottom side as column customization option is at the top
+                      const barTop = isTableComponent
+                        ? `${blockOverlayRect.height + 8}px`
+                        : (blockOverlayRect.top < 44 ? `${blockOverlayRect.height + 8}px` : '-42px');
 
                       return (
                         <div

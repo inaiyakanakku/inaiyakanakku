@@ -4389,3 +4389,28 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 - **Verification**:
   - `tests/editor_canvas_space.test.ts` passed (5/5 tests), verifying default A4 canvas layout dimensions (794px × 1123px).
   - Production build (`tsc -b && vite build`) compiled in ~3.0s with zero errors.
+
+### Visual Document Editor — Component Options Toolbar Top Positioning & Table Bottom Placement (November 2026)
+- **Problem & User Requirement**:
+  - In the visual document template editor:
+    1. Floating component options toolbars (`data-block-toolbar="true"` and `data-image-overlay="true"`) were getting cut off and hidden inside the left sidebar panel ("All Components") when elements were near the left edge of the page. This occurred due to `transform: translateX(-50%)` and under-calculated clamping width allowing negative paper coordinates.
+    2. For table components (and items inside tables), placing the floating toolbar at the top collided directly with table column customization options (`↓ 1 [delete] [vertical align] [+]`, `↓ 2 ...`), which also render at the top boundary of table columns.
+- **Architectural Solution**:
+  1. **Strict Left Clamping (Never Hides Inside Left Panel)**:
+     - In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+       - Calculated `targetPaperLeft = Math.max(12, Math.min(paperW - estimatedWidth - 12, overlayRect.left))` for both `data-block-toolbar` and `data-image-overlay`.
+       - Removed `transform: translateX(-50%)` on the image overlay toolbar.
+       - Guarantees the toolbar's left edge on the paper surface is strictly `>= 12px` and `<= paperW - estimatedWidth - 12px`. It is physically impossible for the toolbar to take negative coordinates or hide behind the left panel.
+  2. **Table Component Toolbar Positioned at Bottom Side**:
+     - For table components (`isTableComponent`: `activeBlockType === 'table'`, `activeBlockType === 'line-items'`, or `table` elements), positioned `barTop = `${blockOverlayRect.height + 8}px`` (at the bottom side of the table).
+     - Keeps the entire top boundary of the table completely free for the column customization options (`↓ 1`, `↓ 2`, resize splitters) with zero collision.
+     - For non-table components, the options toolbar remains anchored at the top (`-42px`).
+  3. **Image in Table Collision Prevention**:
+     - When an image is inside a table or cell, its floating action bar is placed at `${imageOverlayRect.height + 8}px` (bottom side of image), avoiding top column controls.
+     - Suppressed table column overlay hover badges while an image element is actively selected.
+  4. **Workspace Top Padding**:
+     - Updated canvas scroll container inner wrapper to `pt-8 pb-16 px-4` so toolbars positioned at `-42px` above top-most elements have 32px of clean breathing room and never clip against the top edge of the viewport.
+- **Verification**:
+  - `tests/component_toolbars_grouping.test.ts` (5/5 tests passed).
+  - `tests/editor_canvas_space.test.ts` (5/5 tests passed).
+  - Production build (`tsc -b && vite build`) passed with zero errors.

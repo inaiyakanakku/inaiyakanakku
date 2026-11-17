@@ -39,4 +39,18 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain('title="Text Settings (Heading Level, Font Size, Alignment, Width)"');
     expect(editorCode).toContain('title="Block Theme & Background Fill"');
   });
+
+  it('positions table component toolbar at the bottom side to avoid clashing with column customization controls', () => {
+    // Verifies that table components place toolbar at the bottom (${blockOverlayRect.height + 8}px)
+    expect(editorCode).toContain('isTableComponent');
+    expect(editorCode).toContain('blockOverlayRect.height + 8');
+    expect(editorCode).toContain("isTableComponent\n                        ? `${blockOverlayRect.height + 8}px`");
+  });
+
+  it('clamps component toolbars to paper boundaries (minimum 12px) preventing toolbar from hiding inside left panel', () => {
+    // Verifies minimum paper left clamping exists for both block toolbar and image overlay
+    expect(editorCode).toContain('const minPaperLeft = 12;');
+    expect(editorCode).toContain('targetPaperLeft - (blockOverlayRect.left - 2)');
+    expect(editorCode).toContain('targetPaperLeft - imageOverlayRect.left');
+  });
 });
