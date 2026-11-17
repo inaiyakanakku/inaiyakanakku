@@ -6220,6 +6220,8 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="spacing"]')) setToolbarSpacingDropdownOpen(false);
       if (!target.closest('[data-toolbar-dropdown="zoom"]')) setZoomDropdownOpen(false);
       if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="block-spacing-align"]')) setBlockSpacingOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="image-spacing-align"]')) setFloatingImageAlignOpen(false);
 
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
         setFloatingWidthDropdownOpen(false);
@@ -14892,8 +14894,8 @@ export function RichDocumentEditor({
                           )}
                         </div>
 
-                        {/* Group 2: Alignment Dropdown (Horizontal & Vertical) */}
-                        <div className="relative">
+                        {/* Group 2: Single Option: Image Alignment & Spacing Menu */}
+                        <div className="relative shrink-0" data-toolbar-dropdown="image-spacing-align">
                           <button
                             type="button"
                             onClick={() => {
@@ -14901,19 +14903,27 @@ export function RichDocumentEditor({
                               setFloatingImageSizeOpen(false);
                               setFloatingImageLayoutOpen(false);
                             }}
-                            className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium flex items-center gap-1 cursor-pointer text-[10px] transition-colors"
-                            title="Image Alignment"
+                            className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                              floatingImageAlignOpen
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                : 'border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                            }`}
+                            title="Image Alignment & Spacing Menu"
                           >
-                            <AlignCenter className="h-2.5 w-2.5" />
-                            <span>Align</span>
-                            <ChevronDown className="h-2.5 w-2.5 text-slate-400" />
+                            <AlignCenter className={`h-3 w-3 ${floatingImageAlignOpen ? 'text-white' : 'text-blue-600 dark:text-blue-400'}`} />
+                            <span>Align & Spacing</span>
+                            <ChevronDown className="h-2.5 w-2.5 opacity-60" />
                           </button>
 
                           {floatingImageAlignOpen && (
-                            <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-44 animate-in fade-in-50 duration-100 flex flex-col gap-2">
+                            <div
+                              className="absolute top-full mt-1.5 left-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-xl shadow-2xl p-2.5 z-50 text-xs w-56 animate-in fade-in-50 duration-100 flex flex-col gap-2.5 select-none"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {/* Section 1: Horizontal Alignment */}
                               <div>
-                                <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Horizontal</div>
-                                <div className="flex items-center gap-1">
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1.5">Horizontal Alignment</div>
+                                <div className="grid grid-cols-3 gap-1">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -14921,12 +14931,12 @@ export function RichDocumentEditor({
                                       selectedImageEl.style.margin = '8px auto 8px 0';
                                       setImageOverlayRect(getRelativeRect(selectedImageEl));
                                       syncDomContent();
-                                      setFloatingImageAlignOpen(false);
                                     }}
-                                    className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
+                                    className="py-1 px-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer transition-colors"
                                     title="Left"
                                   >
-                                    <AlignLeft className="h-3.5 w-3.5" />
+                                    <AlignLeft className="h-3 w-3" />
+                                    <span>Left</span>
                                   </button>
                                   <button
                                     type="button"
@@ -14935,12 +14945,12 @@ export function RichDocumentEditor({
                                       selectedImageEl.style.margin = '8px auto';
                                       setImageOverlayRect(getRelativeRect(selectedImageEl));
                                       syncDomContent();
-                                      setFloatingImageAlignOpen(false);
                                     }}
-                                    className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
+                                    className="py-1 px-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer transition-colors"
                                     title="Center"
                                   >
-                                    <AlignCenter className="h-3.5 w-3.5" />
+                                    <AlignCenter className="h-3 w-3" />
+                                    <span>Center</span>
                                   </button>
                                   <button
                                     type="button"
@@ -14949,26 +14959,26 @@ export function RichDocumentEditor({
                                       selectedImageEl.style.margin = '8px 0 8px auto';
                                       setImageOverlayRect(getRelativeRect(selectedImageEl));
                                       syncDomContent();
-                                      setFloatingImageAlignOpen(false);
                                     }}
-                                    className="flex-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center cursor-pointer"
+                                    className="py-1 px-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer transition-colors"
                                     title="Right"
                                   >
-                                    <AlignRight className="h-3.5 w-3.5" />
+                                    <AlignRight className="h-3 w-3" />
+                                    <span>Right</span>
                                   </button>
                                 </div>
                               </div>
 
+                              {/* Section 2: Vertical Alignment & Placement */}
                               <div>
-                                <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Vertical</div>
-                                <div className="flex items-center gap-1">
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold uppercase mb-1.5">Vertical Alignment</div>
+                                <div className="grid grid-cols-3 gap-1">
                                   <button
                                     type="button"
                                     onClick={() => {
                                       handleSetVerticalAlign('top');
-                                      setFloatingImageAlignOpen(false);
                                     }}
-                                    className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                    className="py-1 px-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10.5px] transition-colors"
                                     title="Align Top"
                                   >
                                     <AlignStartVertical className="h-3 w-3" />
@@ -14978,9 +14988,8 @@ export function RichDocumentEditor({
                                     type="button"
                                     onClick={() => {
                                       handleSetVerticalAlign('middle');
-                                      setFloatingImageAlignOpen(false);
                                     }}
-                                    className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                    className="py-1 px-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10.5px] transition-colors"
                                     title="Align Middle"
                                   >
                                     <AlignCenterVertical className="h-3 w-3" />
@@ -14990,34 +14999,79 @@ export function RichDocumentEditor({
                                     type="button"
                                     onClick={() => {
                                       handleSetVerticalAlign('bottom');
-                                      setFloatingImageAlignOpen(false);
                                     }}
-                                    className="flex-1 py-1 px-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 flex items-center justify-center gap-1 cursor-pointer text-[10px]"
+                                    className="py-1 px-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1 cursor-pointer text-[10.5px] transition-colors"
                                     title="Align Bottom"
                                   >
                                     <AlignEndVertical className="h-3 w-3" />
                                     <span>Bot</span>
                                   </button>
                                 </div>
-                              </div>
-
-                              {getActiveRowContainer(selectedImageEl) && (
-                                <div className="pt-1.5 border-t border-slate-200">
-                                  <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Placement</div>
+                                {getActiveRowContainer(selectedImageEl) && (
                                   <button
                                     type="button"
                                     onClick={() => {
                                       handlePlaceBlockAboveRow();
                                       setFloatingImageAlignOpen(false);
                                     }}
-                                    className="w-full px-2 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-700"
+                                    className="w-full mt-1.5 px-2 py-1 rounded-lg bg-slate-100 hover:bg-blue-600 hover:text-white flex items-center gap-1.5 cursor-pointer text-[11px] text-left text-slate-700 dark:bg-slate-700 dark:text-slate-200 transition-colors"
                                     title="Extract image from row and place above it"
                                   >
                                     <ArrowUpToLine className="h-3 w-3 text-emerald-600" />
                                     <span>Place Above Row</span>
                                   </button>
+                                )}
+                              </div>
+
+                              {/* Section 3: Vertical Spacing */}
+                              <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                                <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
+                                  <span>Vertical Spacing</span>
+                                  <span className="text-[9px] text-blue-600 dark:text-blue-400 font-normal">Top & Bottom</span>
                                 </div>
-                              )}
+                                <div className="grid grid-cols-2 gap-1 mb-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAdjustBlockSpacing(-4)}
+                                    className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer transition-colors"
+                                    title="Reduce vertical space (-4px)"
+                                  >
+                                    <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
+                                    <span>-4px Reduce</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAdjustBlockSpacing(4)}
+                                    className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer transition-colors"
+                                    title="Expand vertical space (+4px)"
+                                  >
+                                    <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
+                                    <span>+4px Expand</span>
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-2 gap-1 text-[11px]">
+                                  {[
+                                    { label: '0px (None)', val: 0 },
+                                    { label: '4px (Compact)', val: 4 },
+                                    { label: '8px (Small)', val: 8 },
+                                    { label: '16px (Normal)', val: 16 },
+                                    { label: '24px (Large)', val: 24 },
+                                    { label: '36px (Spacious)', val: 36 },
+                                  ].map((s) => (
+                                    <button
+                                      key={s.label}
+                                      type="button"
+                                      onClick={() => {
+                                        handleSetBlockSpacing(s.val, s.val);
+                                        setFloatingImageAlignOpen(false);
+                                      }}
+                                      className="px-2 py-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-left border border-slate-100 dark:border-slate-700 cursor-pointer transition-colors"
+                                    >
+                                      {s.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -15103,94 +15157,6 @@ export function RichDocumentEditor({
                             </div>
                           )}
                         </div>
-                      </div>
-
-                      {/* Group 3: Component Spacing */}
-                      <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustBlockSpacing(-4)}
-                          title="Reduce vertical space around image (-4px)"
-                          className="h-5.5 px-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-blue-600 flex items-center justify-center gap-0.5 cursor-pointer text-[10px] font-semibold transition-colors"
-                        >
-                          <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
-                          <span className="text-[10px] font-bold leading-none">-</span>
-                        </button>
-                        <div className="relative">
-                          <button
-                            type="button"
-                            onClick={() => setBlockSpacingOpen(!blockSpacingOpen)}
-                            title="Image Spacing Presets"
-                            className={`h-5.5 px-1.5 rounded flex items-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
-                              blockSpacingOpen
-                                ? 'bg-blue-600 text-white shadow-2xs'
-                                : 'hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                            }`}
-                          >
-                            <span>Spacing</span>
-                            <ChevronDown className="h-2.5 w-2.5 opacity-60" />
-                          </button>
-                          {blockSpacingOpen && (
-                            <div
-                              className="absolute top-full right-0 mt-1 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-2 z-50 text-xs space-y-1.5 animate-in fade-in-50 duration-100"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
-                                <span>Image Spacing</span>
-                                <span className="text-[9px] text-blue-600 dark:text-blue-400 font-normal">Top & Bottom</span>
-                              </div>
-                              <div className="grid grid-cols-2 gap-1 pb-1 border-b border-slate-100 dark:border-slate-700">
-                                <button
-                                  type="button"
-                                  onClick={() => handleAdjustBlockSpacing(-4)}
-                                  className="px-1.5 py-1 rounded bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                >
-                                  <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
-                                  <span>-4px Reduce</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleAdjustBlockSpacing(4)}
-                                  className="px-1.5 py-1 rounded bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                >
-                                  <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
-                                  <span>+4px Expand</span>
-                                </button>
-                              </div>
-                              <div className="grid grid-cols-2 gap-1 text-[11px]">
-                                {[
-                                  { label: '0px (None)', val: 0 },
-                                  { label: '4px (Compact)', val: 4 },
-                                  { label: '8px (Small)', val: 8 },
-                                  { label: '16px (Normal)', val: 16 },
-                                  { label: '24px (Large)', val: 24 },
-                                  { label: '36px (Spacious)', val: 36 },
-                                ].map((s) => (
-                                  <button
-                                    key={s.label}
-                                    type="button"
-                                    onClick={() => {
-                                      handleSetBlockSpacing(s.val, s.val);
-                                      setBlockSpacingOpen(false);
-                                    }}
-                                    className="px-2 py-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-left border border-slate-100 dark:border-slate-700 cursor-pointer"
-                                  >
-                                    {s.label}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustBlockSpacing(4)}
-                          title="Increase vertical space around image (+4px)"
-                          className="h-5.5 px-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-blue-600 flex items-center justify-center gap-0.5 cursor-pointer text-[10px] font-semibold transition-colors"
-                        >
-                          <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
-                          <span className="text-[10px] font-bold leading-none">+</span>
-                        </button>
                       </div>
 
                       {/* Group 4: Delete */}
@@ -15751,7 +15717,7 @@ export function RichDocumentEditor({
                             </button>
                           </div>
 
-                          {/* Group 4: Component Horizontal Alignment (Segmented Control) */}
+                          {/* Group 4: Single Option: Alignment & Spacing Menu */}
                           {(() => {
                             const curBlock = (activeBlockEl?.closest('[data-block="text"]') as HTMLElement) || activeBlockEl;
                             const curAttr = curBlock?.getAttribute('data-block-align');
@@ -15761,135 +15727,140 @@ export function RichDocumentEditor({
                             const isCenter = curAttr === 'center' || (curMl === 'auto' && curMr === 'auto') || curAs === 'center';
                             const isRight = curAttr === 'right' || (curMl === 'auto' && (curMr === '0' || curMr === '0px')) || curAs === 'flex-end';
                             const isLeft = !isCenter && !isRight;
+                            const iconClass = blockSpacingOpen ? "h-3 w-3 text-white" : "h-3 w-3 text-blue-600 dark:text-blue-400";
+
                             return (
-                              <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0" title="Component Alignment">
+                              <div className="relative shrink-0" data-toolbar-dropdown="block-spacing-align">
                                 <button
                                   type="button"
-                                  onClick={() => handleSetBlockHorizontalAlign('left')}
-                                  title="Align Component Left"
-                                  className={`h-5.5 w-5.5 rounded flex items-center justify-center cursor-pointer transition-all ${
-                                    isLeft
-                                      ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs font-bold border border-slate-200/60 dark:border-slate-600'
-                                      : 'hover:bg-white/60 dark:hover:bg-slate-700/60 text-slate-500 dark:text-slate-400'
+                                  onClick={() => setBlockSpacingOpen(!blockSpacingOpen)}
+                                  title="Component Alignment & Spacing Menu"
+                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                                    blockSpacingOpen
+                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                      : 'border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
                                   }`}
                                 >
-                                  <AlignLeft className="h-3 w-3" />
+                                  {isCenter ? (
+                                    <AlignCenter className={iconClass} />
+                                  ) : isRight ? (
+                                    <AlignRight className={iconClass} />
+                                  ) : (
+                                    <AlignLeft className={iconClass} />
+                                  )}
+                                  <span>Align & Spacing</span>
+                                  <ChevronDown className="h-2.5 w-2.5 opacity-60" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleSetBlockHorizontalAlign('center')}
-                                  title="Align Component Center"
-                                  className={`h-5.5 w-5.5 rounded flex items-center justify-center cursor-pointer transition-all ${
-                                    isCenter
-                                      ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs font-bold border border-slate-200/60 dark:border-slate-600'
-                                      : 'hover:bg-white/60 dark:hover:bg-slate-700/60 text-slate-500 dark:text-slate-400'
-                                  }`}
-                                >
-                                  <AlignCenter className="h-3 w-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleSetBlockHorizontalAlign('right')}
-                                  title="Align Component Right"
-                                  className={`h-5.5 w-5.5 rounded flex items-center justify-center cursor-pointer transition-all ${
-                                    isRight
-                                      ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs font-bold border border-slate-200/60 dark:border-slate-600'
-                                      : 'hover:bg-white/60 dark:hover:bg-slate-700/60 text-slate-500 dark:text-slate-400'
-                                  }`}
-                                >
-                                  <AlignRight className="h-3 w-3" />
-                                </button>
+
+                                {blockSpacingOpen && (
+                                  <div
+                                    className="absolute top-full right-0 mt-1.5 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-50 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {/* Section 1: Horizontal Alignment */}
+                                    <div>
+                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
+                                        <span>Alignment</span>
+                                        <span className="text-[9px] text-blue-600 dark:text-blue-400 font-medium capitalize">
+                                          {isCenter ? 'Center' : isRight ? 'Right' : 'Left'}
+                                        </span>
+                                      </div>
+                                      <div className="grid grid-cols-3 gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSetBlockHorizontalAlign('left')}
+                                          className={`py-1 px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] font-medium border cursor-pointer transition-colors ${
+                                            isLeft
+                                              ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300 font-bold'
+                                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                          }`}
+                                        >
+                                          <AlignLeft className="h-3.5 w-3.5" />
+                                          <span>Left</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSetBlockHorizontalAlign('center')}
+                                          className={`py-1 px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] font-medium border cursor-pointer transition-colors ${
+                                            isCenter
+                                              ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300 font-bold'
+                                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                          }`}
+                                        >
+                                          <AlignCenter className="h-3.5 w-3.5" />
+                                          <span>Center</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSetBlockHorizontalAlign('right')}
+                                          className={`py-1 px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] font-medium border cursor-pointer transition-colors ${
+                                            isRight
+                                              ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300 font-bold'
+                                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                          }`}
+                                        >
+                                          <AlignRight className="h-3.5 w-3.5" />
+                                          <span>Right</span>
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {/* Section 2: Vertical Spacing */}
+                                    <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
+                                        <span>Vertical Spacing</span>
+                                        <span className="text-[9px] text-blue-600 dark:text-blue-400 font-normal">Top & Bottom</span>
+                                      </div>
+                                      {/* Quick Nudge Steppers */}
+                                      <div className="grid grid-cols-2 gap-1 mb-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAdjustBlockSpacing(-4)}
+                                          className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
+                                          title="Reduce component vertical margin by 4px"
+                                        >
+                                          <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
+                                          <span>-4px Reduce</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAdjustBlockSpacing(4)}
+                                          className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
+                                          title="Increase component vertical margin by 4px"
+                                        >
+                                          <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
+                                          <span>+4px Expand</span>
+                                        </button>
+                                      </div>
+                                      {/* Spacing Presets */}
+                                      <div className="grid grid-cols-3 gap-1">
+                                        {[
+                                          { label: '0px (None)', val: 0 },
+                                          { label: '4px', val: 4 },
+                                          { label: '8px', val: 8 },
+                                          { label: '16px', val: 16 },
+                                          { label: '24px', val: 24 },
+                                          { label: '36px', val: 36 },
+                                        ].map((s) => (
+                                          <button
+                                            key={s.label}
+                                            type="button"
+                                            onClick={() => {
+                                              handleSetBlockSpacing(s.val, s.val);
+                                              setBlockSpacingOpen(false);
+                                            }}
+                                            className="py-1 px-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-center border border-slate-100 dark:border-slate-700 text-[10.5px] cursor-pointer"
+                                          >
+                                            {s.label}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             );
                           })()}
-
-                          {/* Group 5: Component Spacing / Vertical Margins (Segmented Stepper & Presets) */}
-                          <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleAdjustBlockSpacing(-4)}
-                              title="Reduce component vertical space (-4px)"
-                              className="h-5.5 px-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-blue-600 flex items-center justify-center gap-0.5 cursor-pointer transition-colors"
-                            >
-                              <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
-                              <span className="text-[10px] font-bold leading-none">-</span>
-                            </button>
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={() => setBlockSpacingOpen(!blockSpacingOpen)}
-                                title="Reduce or Expand Space between Components"
-                                className={`h-5.5 px-1.5 rounded flex items-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
-                                  blockSpacingOpen
-                                    ? 'bg-blue-600 text-white shadow-2xs'
-                                    : 'hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                                }`}
-                              >
-                                <span>Spacing</span>
-                                <ChevronDown className="h-2.5 w-2.5 opacity-60" />
-                              </button>
-                              {blockSpacingOpen && (
-                                <div
-                                  className="absolute top-full right-0 mt-1 w-48 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-2 z-50 text-xs space-y-1.5 animate-in fade-in-50 duration-100"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
-                                    <span>Component Spacing</span>
-                                    <span className="text-[9px] text-blue-600 dark:text-blue-400 font-normal">Top & Bottom</span>
-                                  </div>
-                                  <div className="grid grid-cols-2 gap-1 pb-1 border-b border-slate-100 dark:border-slate-700">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleAdjustBlockSpacing(-4)}
-                                      className="px-1.5 py-1 rounded bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                    >
-                                      <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
-                                      <span>-4px Reduce</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleAdjustBlockSpacing(4)}
-                                      className="px-1.5 py-1 rounded bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                    >
-                                      <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
-                                      <span>+4px Expand</span>
-                                    </button>
-                                  </div>
-                                  <div className="grid grid-cols-2 gap-1 text-[11px]">
-                                    {[
-                                      { label: '0px (None)', val: 0 },
-                                      { label: '4px (Compact)', val: 4 },
-                                      { label: '8px (Small)', val: 8 },
-                                      { label: '16px (Normal)', val: 16 },
-                                      { label: '24px (Large)', val: 24 },
-                                      { label: '36px (Spacious)', val: 36 },
-                                    ].map((s) => (
-                                      <button
-                                        key={s.label}
-                                        type="button"
-                                        onClick={() => {
-                                          handleSetBlockSpacing(s.val, s.val);
-                                          setBlockSpacingOpen(false);
-                                        }}
-                                        className="px-2 py-1 rounded hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/50 text-left border border-slate-100 dark:border-slate-700 cursor-pointer"
-                                      >
-                                        {s.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleAdjustBlockSpacing(4)}
-                              title="Increase component vertical space (+4px)"
-                              className="h-5.5 px-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 hover:text-blue-600 flex items-center justify-center gap-0.5 cursor-pointer transition-colors"
-                            >
-                              <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
-                              <span className="text-[10px] font-bold leading-none">+</span>
-                            </button>
-                          </div>
 
                           {/* Group 6: Component Actions (Duplicate & Delete) */}
                           <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">

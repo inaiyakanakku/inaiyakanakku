@@ -8,28 +8,29 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     'utf-8'
   );
 
-  it('groups alignment options into a compact segmented control with active state highlighting', () => {
-    // Verifies data-block-toolbar has grouped segmented control for alignment
-    expect(editorCode).toContain('title="Component Alignment"');
+  it('groups alignment and spacing into a single menu option in data-block-toolbar', () => {
+    // Verifies data-block-toolbar has collapsed alignment & spacing into a single option dropdown menu
+    expect(editorCode).toContain('data-toolbar-dropdown="block-spacing-align"');
+    expect(editorCode).toContain('title="Component Alignment & Spacing Menu"');
+    expect(editorCode).toContain('<span>Align & Spacing</span>');
+
+    // Inside the dropdown menu, both alignment and spacing options are available
     expect(editorCode).toContain('handleSetBlockHorizontalAlign(\'left\')');
     expect(editorCode).toContain('handleSetBlockHorizontalAlign(\'center\')');
     expect(editorCode).toContain('handleSetBlockHorizontalAlign(\'right\')');
+    expect(editorCode).toContain('handleAdjustBlockSpacing(-4)');
+    expect(editorCode).toContain('handleAdjustBlockSpacing(4)');
+    expect(editorCode).toContain('-4px Reduce');
+    expect(editorCode).toContain('+4px Expand');
   });
 
-  it('groups spacing options into a cohesive compact stepper pill with [-], [Spacing ▾], and [+]', () => {
-    // Verifies Spacing is not loose sprawling buttons but a unified segmented stepper
-    expect(editorCode).toContain('title="Reduce component vertical space (-4px)"');
-    expect(editorCode).toContain('title="Increase component vertical space (+4px)"');
-    expect(editorCode).toContain('title="Reduce or Expand Space between Components"');
-    expect(editorCode).toContain('<span>Spacing</span>');
-  });
-
-  it('groups image toolbar options into cohesive pills (quick actions, presets, spacing, delete)', () => {
-    // Verifies data-image-overlay floating toolbar has grouped sections
+  it('groups alignment and spacing into a single menu option in data-image-overlay', () => {
+    // Verifies data-image-overlay floating toolbar has collapsed alignment & spacing into a single option menu
     expect(editorCode).toContain('data-image-overlay="true"');
-    expect(editorCode).toContain('title="Image Width & Column Presets"');
-    expect(editorCode).toContain('title="Image Alignment"');
-    expect(editorCode).toContain('title="Image Spacing Presets"');
+    expect(editorCode).toContain('data-toolbar-dropdown="image-spacing-align"');
+    expect(editorCode).toContain('title="Image Alignment & Spacing Menu"');
+    expect(editorCode).toContain('Vertical Alignment');
+    expect(editorCode).toContain('Horizontal Alignment');
   });
 
   it('groups block component type tools (text, table, columns, button, image) into compact segmented pills', () => {

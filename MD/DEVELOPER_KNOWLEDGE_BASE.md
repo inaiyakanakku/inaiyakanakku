@@ -4339,3 +4339,32 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
      - Vitest suite `tests/line_items_formatting.test.ts` passed 19/19 tests.
      - Vitest suite `tests/pdf_render_parity.test.ts` passed 8/8 tests.
      - Production build (`tsc -b && vite build`) passed with zero errors.
+
+### Visual Document Editor — Single Option Menu Dropdown for Alignment & Spacing Across All Component Toolbars (November 2026)
+- **Problem & User Requirement**:
+  - Previously, component floating action bars (`data-block-toolbar="true"` on canvas blocks and `data-image-overlay="true"` on images) displayed multiple loose, sprawling controls:
+    - 3 segmented buttons for horizontal alignment (`[AlignLeft]`, `[AlignCenter]`, `[AlignRight]`).
+    - 3 separate controls for vertical spacing (`[-Sp]`, `[+Sp]`, `[Spacing ▾]`).
+  - This clutter caused floating toolbars to span up to ~450px wide, overflowing smaller components, cards, tables, and images.
+  - The user requested grouping these controls into a **single option** on the toolbar that reveals a structured menu on click across all component settings toolbars.
+- **Architectural Solution**:
+  1. **Canvas Block Floating Toolbar (`data-block-toolbar="true"`)**:
+     - Replaced the separate alignment buttons and spacing stepper with a single option trigger button:
+       - Displays current alignment icon (`<AlignLeft />` / `<AlignCenter />` / `<AlignRight />`), label `"Align & Spacing"`, and `<ChevronDown />`.
+       - Data attribute: `data-toolbar-dropdown="block-spacing-align"`.
+     - On click, displays an intuitive 2-section popover menu:
+       - **Section 1: Alignment**: `Left`, `Center`, `Right` buttons with active selection highlight.
+       - **Section 2: Vertical Spacing**: Quick steppers (`-4px Reduce`, `+4px Expand`) and instant presets (`0px`, `4px`, `8px`, `16px`, `24px`, `36px`).
+  2. **Image Floating Overlay Toolbar (`data-image-overlay="true"`)**:
+     - Consolidated separate `Align ▾` and `[-Sp] [Spacing ▾] [+Sp]` buttons into the identical single option trigger:
+       - Label `"Align & Spacing"` with `<AlignCenter />` and `<ChevronDown />`.
+       - Data attribute: `data-toolbar-dropdown="image-spacing-align"`.
+     - On click, displays unified popover menu:
+       - **Section 1: Horizontal Alignment**: `Left`, `Center`, `Right`.
+       - **Section 2: Vertical Alignment & Placement**: `Top`, `Mid`, `Bot`, and contextual `Place Above Row`.
+       - **Section 3: Vertical Spacing**: `-4px Reduce`, `+4px Expand`, and presets (`0px`, `4px`, `8px`, `16px`, `24px`, `36px`).
+  3. **Outside Click Listener Cleanup**:
+     - `useEffect` click-outside handler checks `data-toolbar-dropdown="block-spacing-align"` and `data-toolbar-dropdown="image-spacing-align"`, automatically dismissing open menus when clicking anywhere else.
+- **Verification**:
+  - `tests/component_toolbars_grouping.test.ts` passes with 100% assertions met.
+  - Full TypeScript check and production build (`tsc -b && vite build`) compiled in ~3.0s with zero errors.
