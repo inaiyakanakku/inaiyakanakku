@@ -7194,7 +7194,7 @@ export function RichDocumentEditor({
 
     // Resolve target to outermost component block if it's an inner text or media element
     let target: HTMLElement = rawTarget;
-    const outerBlock = (rawTarget.closest('[data-block="text"], [data-block="heading"], [data-block="image"], [data-block="button"], [data-block="table"], [data-block="spacer"], [data-block="columns"]') as HTMLElement | null);
+    const outerBlock = (rawTarget.closest('[data-block="text"], [data-block="heading"], [data-block="image"], [data-block="button"], [data-block="table"], [data-block="line-items"], [data-block="spacer"], [data-block="columns"]') as HTMLElement | null);
     if (outerBlock && outerBlock !== editableRef.current && editableRef.current?.contains(outerBlock)) {
       target = outerBlock;
     }
@@ -7211,7 +7211,13 @@ export function RichDocumentEditor({
 
     const parentCol = (target.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"]') as HTMLElement | null);
 
-    target.style.setProperty('display', 'block', 'important');
+    const isTable = target.tagName === 'TABLE' ||
+      Boolean(target.querySelector('table')) ||
+      target.getAttribute('data-block') === 'table' ||
+      target.getAttribute('data-block') === 'line-items' ||
+      target.getAttribute('data-line-items') === 'true';
+
+    target.style.setProperty('display', isTable ? (target.tagName === 'TABLE' ? 'table' : 'block') : 'block', 'important');
     target.style.setProperty('box-sizing', 'border-box', 'important');
     target.style.setProperty('max-width', '100%', 'important');
 
@@ -7220,6 +7226,7 @@ export function RichDocumentEditor({
     const currentW = target.offsetWidth;
 
     // If block is 100% width or close to full container width, shrink it so centering/right-align has empty space to move into!
+    // CRITICAL: NEVER shrink tables or line-items components! Tables must preserve their 100% or user-configured width.
     const isFullWidth = target.style.width === '100%' || (currentW > 0 && Math.abs(currentW - containerW) <= 12) || !target.style.width;
 
     target.style.removeProperty('margin-left');
@@ -7231,7 +7238,7 @@ export function RichDocumentEditor({
       target.style.alignSelf = 'flex-start';
       if (parentCol) parentCol.style.alignItems = 'flex-start';
     } else if (align === 'center') {
-      if (isFullWidth) {
+      if (isFullWidth && !isTable) {
         const naturalW = Math.round(containerW * 0.6);
         target.style.setProperty('width', `${naturalW}px`, 'important');
       }
@@ -7240,7 +7247,7 @@ export function RichDocumentEditor({
       target.style.alignSelf = 'center';
       if (parentCol) parentCol.style.alignItems = 'center';
     } else if (align === 'right') {
-      if (isFullWidth) {
+      if (isFullWidth && !isTable) {
         const naturalW = Math.round(containerW * 0.6);
         target.style.setProperty('width', `${naturalW}px`, 'important');
       }
@@ -7252,15 +7259,17 @@ export function RichDocumentEditor({
 
     target.setAttribute('data-block-align', align);
 
-    // Harmonize text-alignment inside text blocks
-    target.style.textAlign = align;
-    target.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((el) => {
-      const elHtml = el as HTMLElement;
-      elHtml.style.textAlign = align;
-      elHtml.style.width = '100%';
-      elHtml.style.maxWidth = '100%';
-      elHtml.style.boxSizing = 'border-box';
-    });
+    // Harmonize text-alignment inside text blocks (NEVER overwrite column-specific alignments inside tables)
+    if (!isTable) {
+      target.style.textAlign = align;
+      target.querySelectorAll('p, h1, h2, h3, h4, h5, h6').forEach((el) => {
+        const elHtml = el as HTMLElement;
+        elHtml.style.textAlign = align;
+        elHtml.style.width = '100%';
+        elHtml.style.maxWidth = '100%';
+        elHtml.style.boxSizing = 'border-box';
+      });
+    }
 
     const innerImg = target.tagName === 'IMG' ? (target as HTMLImageElement) : target.querySelector('img');
     if (innerImg) {
@@ -14690,7 +14699,7 @@ export function RichDocumentEditor({
                 {selectedImageEl && imageOverlayRect && (
                   <div
                     data-image-overlay="true"
-                    className="absolute pointer-events-none z-40 border-2 border-blue-500 rounded-xs select-none"
+                    className="absolute pointer-events-none z-50 border-2 border-blue-500 rounded-xs select-none"
                     style={{
                       top: `${imageOverlayRect.top}px`,
                       left: `${imageOverlayRect.left}px`,
@@ -14713,12 +14722,20 @@ export function RichDocumentEditor({
 
                       return (
                         <div
-                          className="absolute bg-white/95 dark:bg-slate-800/95 text-slate-800 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/90 rounded-lg px-1.5 py-1 flex items-center gap-1 shadow-xl text-xs z-40 pointer-events-auto backdrop-blur-md whitespace-nowrap"
+                          className="absolute bg-white/95 dark:bg-slate-800/95 text-slate-800 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/90 rounded-lg px-1.5 py-1 flex items-center gap-1 shadow-xl text-xs z-60 pointer-events-auto backdrop-blur-md whitespace-nowrap"
                           style={{
                             left: `${imageToolbarLeft}px`,
                             top: imageBarTop,
                           }}
                           onClick={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onMouseMove={(e) => e.stopPropagation()}
+                          onMouseEnter={(e) => {
+                            e.stopPropagation();
+                            setHoveredColIndex(null);
+                            setHoveredRowIndex(null);
+                            setHoveredTableEl(null);
+                          }}
                         >
                       {/* Group 1: Image Quick Actions */}
                       <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
@@ -14773,7 +14790,18 @@ export function RichDocumentEditor({
                           </button>
 
                           {floatingImageSizeOpen && (
-                            <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs w-48 animate-in fade-in-50 duration-100 flex flex-col gap-2">
+                            <div
+                              className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-2 z-70 text-xs w-48 animate-in fade-in-50 duration-100 flex flex-col gap-2 select-none"
+                              onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onMouseMove={(e) => e.stopPropagation()}
+                              onMouseEnter={(e) => {
+                                e.stopPropagation();
+                                setHoveredColIndex(null);
+                                setHoveredRowIndex(null);
+                                setHoveredTableEl(null);
+                              }}
+                            >
                               <div>
                                 <div className="text-[10px] text-slate-500 font-semibold uppercase mb-1">Image Size</div>
                                 <button
@@ -14940,8 +14968,16 @@ export function RichDocumentEditor({
 
                           {floatingImageAlignOpen && (
                             <div
-                              className="absolute top-full mt-1.5 left-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-xl shadow-2xl p-2.5 z-50 text-xs w-56 animate-in fade-in-50 duration-100 flex flex-col gap-2.5 select-none"
+                              className="absolute top-full mt-1.5 left-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-xl shadow-2xl p-2.5 z-70 text-xs w-56 animate-in fade-in-50 duration-100 flex flex-col gap-2.5 select-none"
                               onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onMouseMove={(e) => e.stopPropagation()}
+                              onMouseEnter={(e) => {
+                                e.stopPropagation();
+                                setHoveredColIndex(null);
+                                setHoveredRowIndex(null);
+                                setHoveredTableEl(null);
+                              }}
                             >
                               {/* Section 1: Horizontal Alignment */}
                               <div>
@@ -15117,7 +15153,18 @@ export function RichDocumentEditor({
                           </button>
 
                           {floatingImageLayoutOpen && (
-                            <div className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-1.5 z-50 text-xs w-40 animate-in fade-in-50 duration-100 flex flex-col gap-1">
+                            <div
+                              className="absolute top-full mt-1.5 left-0 bg-white border border-slate-200 text-slate-800 rounded-xl shadow-2xl p-1.5 z-70 text-xs w-40 animate-in fade-in-50 duration-100 flex flex-col gap-1 select-none"
+                              onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onMouseMove={(e) => e.stopPropagation()}
+                              onMouseEnter={(e) => {
+                                e.stopPropagation();
+                                setHoveredColIndex(null);
+                                setHoveredRowIndex(null);
+                                setHoveredTableEl(null);
+                              }}
+                            >
                               {getActiveRowContainer(selectedImageEl) && (
                                 <button
                                   type="button"
@@ -15239,29 +15286,31 @@ export function RichDocumentEditor({
                   const firstRowCells = Array.from(directRows[0].cells);
                   const effectiveRect = currentTableRect;
 
+                  const isAnyPopoverOpen = blockSpacingOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen;
+
                   return (
                     <div
                       data-table-toolbar="true"
-                      className="pointer-events-auto"
+                      className={`z-30 ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}
                     >
                       {/* Top Column Hover Controls */}
-                      <div className="absolute z-50 flex pointer-events-auto" style={{ top: `${effectiveRect.top - 28}px`, left: `${effectiveRect.left}px`, width: `${effectiveRect.width}px` }}>
+                      <div className={`absolute z-35 flex ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`} style={{ top: `${effectiveRect.top - 28}px`, left: `${effectiveRect.left}px`, width: `${effectiveRect.width}px` }}>
                         {firstRowCells.map((cell, cIdx) => {
                           const cRect = getRelativeRect(cell);
                           if (!cRect) return null;
-                          const isHovered = hoveredColIndex === cIdx;
+                          const isHovered = !isAnyPopoverOpen && hoveredColIndex === cIdx;
                           return (
                             <div
                               key={`col-arrow-${cIdx}`}
                               className={`absolute flex items-center justify-center transition-all ${
-                                isHovered ? 'z-50 overflow-visible' : 'z-40 overflow-hidden'
+                                isHovered ? 'z-35 overflow-visible' : 'z-30 overflow-hidden'
                               }`}
                               style={{
                                 left: `${cRect.left - effectiveRect.left}px`,
                                 width: `${cRect.width}px`,
                                 height: '26px',
                               }}
-                              onMouseEnter={() => setHoveredColIndex(cIdx)}
+                              onMouseEnter={() => !isAnyPopoverOpen && setHoveredColIndex(cIdx)}
                               onMouseLeave={() => setHoveredColIndex(null)}
                             >
                               <div
@@ -15330,7 +15379,7 @@ export function RichDocumentEditor({
                       </div>
 
                       {/* Left Row Hover Arrows */}
-                      <div className="absolute z-40 pointer-events-auto" style={{ top: `${effectiveRect.top}px`, left: `${effectiveRect.left - 72}px`, width: '70px', height: `${effectiveRect.height}px` }}>
+                      <div className={`absolute z-35 ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`} style={{ top: `${effectiveRect.top}px`, left: `${effectiveRect.left - 72}px`, width: '70px', height: `${effectiveRect.height}px` }}>
                         {directRows.map((r, rIdx) => {
                           const rRect = getRelativeRect(r);
                           if (!rRect) return null;
@@ -15339,7 +15388,7 @@ export function RichDocumentEditor({
                               key={`row-arrow-${rIdx}`}
                               className="absolute right-0 flex items-center justify-end pr-1 transition-all"
                               style={{ top: `${rRect.top - effectiveRect.top}px`, height: `${rRect.height}px`, width: '70px' }}
-                              onMouseEnter={() => setHoveredRowIndex(rIdx)}
+                              onMouseEnter={() => !isAnyPopoverOpen && setHoveredRowIndex(rIdx)}
                               onMouseLeave={() => setHoveredRowIndex(null)}
                             >
                               <div className="flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-l-md shadow-xs px-1 py-0.5 text-[10px] text-slate-700 dark:text-slate-200">
@@ -15383,8 +15432,8 @@ export function RichDocumentEditor({
                         return (
                           <div
                             key={`col-resize-${cIdx}`}
-                            className={`absolute z-50 group cursor-col-resize pointer-events-auto select-none transition-opacity ${
-                              activeResizingColIndex !== null && !isResizingThis ? 'pointer-events-none opacity-30' : ''
+                            className={`absolute z-35 group cursor-col-resize select-none transition-opacity ${
+                              isAnyPopoverOpen || (activeResizingColIndex !== null && !isResizingThis) ? 'pointer-events-none opacity-30' : 'pointer-events-auto'
                             }`}
                             style={{
                               left: `${handleX - 8}px`,
@@ -15406,7 +15455,7 @@ export function RichDocumentEditor({
 
                             {/* Top Floating Expand Badge with MoveHorizontal (<->) icon */}
                             <div
-                              className={`absolute -top-3 left-1/2 -translate-x-1/2 h-5.5 px-1.5 rounded-md bg-blue-600 text-white shadow-md border border-white dark:border-slate-800 transition-all flex items-center justify-center gap-0.5 pointer-events-none z-50 ${
+                              className={`absolute -top-3 left-1/2 -translate-x-1/2 h-5.5 px-1.5 rounded-md bg-blue-600 text-white shadow-md border border-white dark:border-slate-800 transition-all flex items-center justify-center gap-0.5 pointer-events-none z-35 ${
                                 isResizingThis
                                   ? 'opacity-100 scale-105 ring-2 ring-blue-300'
                                   : 'opacity-0 group-hover:opacity-100 group-active:opacity-100 scale-90 group-hover:scale-100'
@@ -15417,7 +15466,7 @@ export function RichDocumentEditor({
 
                             {/* Center Floating Expand Badge along the vertical table border */}
                             <div
-                              className={`absolute top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-blue-600 text-white shadow-lg border-2 border-white dark:border-slate-800 transition-all flex items-center justify-center pointer-events-none z-50 ${
+                              className={`absolute top-1/2 -translate-y-1/2 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full bg-blue-600 text-white shadow-lg border-2 border-white dark:border-slate-800 transition-all flex items-center justify-center pointer-events-none z-35 ${
                                 isResizingThis
                                   ? 'opacity-100 scale-110 ring-2 ring-blue-300'
                                   : 'opacity-0 group-hover:opacity-100 group-active:opacity-100 scale-90 group-hover:scale-100'
@@ -15438,8 +15487,8 @@ export function RichDocumentEditor({
                         return (
                           <div
                             key={`row-resize-${rIdx}`}
-                            className={`absolute z-50 group cursor-row-resize pointer-events-auto select-none transition-opacity ${
-                              activeResizingRowIndex !== null && !isResizingThis ? 'pointer-events-none opacity-30' : ''
+                            className={`absolute z-35 group cursor-row-resize select-none transition-opacity ${
+                              isAnyPopoverOpen || (activeResizingRowIndex !== null && !isResizingThis) ? 'pointer-events-none opacity-30' : 'pointer-events-auto'
                             }`}
                             style={{
                               left: `${effectiveRect.left - 24}px`,
@@ -15491,7 +15540,7 @@ export function RichDocumentEditor({
                 {activeBlockEl && blockOverlayRect && !selectedImageEl && (
                   <div
                     data-block-resize-overlay="true"
-                    className="absolute pointer-events-none z-40 select-none border-2 border-blue-500 rounded-xs"
+                    className="absolute pointer-events-none z-50 select-none border-2 border-blue-500 rounded-xs"
                     style={{
                       top: `${blockOverlayRect.top - 2}px`,
                       left: `${blockOverlayRect.left - 2}px`,
@@ -15523,12 +15572,20 @@ export function RichDocumentEditor({
                       return (
                         <div
                           data-block-toolbar="true"
-                          className="absolute flex items-center gap-1 bg-white/95 dark:bg-slate-800/95 border border-slate-200/90 dark:border-slate-700/90 shadow-xl rounded-lg px-1.5 py-1 pointer-events-auto z-40 backdrop-blur-md text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                          className="absolute flex items-center gap-1 bg-white/95 dark:bg-slate-800/95 border border-slate-200/90 dark:border-slate-700/90 shadow-xl rounded-lg px-1.5 py-1 pointer-events-auto z-60 backdrop-blur-md text-slate-700 dark:text-slate-200 whitespace-nowrap"
                           style={{
                             top: barTop,
                             left: `${barLeft}px`,
                           }}
                           onClick={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onMouseMove={(e) => e.stopPropagation()}
+                          onMouseEnter={(e) => {
+                            e.stopPropagation();
+                            setHoveredColIndex(null);
+                            setHoveredRowIndex(null);
+                            setHoveredTableEl(null);
+                          }}
                         >
                           {/* Group 1: Drag & Drop Move + Component Type Badge */}
                           <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-1 shrink-0">
@@ -15787,8 +15844,16 @@ export function RichDocumentEditor({
 
                                 {blockSpacingOpen && (
                                   <div
-                                    className="absolute top-full right-0 mt-1.5 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-50 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
+                                    className="absolute top-full right-0 mt-1.5 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
                                     onClick={(e) => e.stopPropagation()}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onMouseMove={(e) => e.stopPropagation()}
+                                    onMouseEnter={(e) => {
+                                      e.stopPropagation();
+                                      setHoveredColIndex(null);
+                                      setHoveredRowIndex(null);
+                                      setHoveredTableEl(null);
+                                    }}
                                   >
                                     {/* Section 1: Horizontal Alignment */}
                                     <div>

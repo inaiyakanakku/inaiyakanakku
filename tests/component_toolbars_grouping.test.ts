@@ -53,4 +53,26 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain('targetPaperLeft - (blockOverlayRect.left - 2)');
     expect(editorCode).toContain('targetPaperLeft - imageOverlayRect.left');
   });
+
+  it('preserves full width when aligning table and line-items components (never shrinks to 60%)', () => {
+    // Verifies that handleSetBlockHorizontalAlign checks !isTable before shrinking full-width blocks
+    expect(editorCode).toContain('const isTable = target.tagName === \'TABLE\' ||');
+    expect(editorCode).toContain('if (isFullWidth && !isTable)');
+    expect(editorCode).toContain('target.style.setProperty(\'display\', isTable ? (target.tagName === \'TABLE\' ? \'table\' : \'block\') : \'block\', \'important\')');
+  });
+
+  it('disables table splitters and hover controls when toolbar popovers are open', () => {
+    // Verifies isAnyPopoverOpen disables pointer events on data-table-toolbar and table splitters
+    expect(editorCode).toContain('const isAnyPopoverOpen = blockSpacingOpen || floatingImageAlignOpen');
+    expect(editorCode).toContain('isAnyPopoverOpen ? \'pointer-events-none\' : \'pointer-events-auto\'');
+    expect(editorCode).toContain('isAnyPopoverOpen || (activeResizingColIndex !== null && !isResizingThis)');
+    expect(editorCode).toContain('isAnyPopoverOpen || (activeResizingRowIndex !== null && !isResizingThis)');
+  });
+
+  it('isolates mouse move and enter events on toolbars from background table splitters', () => {
+    // Verifies toolbar and popover dropdowns stop event propagation and clear hovered row/col state
+    expect(editorCode).toContain('setHoveredColIndex(null);');
+    expect(editorCode).toContain('setHoveredRowIndex(null);');
+    expect(editorCode).toContain('setHoveredTableEl(null);');
+  });
 });

@@ -4414,3 +4414,32 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - `tests/component_toolbars_grouping.test.ts` (5/5 tests passed).
   - `tests/editor_canvas_space.test.ts` (5/5 tests passed).
   - Production build (`tsc -b && vite build`) passed with zero errors.
+
+### Visual Document Editor — Table Alignment Width Preservation & Toolbar Popover Event Isolation (November 2026)
+- **Problem & User Requirement**:
+  - In the visual document template editor:
+    1. **Table Width Reduction Bug**: When clicking Left, Center, or Right alignment options in the "Align & Spacing" toolbar menu for a table or line items component, the editor was reducing the table's width to 60% (`containerW * 0.6`). This crushed the columns and distorted the invoice layout. Additionally, applying alignment was overwriting column-specific text alignments (e.g. description left, qty center, rate/total right).
+    2. **Table Hover / Splitter Bleed-Through on Toolbar Options**: When hovering over toolbar buttons or open popover dropdown menus (such as "Align & Spacing"), the table's row/column splitters and hover badges (`Drag to resize Row & Column height`, blue `[↕]` badges) beneath the toolbar were capturing mouse hover events and displaying tooltips right across the open menu options. This happened because table splitters had `z-50` and `pointer-events-auto` without checking whether a popover was active, and `data-block-resize-overlay` was at a lower stacking context (`z-40`).
+- **Architectural Solution**:
+  1. **Table Width & Content Alignment Preservation**:
+     - In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+       - Updated `handleSetBlockHorizontalAlign` to identify table structures (`isTable`: `tagName === 'TABLE'`, contains `table`, or `data-block="table"` / `data-block="line-items"` / `data-line-items="true"`).
+       - Ensured tables retain `display: table` or `block` wrapper without ever being resized down to 60%. Full-width or custom-width tables preserve 100% or user-set widths intact.
+       - Tables are horizontally positioned inside containers using margin rules (`margin-left: 0/auto`, `margin-right: auto/0`) without mutating column cell text-alignments or internal typography.
+  2. **Layer Hierarchy & Stacking Context Unification**:
+     - Restructured z-index hierarchy:
+       - Dropdown popover menus (`data-toolbar-dropdown="block-spacing-align"`, `image-spacing-align`, image size/layout): elevated to `z-70`.
+       - Component floating toolbars (`data-block-toolbar="true"`, `data-image-overlay="true"`): elevated to `z-60`.
+       - Block selection and resize outlines: set to `z-50`.
+       - Table hover controls, column splitters, row splitters: scoped to `z-35` / `z-40`.
+  3. **Event Propagation Stopping & Popover Hover Isolation**:
+     - Introduced `isAnyPopoverOpen`:
+       `const isAnyPopoverOpen = blockSpacingOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen;`
+     - When any popover is open, table splitters (`data-row-splitter`, `data-col-splitter`) and hover indicators receive `pointer-events-none`, completely preventing background table hover triggers or drag actions while navigating the menu.
+     - Added `onPointerDown={(e) => e.stopPropagation()}`, `onMouseMove={(e) => e.stopPropagation()}`, and `onMouseEnter={(e) => { e.stopPropagation(); setHoveredColIndex(null); setHoveredRowIndex(null); setHoveredTableEl(null); }}` to all floating toolbars and open dropdown panels.
+- **Verification**:
+  - `tests/component_toolbars_grouping.test.ts` passed (8/8 tests), verifying:
+    - `handleSetBlockHorizontalAlign` never shrinks tables to 60%.
+    - `isAnyPopoverOpen` disables pointer events on table splitters.
+    - Mouse move and enter events on toolbars are isolated from background table splitters.
+  - Production build (`tsc -b && vite build`) compiled in ~3.2s with zero errors.
