@@ -571,8 +571,33 @@ export function createDocumentsRouter(db, authenticate) {
       const finalPageSize = pageSize || template.page_size || 'A4';
       const finalFormat = outputFormat || template.output_format || 'PDF';
 
+      // 5b. Fetch module document layout settings (watermark, branding)
+      let moduleDocSettings = null;
+      try {
+        const layoutRes = await db.query(
+          `SELECT settings FROM page_layouts 
+           WHERE company_id = $1 AND (UPPER(entity_type) = UPPER($2) OR LOWER(entity_type) = LOWER($2)) AND layout_type = 'DOCUMENT_SETTINGS'
+           ORDER BY updated_at DESC LIMIT 1`,
+          [companyId, moduleApiName]
+        );
+        if (layoutRes.rows[0]?.settings) {
+          moduleDocSettings = layoutRes.rows[0].settings;
+        }
+      } catch (_) {}
+
       // 6. Compile immutable HTML snapshot
-      const compiledHtml = compileTemplateHtml(template.content_html, template.content_css, fullContext);
+      let compiledHtml = compileTemplateHtml(template.content_html, template.content_css, fullContext);
+      if (moduleDocSettings?.branding?.showWatermark && moduleDocSettings?.branding?.watermarkText && !compiledHtml.includes('watermark-overlay')) {
+        const wmText = String(moduleDocSettings.branding.watermarkText).toUpperCase();
+        const wmOpacity = Number(moduleDocSettings.branding.watermarkOpacity || 18) / 100;
+        const wmColor = moduleDocSettings.branding.watermarkColor || '#64748b';
+        const wmHtml = `<div class="watermark-overlay" style="position: absolute; top: 38%; left: 0; right: 0; text-align: center; font-size: 110px; font-weight: 900; color: ${wmColor}; opacity: ${wmOpacity}; transform: rotate(-35deg); pointer-events: none; z-index: 20; letter-spacing: 12px; font-family: monospace;">${escapeHtml(wmText)}</div>`;
+        if (compiledHtml.includes('</body>')) {
+          compiledHtml = compiledHtml.replace('</body>', `${wmHtml}</body>`);
+        } else {
+          compiledHtml = `<div style="position: relative;">${wmHtml}${compiledHtml}</div>`;
+        }
+      }
       const checksum = computeChecksum(compiledHtml);
 
       // 7. Render high-fidelity PDF bytes from compiled HTML

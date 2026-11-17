@@ -4443,3 +4443,30 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
     - `isAnyPopoverOpen` disables pointer events on table splitters.
     - Mouse move and enter events on toolbars are isolated from background table splitters.
   - Production build (`tsc -b && vite build`) compiled in ~3.2s with zero errors.
+
+### Document Settings — Watermark Configuration & PDF Overlay Restoration (November 2026)
+- **Problem & User Requirement**:
+  - The document watermark had previously been removed from templates (stripping third-party "SWIPE" branding) and its toggle removed during Document Settings de-duplication.
+  - The user requested restoring the watermark configuration directly in the Document Settings modal/drawer (`DocumentSettingsModal.tsx`) so that each module (Invoices, Quotations, Orders, Delivery Challans, etc.) can customize, toggle, and overlay a diagonal watermark across document previews, printouts, and downloaded PDFs.
+- **Architectural Solution**:
+  1. **Document Settings Watermark Section (`DocumentSettingsModal.tsx`)**:
+     - Updated Tab 1 label to **"File Naming & Watermark"** for immediate visibility.
+     - Added an interactive **Document Watermark (PDF & Print Overlay)** card featuring:
+       - Toggle switch (`settings.branding.showWatermark`) to enable/disable watermarks per module.
+       - Custom text input (`settings.branding.watermarkText`) with uppercase font-mono styling.
+       - 8 one-click preset pills: `ORIGINAL`, `DUPLICATE`, `PAID`, `TAX INVOICE`, `COPY`, `CANCELLED`, `SAMPLE`, `CONFIDENTIAL`.
+       - Watermark density selector: `10%`, `18%`, `28%`, `40%`.
+       - Color tone selector: `Slate (#64748b)`, `Blue (#2563eb)`, `Emerald (#059669)`, `Rose (#e11d48)`, `Amber (#d97706)`.
+       - Interactive live document sheet preview updating dynamically as text, presets, opacity, and color are adjusted.
+     - Auto-switches to the Watermark tab when typing "watermark" in the settings search input.
+  2. **Invoice Preview Modal Overlay (`InvoicePreviewModal.tsx`)**:
+     - Positioned the diagonal watermark at `z-20` on `#invoice-document-sheet` with `pointer-events-none select-none`.
+     - The watermark displays over both modern compiled HTML templates (`templateHtml`) and fallback layouts without blocking interactions.
+     - Included in client-side canvas PDF rasterization (`html2canvas`) and browser print windows (`generatePrintableWindow`).
+     - Added live backend synchronization fetching module layout settings on modal open.
+  3. **Server-Side Document Generation (`server/routes/documents.js`)**:
+     - Loads active module document settings from `page_layouts` (`DOCUMENT_SETTINGS`).
+     - If `showWatermark` and `watermarkText` are enabled, injects the semi-transparent diagonal watermark overlay into the compiled snapshot HTML before PDF generation.
+- **Verification**:
+  - `tests/module_document_settings.test.js` passed (4/4 tests), verifying watermark state schema, UI configuration, live preview, and server-side PDF injection.
+  - Production build (`tsc -b && vite build`) compiled cleanly in ~3.0s.

@@ -346,8 +346,10 @@ function getDefaultLayoutForEntity(entityType, layoutType) {
         export: { showConversionRate: false, showInPrint: false },
         branding: {
           accentColor: '#2196F3',
-          watermarkText: 'swipe',
-          showWatermark: true,
+          watermarkText: 'ORIGINAL',
+          showWatermark: false,
+          watermarkOpacity: 18,
+          watermarkColor: '#64748b',
           pdfFooter: 'Debit: Karunakaran Srinivasan, GPay: 9841788855',
           thermalFooter: 'Powered by Swipe POS, https://getswipe.in',
           headerImageUrl: '',

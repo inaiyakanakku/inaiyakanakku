@@ -34,6 +34,7 @@ import {
   ShoppingBag,
   AlertTriangle,
   Info,
+  Stamp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -120,6 +121,8 @@ export interface ModuleSettingsState {
     accentColor: string;
     watermarkText: string;
     showWatermark: boolean;
+    watermarkOpacity?: number;
+    watermarkColor?: string;
     pdfFooter: string;
     thermalFooter: string;
     headerImageUrl: string;
@@ -181,8 +184,10 @@ export function getDefaultSettingsForModule(moduleId: string, companyName = 'AK 
     },
     branding: {
       accentColor: '#2196F3',
-      watermarkText: 'swipe',
-      showWatermark: true,
+      watermarkText: 'ORIGINAL',
+      showWatermark: false,
+      watermarkOpacity: 18,
+      watermarkColor: '#64748b',
       pdfFooter: 'Debit: Karunakaran Srinivasan, GPay: 9841788855',
       thermalFooter: 'Powered by Swipe POS, https://getswipe.in',
       headerImageUrl: '',
@@ -279,6 +284,12 @@ export function DocumentLayoutSettingsContent({
   const [settings, setSettings] = useState<ModuleSettingsState>(() =>
     getDefaultSettingsForModule(activeModuleKey, companyName)
   );
+
+  useEffect(() => {
+    if (searchQuery.toLowerCase().includes('watermark')) {
+      setActiveTab('display');
+    }
+  }, [searchQuery]);
 
   // Load settings when activeModuleKey changes
   useEffect(() => {
@@ -528,7 +539,7 @@ export function DocumentLayoutSettingsContent({
       <div className="px-6 border-b border-border bg-card flex items-center justify-between overflow-x-auto gap-4">
         <div className="flex items-center gap-1 sm:gap-2">
           {[
-            { id: 'display', label: 'File Naming & Formula', icon: Tag },
+            { id: 'display', label: 'File Naming & Watermark', icon: Tag },
             { id: 'print', label: 'POS & Hardware Printing', icon: Printer },
             { id: 'email', label: 'Email & WhatsApp Sharing', icon: Mail },
           ].map((tab) => {
@@ -777,6 +788,210 @@ export function DocumentLayoutSettingsContent({
                   Sequential counters, financial-year rollover rules, prefixes, and suffixes are centrally synchronized under <strong>Settings &rarr; Document Sequences</strong> to prevent accidental number duplicates across multiple registers.
                 </p>
               </div>
+            </div>
+
+            {/* Document Watermark Section */}
+            <div className="space-y-4 pt-4 border-t border-border" id="section-watermark">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-2.5">
+                  <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 mt-0.5 shrink-0">
+                    <Stamp className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-bold text-foreground">Document Watermark</label>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                        PDF &amp; Print Overlay
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                      Render a semi-transparent diagonal watermark across all previews, direct printouts, and downloaded PDFs for {currentModObj.label}.
+                    </p>
+                  </div>
+                </div>
+                <ToggleSwitch
+                  id="toggle-watermark"
+                  checked={settings.branding.showWatermark}
+                  onChange={(checked) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      branding: { ...prev.branding, showWatermark: checked },
+                    }))
+                  }
+                />
+              </div>
+
+              {settings.branding.showWatermark && (
+                <div className="p-4 rounded-xl border border-indigo-100 dark:border-indigo-900/40 bg-indigo-50/30 dark:bg-indigo-950/10 space-y-4 animate-in fade-in-50 duration-150">
+                  {/* Watermark Text Input */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-foreground">Watermark Text</label>
+                      <span className="text-[10px] text-muted-foreground">Appears diagonally across the document page</span>
+                    </div>
+                    <Input
+                      value={settings.branding.watermarkText}
+                      onChange={(e) =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          branding: { ...prev.branding, watermarkText: e.target.value },
+                        }))
+                      }
+                      placeholder="e.g. ORIGINAL, DUPLICATE, PAID, TAX INVOICE"
+                      className="h-9 text-xs font-mono font-bold uppercase tracking-wider bg-white dark:bg-slate-900"
+                    />
+                  </div>
+
+                  {/* Quick Preset Pills */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-muted-foreground">Quick Presets:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: 'ORIGINAL', color: 'border-slate-300 dark:border-slate-700' },
+                        { label: 'DUPLICATE', color: 'border-slate-300 dark:border-slate-700' },
+                        { label: 'PAID', color: 'border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300' },
+                        { label: 'TAX INVOICE', color: 'border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300' },
+                        { label: 'COPY', color: 'border-slate-300 dark:border-slate-700' },
+                        { label: 'CANCELLED', color: 'border-red-300 dark:border-red-700 text-red-700 dark:text-red-300' },
+                        { label: 'SAMPLE', color: 'border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300' },
+                        { label: 'CONFIDENTIAL', color: 'border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300' },
+                      ].map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            setSettings((prev) => ({
+                              ...prev,
+                              branding: { ...prev.branding, watermarkText: preset.label },
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold font-mono border bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all cursor-pointer shadow-2xs ${
+                            settings.branding.watermarkText.toUpperCase() === preset.label
+                              ? 'ring-2 ring-indigo-500 bg-indigo-50/60 dark:bg-indigo-950/40 border-indigo-400'
+                              : preset.color
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Watermark Styling: Opacity & Color */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
+                    {/* Opacity Selector */}
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-semibold text-foreground">Watermark Density</label>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { val: 10, label: '10%' },
+                          { val: 18, label: '18%' },
+                          { val: 28, label: '28%' },
+                          { val: 40, label: '40%' },
+                        ].map((op) => {
+                          const currentVal = settings.branding.watermarkOpacity ?? 18;
+                          const isSel = currentVal === op.val;
+                          return (
+                            <button
+                              key={op.val}
+                              type="button"
+                              onClick={() =>
+                                setSettings((prev) => ({
+                                  ...prev,
+                                  branding: { ...prev.branding, watermarkOpacity: op.val },
+                                }))
+                              }
+                              className={`py-1 text-[10.5px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
+                                isSel
+                                  ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                  : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                              }`}
+                            >
+                              {op.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Color Tone */}
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-semibold text-foreground">Color Tone</label>
+                      <div className="flex items-center gap-1.5">
+                        {[
+                          { color: '#64748b', name: 'Slate' },
+                          { color: '#2563eb', name: 'Blue' },
+                          { color: '#059669', name: 'Emerald' },
+                          { color: '#e11d48', name: 'Rose' },
+                          { color: '#d97706', name: 'Amber' },
+                        ].map((c) => {
+                          const currentC = settings.branding.watermarkColor || '#64748b';
+                          const isSel = currentC === c.color;
+                          return (
+                            <button
+                              key={c.color}
+                              type="button"
+                              title={c.name}
+                              onClick={() =>
+                                setSettings((prev) => ({
+                                  ...prev,
+                                  branding: { ...prev.branding, watermarkColor: c.color },
+                                }))
+                              }
+                              className={`h-7 px-2 rounded-md border text-[10.5px] font-medium flex items-center gap-1 transition-all cursor-pointer ${
+                                isSel
+                                  ? 'ring-2 ring-indigo-500 border-indigo-500 bg-white dark:bg-slate-800 font-bold'
+                                  : 'border-border bg-white dark:bg-slate-800 opacity-80 hover:opacity-100'
+                              }`}
+                            >
+                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
+                              <span>{c.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Live Mini Preview Box */}
+                  <div className="pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">
+                      Live Document Sheet Preview
+                    </div>
+                    <div className="relative h-28 w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg shadow-inner overflow-hidden flex items-center justify-center select-none">
+                      {/* Document Skeleton Lines */}
+                      <div className="absolute inset-0 p-3 space-y-2 opacity-25 pointer-events-none">
+                        <div className="flex justify-between items-center border-b pb-1">
+                          <div className="h-3 w-20 bg-slate-400 rounded-xs" />
+                          <div className="h-3 w-12 bg-slate-400 rounded-xs" />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 pt-1">
+                          <div className="h-8 bg-slate-200 dark:bg-slate-700 rounded-xs" />
+                          <div className="h-8 bg-slate-200 dark:bg-slate-700 rounded-xs" />
+                          <div className="h-8 bg-slate-200 dark:bg-slate-700 rounded-xs" />
+                        </div>
+                        <div className="space-y-1 pt-1">
+                          <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-xs" />
+                          <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-xs" />
+                          <div className="h-2 w-3/4 bg-slate-200 dark:bg-slate-700 rounded-xs" />
+                        </div>
+                      </div>
+
+                      {/* Rotated Watermark */}
+                      <div
+                        style={{
+                          transform: 'rotate(-25deg)',
+                          opacity: ((settings.branding.watermarkOpacity ?? 18) / 100) * 1.5,
+                          color: settings.branding.watermarkColor || '#64748b',
+                        }}
+                        className="text-2xl sm:text-3xl font-black font-mono tracking-widest uppercase text-center pointer-events-none"
+                      >
+                        {settings.branding.watermarkText || 'WATERMARK'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

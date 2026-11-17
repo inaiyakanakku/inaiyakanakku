@@ -192,6 +192,19 @@ export function InvoicePreviewModal({
           setDocSettings((prev) => ({ ...prev, ...JSON.parse(stored) }));
         }
       } catch { }
+
+      if (token && companyId) {
+        fetch(`/api/v1/layouts?entityType=${moduleKey}&layoutType=DOCUMENT_SETTINGS`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((json) => {
+            if (json?.data?.settings) {
+              setDocSettings((prev) => ({ ...prev, ...json.data.settings }));
+            }
+          })
+          .catch(() => {});
+      }
     }
   }, [isOpen, initialInvoice, token, companyId, moduleKey]);
 
@@ -831,7 +844,10 @@ export function InvoicePreviewModal({
         const sub = copySubtitleMap[copyName] || copySubtitleMap['Customer'];
         return `
         <div class="sheet" style="${cIdx > 0 ? 'page-break-before: always; margin-top: 20px;' : ''}">
-          <div class="watermark">SWIPE</div>
+          ${docSettings?.branding?.showWatermark && docSettings?.branding?.watermarkText ? `
+          <div class="watermark" style="opacity: ${((docSettings?.branding as any)?.watermarkOpacity ?? 18) / 100}; color: ${(docSettings?.branding as any)?.watermarkColor || '#64748b'};">
+            ${docSettings.branding.watermarkText.toUpperCase()}
+          </div>` : ''}
           <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 12px;">
             <div style="display: flex; gap: 12px; align-items: center;">
               <img src="${companyLogo || '/ak-millet-snacks-logo.png'}" style="width: 50px; height: 50px; object-fit: contain;" />
@@ -953,7 +969,7 @@ export function InvoicePreviewModal({
             @page { size: A4; margin: 12mm; }
             body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; margin: 0; padding: 16px; font-size: 12px; }
             .sheet { max-width: 800px; margin: 0 auto; border: 1px solid #e2e8f0; padding: 24px; position: relative; }
-            .watermark { position: absolute; top: 40%; left: 20%; font-size: 110px; font-weight: 900; color: rgba(203, 213, 225, 0.25); transform: rotate(-35deg); pointer-events: none; }
+            .watermark { position: absolute; top: 40%; left: 0; right: 0; text-align: center; font-size: 110px; font-weight: 900; transform: rotate(-35deg); pointer-events: none; z-index: 20; letter-spacing: 10px; font-family: monospace; }
             table { width: 100%; border-collapse: collapse; margin-top: 16px; }
             th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
             th { background-color: #f8fafc; font-weight: 600; font-size: 11px; }
@@ -1586,29 +1602,39 @@ export function InvoicePreviewModal({
                     maxWidth: '794px',
                     minHeight: '1123px',
                   }}
-                  className="bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 flex flex-col justify-start overflow-hidden"
+                  className="bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 flex flex-col justify-start overflow-hidden relative"
                 >
+              {/* Semi-transparent Diagonal Watermark (Controlled by Document Layout Settings) */}
+              {docSettings?.branding?.showWatermark && !!docSettings?.branding?.watermarkText && (
+                <div
+                  className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-20 overflow-hidden"
+                  data-document-watermark="true"
+                >
+                  <span
+                    style={{
+                      transform: 'rotate(-35deg)',
+                      opacity: ((docSettings?.branding as any)?.watermarkOpacity ?? 18) / 100,
+                      color: (docSettings?.branding as any)?.watermarkColor || '#64748b',
+                    }}
+                    className="text-[100px] sm:text-[120px] font-black tracking-widest font-mono uppercase text-center"
+                  >
+                    {docSettings.branding.watermarkText}
+                  </span>
+                </div>
+              )}
+
               {loadingTemplate ? (
-                <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[500px] my-auto">
+                <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[500px] my-auto relative z-10">
                   <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
                   <span className="text-xs font-medium">Rendering selected template layout...</span>
                 </div>
               ) : templateHtml ? (
                 <div
-                  className="invoice-template-render-container w-full bg-white text-slate-900 flex-1 flex flex-col justify-start"
+                  className="invoice-template-render-container w-full bg-white text-slate-900 flex-1 flex flex-col justify-start relative z-10"
                   dangerouslySetInnerHTML={{ __html: templateHtml }}
                 />
               ) : (
-                <div className="p-8 sm:p-10 flex-1 flex flex-col justify-between text-xs space-y-4">
-                  {/* Semi-transparent Diagonal Watermark (Controlled by Document Layout Settings) */}
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-0 overflow-hidden">
-                    <span
-                      style={{ transform: 'rotate(-35deg)' }}
-                      className="text-[120px] font-black text-slate-300/35 tracking-widest font-mono uppercase"
-                    >
-                      {(docSettings?.branding?.watermarkText || 'SWIPE').toUpperCase()}
-                    </span>
-                  </div>
+                <div className="p-8 sm:p-10 flex-1 flex flex-col justify-between text-xs space-y-4 relative z-10">
 
                   {/* Document Inner Content */}
                   <div className="relative z-10 space-y-4 text-xs">

@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import fs from 'fs';
+import path from 'path';
 import { PGlite } from '@electric-sql/pglite';
 import { runMigrations } from '../server/db/migrate.js';
 import { createApp } from '../server/app.js';
@@ -268,5 +270,29 @@ describe('Module Document Layout Settings API for All Modules', () => {
     expect(resetRes.body.success).toBe(true);
     expect(resetRes.body.data.settings.pdfFontSize).toBe('normal');
     expect(resetRes.body.data.settings.branding.accentColor).toBe('#2196F3');
+  });
+
+  it('verifies Document Settings watermark UI configuration and preview integration', () => {
+    const modalCode = fs.readFileSync(path.resolve(__dirname, '../src/components/common/DocumentSettingsModal.tsx'), 'utf-8');
+    const previewCode = fs.readFileSync(path.resolve(__dirname, '../src/components/common/InvoicePreviewModal.tsx'), 'utf-8');
+    const docsRouteCode = fs.readFileSync(path.resolve(__dirname, '../server/routes/documents.js'), 'utf-8');
+
+    // 1. DocumentSettingsModal has watermark section, presets, and live preview
+    expect(modalCode).toContain('id="section-watermark"');
+    expect(modalCode).toContain('Document Watermark');
+    expect(modalCode).toContain('id="toggle-watermark"');
+    expect(modalCode).toContain('watermarkText');
+    expect(modalCode).toContain('watermarkOpacity');
+    expect(modalCode).toContain('watermarkColor');
+    expect(modalCode).toContain('Live Document Sheet Preview');
+
+    // 2. InvoicePreviewModal renders watermark overlay across document sheet
+    expect(previewCode).toContain('data-document-watermark="true"');
+    expect(previewCode).toContain('docSettings?.branding?.showWatermark && !!docSettings?.branding?.watermarkText');
+    expect(previewCode).toContain('transform: \'rotate(-35deg)\'');
+
+    // 3. Server-side documents route injects watermark overlay when generating documents
+    expect(docsRouteCode).toContain('moduleDocSettings?.branding?.showWatermark && moduleDocSettings?.branding?.watermarkText');
+    expect(docsRouteCode).toContain('class="watermark-overlay"');
   });
 });
