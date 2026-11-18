@@ -4752,3 +4752,26 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Created `tests/unified_product_typography.test.ts` verifying all 9 font tokens, exclusion selectors, scale presets, server routes, App.tsx state, and SettingsView UI.
   - All 20 tests across typography and invoice suites passing.
   - Full production build (`npm run build`) succeeded in 3.5s.
+
+### 52. Template Editor Top Toolbar Typography Selection Synchronization & Reflection (2026-11-18)
+- **Problem Statement**:
+  - In the template editor (`RichDocumentEditor.tsx`), when selecting text or placing the caret inside the canvas, the top toolbar failed to reflect the respective font family, font size, and text alignment of the selected element.
+  - Furthermore, modifying font family, font size, or alignment from the top toolbar was not reliably reflected in the editable canvas (e.g. alignment dropdown stealing focus and selection, lack of fallback for collapsed caret selections, and `execCommand('justify...')` failing on non-paragraph block elements).
+- **Architectural Solution**:
+  1. **Selection Typography Detection**:
+     - Created `extractFontFamilyFromElement(el)`: Inspects inline styles, parent styles, and computed font-family, resolving multi-word font names and mapping cleanly to `EDITOR_FONT_GROUPS`.
+     - Created `extractFontSizePtFromElement(el)`: Inspects inline `pt` or `px` values and computed font size, converting accurately to points (`1px = 0.75pt`) so standard text (`16px`), headings (`24px`, `32px`), and cell text (`12px`, `14.67px`) accurately display in the toolbar input/presets.
+     - Created `extractTextAlignFromElement(el)`: Inspects inline `style.textAlign`, HTML `align` attributes, and computed block styles (`left`, `center`, `right`, `justify`).
+     - Added `updateFormattingStateFromElement(el)` triggered synchronously on `selectionchange`, `onMouseUp`, and `handleCanvasClick`.
+  2. **Non-Destructive Toolbar Interaction**:
+     - Guarded `saveSelection()` so clicks outside `editableRef.current` never overwrite the saved range with toolbar DOM nodes.
+     - Added `onMouseDown={(e) => { e.preventDefault(); saveSelection(); }}` on the Alignment toggle button and `onMouseDown={(e) => e.preventDefault()}` on all alignment preset buttons, preserving browser selection and preventing focus blur.
+     - Enhanced alignment dropdown with active visual state and checkmarks.
+  3. **Direct Element & Range Formatting Reflection**:
+     - Updated `handleFontFamily`: If range is highlighted, applies inline style span; if collapsed, directly targets the enclosing cell, block, heading, or paragraph element with `!important` before falling back to document-level CSS.
+     - Updated `applyTypographyStyle`: Targets enclosing text/heading/cell elements when the selection is collapsed, ensuring font size and color changes immediately take effect.
+     - Updated `handleAlign`: Applies `text-align: align !important` directly to the enclosing block, heading, paragraph, or table cell and its children, as well as all intersecting blocks when text across elements is selected.
+- **Verification**:
+  - Created `tests/template_toolbar_typography_reflection.test.ts` verifying element extraction, unit conversion, range styling, and priority flags.
+  - Vitest suite passed all 28/28 tests across 5 test suites.
+  - Full production build (`npm run build`) succeeded in 3.15s.

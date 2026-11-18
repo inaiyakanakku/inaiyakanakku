@@ -1836,6 +1836,106 @@ export function updateTemplateFontInCss(css: string, fontStack: string): string 
 }
 
 /**
+ * Detects the effective font family of an element, matching it against known editor font choices.
+ */
+export function extractFontFamilyFromElement(el: HTMLElement | null): string | null {
+  if (!el) return null;
+  const withInline = (el.style?.fontFamily ? el : el.closest?.('[style*="font-family"]')) as HTMLElement | null;
+  let raw = withInline?.style?.fontFamily;
+  if (!raw) {
+    try {
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        raw = window.getComputedStyle(el).fontFamily;
+      }
+    } catch {}
+  }
+  if (!raw) return null;
+
+  const first = raw.split(',')[0].replace(/['"]/g, '').trim();
+  if (!first) return null;
+
+  for (const group of EDITOR_FONT_GROUPS) {
+    for (const f of group.fonts) {
+      if (f.toLowerCase() === first.toLowerCase()) {
+        return f;
+      }
+    }
+  }
+  return first;
+}
+
+/**
+ * Detects the effective font size of an element in points (pt), inspecting inline styles or computed styles.
+ */
+export function extractFontSizePtFromElement(el: HTMLElement | null): number | null {
+  if (!el) return null;
+  const withInline = (el.style?.fontSize ? el : el.closest?.('[style*="font-size"]')) as HTMLElement | null;
+  const inline = withInline?.style?.fontSize || withInline?.getAttribute?.('style')?.match(/font-size:\s*([^;!]+)/i)?.[1];
+  if (inline) {
+    const trimmed = inline.trim().toLowerCase();
+    if (trimmed.includes('pt')) {
+      const pt = parseFontSizePt(trimmed);
+      if (pt !== null) return pt;
+    } else if (trimmed.includes('px')) {
+      const px = parseFloat(trimmed);
+      if (!isNaN(px) && px > 0) return Math.round((px * 0.75) * 10) / 10;
+    } else {
+      const pt = parseFontSizePt(trimmed);
+      if (pt !== null) return pt;
+    }
+  }
+
+  try {
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const comp = window.getComputedStyle(el).fontSize;
+      if (comp) {
+        const px = parseFloat(comp);
+        if (!isNaN(px) && px > 0) {
+          // 1px = 0.75pt
+          return Math.round((px * 0.75) * 10) / 10;
+        }
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+/**
+ * Detects the effective text alignment of an element, checking inline styles, HTML attributes, or computed block styles.
+ */
+export function extractTextAlignFromElement(el: HTMLElement | null): 'left' | 'center' | 'right' | 'justify' {
+  if (!el) return 'left';
+  const withInline = (el.style?.textAlign ? el : el.closest?.('[style*="text-align"]')) as HTMLElement | null;
+  if (withInline?.style?.textAlign) {
+    const val = withInline.style.textAlign.toLowerCase();
+    if (val === 'left' || val === 'center' || val === 'right' || val === 'justify') {
+      return val;
+    }
+  }
+
+  const withAlignAttr = (el.getAttribute?.('align') ? el : el.closest?.('[align]')) as HTMLElement | null;
+  if (withAlignAttr) {
+    const val = withAlignAttr.getAttribute('align')?.toLowerCase();
+    if (val === 'left' || val === 'center' || val === 'right' || val === 'justify') {
+      return val;
+    }
+  }
+
+  const blockEl = (el.closest?.('td, th, p, h1, h2, h3, h4, h5, h6, [data-block], div') || el) as HTMLElement;
+  try {
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const comp = window.getComputedStyle(blockEl).textAlign?.toLowerCase();
+      if (comp === 'center' || comp === 'right' || comp === 'justify' || comp === 'left') {
+        return comp as any;
+      }
+    }
+  } catch {}
+
+  return 'left';
+}
+
+/**
  * Applies an inline CSS style property directly to all selected text runs in a Range,
  * splitting partial Text nodes cleanly so selections inside tables, cards, and headings
  * always receive the formatting reliably without depending on browser execCommand quirks.
@@ -6811,14 +6911,38 @@ export function RichDocumentEditor({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, [inlineMention.active]);
 
+  // Updates top toolbar formatting states (font family, font size, and text alignment) from selected element
+  const updateFormattingStateFromElement = (el: HTMLElement | null) => {
+    if (!el) return;
+    const font = extractFontFamilyFromElement(el);
+    if (font) {
+      setCurrentFont(font);
+    }
+
+    if (document.activeElement?.getAttribute('aria-label') !== 'Font size in points') {
+      const pt = extractFontSizePtFromElement(el);
+      if (pt !== null) {
+        setCurrentFontSize(`${pt} pt`);
+        setFontSizeInput(String(pt));
+      }
+    }
+
+    const align = extractTextAlignFromElement(el);
+    if (align) {
+      setCurrentAlign(align);
+    }
+  };
+
   // Save current DOM selection so toolbar actions and modals don't lose caret position
   const saveSelection = () => {
+    const rootEl = editableRef.current;
+    if (!rootEl) return;
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
+    if (sel && sel.rangeCount > 0 && rootEl.contains(sel.anchorNode)) {
       savedSelectionRef.current = sel.getRangeAt(0).cloneRange();
       const node = sel.anchorNode;
       const el = (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement) as HTMLElement | null;
-      if (el && editableRef.current?.contains(el)) {
+      if (el && rootEl.contains(el)) {
         const cell = el.closest('td, th') as HTMLTableCellElement | null;
         if (cell) {
           activeTableCellRef.current = cell;
@@ -6832,6 +6956,7 @@ export function RichDocumentEditor({
             setActiveTableEl(null);
           }
         }
+        updateFormattingStateFromElement(el);
       }
     }
   };
@@ -6873,18 +6998,7 @@ export function RichDocumentEditor({
             const tbl = cell.closest('table');
             if (tbl) setActiveTableEl(tbl);
           }
-          if (document.activeElement?.getAttribute('aria-label') !== 'Font size in points') {
-            try {
-              const inlineFontSize = el.style?.fontSize || el.closest('[style*="font-size"]')?.getAttribute('style')?.match(/font-size:\s*([^;!]+)/i)?.[1];
-              if (inlineFontSize) {
-                const pt = parseFontSizePt(inlineFontSize);
-                if (pt !== null) {
-                  setCurrentFontSize(`${pt} pt`);
-                  setFontSizeInput(String(pt));
-                }
-              }
-            } catch {}
-          }
+          updateFormattingStateFromElement(el);
         }
       }
     };
@@ -10359,6 +10473,9 @@ export function RichDocumentEditor({
       if (separated) syncDomContent();
     }
 
+    // Synchronize top toolbar typography (font family, font size, alignment) from clicked target
+    updateFormattingStateFromElement(target);
+
     // 0. Check if clicked a column drop area placeholder
     const colPlaceholder = target.closest('[data-column-placeholder="true"]') as HTMLElement | null;
     if (colPlaceholder && editableRef.current?.contains(colPlaceholder)) {
@@ -10931,10 +11048,25 @@ export function RichDocumentEditor({
             applyPropWithImportant(el as HTMLElement);
           });
         }
-      } else if (rootEl && cssProp === 'fontFamily') {
-        rootEl.style.fontFamily = cssValue;
-        if (typeof rootEl.style?.setProperty === 'function') {
-          rootEl.style.setProperty('font-family', cssValue, 'important');
+      } else {
+        const targetNode = activeRange?.commonAncestorContainer || activeRange?.startContainer;
+        const targetEl = (targetNode?.nodeType === Node.ELEMENT_NODE ? targetNode : targetNode?.parentElement) as HTMLElement | null;
+        const fallbackTarget = targetEl && rootEl?.contains(targetEl) && targetEl !== rootEl
+          ? (targetEl.closest('p, h1, h2, h3, h4, h5, h6, [data-block], span, div') as HTMLElement | null) || targetEl
+          : null;
+
+        if (fallbackTarget && rootEl?.contains(fallbackTarget) && fallbackTarget !== rootEl) {
+          applyPropWithImportant(fallbackTarget);
+          if (cssProp !== 'color') {
+            fallbackTarget.querySelectorAll('*').forEach((el) => {
+              applyPropWithImportant(el as HTMLElement);
+            });
+          }
+        } else if (rootEl && cssProp === 'fontFamily') {
+          rootEl.style.fontFamily = cssValue;
+          if (typeof rootEl.style?.setProperty === 'function') {
+            rootEl.style.setProperty('font-family', cssValue, 'important');
+          }
         }
       }
     }
@@ -11003,6 +11135,24 @@ export function RichDocumentEditor({
       syncDomContent();
       setBlockOverlayRect(getRelativeRect(activeBlockEl));
       showEditorToast(`Block font changed to ${font}!`, true);
+      return;
+    }
+
+    // 3.5. If caret is inside any editable text element (heading, paragraph, div, span, etc.)
+    const targetNode = activeRange?.commonAncestorContainer || activeRange?.startContainer;
+    const targetEl = (targetNode?.nodeType === Node.ELEMENT_NODE ? targetNode : targetNode?.parentElement) as HTMLElement | null;
+    const editableTarget = targetEl && rootEl?.contains(targetEl) && targetEl !== rootEl
+      ? (targetEl.closest('td, th, p, h1, h2, h3, h4, h5, h6, [data-block], span, div') as HTMLElement | null) || targetEl
+      : null;
+
+    if (editableTarget && rootEl?.contains(editableTarget) && editableTarget !== rootEl) {
+      editableTarget.style.setProperty('font-family', fontStack, 'important');
+      editableTarget.querySelectorAll('*').forEach((el) => {
+        (el as HTMLElement).style.setProperty('font-family', fontStack, 'important');
+      });
+      syncDomContent();
+      if (activeBlockEl) setBlockOverlayRect(getRelativeRect(activeBlockEl));
+      showEditorToast(`Font changed to ${font}!`, true);
       return;
     }
 
@@ -11108,18 +11258,59 @@ export function RichDocumentEditor({
     setCurrentAlign(align);
     setAlignDropdownOpen(false);
     restoreSelection();
+    const rootEl = editableRef.current;
+    const sel = window.getSelection();
+    const activeRange =
+      sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+        ? savedSelectionRef.current
+        : null;
+
     if (align === 'left') execCmd('justifyLeft');
     else if (align === 'center') execCmd('justifyCenter');
     else if (align === 'right') execCmd('justifyRight');
     else if (align === 'justify') execCmd('justifyFull');
 
     if (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) {
-      activeTableCellEl.style.textAlign = align;
+      activeTableCellEl.style.setProperty('text-align', align, 'important');
     }
     if (activeBlockEl && editableRef.current?.contains(activeBlockEl)) {
-      activeBlockEl.style.textAlign = align;
+      activeBlockEl.style.setProperty('text-align', align, 'important');
     }
+
+    const targetNode = activeRange?.commonAncestorContainer || activeRange?.startContainer;
+    const targetEl = (targetNode?.nodeType === Node.ELEMENT_NODE ? targetNode : targetNode?.parentElement) as HTMLElement | null;
+
+    const targetBlock = (
+      (activeTableCellEl && rootEl?.contains(activeTableCellEl) ? activeTableCellEl : null) ||
+      (activeTableCellRef.current && rootEl?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null) ||
+      (activeBlockEl && rootEl?.contains(activeBlockEl) ? activeBlockEl : null) ||
+      (targetEl && rootEl?.contains(targetEl) && targetEl !== rootEl
+        ? (targetEl.closest('td, th, p, h1, h2, h3, h4, h5, h6, [data-block], .grid-col, [data-col="true"], li, blockquote, div') as HTMLElement | null) || targetEl
+        : null)
+    ) as HTMLElement | null;
+
+    if (targetBlock && rootEl?.contains(targetBlock) && targetBlock !== rootEl) {
+      targetBlock.style.setProperty('text-align', align, 'important');
+      targetBlock.querySelectorAll('p, h1, h2, h3, h4, h5, h6, div').forEach((ch) => {
+        (ch as HTMLElement).style.setProperty('text-align', align, 'important');
+      });
+    }
+
+    if (activeRange && !activeRange.collapsed && rootEl) {
+      const startEl = activeRange.startContainer.nodeType === 1 ? (activeRange.startContainer as HTMLElement) : activeRange.startContainer.parentElement;
+      const endEl = activeRange.endContainer.nodeType === 1 ? (activeRange.endContainer as HTMLElement) : activeRange.endContainer.parentElement;
+      const startBlk = startEl?.closest('td, th, p, h1, h2, h3, h4, h5, h6, [data-block], div') as HTMLElement | null;
+      const endBlk = endEl?.closest('td, th, p, h1, h2, h3, h4, h5, h6, [data-block], div') as HTMLElement | null;
+      if (startBlk && rootEl.contains(startBlk)) startBlk.style.setProperty('text-align', align, 'important');
+      if (endBlk && rootEl.contains(endBlk)) endBlk.style.setProperty('text-align', align, 'important');
+    }
+
     syncDomContent();
+    if (activeBlockEl) {
+      setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    }
   };
 
   const handleListNumbered = () => execCmd('insertOrderedList');
@@ -13893,6 +14084,10 @@ export function RichDocumentEditor({
         <div className="relative shrink-0" data-toolbar-dropdown="align">
           <button
             type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              saveSelection();
+            }}
             onClick={() => {
               saveSelection();
               setAlignDropdownOpen(!alignDropdownOpen);
@@ -13920,41 +14115,66 @@ export function RichDocumentEditor({
             <div className="absolute top-full left-0 mt-1 w-36 bg-popover border border-border rounded-lg shadow-xl z-50 py-1 text-xs">
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleAlign('left')}
-                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
+                className={`w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer transition-colors ${
+                  currentAlign === 'left' ? 'text-primary font-semibold bg-primary/10' : 'text-foreground'
+                }`}
               >
-                <AlignLeft className="h-3.5 w-3.5" />
-                <span>Align Left</span>
+                <div className="flex items-center gap-2">
+                  <AlignLeft className="h-3.5 w-3.5" />
+                  <span>Align Left</span>
+                </div>
+                {currentAlign === 'left' && <Check className="h-3 w-3 text-primary shrink-0" />}
               </button>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleAlign('center')}
-                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
+                className={`w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer transition-colors ${
+                  currentAlign === 'center' ? 'text-primary font-semibold bg-primary/10' : 'text-foreground'
+                }`}
               >
-                <AlignCenter className="h-3.5 w-3.5" />
-                <span>Align Center</span>
+                <div className="flex items-center gap-2">
+                  <AlignCenter className="h-3.5 w-3.5" />
+                  <span>Align Center</span>
+                </div>
+                {currentAlign === 'center' && <Check className="h-3 w-3 text-primary shrink-0" />}
               </button>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleAlign('right')}
-                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
+                className={`w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer transition-colors ${
+                  currentAlign === 'right' ? 'text-primary font-semibold bg-primary/10' : 'text-foreground'
+                }`}
               >
-                <AlignRight className="h-3.5 w-3.5" />
-                <span>Align Right</span>
+                <div className="flex items-center gap-2">
+                  <AlignRight className="h-3.5 w-3.5" />
+                  <span>Align Right</span>
+                </div>
+                {currentAlign === 'right' && <Check className="h-3 w-3 text-primary shrink-0" />}
               </button>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => handleAlign('justify')}
-                className="w-full text-left px-3 py-1.5 hover:bg-muted flex items-center gap-2 cursor-pointer"
+                className={`w-full text-left px-3 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer transition-colors ${
+                  currentAlign === 'justify' ? 'text-primary font-semibold bg-primary/10' : 'text-foreground'
+                }`}
               >
-                <AlignJustify className="h-3.5 w-3.5" />
-                <span>Justify</span>
+                <div className="flex items-center gap-2">
+                  <AlignJustify className="h-3.5 w-3.5" />
+                  <span>Justify</span>
+                </div>
+                {currentAlign === 'justify' && <Check className="h-3 w-3 text-primary shrink-0" />}
               </button>
 
               <div className="my-1 border-t border-border/70" />
               <div className="px-3 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Vertical Align</div>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   handleSetVerticalAlign('top');
                   setAlignDropdownOpen(false);
@@ -13966,6 +14186,7 @@ export function RichDocumentEditor({
               </button>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   handleSetVerticalAlign('middle');
                   setAlignDropdownOpen(false);
@@ -13977,6 +14198,7 @@ export function RichDocumentEditor({
               </button>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   handleSetVerticalAlign('bottom');
                   setAlignDropdownOpen(false);
