@@ -190,6 +190,7 @@ export function createLayoutsRouter(db, authenticate) {
           sidebarWidthPreset: 'balanced',
           sidebarShowGroupLabels: true,
           sidebarHeaderStyle: 'line',
+          fontSizePreset: 'normal',
           contentWidthMode: 'full',
           extra_settings: {},
         },
@@ -217,6 +218,7 @@ export function createLayoutsRouter(db, authenticate) {
       } = req.body;
 
       const extraSettings = {
+        fontSizePreset: req.body.fontSizePreset ?? req.body.extra_settings?.fontSizePreset ?? 'normal',
         freezeScreenPreset: req.body.freezeScreenPreset ?? req.body.extra_settings?.freezeScreenPreset ?? 'obsidian',
         freezeScreenCustom: req.body.freezeScreenCustom ?? req.body.extra_settings?.freezeScreenCustom ?? '#000000',
         freezeScreenOpacity: typeof req.body.freezeScreenOpacity === 'number'

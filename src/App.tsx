@@ -743,6 +743,9 @@ export default function App() {
   const [fontPreset, setFontPreset] = useState<string>(() => {
     return localStorage.getItem('app-theme-font') || 'inter';
   });
+  const [fontSizePreset, setFontSizePreset] = useState<string>(() => {
+    return localStorage.getItem('app-theme-font-size') || 'normal';
+  });
   const [saveButtonTheme, setSaveButtonTheme] = useState<string>(() => {
     return localStorage.getItem('app-save-btn-theme') || 'primary';
   });
@@ -1015,9 +1018,11 @@ export default function App() {
     document.documentElement.style.setProperty('--radius', radiusMap[radiusPreset] || '0.625rem');
     localStorage.setItem('app-theme-radius', radiusPreset);
 
-    // 5. Typography Font
+    // 5. Typography Font & Unified Font Size
     document.documentElement.setAttribute('data-font', fontPreset);
     localStorage.setItem('app-theme-font', fontPreset);
+    document.documentElement.setAttribute('data-font-size', fontSizePreset);
+    localStorage.setItem('app-theme-font-size', fontSizePreset);
 
     // 6. Save & Cancel Action Button Cohesion
     applyButtonThemes({
@@ -1046,7 +1051,7 @@ export default function App() {
     // 8. Content Width Mode (Full Available Width vs Contained Centered)
     document.documentElement.setAttribute('data-content-width', contentWidthMode);
     localStorage.setItem('app-content-width', contentWidthMode);
-  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur, contentWidthMode]);
+  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, fontSizePreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur, contentWidthMode]);
   // SPA Browser History & Navigation
   const navigateToTab = useCallback(
     (tab: AppTab, subTab?: SettingsSubTab, options?: { replace?: boolean }) => {
@@ -1580,6 +1585,7 @@ export default function App() {
           if (d.customPrimary || d.custom_primary) setCustomPrimary(d.customPrimary || d.custom_primary);
           if (d.radiusPreset || d.radius_preset) setRadiusPreset(d.radiusPreset || d.radius_preset);
           if (d.fontPreset || d.font_preset) setFontPreset(d.fontPreset || d.font_preset);
+          if (d.fontSizePreset || d.font_size_preset) setFontSizePreset(d.fontSizePreset || d.font_size_preset);
           if (d.saveButtonTheme || d.save_button_theme) setSaveButtonTheme(d.saveButtonTheme || d.save_button_theme);
           if (d.saveButtonCustomColor || d.save_button_custom_color) setSaveButtonCustom(d.saveButtonCustomColor || d.save_button_custom_color);
           if (d.cancelButtonTheme || d.cancel_button_theme) setCancelButtonTheme(d.cancelButtonTheme || d.cancel_button_theme);
@@ -2876,6 +2882,8 @@ export default function App() {
                 setRadiusPreset={setRadiusPreset}
                 fontPreset={fontPreset}
                 setFontPreset={setFontPreset}
+                fontSizePreset={fontSizePreset}
+                setFontSizePreset={setFontSizePreset}
                 saveButtonTheme={saveButtonTheme}
                 setSaveButtonTheme={setSaveButtonTheme}
                 saveButtonCustom={saveButtonCustom}

@@ -154,6 +154,8 @@ export interface SettingsViewProps {
   setRadiusPreset?: (radius: string) => void;
   fontPreset?: string;
   setFontPreset?: (font: string) => void;
+  fontSizePreset?: string;
+  setFontSizePreset?: (size: string) => void;
   saveButtonTheme?: string;
   setSaveButtonTheme?: (theme: string) => void;
   saveButtonCustom?: string;
@@ -250,6 +252,8 @@ export function SettingsView({
   setRadiusPreset,
   fontPreset = 'inter',
   setFontPreset,
+  fontSizePreset = 'normal',
+  setFontSizePreset,
   saveButtonTheme = 'primary',
   setSaveButtonTheme,
   saveButtonCustom = '#4f46e5',
@@ -1043,6 +1047,7 @@ export function SettingsView({
     customPrimary,
     radiusPreset,
     fontPreset,
+    fontSizePreset,
     saveButtonTheme,
     saveButtonCustom,
     cancelButtonTheme,
@@ -1066,6 +1071,7 @@ export function SettingsView({
     customPrimary,
     radiusPreset,
     fontPreset,
+    fontSizePreset,
     saveButtonTheme,
     saveButtonCustom,
     cancelButtonTheme,
@@ -1107,6 +1113,7 @@ export function SettingsView({
             const nextCustomPrimary = d.customPrimary || d.custom_primary || '#4f46e5';
             const nextRadius = d.radiusPreset || d.radius_preset || 'lg';
             const nextFont = d.fontPreset || d.font_preset || 'inter';
+            const nextFontSize = d.fontSizePreset || d.font_size_preset || 'normal';
             const nextSaveTheme = d.saveButtonTheme || d.save_button_theme || 'primary';
             const nextSaveCustom = d.saveButtonCustomColor || d.save_button_custom_color || '#4f46e5';
             const nextCancelTheme = d.cancelButtonTheme || d.cancel_button_theme || 'outline_neutral';
@@ -1130,6 +1137,7 @@ export function SettingsView({
             if (setCustomPrimary) setCustomPrimary(nextCustomPrimary);
             if (setRadiusPreset) setRadiusPreset(nextRadius);
             if (setFontPreset) setFontPreset(nextFont);
+            if (setFontSizePreset) setFontSizePreset(nextFontSize);
             if (setSaveButtonTheme) setSaveButtonTheme(nextSaveTheme);
             if (setSaveButtonCustom) setSaveButtonCustom(nextSaveCustom);
             if (setCancelButtonTheme) setCancelButtonTheme(nextCancelTheme);
@@ -1154,6 +1162,7 @@ export function SettingsView({
               customPrimary: nextCustomPrimary,
               radiusPreset: nextRadius,
               fontPreset: nextFont,
+              fontSizePreset: nextFontSize,
               saveButtonTheme: nextSaveTheme,
               saveButtonCustom: nextSaveCustom,
               cancelButtonTheme: nextCancelTheme,
@@ -1195,6 +1204,7 @@ export function SettingsView({
           customPrimary,
           radiusPreset,
           fontPreset,
+          fontSizePreset,
           saveButtonTheme,
           saveButtonCustom,
           cancelButtonTheme,
@@ -4077,70 +4087,228 @@ export function SettingsView({
                 </div>
               </div>
 
-              {/* Typography & Font Family Studio */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
+              {/* Typography & Font Studio */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-6">
                 <div>
-                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Type className="h-4 w-4 text-primary" /> Typography &amp; Font Family
-                  </h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Select your organization&apos;s primary font family applied across all tables, charts, invoices, and inputs.
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <Type className="h-4 w-4 text-primary" /> Product Typography &amp; Unified Font Size
+                    </h4>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                      <ShieldCheck className="h-3.5 w-3.5" /> Template &amp; Preview Isolation Active
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Unified font family and proportional font sizing applied across the entire application interface (tables, headers, forms, sidebars, and modals).
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-1">
-                  {[
-                    {
-                      id: 'inter',
-                      name: 'Inter',
-                      category: 'Clean & Neutral (Default)',
-                      sample: 'Clean geometric shapes, optimal x-height for commercial data density.',
-                      fontFamily: "'Inter', sans-serif",
-                    },
-                    {
-                      id: 'plus-jakarta',
-                      name: 'Plus Jakarta Sans',
-                      category: 'Modern Tech & SaaS',
-                      sample: 'Contemporary neo-grotesque design tailored for modern financial apps.',
-                      fontFamily: "'Plus Jakarta Sans', sans-serif",
-                    },
-                    {
-                      id: 'outfit',
-                      name: 'Outfit',
-                      category: 'Soft & Friendly Contemporary',
-                      sample: 'Warm rounded curves, modern aesthetic for luxury retail and studio branding.',
-                      fontFamily: "'Outfit', sans-serif",
-                    },
-                  ].map((fItem) => {
-                    const isSelected = fontPreset === fItem.id;
-                    return (
-                      <div
-                        key={fItem.id}
-                        onClick={() => setFontPreset && setFontPreset(fItem.id)}
-                        className={`p-4 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between gap-3 ${
-                          isSelected
-                            ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                            : 'border-border/70 hover:border-border hover:bg-muted/30'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-sm text-foreground" style={{ fontFamily: fItem.fontFamily }}>
-                              {fItem.name}
-                            </span>
-                            {isSelected && <Check className="h-4 w-4 text-primary" />}
-                          </div>
-                          <span className="text-[10px] text-muted-foreground font-medium block mt-0.5">
-                            {fItem.category}
-                          </span>
-                        </div>
+                {/* Font Family Selection */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-foreground uppercase tracking-wider">
+                      Font Family
+                    </label>
+                    <span className="text-[11px] text-muted-foreground">
+                      Active: <span className="font-semibold text-foreground capitalize">{fontPreset}</span>
+                    </span>
+                  </div>
 
-                        <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 text-xs text-foreground/90 leading-snug" style={{ fontFamily: fItem.fontFamily }}>
-                          The quick brown fox jumps over the lazy dog. 1234567890 (₹)
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {[
+                      {
+                        id: 'inter',
+                        name: 'Inter',
+                        category: 'Clean & Neutral (Default)',
+                        sample: 'Optimal x-height & numeric legibility for business apps.',
+                        fontFamily: "'Inter', sans-serif",
+                      },
+                      {
+                        id: 'plus-jakarta',
+                        name: 'Plus Jakarta Sans',
+                        category: 'Modern Tech & SaaS',
+                        sample: 'Crisp neo-grotesque geometry for high-tech dashboards.',
+                        fontFamily: "'Plus Jakarta Sans', sans-serif",
+                      },
+                      {
+                        id: 'outfit',
+                        name: 'Outfit',
+                        category: 'Soft & Friendly Contemporary',
+                        sample: 'Warm rounded curves, modern aesthetic for invoices.',
+                        fontFamily: "'Outfit', sans-serif",
+                      },
+                      {
+                        id: 'poppins',
+                        name: 'Poppins',
+                        category: 'Geometric & Friendly',
+                        sample: 'Balanced circular curves, highly modern & approachable.',
+                        fontFamily: "'Poppins', sans-serif",
+                      },
+                      {
+                        id: 'roboto',
+                        name: 'Roboto',
+                        category: 'Structured & Industrial',
+                        sample: 'Dual-nature curves with open mechanical forms.',
+                        fontFamily: "'Roboto', sans-serif",
+                      },
+                      {
+                        id: 'open-sans',
+                        name: 'Open Sans',
+                        category: 'Humanist & Legible',
+                        sample: 'Neutral upright contrast optimized for print & screen.',
+                        fontFamily: "'Open Sans', sans-serif",
+                      },
+                      {
+                        id: 'montserrat',
+                        name: 'Montserrat',
+                        category: 'Geometric Elegance',
+                        sample: 'Classic urban poster typography and bold styling.',
+                        fontFamily: "'Montserrat', sans-serif",
+                      },
+                      {
+                        id: 'lato',
+                        name: 'Lato',
+                        category: 'Warm & Professional',
+                        sample: 'Harmonious proportion with classical proportion stability.',
+                        fontFamily: "'Lato', sans-serif",
+                      },
+                      {
+                        id: 'system-ui',
+                        name: 'System UI',
+                        category: 'Native OS Default',
+                        sample: 'Native platform font stack with zero download latency.',
+                        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+                      },
+                    ].map((fItem) => {
+                      const isSelected = fontPreset === fItem.id;
+                      return (
+                        <div
+                          key={fItem.id}
+                          onClick={() => setFontPreset && setFontPreset(fItem.id)}
+                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between gap-2.5 ${
+                            isSelected
+                              ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-xs'
+                              : 'border-border/70 hover:border-border hover:bg-muted/30'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-sm text-foreground" style={{ fontFamily: fItem.fontFamily }}>
+                                {fItem.name}
+                              </span>
+                              {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
+                            </div>
+                            <span className="text-[10px] text-muted-foreground font-medium block mt-0.5">
+                              {fItem.category}
+                            </span>
+                          </div>
+
+                          <div
+                            className="p-2 rounded-lg bg-muted/40 border border-border/50 text-xs text-foreground/90 leading-snug"
+                            style={{ fontFamily: fItem.fontFamily }}
+                          >
+                            {fItem.sample}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Unified Font Size Presets */}
+                <div className="space-y-3 pt-2 border-t border-border/60">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <label className="text-xs font-semibold text-foreground uppercase tracking-wider block">
+                        Unified Product Font Size Scale
+                      </label>
+                      <span className="text-[11px] text-muted-foreground">
+                        Scales tables, forms, badges, modals, and navigation consistently across the product.
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-muted-foreground capitalize">
+                      Active: <span className="font-semibold text-foreground">{fontSizePreset}</span>
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {[
+                      {
+                        id: 'compact',
+                        name: 'Compact',
+                        baseSize: '13.5px Base',
+                        description: 'Higher information density. Best for large data tables & heavy billing workflows.',
+                        sampleText: '13.5px text sample',
+                      },
+                      {
+                        id: 'normal',
+                        name: 'Balanced (Default)',
+                        baseSize: '15px Base',
+                        description: 'Recommended standard scale for balanced legibility and interface elegance.',
+                        sampleText: '15px text sample',
+                      },
+                      {
+                        id: 'comfortable',
+                        name: 'Comfortable',
+                        baseSize: '16px Base',
+                        description: 'Relaxed reading scale with slightly larger text for everyday comfort.',
+                        sampleText: '16px text sample',
+                      },
+                      {
+                        id: 'large',
+                        name: 'Spacious & Large',
+                        baseSize: '17.5px Base',
+                        description: 'Maximized readability and accessibility for high-resolution displays.',
+                        sampleText: '17.5px text sample',
+                      },
+                    ].map((sItem) => {
+                      const isSelected = fontSizePreset === sItem.id;
+                      return (
+                        <div
+                          key={sItem.id}
+                          onClick={() => setFontSizePreset && setFontSizePreset(sItem.id)}
+                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between gap-2.5 ${
+                            isSelected
+                              ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-xs'
+                              : 'border-border/70 hover:border-border hover:bg-muted/30'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-sm text-foreground">
+                                {sItem.name}
+                              </span>
+                              {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
+                            </div>
+                            <span className="text-[10px] text-primary font-semibold block mt-0.5">
+                              {sItem.baseSize}
+                            </span>
+                          </div>
+
+                          <p className="text-xs text-muted-foreground leading-snug">
+                            {sItem.description}
+                          </p>
+
+                          <div className="p-2 rounded bg-muted/40 border border-border/50 text-foreground font-medium text-xs">
+                            {sItem.sampleText}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Template & Document Isolation Notice */}
+                <div className="rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/60 dark:bg-blue-950/20 p-4 flex items-start gap-3">
+                  <ShieldCheck className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h5 className="text-xs font-semibold text-blue-900 dark:text-blue-300">
+                      Document Template &amp; Print Preview Fidelity Guarantee
+                    </h5>
+                    <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
+                      Custom document designs created in the <strong>Template Editor</strong>, thermal receipts, and <strong>Invoice Previews / PDF outputs</strong> strictly adhere to their own selected document styles and remain completely unaffected by global product font adjustments.
+                    </p>
+                  </div>
                 </div>
               </div>
 

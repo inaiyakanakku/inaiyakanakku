@@ -4720,3 +4720,35 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
     - `PATCH /api/v1/invoices/:id` still works for partial status updates.
   - All 43 tests across all 6 invoice suites passed.
   - Full production build (`npm run build`) completed with zero errors in 3.2s.
+
+### 51. Unified Product Typography & Proportional Scale with Template & Preview Isolation (2026-11-18)
+- **Problem Statement**:
+  - The application UI lacked a unified typography framework where the entire product adheres to a selected font family and proportional font size scale.
+  - Furthermore, template editors (`RichDocumentEditor.tsx`, `[data-canvas-paper]`) and invoice preview containers (`.invoice-template-render-container`, `.invoice-tab-preview-container`, etc.) must maintain strict isolation so that their custom fonts, layout geometry, thermal roll/sheet dimensions, and print/PDF output are never overridden or distorted by the application's global theme typography.
+- **Architectural Solution**:
+  1. **Unified Font Family Tokens (`src/styles/layro.css`)**:
+     - Extended `[data-font="..."]` to support 9 curated web font stacks: `inter`, `plus-jakarta`, `outfit`, `poppins`, `roboto`, `open-sans`, `montserrat`, `lato`, and `system-ui`.
+     - Google Fonts CDN preloaded via `index.html`.
+  2. **Proportional Typography Scale (`src/styles/layro.css`)**:
+     - Configured root `font-size` on `html[data-font-size="..."]`:
+       - `compact`: 13.5px base (`--app-font-scale: 0.9`) - High information density for heavy transaction/billing tables.
+       - `normal`: 15px base (`--app-font-scale: 1.0`) - Recommended default standard.
+       - `comfortable`: 16px base (`--app-font-scale: 1.06`) - Relaxed scale for everyday usage.
+       - `large`: 17.5px base (`--app-font-scale: 1.15`) - Enhanced accessibility and large screen legibility.
+     - Because Tailwind v4 uses `rem` units for all typography (`text-xs`, `text-sm`, `text-base`), adjusting `font-size` on `html` gracefully scales tables, forms, badges, modals, and navigation across the entire application.
+  3. **Strict Document & Preview Isolation (`src/styles/layro.css`)**:
+     - Implemented an exhaustive `:not(...)` selector on all `[data-font="..."]` rules, completely excluding:
+       `[data-canvas-paper]`, `[data-canvas-paper] *`, `[contenteditable]`, `[contenteditable] *`, `[style*="font-family"]`, `.invoice-template-render-container`, `.invoice-template-render-container *`, `.invoice-tab-preview-container`, `.invoice-tab-preview-container *`, `.invoice-template-body-wrap`, `.invoice-template-body-wrap *`, `.swipe-invoice-sheet`, `.swipe-invoice-sheet *`, `[data-template-preview]`, `[data-template-preview] *`, `[data-document-preview]`, `[data-document-preview] *`, `[data-pdf-content]`, `[data-pdf-content] *`.
+     - Pinned preview containers to an explicit base font-size to prevent canvas drift from root `html[data-font-size]`.
+  4. **Settings Page Studio (`src/components/views/SettingsView.tsx`)**:
+     - Added comprehensive Typography & Font Studio with:
+       - 9 Font Family interactive selection cards with categories and live sample previews.
+       - 4 Unified Product Font Size Scale cards with base sizes and descriptions.
+       - A prominent Document Isolation badge and notice explaining that document templates and invoice previews remain immune to global product typography.
+  5. **State Management & Server Persistence**:
+     - `src/App.tsx`: Synchronizes `fontSizePreset` with `document.documentElement.setAttribute('data-font-size', ...)` and `localStorage`.
+     - `server/routes/layouts.js`: Persists `fontSizePreset` in `extra_settings` on `POST /api/v1/layouts/theme` and returns it on `GET /api/v1/layouts/theme`.
+- **Verification**:
+  - Created `tests/unified_product_typography.test.ts` verifying all 9 font tokens, exclusion selectors, scale presets, server routes, App.tsx state, and SettingsView UI.
+  - All 20 tests across typography and invoice suites passing.
+  - Full production build (`npm run build`) succeeded in 3.5s.
