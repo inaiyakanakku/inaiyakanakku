@@ -4682,3 +4682,41 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Created `tests/table_row_actions_dropdown.test.ts` verifying Radix DropdownMenu usage with portals and removal of trapped relative/absolute DOM wrappers.
   - Vitest suite passed all 53/53 tests across all modules.
   - Full production build (`npm run build`) completed with zero errors in ~3.4s.
+
+### 50. Full-Page Edit Invoice Experience & Authoritative Update Support (2026-11-18)
+- **Problem Statement**:
+  - When users clicked "Edit Invoice" (either from the table row three-dot actions menu or inside the invoice detail view), `InvoicesView.tsx` opened a small modal containing only 3 fields (`Invoice Status`, `Due Date`, `Internal Notes & Remarks`), rather than opening the full invoice editing page.
+  - Users expected the comprehensive invoice builder/editor (`CreateInvoiceView`) to open, loaded with the existing customer, line items, rates, taxes, discounts, bank details, and totals, allowing them to modify any invoice line items and totals.
+- **Architectural Solution**:
+  1. **Full-Page Edit Invoice Mode in `CreateInvoiceView.tsx`**:
+     - Added `initialInvoice` and `onUpdated` props to `CreateInvoiceView`.
+     - Computed `isEditMode = Boolean(initialInvoice);`.
+     - Implemented `parseInvoiceItems()` to reliably parse line items from arrays or JSON strings, preserving product IDs, descriptions, HSN/SAC codes, quantities, rates, discounts, taxes, and item totals.
+     - Added automatic fallback fetching from `GET /api/v1/invoices/:id` if `initialInvoice.items` isn't fully populated upfront.
+     - State initialization: Pre-populates invoice sequence, issue date, due date, place of supply, selected customer, sales person, reference, line items, notes, terms, round-off, extra discounts, payment mode, bank accounts, and signatures.
+     - Master data synchronization: Preserves existing customer selection and line items in edit mode without resetting to dummy items or null.
+     - UI Customization: Dynamic header displaying "Edit Invoice" with badge `{initialInvoice.invoice_number}` and button "Update Invoice →".
+     - Action routing: Dynamically submits `PUT /api/v1/invoices/:id` when in edit mode, or `POST /api/v1/invoices` when creating fresh.
+  2. **Authoritative Backend Full Update in `server/routes/invoices.js`**:
+     - Updated `handleUpdateInvoice` (`PUT/PATCH /api/v1/invoices/:id`):
+       - Detects full invoice edit payloads (`req.body.items`).
+       - Validates customer name and resolves customer ID using `resolveCustomerId`.
+       - Re-runs authoritative server-side tax and financial calculation via `calculateInvoiceTaxes({ items, placeOfSupply, supplierState, extraDiscount, roundOff })`.
+       - Recalculates `subtotal`, `tax_total`, `discount_total`, `cgst_total`, `sgst_total`, `igst_total`, `grand_total`, `amount_paid`, and `balance_due`.
+       - Regenerates and updates immutable `issue_snapshot` and QR code payload.
+       - Updates all invoice columns in PostgreSQL table `invoices`.
+       - Preserves partial update fallback for status, notes, due date, and amount paid for 100% backward compatibility.
+     - Fixed bulk operations (`bulk-status`, `bulk-update`, `bulk-delete`) by introducing `buildBulkIdFilter` to support dual/triple lookup (`id = ANY(...) OR public_id = ANY(...) OR org_record_id = ANY(...)`).
+  3. **Router & Navigation Integration in `InvoicesView.tsx`**:
+     - When `editingInvoice` is set, `InvoicesView` directly renders `<CreateInvoiceView initialInvoice={editingInvoice} ... />`.
+     - Completely removed the obsolete 3-field modal and its temporary state variables (`editForm`, `isSavingEdit`, `handleSaveInvoiceEdit`).
+     - On successful update, calls `loadInvoices()`, updates `selectedInvoice`, notifies the user, and smoothly transitions back to the invoice view with browser URL history updated.
+     - On cancel or back button click, returns cleanly to invoice detail or invoice list.
+- **Verification**:
+  - Created `tests/edit_invoice_full_page.test.ts` verifying:
+    - `InvoicesView` renders `CreateInvoiceView` with `initialInvoice` and has removed the obsolete 3-field modal.
+    - `CreateInvoiceView` handles edit mode and submits `PUT /api/v1/invoices/:id`.
+    - `PUT /api/v1/invoices/:id` updates customer name, items, banking, notes, and recalculates grand totals.
+    - `PATCH /api/v1/invoices/:id` still works for partial status updates.
+  - All 43 tests across all 6 invoice suites passed.
+  - Full production build (`npm run build`) completed with zero errors in 3.2s.

@@ -167,12 +167,6 @@ export function InvoicesView({
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
-  const [editForm, setEditForm] = useState({
-    status: 'ISSUED',
-    dueDate: '',
-    notes: '',
-  });
-  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
   useEffect(() => {
@@ -220,11 +214,6 @@ export function InvoicesView({
   const openInvoiceEdit = (inv: Invoice) => {
     setSelectedInvoice(inv);
     setEditingInvoice(inv);
-    setEditForm({
-      status: inv.status || 'ISSUED',
-      dueDate: inv.due_date ? String(inv.due_date).split('T')[0] : '',
-      notes: inv.notes || '',
-    });
     setIsCreating(false);
     setPreviewInvoice(null);
     if (typeof window !== 'undefined') {
@@ -247,39 +236,6 @@ export function InvoicesView({
       } else {
         window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
       }
-    }
-  };
-
-  const handleSaveInvoiceEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingInvoice) return;
-    setIsSavingEdit(true);
-    try {
-      const res = await fetch(`/api/v1/invoices/${editingInvoice.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          status: editForm.status,
-          dueDate: editForm.dueDate || null,
-          notes: editForm.notes,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error?.message || 'Failed to update invoice');
-      }
-      notifySuccess(`Invoice ${editingInvoice.invoice_number} updated successfully!`);
-      const updated = data.data || { ...editingInvoice, ...editForm };
-      setSelectedInvoice(updated);
-      setInvoices((prev) => prev.map((i) => (i.id === editingInvoice.id ? { ...i, ...updated } : i)));
-      closeInvoiceEdit();
-    } catch (err: any) {
-      notifyError(err.message || 'Error updating invoice');
-    } finally {
-      setIsSavingEdit(false);
     }
   };
 
@@ -333,11 +289,6 @@ export function InvoicesView({
             } else if (isEdit) {
               setSelectedInvoice(found);
               setEditingInvoice(found);
-              setEditForm({
-                status: found.status || 'ISSUED',
-                dueDate: found.due_date ? String(found.due_date).split('T')[0] : '',
-                notes: found.notes || '',
-              });
               setPreviewInvoice(null);
             } else {
               setSelectedInvoice(found);
@@ -358,11 +309,6 @@ export function InvoicesView({
                   } else if (isEdit) {
                     setSelectedInvoice(d.data);
                     setEditingInvoice(d.data);
-                    setEditForm({
-                      status: d.data.status || 'ISSUED',
-                      dueDate: d.data.due_date ? String(d.data.due_date).split('T')[0] : '',
-                      notes: d.data.notes || '',
-                    });
                     setPreviewInvoice(null);
                   } else {
                     setSelectedInvoice(d.data);
@@ -1361,114 +1307,68 @@ export function InvoicesView({
     );
   }
 
+  // Full-page Edit Invoice Mode
+  if (editingInvoice) {
+    return (
+      <CreateInvoiceView
+        token={token}
+        companyId={companyId}
+        companyName={companyName}
+        baseCurrency={baseCurrency}
+        isGstRegistered={isGstRegistered}
+        initialInvoice={editingInvoice}
+        onBack={closeInvoiceEdit}
+        onUpdated={(updatedInv) => {
+          const finalInv = updatedInv || editingInvoice;
+          setEditingInvoice(null);
+          setSelectedInvoice(finalInv);
+          loadInvoices();
+          if (typeof window !== 'undefined') {
+            const targetId = (finalInv as any).org_record_id || finalInv.id;
+            window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
+          }
+          const num = finalInv?.invoice_number || '';
+          const msg = num ? `Invoice ${num} updated successfully!` : 'Invoice updated successfully!';
+          setNoteSuccess(msg);
+          notifySuccess(msg);
+          setTimeout(() => setNoteSuccess(null), 4000);
+        }}
+      />
+    );
+  }
+
   // If an invoice is selected, render the dedicated FULL PAGE InvoiceDetailView (no modal!)
   if (selectedInvoice) {
     return (
-      <>
-        <InvoiceDetailView
-          token={token}
-          companyId={companyId}
-          invoice={selectedInvoice as any}
-          activeCompany={{ displayName: companyName, baseCurrency }}
-          onBack={closeInvoiceDetail}
-          onRefreshInvoice={loadInvoices}
-          onEdit={(inv) => openInvoiceEdit(inv as any)}
-          onRecordPayment={(inv) => {
-            handleMarkAsPaid(inv as any);
-          }}
-          onIssueCreditNote={(inv) => {
-            setInvoiceForCreditNote(inv as any);
-            setCreditNoteForm({
-              noteType: 'CREDIT',
-              reason: 'SALES_RETURN',
-              reasonDetails: '',
-              amount: Number(inv.grand_total),
-              notes: '',
-            });
-            closeInvoiceDetail();
-          }}
-          onCancelInvoice={(inv) => {
-            setInvoiceToCancel(inv as any);
-            setCancellationReason('');
-            setCancelError(null);
-            closeInvoiceDetail();
-          }}
-        />
-
-        {/* Edit Invoice Modal */}
-        {editingInvoice && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in">
-            <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95">
-              <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-muted/30">
-                <div className="flex items-center gap-2">
-                  <div className="h-8 w-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold">
-                    <Edit className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-sm text-foreground">Edit Invoice</h3>
-                    <p className="text-[11px] text-muted-foreground font-mono">{editingInvoice.invoice_number}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={closeInvoiceEdit}
-                  className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveInvoiceEdit} className="p-5 space-y-4">
-                <div>
-                  <label className="text-xs font-semibold text-foreground block mb-1">Invoice Status</label>
-                  <select
-                    value={editForm.status}
-                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
-                    className="w-full text-xs rounded-xl border border-border bg-background px-3 py-2 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                  >
-                    <option value="DRAFT">DRAFT</option>
-                    <option value="ISSUED">ISSUED</option>
-                    <option value="PAID">PAID</option>
-                    <option value="PARTIALLY_PAID">PARTIALLY_PAID</option>
-                    <option value="OVERDUE">OVERDUE</option>
-                    <option value="CANCELLED">CANCELLED</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-foreground block mb-1">Due Date</label>
-                  <Input
-                    type="date"
-                    value={editForm.dueDate}
-                    onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
-                    className="text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-foreground block mb-1">Internal Notes & Remarks</label>
-                  <textarea
-                    rows={3}
-                    value={editForm.notes}
-                    onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
-                    placeholder="Add operational notes or update remarks..."
-                    className="w-full text-xs rounded-xl border border-border bg-background p-3 text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-                  <Button type="button" variant="outline" size="sm" onClick={closeInvoiceEdit}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" variant="save" size="sm" disabled={isSavingEdit}>
-                    {isSavingEdit ? 'Saving...' : 'Save Changes'}
-                  </Button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-      </>
+      <InvoiceDetailView
+        token={token}
+        companyId={companyId}
+        invoice={selectedInvoice as any}
+        activeCompany={{ displayName: companyName, baseCurrency }}
+        onBack={closeInvoiceDetail}
+        onRefreshInvoice={loadInvoices}
+        onEdit={(inv) => openInvoiceEdit(inv as any)}
+        onRecordPayment={(inv) => {
+          handleMarkAsPaid(inv as any);
+        }}
+        onIssueCreditNote={(inv) => {
+          setInvoiceForCreditNote(inv as any);
+          setCreditNoteForm({
+            noteType: 'CREDIT',
+            reason: 'SALES_RETURN',
+            reasonDetails: '',
+            amount: Number(inv.grand_total),
+            notes: '',
+          });
+          closeInvoiceDetail();
+        }}
+        onCancelInvoice={(inv) => {
+          setInvoiceToCancel(inv as any);
+          setCancellationReason('');
+          setCancelError(null);
+          closeInvoiceDetail();
+        }}
+      />
     );
   }
 

@@ -574,16 +574,281 @@ export function createInvoicesRouter(db, authenticate) {
     }
   });
 
+  const buildBulkIdFilter = (ids, startParamIdx) => {
+    const validUuids = [];
+    const validNums = [];
+    for (const it of ids || []) {
+      const s = String(it).trim();
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) {
+        validUuids.push(s);
+      } else if (/^\d{1,30}$/.test(s)) {
+        validNums.push(s);
+      }
+    }
+
+    const conditions = [];
+    const params = [];
+    let pIdx = startParamIdx;
+
+    if (validUuids.length > 0) {
+      conditions.push(`(id = ANY($${pIdx}::uuid[]) OR public_id = ANY($${pIdx}::uuid[]))`);
+      params.push(validUuids);
+      pIdx++;
+    }
+    if (validNums.length > 0) {
+      conditions.push(`(org_record_id = ANY($${pIdx}::numeric[]))`);
+      params.push(validNums);
+      pIdx++;
+    }
+
+    const clause = conditions.length > 0 ? `(${conditions.join(' OR ')})` : '1=0';
+    return { clause, params, nextParamIdx: pIdx };
+  };
+
   const handleUpdateInvoice = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
-      const { status, notes, dueDate, amountPaid } = req.body || {};
 
       const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
       }
+
+      // 1. Full Invoice Edit Mode (Line items, taxes, banking, customer details submitted)
+      if (req.body && Array.isArray(req.body.items)) {
+        let {
+          customerName,
+          customerId,
+          placeOfSupply = '33-Tamil Nadu',
+          dueDate,
+          amountPaid = 0,
+          notes = '',
+          items = [],
+          customHeaders = {},
+          bankAccountId = null,
+          bankName = '',
+          bankDetails = null,
+          paymentMethodId = null,
+          paymentMode = 'UPI',
+          signatureId = null,
+          signatureName = '',
+          signatureImageUrl = '',
+          termsConditions = '',
+          ewayBill = false,
+          einvoice = false,
+          roundOff = true,
+          extraDiscount = 0,
+          tdsApplicable = false,
+          tcsApplicable = false,
+          requestedStatus = null,
+          status: bodyStatus,
+        } = req.body;
+
+        if (!customerName || !customerName.trim()) {
+          return res.status(400).json({ error: { code: 'INVALID_INVOICE', message: 'Customer name is required.' } });
+        }
+
+        // Fetch existing invoice record
+        const existingRes = await db.query(
+          `SELECT * FROM invoices WHERE company_id = $1 AND ${lookup.clause};`,
+          [companyId, lookup.param]
+        );
+        if (existingRes.rows.length === 0) {
+          return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+        }
+        const existing = existingRes.rows[0];
+        const invoiceNumber = existing.invoice_number;
+
+        // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
+        customerId = await resolveCustomerId(companyId, customerId, customerName, db);
+
+        // Fetch Company profile & GST state
+        const compRes = await db.query(
+          `SELECT c.id, c.display_name as name, c.legal_name, c.country_code, c.base_currency,
+                  g.gstin, g.state_code, g.state_name
+           FROM companies c
+           LEFT JOIN company_gst_profiles g ON c.id = g.company_id
+           WHERE c.id = $1;`,
+          [companyId]
+        );
+        const company = compRes.rows[0] || {};
+        const supplierState = company.gstin || (company.state_code ? `${company.state_code}-${company.state_name || 'State'}` : null) || '33-Tamil Nadu';
+
+        // Authoritative Server-side Tax & Financial Calculations
+        const calcResult = calculateInvoiceTaxes({
+          items,
+          placeOfSupply,
+          supplierState,
+          extraDiscount,
+          roundOff,
+        });
+
+        const total = calcResult.grandTotal;
+        const paid = parseFloat(amountPaid) || 0;
+        const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+
+        let finalStatus = bodyStatus || requestedStatus || (paid >= total && total > 0 ? 'PAID' : paid > 0 ? 'PARTIALLY_PAID' : 'ISSUED');
+
+        const effectiveBankName = bankDetails?.bankName || bankDetails?.bank_name || bankName || '';
+
+        // Generate updated snapshot
+        let issueSnapshot = existing.issue_snapshot;
+        if (typeof issueSnapshot === 'string') {
+          try { issueSnapshot = JSON.parse(issueSnapshot); } catch (_) { issueSnapshot = null; }
+        }
+
+        const rawUpiId = bankDetails?.upiId || bankDetails?.upi_id || '';
+        let effectiveQrUrl = bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '';
+        let effectiveQrData = bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '';
+        if (!effectiveQrUrl && rawUpiId) {
+          try {
+            const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
+            effectiveQrData = `upi://pay?pa=${rawUpiId}&pn=${encodeURIComponent(payee)}&cu=INR`;
+            effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
+          } catch (_) { }
+        }
+
+        issueSnapshot = {
+          ...(issueSnapshot || {}),
+          snapshotVersion: '1.0',
+          updatedAt: new Date().toISOString(),
+          invoiceNumber,
+          placeOfSupply,
+          company: {
+            id: company.id,
+            name: company.name || company.legal_name,
+            legalName: company.legal_name,
+            gstin: company.gstin,
+          },
+          customer: {
+            id: customerId || null,
+            name: customerName.trim(),
+            placeOfSupply,
+          },
+          items: calcResult.items,
+          financials: {
+            subtotal: calcResult.subtotal,
+            extraDiscount: calcResult.extraDiscount,
+            totalDiscount: calcResult.totalDiscount,
+            cgstTotal: calcResult.cgstTotal,
+            sgstTotal: calcResult.sgstTotal,
+            igstTotal: calcResult.igstTotal,
+            taxTotal: calcResult.taxTotal,
+            roundOff: calcResult.roundOff,
+            grandTotal: calcResult.grandTotal,
+            amountPaid: paid,
+            balanceDue: balance,
+          },
+          signature: {
+            id: signatureId,
+            name: signatureName,
+            imageUrl: signatureImageUrl,
+          },
+          banking: {
+            accountId: bankAccountId,
+            bankName: effectiveBankName,
+            bank_name: effectiveBankName,
+            accountNumber: bankDetails?.accountNumber || bankDetails?.account_number || '',
+            account_number: bankDetails?.accountNumber || bankDetails?.account_number || '',
+            ifsc: bankDetails?.ifsc || bankDetails?.ifsc_code || '',
+            ifsc_code: bankDetails?.ifsc || bankDetails?.ifsc_code || '',
+            branch: bankDetails?.branch || '',
+            accountHolder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
+            account_holder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
+            upiId: rawUpiId,
+            upi_id: rawUpiId,
+            qrCodeUrl: effectiveQrUrl,
+            qr_code_url: effectiveQrUrl,
+            qrCodeData: effectiveQrData,
+            qr_code_data: effectiveQrData,
+            paymentMode,
+            paymentMethodId,
+          },
+        };
+
+        const updateResult = await db.query(
+          `UPDATE invoices SET
+            customer_id = $3,
+            customer_name = $4,
+            place_of_supply = $5,
+            due_date = $6,
+            status = $7,
+            subtotal = $8,
+            tax_total = $9,
+            discount_total = $10,
+            cgst_total = $11,
+            sgst_total = $12,
+            igst_total = $13,
+            grand_total = $14,
+            amount_paid = $15,
+            balance_due = $16,
+            notes = $17,
+            items = $18,
+            custom_headers = $19,
+            bank_account_id = $20,
+            bank_name = $21,
+            payment_mode = $22,
+            signature_id = $23,
+            signature_name = $24,
+            signature_image_url = $25,
+            terms_conditions = $26,
+            eway_bill = $27,
+            einvoice = $28,
+            round_off = $29,
+            extra_discount = $30,
+            tds_applicable = $31,
+            tcs_applicable = $32,
+            issue_snapshot = $33,
+            updated_at = now()
+          WHERE company_id = $1 AND ${lookup.clause}
+          RETURNING *;`,
+          [
+            companyId,
+            lookup.param,
+            customerId || null,
+            customerName.trim(),
+            placeOfSupply,
+            dueDate || null,
+            finalStatus,
+            calcResult.subtotal,
+            calcResult.taxTotal,
+            calcResult.totalDiscount,
+            calcResult.cgstTotal,
+            calcResult.sgstTotal,
+            calcResult.igstTotal,
+            total,
+            paid,
+            balance,
+            notes,
+            JSON.stringify(calcResult.items || []),
+            JSON.stringify(customHeaders || {}),
+            bankAccountId,
+            effectiveBankName,
+            paymentMode,
+            signatureId,
+            signatureName,
+            signatureImageUrl,
+            termsConditions,
+            !!ewayBill,
+            !!einvoice,
+            calcResult.roundOff,
+            calcResult.extraDiscount,
+            !!tdsApplicable,
+            !!tcsApplicable,
+            JSON.stringify(issueSnapshot),
+          ]
+        );
+
+        if (updateResult.rows.length === 0) {
+          return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+        }
+
+        return res.status(200).json({ data: serializeRecord(updateResult.rows[0]) });
+      }
+
+      // 2. Partial Quick Update (status, notes, dueDate, amountPaid)
+      const { status, notes, dueDate, amountPaid } = req.body || {};
 
       const updates = [];
       const params = [companyId, lookup.param];
@@ -652,20 +917,21 @@ export function createInvoicesRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid invoice status.' } });
       }
 
+      const filter = buildBulkIdFilter(invoiceIds, 3);
       let query;
       let params;
       if (status === 'PAID') {
         query = `UPDATE invoices
                  SET status = $1, amount_paid = grand_total, balance_due = 0, updated_at = now()
-                 WHERE company_id = $2 AND id = ANY($3::uuid[])
+                 WHERE company_id = $2 AND ${filter.clause}
                  RETURNING id, invoice_number, status;`;
-        params = [status, companyId, invoiceIds];
+        params = [status, companyId, ...filter.params];
       } else {
         query = `UPDATE invoices
                  SET status = $1, updated_at = now()
-                 WHERE company_id = $2 AND id = ANY($3::uuid[])
+                 WHERE company_id = $2 AND ${filter.clause}
                  RETURNING id, invoice_number, status;`;
-        params = [status, companyId, invoiceIds];
+        params = [status, companyId, ...filter.params];
       }
 
       const result = await db.query(query, params);
@@ -696,14 +962,14 @@ export function createInvoicesRouter(db, authenticate) {
       }
 
       const setClauses = [];
-      const params = [companyId, invoiceIds];
-      let pIdx = 3;
+      const setParams = [];
+      let pIdx = 1;
 
       if (updates.status) {
         const validStatuses = ['DRAFT', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'];
         if (validStatuses.includes(updates.status)) {
           setClauses.push(`status = $${pIdx++}`);
-          params.push(updates.status);
+          setParams.push(updates.status);
           if (updates.status === 'PAID') {
             setClauses.push(`amount_paid = grand_total, balance_due = 0`);
           }
@@ -712,17 +978,17 @@ export function createInvoicesRouter(db, authenticate) {
 
       if (updates.paymentMode !== undefined) {
         setClauses.push(`payment_mode = $${pIdx++}`);
-        params.push(updates.paymentMode);
+        setParams.push(updates.paymentMode);
       }
 
       if (updates.dueDate !== undefined) {
         setClauses.push(`due_date = $${pIdx++}`);
-        params.push(updates.dueDate || null);
+        setParams.push(updates.dueDate || null);
       }
 
       if (updates.notes !== undefined) {
         setClauses.push(`notes = $${pIdx++}`);
-        params.push(updates.notes);
+        setParams.push(updates.notes);
       }
 
       if (setClauses.length === 0) {
@@ -731,9 +997,13 @@ export function createInvoicesRouter(db, authenticate) {
 
       setClauses.push(`updated_at = now()`);
 
+      const companyParamIdx = pIdx++;
+      const filter = buildBulkIdFilter(invoiceIds, pIdx);
+      const params = [...setParams, companyId, ...filter.params];
+
       const query = `UPDATE invoices
                      SET ${setClauses.join(', ')}
-                     WHERE company_id = $1 AND id = ANY($2::uuid[])
+                     WHERE company_id = $${companyParamIdx} AND ${filter.clause}
                      RETURNING id, invoice_number, status, payment_mode, due_date;`;
 
       const result = await db.query(query, params);
@@ -759,11 +1029,12 @@ export function createInvoicesRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'invoiceIds array is required.' } });
       }
 
+      const filter = buildBulkIdFilter(invoiceIds, 2);
       const result = await db.query(
         `DELETE FROM invoices
-         WHERE company_id = $1 AND id = ANY($2::uuid[])
+         WHERE company_id = $1 AND ${filter.clause}
          RETURNING id, invoice_number;`,
-        [companyId, invoiceIds]
+        [companyId, ...filter.params]
       );
 
       return res.status(200).json({

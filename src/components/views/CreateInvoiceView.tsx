@@ -95,14 +95,51 @@ const DEFAULT_PAYMENT_METHODS: PaymentMethodOption[] = [
   { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '9841788855@upi' },
 ];
 
+function parseInvoiceItems(raw: any): InvoiceItem[] {
+  if (!raw) return [];
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed.map((it: any, idx: number) => {
+    const q = it.quantity === '' || it.quantity === undefined ? 1 : Number(it.quantity);
+    const p = it.unitPrice === '' || it.unitPrice === undefined ? Number(it.unit_price ?? it.rate ?? it.selling_price ?? 0) : Number(it.unitPrice);
+    const d = it.discountPercent === '' || it.discountPercent === undefined ? Number(it.discount_percent ?? it.discount ?? 0) : Number(it.discountPercent);
+    const sub = (isNaN(q) ? 0 : q) * (isNaN(p) ? 0 : p);
+    const discount = sub * ((isNaN(d) ? 0 : d) / 100);
+    const tot = it.total !== undefined && it.total !== null ? Number(it.total) : Math.max(0, sub - discount);
+    return {
+      id: it.id || `item-${Date.now()}-${idx}`,
+      productId: it.productId || it.product_id,
+      productName: it.productName || it.product_name || it.name || it.item_name || '',
+      description: it.description || '',
+      hsnSac: it.hsnSac || it.hsn_sac || it.hsn_code || '',
+      quantity: isNaN(q) ? 1 : q,
+      unit: it.unit || it.unit_of_measure || it.unit_label || 'NOS',
+      unitPrice: isNaN(p) ? 0 : p,
+      taxPercent: Number(it.taxPercent ?? it.tax_percent ?? it.tax_rate ?? it.gst_rate ?? 0),
+      discountPercent: isNaN(d) ? 0 : d,
+      stock: it.stock,
+      total: isNaN(tot) ? 0 : tot,
+    };
+  });
+}
+
 interface CreateInvoiceViewProps {
   token: string;
   companyId: string;
   companyName: string;
   baseCurrency?: string;
   isGstRegistered?: boolean;
+  initialInvoice?: any;
   onBack: () => void;
-  onCreated: (invoice: any) => void;
+  onCreated?: (invoice: any) => void;
+  onUpdated?: (invoice: any) => void;
 }
 
 export function CreateInvoiceView({
@@ -111,9 +148,12 @@ export function CreateInvoiceView({
   companyName,
   baseCurrency = '₹',
   isGstRegistered,
+  initialInvoice,
   onBack,
   onCreated,
+  onUpdated,
 }: CreateInvoiceViewProps) {
+  const isEditMode = Boolean(initialInvoice);
   const currencySymbol = getCurrencySymbol(baseCurrency);
   const [isRegisteredGst, setIsRegisteredGst] = useState<boolean>(isGstRegistered ?? true);
 
@@ -147,26 +187,61 @@ export function CreateInvoiceView({
 
   // Invoice header states
   const [invoiceType, setInvoiceType] = useState<'Regular' | 'Bill of Supply' | 'Export'>('Regular');
-  const [invoiceNumberSequence, setInvoiceNumberSequence] = useState('1');
-  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [invoiceNumberSequence, setInvoiceNumberSequence] = useState(() => {
+    if (initialInvoice?.invoice_number) {
+      const match = String(initialInvoice.invoice_number).match(/(\d+)$/);
+      return match ? match[1] : '1';
+    }
+    return '1';
+  });
+  const [invoiceDate, setInvoiceDate] = useState(() => {
+    if (initialInvoice?.issue_date) return String(initialInvoice.issue_date).split('T')[0];
+    if (initialInvoice?.invoice_date) return String(initialInvoice.invoice_date).split('T')[0];
+    if (initialInvoice?.created_at) return String(initialInvoice.created_at).split('T')[0];
+    return new Date().toISOString().split('T')[0];
+  });
   const [dueDate, setDueDate] = useState(() => {
+    if (initialInvoice?.due_date) return String(initialInvoice.due_date).split('T')[0];
     const d = new Date();
     d.setDate(d.getDate() + 15);
     return d.toISOString().split('T')[0];
   });
-  const [salesPerson, setSalesPerson] = useState('');
+  const [salesPerson, setSalesPerson] = useState(() => {
+    return initialInvoice?.custom_headers?.['Sales Person'] || initialInvoice?.sales_person || '';
+  });
   const [salesPersonsList, setSalesPersonsList] = useState<any[]>([]);
-  const [reference, setReference] = useState('');
-  const [placeOfSupply, setPlaceOfSupply] = useState('33-Tamil Nadu');
+  const [reference, setReference] = useState(() => {
+    return initialInvoice?.reference || initialInvoice?.custom_headers?.Reference || '';
+  });
+  const [placeOfSupply, setPlaceOfSupply] = useState(() => {
+    return initialInvoice?.place_of_supply || '33-Tamil Nadu';
+  });
 
   // Selected customer
-  const [selectedCustomer, setSelectedCustomer] = useState<any>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<any>(() => {
+    if (!initialInvoice) return null;
+    return {
+      id: initialInvoice.customer_id || (initialInvoice.customer_name ? 'EXISTING_CUST' : null),
+      display_name: initialInvoice.customer_name || '',
+      name: initialInvoice.customer_name || '',
+      phone: initialInvoice.customer_phone || initialInvoice.phone || '',
+      email: initialInvoice.customer_email || initialInvoice.email || '',
+      gstin: initialInvoice.customer_gstin || initialInvoice.gstin || '',
+      billing_address: initialInvoice.billing_address || initialInvoice.customer_billing_address || '',
+      shipping_address: initialInvoice.shipping_address || initialInvoice.customer_shipping_address || '',
+      state: initialInvoice.place_of_supply || '33-Tamil Nadu',
+    };
+  });
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
 
   // Custom headers
-  const [customHeaders, setCustomHeaders] = useState<Record<string, string>>({});
-  const [activeHeaderKeys, setActiveHeaderKeys] = useState<string[]>([]);
+  const [customHeaders, setCustomHeaders] = useState<Record<string, string>>(() => {
+    return initialInvoice?.custom_headers || {};
+  });
+  const [activeHeaderKeys, setActiveHeaderKeys] = useState<string[]>(() => {
+    return initialInvoice?.custom_headers ? Object.keys(initialInvoice.custom_headers) : [];
+  });
   const availableHeaderOptions = [
     'Vehicle No',
     'PO Number',
@@ -177,7 +252,12 @@ export function CreateInvoiceView({
   ];
 
   // Line items
-  const [items, setItems] = useState<InvoiceItem[]>([]);
+  const [items, setItems] = useState<InvoiceItem[]>(() => {
+    if (initialInvoice?.items) {
+      return parseInvoiceItems(initialInvoice.items);
+    }
+    return [];
+  });
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
   const [quickQty, setQuickQty] = useState<number | ''>(1);
@@ -185,31 +265,41 @@ export function CreateInvoiceView({
   const [bulkDiscount, setBulkDiscount] = useState<number | ''>('');
 
   // Notes & terms
-  const [notes, setNotes] = useState('Thank you for your business. Please make payments via UPI or direct bank transfer.');
+  const [notes, setNotes] = useState(() => {
+    return initialInvoice?.notes ?? 'Thank you for your business. Please make payments via UPI or direct bank transfer.';
+  });
   const [notesOpen, setNotesOpen] = useState(true);
-  const [terms, setTerms] = useState('1. Goods once sold will not be taken back.\n2. Interest @ 18% p.a. will be charged for overdue payments.');
+  const [terms, setTerms] = useState(() => {
+    return initialInvoice?.terms_conditions ?? '1. Goods once sold will not be taken back.\n2. Interest @ 18% p.a. will be charged for overdue payments.';
+  });
   const [termsOpen, setTermsOpen] = useState(false);
-  const [ewayBill, setEwayBill] = useState(false);
-  const [einvoice, setEinvoice] = useState(false);
+  const [ewayBill, setEwayBill] = useState(() => Boolean(initialInvoice?.eway_bill));
+  const [einvoice, setEinvoice] = useState(() => Boolean(initialInvoice?.einvoice));
 
   // Summary, taxes, charges
-  const [extraDiscount, setExtraDiscount] = useState<number | ''>(0);
-  const [roundOff, setRoundOff] = useState(true);
-  const [tdsApplicable, setTdsApplicable] = useState(false);
-  const [tcsApplicable, setTcsApplicable] = useState(false);
+  const [extraDiscount, setExtraDiscount] = useState<number | ''>(() => {
+    return initialInvoice?.extra_discount !== undefined && initialInvoice?.extra_discount !== null ? Number(initialInvoice.extra_discount) : 0;
+  });
+  const [roundOff, setRoundOff] = useState(() => {
+    return initialInvoice?.round_off !== undefined ? Boolean(initialInvoice.round_off) : true;
+  });
+  const [tdsApplicable, setTdsApplicable] = useState(() => Boolean(initialInvoice?.tds_applicable));
+  const [tcsApplicable, setTcsApplicable] = useState(() => Boolean(initialInvoice?.tcs_applicable));
 
   // Banking & Settlement
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethodOption[]>(DEFAULT_PAYMENT_METHODS);
   const [selectedPaymentMethodId, setSelectedPaymentMethodId] = useState<string>('bank');
-  const [selectedBankId, setSelectedBankId] = useState<string>('');
-  const [markFullyPaid, setMarkFullyPaid] = useState(false);
-  const [paymentAmount, setPaymentAmount] = useState<number | ''>(0);
+  const [selectedBankId, setSelectedBankId] = useState<string>(() => initialInvoice?.bank_account_id || '');
+  const [markFullyPaid, setMarkFullyPaid] = useState(() => initialInvoice?.status === 'PAID');
+  const [paymentAmount, setPaymentAmount] = useState<number | ''>(() => {
+    return initialInvoice?.amount_paid !== undefined && initialInvoice?.amount_paid !== null ? Number(initialInvoice.amount_paid) : 0;
+  });
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [paymentMode, setPaymentMode] = useState('Bank');
+  const [paymentMode, setPaymentMode] = useState(() => initialInvoice?.payment_mode || 'Bank');
   const [paymentNotes, setPaymentNotes] = useState('');
 
   // Signatures
-  const [selectedSignatureId, setSelectedSignatureId] = useState<string>('');
+  const [selectedSignatureId, setSelectedSignatureId] = useState<string>(() => initialInvoice?.signature_id || '');
 
   // Slide-over drawers
   const [customerDrawerOpen, setCustomerDrawerOpen] = useState(false);
@@ -347,6 +437,40 @@ export function CreateInvoiceView({
     editProductForm.description !== initialProductForm.description
   );
 
+  // Sync full invoice details if editing an existing invoice whose line items aren't pre-loaded
+  useEffect(() => {
+    if (!initialInvoice?.id) return;
+    if (!initialInvoice.items || (Array.isArray(initialInvoice.items) && initialInvoice.items.length === 0)) {
+      fetch(`/api/v1/invoices/${initialInvoice.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => r.json())
+        .then((json) => {
+          if (json.data) {
+            if (json.data.items) {
+              const parsed = parseInvoiceItems(json.data.items);
+              if (parsed.length > 0) setItems(parsed);
+            }
+            if (json.data.notes) setNotes(json.data.notes);
+            if (json.data.terms_conditions) setTerms(json.data.terms_conditions);
+            if (json.data.customer_name && !selectedCustomer) {
+              setSelectedCustomer({
+                id: json.data.customer_id || 'EXISTING_CUST',
+                display_name: json.data.customer_name,
+                phone: json.data.customer_phone || '',
+                email: json.data.customer_email || '',
+                gstin: json.data.customer_gstin || '',
+                billing_address: json.data.billing_address || '',
+                shipping_address: json.data.shipping_address || '',
+                state: json.data.place_of_supply || '33-Tamil Nadu',
+              });
+            }
+          }
+        })
+        .catch((err) => console.warn('Could not fetch full invoice details for edit:', err));
+    }
+  }, [initialInvoice?.id, token]);
+
   // 1. Fetch initial data (customers, products, bank accounts, signatures)
   useEffect(() => {
     async function fetchMasterData() {
@@ -361,8 +485,19 @@ export function CreateInvoiceView({
           const customerList = custData.data || [];
           setCustomers(customerList);
 
-          // Customer selection is strictly EMPTY by default when creating an invoice
-          setSelectedCustomer(null);
+          if (!initialInvoice) {
+            // Customer selection is strictly EMPTY by default when creating a new invoice
+            setSelectedCustomer(null);
+          } else {
+            const matching = customerList.find(
+              (c: any) =>
+                (initialInvoice.customer_id && String(c.id) === String(initialInvoice.customer_id)) ||
+                (initialInvoice.customer_name && String(c.display_name || c.name).toLowerCase() === String(initialInvoice.customer_name).toLowerCase())
+            );
+            if (matching) {
+              setSelectedCustomer(matching);
+            }
+          }
         }
 
         // 3. Fetch products ordered by frequent billing
@@ -392,8 +527,8 @@ export function CreateInvoiceView({
             billing_frequency: Number(p.billing_frequency || 0),
           }));
           setProducts(normalized);
-          // Default initial items
-          if (normalized.length > 0) {
+          // Default initial items ONLY when creating fresh (not editing)
+          if (!initialInvoice && normalized.length > 0) {
             const first = normalized[0];
             setItems([
               {
@@ -422,7 +557,7 @@ export function CreateInvoiceView({
             (a: any) => a.account_type === 'ASSET' && (a.classification === 'BANK' || a.classification === 'CASH')
           );
           setAccounts(bankAccounts.length > 0 ? bankAccounts : accData.data || []);
-          if (bankAccounts.length > 0) {
+          if (bankAccounts.length > 0 && !initialInvoice?.bank_account_id) {
             setSelectedBankId(bankAccounts[0].id);
           }
         }
@@ -432,7 +567,7 @@ export function CreateInvoiceView({
         if (sigRes.ok) {
           const sigData = await sigRes.json();
           setSignatures(sigData.data || []);
-          if (sigData.data && sigData.data.length > 0) {
+          if (sigData.data && sigData.data.length > 0 && !initialInvoice?.signature_id) {
             setSelectedSignatureId(sigData.data[0].id);
           }
         }
@@ -460,11 +595,13 @@ export function CreateInvoiceView({
             });
             if (members.length > 0) {
               setSalesPersonsList(members);
-              setSalesPerson((prev) => {
-                if (prev && members.some((m: any) => m.name === prev)) return prev;
-                const salesUser = members.find((m: any) => String(m.role_name).toLowerCase().includes('sales'));
-                return salesUser ? salesUser.name : members[0].name;
-              });
+              if (!initialInvoice?.custom_headers?.['Sales Person'] && !initialInvoice?.sales_person) {
+                setSalesPerson((prev: string) => {
+                  if (prev && members.some((m: any) => m.name === prev)) return prev;
+                  const salesUser = members.find((m: any) => String(m.role_name).toLowerCase().includes('sales'));
+                  return salesUser ? salesUser.name : members[0].name;
+                });
+              }
             }
           }
         } catch (uErr) {
@@ -1211,9 +1348,12 @@ export function CreateInvoiceView({
       tcsApplicable,
     };
 
+    const url = isEditMode ? `/api/v1/invoices/${initialInvoice.id}` : '/api/v1/invoices';
+    const method = isEditMode ? 'PUT' : 'POST';
+
     try {
-      const res = await fetch('/api/v1/invoices', {
-        method: 'POST',
+      const res = await fetch(url, {
+        method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -1223,14 +1363,21 @@ export function CreateInvoiceView({
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error?.message || 'Failed to save invoice');
+        throw new Error(data.error?.message || (isEditMode ? 'Failed to update invoice' : 'Failed to save invoice'));
       }
 
-      const num = data.data?.invoice_number || '';
-      notifySuccess(num ? `Invoice ${num} saved successfully!` : 'Invoice saved successfully!');
-      onCreated(data.data);
+      const num = data.data?.invoice_number || initialInvoice?.invoice_number || '';
+      const successMsg = isEditMode
+        ? (num ? `Invoice ${num} updated successfully!` : 'Invoice updated successfully!')
+        : (num ? `Invoice ${num} saved successfully!` : 'Invoice saved successfully!');
+      notifySuccess(successMsg);
+      if (isEditMode && onUpdated) {
+        onUpdated(data.data);
+      } else if (onCreated) {
+        onCreated(data.data);
+      }
     } catch (err: any) {
-      const msg = err.message || 'Error saving invoice';
+      const msg = err.message || (isEditMode ? 'Error updating invoice' : 'Error saving invoice');
       setErrorMessage(msg);
       notifyError(msg);
     } finally {
@@ -1268,16 +1415,24 @@ export function CreateInvoiceView({
           </button>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-bold text-foreground">Create Invoice</h1>
-              <div className="hidden sm:flex items-center bg-muted/80 border border-border/60 px-2 py-0.5 rounded-md text-xs font-mono font-semibold text-foreground">
-                <span>Invoice-</span>
-                <input
-                  type="text"
-                  value={invoiceNumberSequence}
-                  onChange={(e) => setInvoiceNumberSequence(e.target.value)}
-                  className="w-10 bg-transparent text-left focus:outline-none focus:ring-1 focus:ring-primary rounded px-0.5"
-                />
-              </div>
+              <h1 className="text-base font-bold text-foreground">
+                {isEditMode ? 'Edit Invoice' : 'Create Invoice'}
+              </h1>
+              {isEditMode ? (
+                <span className="flex items-center bg-muted/80 border border-border/60 px-2.5 py-0.5 rounded-md text-xs font-mono font-bold text-foreground">
+                  {initialInvoice?.invoice_number || 'INV-EDIT'}
+                </span>
+              ) : (
+                <div className="hidden sm:flex items-center bg-muted/80 border border-border/60 px-2 py-0.5 rounded-md text-xs font-mono font-semibold text-foreground">
+                  <span>Invoice-</span>
+                  <input
+                    type="text"
+                    value={invoiceNumberSequence}
+                    onChange={(e) => setInvoiceNumberSequence(e.target.value)}
+                    className="w-10 bg-transparent text-left focus:outline-none focus:ring-1 focus:ring-primary rounded px-0.5"
+                  />
+                </div>
+              )}
             </div>
             <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider">{companyName}</p>
           </div>
@@ -1303,7 +1458,7 @@ export function CreateInvoiceView({
             disabled={saving || items.length === 0}
             className="text-xs px-4 shadow-xs"
           >
-            Save Invoice &rarr;
+            {isEditMode ? 'Update Invoice \u2192' : 'Save Invoice &rarr;'}
           </Button>
         </div>
       </header>
