@@ -21,13 +21,14 @@ async function sanitizeTemplateHtmlImages(html, companyId, db) {
   if (!html || typeof html !== 'string' || !html.includes('data:image/')) {
     return html;
   }
-  const dataUriRegex = /data:(image\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=\s]+)/g;
+  // Safe, non-greedy, non-backtracking base64 image pattern (strictly base64 chars without whitespace)
+  const dataUriRegex = /data:(image\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=]{10,})/g;
   let sanitized = html;
   const matches = [...html.matchAll(dataUriRegex)];
   for (const match of matches) {
     const fullDataUri = match[0];
     const mimeType = match[1];
-    const rawBase64 = match[2].replace(/\s+/g, '');
+    const rawBase64 = match[2];
     if (rawBase64.length < 500) continue; // Skip tiny SVG/1px spacers
 
     const byteSize = Math.round((rawBase64.length * 3) / 4);
@@ -459,6 +460,15 @@ export function createTemplatesRouter(db, authenticate) {
     try {
       const companyId = req.company.id;
       const userId = req.user.id;
+
+      if (req.params.id === 'default' || req.params.id === 'tmpl_default') {
+        return res.status(400).json({
+          error: {
+            code: 'CANNOT_MODIFY_DEFAULT_TEMPLATE',
+            message: 'Cannot update the system default template directly. Please create a new template.',
+          },
+        });
+      }
 
       const lookup = buildRecordLookup(req.params.id, '', 1);
       if (!lookup.isValid) {

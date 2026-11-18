@@ -284,13 +284,9 @@ export function TemplateBuilderView({
     setInitialEditorSnapshot('');
     onDirtyChange?.(false);
     if (typeof window !== 'undefined') {
-      const isSettings = window.location.hash.startsWith('#/settings');
+      const isSettings = window.location.hash.startsWith('#/settings') || window.location.pathname.includes('/settings');
       const listHash = isSettings ? '#/settings/templates' : '#/templates';
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'templates' }, '', listHash);
-      }
+      window.history.replaceState({ tab: 'templates' }, '', listHash);
     }
   };
 
@@ -308,8 +304,30 @@ export function TemplateBuilderView({
   const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<DocumentTemplate | null>(null);
+  const [highlightedTemplateId, setHighlightedTemplateId] = useState<string | null>(null);
+  const hasSyncedInitialUrlRef = useRef(false);
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('');
+
+  // Auto-scroll and auto-fade effect for highlighted template row in manager view
+  useEffect(() => {
+    if (!highlightedTemplateId || templateViewMode !== 'manager') return;
+    const scrollTimer = setTimeout(() => {
+      const el = document.querySelector(`[data-template-id="${highlightedTemplateId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }, 120);
+
+    const fadeTimer = setTimeout(() => {
+      setHighlightedTemplateId(null);
+    }, 4500);
+
+    return () => {
+      clearTimeout(scrollTimer);
+      clearTimeout(fadeTimer);
+    };
+  }, [highlightedTemplateId, templateViewMode]);
 
   // Favorites
   const [favoriteTemplateIds, setFavoriteTemplateIds] = useState<Set<string>>(() => {
@@ -619,15 +637,16 @@ export function TemplateBuilderView({
 
       if (!isSettings && !isDirect) return;
 
-      const isCreate = initialCreate || parts.includes('create') || parts.includes('new');
-      let targetId = initialTemplateId;
+      const isCreate = (!hasSyncedInitialUrlRef.current && initialCreate) || parts.includes('create') || parts.includes('new');
+      let targetId: string | undefined = undefined;
 
-      if (!targetId) {
-        const idSegment = isSettings ? parts[2] : parts[1];
-        if (idSegment && idSegment !== 'create' && idSegment !== 'new' && idSegment !== 'edit') {
-          targetId = idSegment;
-        }
+      const idSegment = isSettings ? parts[2] : parts[1];
+      if (idSegment && idSegment !== 'create' && idSegment !== 'new' && idSegment !== 'edit') {
+        targetId = idSegment;
+      } else if (!hasSyncedInitialUrlRef.current && initialTemplateId && initialTemplateId !== 'create' && initialTemplateId !== 'new' && initialTemplateId !== 'edit') {
+        targetId = initialTemplateId;
       }
+      hasSyncedInitialUrlRef.current = true;
 
       if (targetId && targetId !== 'edit' && targetId !== 'create' && targetId !== 'new') {
         setTemplateViewMode('designer');
@@ -695,20 +714,45 @@ export function TemplateBuilderView({
   };
 
   // Save template
-  const handleSaveTemplate = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleSaveTemplate = async (
+    e?: React.FormEvent,
+    directHtml?: string,
+    directCss?: string
+  ) => {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (savingTemplate) return;
     setSavingTemplate(true);
     setErrorMessage(null);
     try {
-      const url = editorData.id ? `/api/v1/templates/${editorData.id}` : '/api/v1/templates';
-      const method = editorData.id ? 'PATCH' : 'POST';
+      const isExistingId = Boolean(
+        editorData.id &&
+        editorData.id !== 'default' &&
+        editorData.id !== 'tmpl_default' &&
+        editorData.id !== 'new' &&
+        editorData.id !== 'create'
+      );
+      const url = isExistingId ? `/api/v1/templates/${editorData.id}` : '/api/v1/templates';
+      const method = isExistingId ? 'PATCH' : 'POST';
 
       const resolvedModule = (editorData.module_api_name || galleryModule || selectedTemplate?.module_api_name || 'invoices').trim();
       const resolvedName = (editorData.name || activeNewTemplateName || 'Untitled Template').trim();
 
-      // Optimize embedded images before persistence to ensure lightweight HTML (< 100KB)
-      const rawHtml = editorData.content_html || '<p></p>';
-      const sanitizedHtml = await optimizeHtmlImages(rawHtml, 600, 0.78, token);
+      // Ensure fresh content HTML and CSS
+      const rawHtml = directHtml !== undefined ? directHtml : (editorData.content_html || '<p></p>');
+      const currentCss = directCss !== undefined ? directCss : (editorData.content_css || '');
+
+      // Optimize embedded images before persistence with safety timeout (max 6s total, non-blocking fallback)
+      let sanitizedHtml = rawHtml;
+      try {
+        const optimizePromise = optimizeHtmlImages(rawHtml, 600, 0.78, token);
+        const timeoutPromise = new Promise<string>((resolve) =>
+          setTimeout(() => resolve(rawHtml), 6000)
+        );
+        sanitizedHtml = await Promise.race([optimizePromise, timeoutPromise]);
+      } catch (optErr) {
+        console.warn('[TemplateBuilderView] Non-fatal image optimization fallback:', optErr);
+        sanitizedHtml = rawHtml;
+      }
 
       const payload = {
         name: resolvedName,
@@ -726,49 +770,68 @@ export function TemplateBuilderView({
         is_default: Boolean(editorData.is_default),
         contentHtml: sanitizedHtml,
         content_html: sanitizedHtml,
-        contentCss: editorData.content_css || '',
-        content_css: editorData.content_css || '',
-        changeSummary: editorData.change_summary || (editorData.id ? 'Template version updated' : 'Initial template version creation'),
-        change_summary: editorData.change_summary || (editorData.id ? 'Template version updated' : 'Initial template version creation'),
+        contentCss: currentCss,
+        content_css: currentCss,
+        changeSummary: editorData.change_summary || (isExistingId ? 'Template version updated' : 'Initial template version creation'),
+        change_summary: editorData.change_summary || (isExistingId ? 'Template version updated' : 'Initial template version creation'),
       };
 
-      const res = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const fetchTimeout = controller ? setTimeout(() => controller.abort(), 15000) : null;
+
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(payload),
+          signal: controller?.signal,
+        });
+      } finally {
+        if (fetchTimeout) clearTimeout(fetchTimeout);
+      }
 
       const data = await parseJsonSafely(res, 'Failed to save template');
       if (!res.ok) throw new Error(data.error?.message || data.message || `Failed to save template (${res.status})`);
 
-      if (data.data?.id) {
-        setEditorData((prev) => ({
-          ...prev,
-          id: data.data.id,
-          name: data.data.name || resolvedName,
-          module_api_name: data.data.module_api_name || resolvedModule,
-        }));
-        setSelectedTemplate(data.data);
-        setInitialEditorSnapshot(JSON.stringify({
-          ...editorData,
-          id: data.data.id,
-          name: data.data.name || resolvedName,
-          module_api_name: data.data.module_api_name || resolvedModule,
-        }));
+      const savedId = data.data?.id || editorData.id;
+      const savedOrgRecordId = data.data?.org_record_id;
+
+      // Set target highlighted template ID for the list view
+      const targetHighlight = savedId || savedOrgRecordId;
+      if (targetHighlight) {
+        setHighlightedTemplateId(targetHighlight);
       }
 
-      const msg = editorData.id ? 'Template version updated successfully.' : 'New template created successfully.';
+      const msg = isExistingId
+        ? `Template "${resolvedName}" updated successfully.`
+        : `New template "${resolvedName}" created successfully.`;
       setSuccessMessage(msg);
       notifySuccess(msg);
       setTimeout(() => setSuccessMessage(null), 4000);
-      handleExitDesigner(true);
-      loadTemplates();
-      if (data.data?.id) loadTemplateDetail(data.data.id);
+
+      // Redirect to template list view and clear dirty snapshot
+      setInitialEditorSnapshot('');
+      onDirtyChange?.(false);
+      setSelectedTemplate(null);
+      setTemplateViewMode('manager');
+
+      // Update URL to the list view without triggering router bounce or back loop
+      if (typeof window !== 'undefined') {
+        const isSettings = window.location.hash.startsWith('#/settings') || window.location.pathname.includes('/settings');
+        const listHash = isSettings ? '#/settings/templates' : '#/templates';
+        window.history.replaceState({ tab: 'templates' }, '', listHash);
+      }
+
+      // Reload templates so the new/updated template immediately appears in the list
+      await loadTemplates();
     } catch (err: any) {
-      const errMsg = err.message || 'Failed to save template';
+      const errMsg = err.name === 'AbortError'
+        ? 'Save request timed out. Please verify server connection and try again.'
+        : err.message || 'Failed to save template';
       setErrorMessage(errMsg);
       notifyError(errMsg);
     } finally {
@@ -1062,6 +1125,12 @@ export function TemplateBuilderView({
                     filteredTemplates.map((tmpl) => {
                       const isFav = favoriteTemplateIds.has(tmpl.id);
                       const modLabel = getModuleLabel(tmpl.module_api_name);
+                      const isHighlighted = Boolean(
+                        highlightedTemplateId &&
+                        (highlightedTemplateId === tmpl.id ||
+                         highlightedTemplateId === tmpl.org_record_id ||
+                         (tmpl.public_id && highlightedTemplateId === tmpl.public_id))
+                      );
                       const modifiedDate = tmpl.updated_at
                         ? new Date(tmpl.updated_at).toLocaleDateString(undefined, {
                             month: 'short',
@@ -1073,7 +1142,12 @@ export function TemplateBuilderView({
                       return (
                         <tr
                           key={tmpl.id}
-                          className="group hover:bg-muted/30 transition-colors cursor-pointer"
+                          data-template-id={tmpl.id}
+                          className={`group transition-all duration-500 cursor-pointer ${
+                            isHighlighted
+                              ? 'bg-primary/15 dark:bg-primary/25 border-l-4 border-l-primary ring-2 ring-primary/40 shadow-xs animate-in fade-in'
+                              : 'hover:bg-muted/30 border-l-4 border-l-transparent'
+                          }`}
                           onClick={() => handleEditTemplateFromManager(tmpl)}
                         >
                           {/* Star Column */}
@@ -1409,7 +1483,7 @@ export function TemplateBuilderView({
               loadPreview(selectedTemplate?.id || editorData.id || 'default', editorData.content_html, editorData.content_css);
               setPdfPreviewModalOpen(true);
             }}
-            onSave={() => handleSaveTemplate()}
+            onSave={(html, css) => handleSaveTemplate(undefined, html, css)}
             initialHtml={editorData.content_html}
             initialCss={editorData.content_css}
             pageSize={editorData.page_size}

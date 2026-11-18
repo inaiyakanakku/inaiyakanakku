@@ -105,7 +105,7 @@ interface RichDocumentEditorProps {
   currentModule?: string;
   mergeGroups: MergeFieldGroup[];
   onChange: (html: string, css: string) => void;
-  onSave?: () => void;
+  onSave?: (html?: string, css?: string) => void;
   isSaving?: boolean;
   templateName?: string;
   onNameChange?: (name: string) => void;
@@ -1081,7 +1081,7 @@ export function compressDataUrl(
         settled = true;
         resolve(normalized);
       }
-    }, 4000);
+    }, 2000);
 
     const done = (val: string) => {
       if (!settled) {
@@ -1092,58 +1092,64 @@ export function compressDataUrl(
     };
 
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (normalized.startsWith('http')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
-      let { width, height } = img;
-      if (width <= 0 || height <= 0) return done(normalized);
+      try {
+        let { width, height } = img;
+        if (width <= 0 || height <= 0) return done(normalized);
 
-      let targetW = width;
-      let targetH = height;
-      if (targetW > maxDimension || targetH > maxDimension) {
-        if (targetW > targetH) {
-          targetH = Math.round((targetH * maxDimension) / targetW);
-          targetW = maxDimension;
-        } else {
-          targetW = Math.round((targetW * maxDimension) / targetH);
-          targetH = maxDimension;
+        let targetW = width;
+        let targetH = height;
+        if (targetW > maxDimension || targetH > maxDimension) {
+          if (targetW > targetH) {
+            targetH = Math.round((targetH * maxDimension) / targetW);
+            targetW = maxDimension;
+          } else {
+            targetW = Math.round((targetW * maxDimension) / targetH);
+            targetH = maxDimension;
+          }
         }
-      }
 
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, targetW);
-      canvas.height = Math.max(1, targetH);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return done(normalized);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, targetW);
+        canvas.height = Math.max(1, targetH);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return done(normalized);
 
-      ctx.drawImage(img, 0, 0, targetW, targetH);
-      const hasAlpha = canvasHasTransparency(ctx, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const hasAlpha = canvasHasTransparency(ctx, targetW, targetH);
 
-      let compressed = '';
-      if (!hasAlpha) {
-        // No transparency: JPEG at 0.75 quality produces tiny file sizes (15KB - 35KB)
-        compressed = canvas.toDataURL('image/jpeg', quality);
-      } else {
-        // Has transparency: export as PNG
-        compressed = canvas.toDataURL('image/png');
-        // If transparent PNG is still > 80KB (~100,000 chars), scale down further to 400px
-        if (compressed.length > 100000 && (targetW > 400 || targetH > 400)) {
-          const scaledW = Math.round(targetW * 0.7);
-          const scaledH = Math.round(targetH * 0.7);
-          const sCanvas = document.createElement('canvas');
-          sCanvas.width = Math.max(1, scaledW);
-          sCanvas.height = Math.max(1, scaledH);
-          const sCtx = sCanvas.getContext('2d');
-          if (sCtx) {
-            sCtx.drawImage(canvas, 0, 0, scaledW, scaledH);
-            const smallerPng = sCanvas.toDataURL('image/png');
-            if (smallerPng.length < compressed.length) {
-              compressed = smallerPng;
+        let compressed = '';
+        if (!hasAlpha) {
+          // No transparency: JPEG at 0.75 quality produces tiny file sizes (15KB - 35KB)
+          compressed = canvas.toDataURL('image/jpeg', quality);
+        } else {
+          // Has transparency: export as PNG
+          compressed = canvas.toDataURL('image/png');
+          // If transparent PNG is still > 80KB (~100,000 chars), scale down further to 400px
+          if (compressed.length > 100000 && (targetW > 400 || targetH > 400)) {
+            const scaledW = Math.round(targetW * 0.7);
+            const scaledH = Math.round(targetH * 0.7);
+            const sCanvas = document.createElement('canvas');
+            sCanvas.width = Math.max(1, scaledW);
+            sCanvas.height = Math.max(1, scaledH);
+            const sCtx = sCanvas.getContext('2d');
+            if (sCtx) {
+              sCtx.drawImage(canvas, 0, 0, scaledW, scaledH);
+              const smallerPng = sCanvas.toDataURL('image/png');
+              if (smallerPng.length < compressed.length) {
+                compressed = smallerPng;
+              }
             }
           }
         }
-      }
 
-      done(compressed && compressed.length < normalized.length ? compressed : normalized);
+        done(compressed && compressed.length < normalized.length ? compressed : normalized);
+      } catch {
+        done(normalized);
+      }
     };
     img.onerror = () => done(normalized);
     img.src = normalized;
@@ -1232,18 +1238,26 @@ export async function uploadTemplateImageAsset(
       return null;
     }
 
-    const res = await fetch('/api/v1/templates/images', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({
-        image_data: dataUrl,
-        original_filename: resolvedFilename,
-        mime_type: mimeType,
-      }),
-    });
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(), 6000) : null;
+    let res: Response;
+    try {
+      res = await fetch('/api/v1/templates/images', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          image_data: dataUrl,
+          original_filename: resolvedFilename,
+          mime_type: mimeType,
+        }),
+        signal: controller?.signal,
+      });
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
 
     if (!res.ok) {
       console.warn('[uploadTemplateImageAsset] Server upload returned status', res.status);
@@ -1274,6 +1288,7 @@ export async function optimizeHtmlImages(
 ): Promise<string> {
   if (!html || typeof html !== 'string') return html || '';
   if (!html.includes('data:image/') && !html.includes('base64')) return html;
+  if (typeof DOMParser === 'undefined') return html;
 
   try {
     const parser = new DOMParser();
@@ -13600,11 +13615,18 @@ export function RichDocumentEditor({
             {onSave && (
               <button
                 type="button"
-                onClick={onSave}
+                onClick={() => {
+                  if (editableRef.current) {
+                    const clean = getCleanHtml(editableRef.current);
+                    onSave(clean, cssContent);
+                  } else {
+                    onSave();
+                  }
+                }}
                 disabled={isSaving}
                 className="btn-save h-8 px-4 text-xs font-semibold rounded-lg shadow-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
-                <span>Save</span>
+                <span>{isSaving ? 'Saving...' : 'Save'}</span>
               </button>
             )}
 

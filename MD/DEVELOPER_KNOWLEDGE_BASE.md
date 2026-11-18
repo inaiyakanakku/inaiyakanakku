@@ -4775,3 +4775,24 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Created `tests/template_toolbar_typography_reflection.test.ts` verifying element extraction, unit conversion, range styling, and priority flags.
   - Vitest suite passed all 28/28 tests across 5 test suites.
   - Full production build (`npm run build`) succeeded in 3.15s.
+
+### 53. Template Save Pipeline Fix, Manager List Redirection & Created/Edited Row Highlighting (2026-11-18)
+- **Problem Statement**:
+  - Saving a template previously hung in an indefinite "Saving..." state due to missing fetch abort timeouts, sequential unconstrained image optimization loops, and regex backtracking on large base64 data payloads.
+  - Furthermore, upon saving a template, the user was not cleanly redirected to the template manager list view, and the created/edited template row was not visually highlighted.
+- **Architectural Solution**:
+  1. **Resilient Template Save Pipeline (`RichDocumentEditor.tsx`, `TemplateBuilderView.tsx`, `server/routes/templates.js`)**:
+     - Added strict 15-second `AbortController` timeout on template save requests (`fetch(url, { signal })`) and 6-second timeout on individual image asset uploads.
+     - Wrapped `optimizeHtmlImages` in a 6-second `Promise.race` safety fallback so image compression/uploads never block template persistence.
+     - Implemented safe, non-greedy, non-backtracking Base64 regex in `sanitizeTemplateHtmlImages` (`/data:(image\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=]{10,})/g`).
+     - Added `isExistingId` guard preventing virtual `'default'` ID from calling `PATCH /api/v1/templates/default`.
+     - Direct HTML & CSS propagation on `onSave(cleanHtml, cssContent)` from `RichDocumentEditor` to guarantee current un-debounced DOM state is persisted.
+  2. **Redirect to Manager List View & Row Highlighting**:
+     - On successful template save (POST or PATCH), transitions `templateViewMode` to `'manager'`, clears dirty state (`setInitialEditorSnapshot('')`, `onDirtyChange(false)`), and updates URL cleanly to `#/settings/templates` with `window.history.replaceState`.
+     - Sets `highlightedTemplateId` to the newly saved template's ID or `org_record_id`.
+     - Manager table attaches `data-template-id={tmpl.id}` and applies distinct highlight styles (`bg-primary/15 dark:bg-primary/25 border-l-4 border-l-primary ring-2 ring-primary/40 shadow-xs animate-in fade-in`).
+     - Auto-scrolls the highlighted template into view smoothly and auto-fades highlight after 4.5 seconds.
+- **Verification**:
+  - Unit test suite `tests/template_save_and_highlight.test.ts` passes 5/5 tests.
+  - All 5 template test suites pass (52/52 tests).
+  - Full production build (`npm run build`) passes cleanly.
