@@ -125,4 +125,26 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain('data-min-rows="${minRows}"');
     expect(editorCode).toContain('data-empty-rows-style="${emptyRowsStyle}"');
   });
+
+  it('provides comprehensive Merge Column and Unmerge Column options across toolbar, column headers, and sidebar', () => {
+    // 1. Floating Table Toolbar Merge Dropdown
+    expect(editorCode).toContain('data-toolbar-dropdown="table-merge"');
+    expect(editorCode).toContain('title="Merge Columns / Cells"');
+    expect(editorCode).toContain('<span>Merge</span>');
+    expect(editorCode).toContain('handleMergeTableCellWithNext');
+    expect(editorCode).toContain('handleMergeColumnAtIndex');
+    expect(editorCode).toContain('handleUnmergeTableCell');
+    expect(editorCode).toContain('handleUnmergeColumnAtIndex');
+
+    // 2. Top Column Hover Header Merge and Unmerge Buttons
+    expect(editorCode).toContain('title={`Merge Column ${cIdx + 1} with Column ${cIdx + 2}`}');
+    expect(editorCode).toContain('title={`Unmerge Column ${cIdx + 1}`}');
+
+    // 3. Sidebar Table Panel Merge and Unmerge Buttons
+    expect(editorCode).toContain('title="Merge active cell horizontally with next column"');
+    expect(editorCode).toContain('title="Split merged cell back into separate columns"');
+
+    // 4. Popover state coordination
+    expect(editorCode).toContain('const [tableMergeMenuOpen, setTableMergeMenuOpen] = useState(false);');
+  });
 });

@@ -4639,3 +4639,28 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - `tests/preview_spacing_and_pdf_parity.test.ts` passed 7/7 tests.
   - `tests/component_toolbars_grouping.test.ts` passed 13/13 tests.
   - Full production build (`npm run build`) passed with zero errors in ~3.0s.
+
+### 48. Table Column & Cell Merging, Splitting, and Zero-Gap Alignment (2026-11-18)
+- **Problem Statement**:
+  1. Users needed an option to **merge columns and cells** in tables (`"merge column option needed in table"`) to build invoice layouts where summary rows, bank details, or notes span multiple columns (e.g. Swipe reference templates with `#`, `Item`, `HSN/SAC`, `Rate`, `Disc` merged into a single cell on the left and totals aligned on the right).
+  2. Users also needed the ability to unmerge / split merged cells back into individual columns.
+  3. Default table insertion was adding `margin: 16px 0;` (and `margin: 14px auto` in table creation), causing an artificial gap between an info table (e.g., customer details/due date) and the line items table directly below it.
+- **Architectural Solution**:
+  1. **Cell & Column Merge Engine**:
+     - `getTableRowLogicalCells(tr)`: Maps each row's cells to logical column index ranges, accounting for `colSpan`.
+     - `handleMergeTableCellWithNext()`: Merges the selected table cell horizontally with its adjacent next sibling in the same row. Combines `colSpan`, concatenates non-empty HTML contents, sums percentage widths, removes the sibling cell, normalizes table widths, and syncs DOM content.
+     - `handleMergeColumnAtIndex(colIndex)`: Merges column `colIndex` with column `colIndex + 1` across all rows of the table in a single action, accurately adjusting cells even when some rows already contain merged cells.
+  2. **Cell & Column Unmerge Engine**:
+     - `handleUnmergeTableCell()`: Splits any cell with `colSpan > 1` back into `colSpan` individual single columns, copying styles and inserting new cells immediately after the target cell.
+     - `handleUnmergeColumnAtIndex(colIndex)`: Splits merged columns across all rows in the table.
+  3. **Multi-Surface UI Access**:
+     - **Floating Table Toolbar**: Added a dedicated `Merge` button and dropdown (`data-toolbar-dropdown="table-merge"`) containing `Merge Cell with Next`, `Merge Entire Column`, and `Unmerge / Split Cell`.
+     - **Top Column Hover Headers**: Added quick-access `<FoldHorizontal />` merge button (for columns `0` to `n-2`) and `<Split />` unmerge button directly on each column header `[↓ cIdx + 1]`.
+     - **Table Sidebar Panel**: Added `Merge Col` and `Unmerge` action buttons under "Manage Rows & Columns".
+     - **Table Properties Modal**: Added `Merge` and `Unmerge` buttons in the Columns management section.
+  4. **Table Zero-Gap Margin Alignment**:
+     - Updated default table insertion and alignment styles to `margin: 0;` (and `margin: 0 auto;` / `margin: 0 auto 0 0;`), allowing stacked tables to sit flush against each other without artificial spacing.
+- **Verification**:
+  - `tests/component_toolbars_grouping.test.ts` passed 14/14 tests.
+  - All 51/51 critical tests across test suites passing.
+  - Full production build (`npm run build`) succeeded in ~2.9s.

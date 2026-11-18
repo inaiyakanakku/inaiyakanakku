@@ -79,6 +79,8 @@ import {
   AlignEndVertical,
   ArrowUpToLine,
   FoldVertical,
+  FoldHorizontal,
+  Merge,
   SquareDashed,
   Square,
   LayoutGrid,
@@ -3742,6 +3744,7 @@ export function RichDocumentEditor({
   const [spacingTargetSide, setSpacingTargetSide] = useState<'bottom' | 'top' | 'both'>('bottom');
   const [tableHeightMenuOpen, setTableHeightMenuOpen] = useState(false);
   const [tableBorderMenuOpen, setTableBorderMenuOpen] = useState(false);
+  const [tableMergeMenuOpen, setTableMergeMenuOpen] = useState(false);
   const [customTableRowHeightInput, setCustomTableRowHeightInput] = useState<string>('');
   const [tableHeightApplyAll, setTableHeightApplyAll] = useState<boolean>(true);
 
@@ -5372,6 +5375,258 @@ export function RichDocumentEditor({
     showEditorToast('Column removed!', true);
   };
 
+  // Helper to map row cells to logical column intervals (accounting for colSpan)
+  const getTableRowLogicalCells = (tr: HTMLTableRowElement) => {
+    const list: { cell: HTMLTableCellElement; startCol: number; endCol: number }[] = [];
+    let curCol = 0;
+    Array.from(tr.cells).forEach((c) => {
+      const sp = Math.max(1, c.colSpan || 1);
+      list.push({ cell: c, startCol: curCol, endCol: curCol + sp - 1 });
+      curCol += sp;
+    });
+    return list;
+  };
+
+  // Merge active cell horizontally with its adjacent next cell in the same row
+  const handleMergeTableCellWithNext = () => {
+    const table =
+      activeTableEl ||
+      (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) ||
+      (activeTableCellEl?.closest('table') as HTMLTableElement | null) ||
+      hoveredTableEl;
+    if (!table) return;
+
+    let targetCell = activeTableCellEl;
+    if (!targetCell) {
+      const firstRow = table.rows && table.rows[0];
+      if (firstRow && firstRow.cells.length > 1) {
+        targetCell = firstRow.cells[0];
+      }
+    }
+
+    if (!targetCell) {
+      showEditorToast('Click any table cell first to merge with the next column.');
+      return;
+    }
+
+    const nextCell = targetCell.nextElementSibling as HTMLTableCellElement | null;
+    if (!nextCell) {
+      showEditorToast('This cell is already at the right edge of the table row.');
+      return;
+    }
+
+    const curSpan = Math.max(1, targetCell.colSpan || 1);
+    const nextSpan = Math.max(1, nextCell.colSpan || 1);
+    targetCell.colSpan = curSpan + nextSpan;
+
+    const nextContent = nextCell.innerHTML?.trim();
+    if (nextContent && nextContent !== '&nbsp;' && nextContent !== '<br>' && nextContent !== '<br/>') {
+      const curContent = targetCell.innerHTML?.trim();
+      if (!curContent || curContent === '&nbsp;' || curContent === '<br>' || curContent === '<br/>') {
+        targetCell.innerHTML = nextContent;
+      } else {
+        targetCell.innerHTML = `${curContent} ${nextContent}`;
+      }
+    }
+
+    const w1 = parseFloat(targetCell.style.width || '0');
+    const w2 = parseFloat(nextCell.style.width || '0');
+    if (!isNaN(w1) && !isNaN(w2) && w1 > 0 && w2 > 0 && (targetCell.style.width.includes('%') || nextCell.style.width.includes('%'))) {
+      targetCell.style.width = `${(w1 + w2).toFixed(2)}%`;
+    }
+
+    nextCell.remove();
+    setActiveTableCellEl(targetCell);
+    normalizeTableColumnWidths(table);
+    syncDomContent();
+    const freshRect = getRelativeRect(table);
+    setBlockOverlayRect(freshRect);
+    setTableOverlayRect(freshRect);
+    showEditorToast('Merged cell with next column!', true);
+  };
+
+  // Merge an entire column with its adjacent next column across all rows in the table
+  const handleMergeColumnAtIndex = (colIndex: number) => {
+    const table =
+      activeTableEl ||
+      (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) ||
+      (activeTableCellEl?.closest('table') as HTMLTableElement | null) ||
+      hoveredTableEl;
+    if (!table) return;
+
+    const directRows = Array.from(table.rows);
+    if (directRows.length === 0) return;
+
+    let mergedCount = 0;
+    directRows.forEach((tr) => {
+      const cellMap = getTableRowLogicalCells(tr);
+      const targetItem = cellMap.find((item) => item.startCol <= colIndex && item.endCol >= colIndex);
+      if (!targetItem) return;
+
+      // If this row's cell already spans across both colIndex and colIndex + 1
+      if (targetItem.endCol >= colIndex + 1) return;
+
+      // Find the adjacent next cell in this row
+      const nextItem = cellMap.find((item) => item.startCol === targetItem.endCol + 1);
+      if (!nextItem) return;
+
+      const c1 = targetItem.cell;
+      const c2 = nextItem.cell;
+      c1.colSpan = Math.max(1, c1.colSpan || 1) + Math.max(1, c2.colSpan || 1);
+
+      const t2 = c2.innerHTML?.trim();
+      if (t2 && t2 !== '&nbsp;' && t2 !== '<br>' && t2 !== '<br/>') {
+        const t1 = c1.innerHTML?.trim();
+        if (!t1 || t1 === '&nbsp;' || t1 === '<br>' || t1 === '<br/>') {
+          c1.innerHTML = t2;
+        } else {
+          c1.innerHTML = `${t1} ${t2}`;
+        }
+      }
+
+      const w1 = parseFloat(c1.style.width || '0');
+      const w2 = parseFloat(c2.style.width || '0');
+      if (!isNaN(w1) && !isNaN(w2) && w1 > 0 && w2 > 0 && (c1.style.width.includes('%') || c2.style.width.includes('%'))) {
+        c1.style.width = `${(w1 + w2).toFixed(2)}%`;
+      }
+
+      c2.remove();
+      mergedCount++;
+    });
+
+    if (mergedCount === 0) {
+      showEditorToast('Cannot merge with next column.');
+      return;
+    }
+
+    normalizeTableColumnWidths(table);
+    setActiveTableCellEl(null);
+    const remainingRows = Array.from(table.rows);
+    setTableRows(remainingRows.length);
+    const maxCols = Math.max(...remainingRows.map((r) => Array.from(r.cells).reduce((a, b) => a + (b.colSpan || 1), 0)), 1);
+    setTableCols(maxCols);
+    syncDomContent();
+    const freshRect = getRelativeRect(table);
+    setBlockOverlayRect(freshRect);
+    setTableOverlayRect(freshRect);
+    setActiveTableEl(table);
+    setHoveredTableEl(table);
+    setActiveBlockEl(table);
+    setActiveBlockType('table');
+    showEditorToast(`Merged column ${colIndex + 1} with next column!`, true);
+  };
+
+  // Unmerge / split a cell that has colSpan > 1 back into individual single columns
+  const handleUnmergeTableCell = () => {
+    const cell = activeTableCellEl || (hoveredTableEl?.querySelector('td[colspan], th[colspan]') as HTMLTableCellElement | null);
+    if (!cell) {
+      showEditorToast('Select a merged table cell to unmerge.');
+      return;
+    }
+
+    const span = cell.colSpan || 1;
+    if (span <= 1) {
+      showEditorToast('Selected cell is not merged (colSpan is 1).');
+      return;
+    }
+
+    const table = cell.closest('table') || activeTableEl;
+    cell.colSpan = 1;
+    const isHeader = cell.tagName.toLowerCase() === 'th';
+    const tag = isHeader ? 'th' : 'td';
+
+    if (cell.style.width && cell.style.width.includes('%')) {
+      const totalW = parseFloat(cell.style.width);
+      if (!isNaN(totalW) && totalW > 0) {
+        cell.style.width = `${(totalW / span).toFixed(2)}%`;
+      }
+    }
+
+    let insertAfter: HTMLElement = cell;
+    for (let i = 1; i < span; i++) {
+      const newCell = document.createElement(tag) as HTMLTableCellElement;
+      newCell.colSpan = 1;
+      newCell.innerHTML = '&nbsp;';
+      newCell.style.cssText = cell.style.cssText;
+      insertAfter.after(newCell);
+      insertAfter = newCell;
+    }
+
+    if (table) {
+      normalizeTableColumnWidths(table);
+      const remainingRows = Array.from(table.rows);
+      setTableRows(remainingRows.length);
+      const maxCols = Math.max(...remainingRows.map((r) => Array.from(r.cells).reduce((a, b) => a + (b.colSpan || 1), 0)), 1);
+      setTableCols(maxCols);
+      const freshRect = getRelativeRect(table);
+      setBlockOverlayRect(freshRect);
+      setTableOverlayRect(freshRect);
+    }
+
+    syncDomContent();
+    showEditorToast(`Unmerged cell into ${span} columns!`, true);
+  };
+
+  // Unmerge / split an entire column across all rows in the table
+  const handleUnmergeColumnAtIndex = (colIndex: number) => {
+    const table =
+      activeTableEl ||
+      (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) ||
+      (activeTableCellEl?.closest('table') as HTMLTableElement | null) ||
+      hoveredTableEl;
+    if (!table) return;
+
+    const directRows = Array.from(table.rows);
+    if (directRows.length === 0) return;
+
+    let unmergedCount = 0;
+    directRows.forEach((tr) => {
+      const cellMap = getTableRowLogicalCells(tr);
+      const match = cellMap.find((item) => item.startCol <= colIndex && item.endCol >= colIndex);
+      if (match && (match.cell.colSpan || 1) > 1) {
+        const cell = match.cell;
+        const span = cell.colSpan;
+        cell.colSpan = 1;
+        const isHeader = cell.tagName.toLowerCase() === 'th';
+        const tag = isHeader ? 'th' : 'td';
+
+        if (cell.style.width && cell.style.width.includes('%')) {
+          const totalW = parseFloat(cell.style.width);
+          if (!isNaN(totalW) && totalW > 0) {
+            cell.style.width = `${(totalW / span).toFixed(2)}%`;
+          }
+        }
+
+        let insertAfter: HTMLElement = cell;
+        for (let i = 1; i < span; i++) {
+          const newCell = document.createElement(tag) as HTMLTableCellElement;
+          newCell.colSpan = 1;
+          newCell.innerHTML = '&nbsp;';
+          newCell.style.cssText = cell.style.cssText;
+          insertAfter.after(newCell);
+          insertAfter = newCell;
+        }
+        unmergedCount++;
+      }
+    });
+
+    if (unmergedCount === 0) {
+      showEditorToast('Column is not merged.');
+      return;
+    }
+
+    normalizeTableColumnWidths(table);
+    const remainingRows = Array.from(table.rows);
+    setTableRows(remainingRows.length);
+    const maxCols = Math.max(...remainingRows.map((r) => Array.from(r.cells).reduce((a, b) => a + (b.colSpan || 1), 0)), 1);
+    setTableCols(maxCols);
+    syncDomContent();
+    const freshRect = getRelativeRect(table);
+    setBlockOverlayRect(freshRect);
+    setTableOverlayRect(freshRect);
+    showEditorToast('Column unmerged across table!', true);
+  };
+
   // Open "Set a Table" modal prefilled with target table element's styles & contents
   const openTableSettingsForElement = (tableEl: HTMLTableElement) => {
     setActiveTableEl(tableEl);
@@ -6520,6 +6775,7 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="block-spacing-align"]')) setBlockSpacingOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-height"]')) setTableHeightMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-border"]')) setTableBorderMenuOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="table-merge"]')) setTableMergeMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="image-spacing-align"]')) setFloatingImageAlignOpen(false);
 
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
@@ -6531,6 +6787,7 @@ export function RichDocumentEditor({
         setBlockSpacingOpen(false);
         setTableHeightMenuOpen(false);
         setTableBorderMenuOpen(false);
+        setTableMergeMenuOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
@@ -9994,7 +10251,7 @@ export function RichDocumentEditor({
         if (lines.length > 0 && lines.some((l) => l.includes('\t'))) {
           const matrix = lines.map((l) => l.split('\t'));
           const maxCols = Math.max(...matrix.map((r) => r.length));
-          let tableMarkup = '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;">';
+          let tableMarkup = '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0; font-size: 12px; border: 1px solid #cbd5e1;">';
           tableMarkup += '<tbody>';
           matrix.forEach((row) => {
             tableMarkup += '<tr>';
@@ -11197,9 +11454,9 @@ export function RichDocumentEditor({
     const rows = Math.max(1, Math.min(50, Number(tableRows) || 3));
     const widthStr = `${Number(tableWidthValue) || 100}${tableWidthUnit === 'Percentage' ? '%' : 'px'}`;
 
-    let marginStyle = 'margin: 14px auto;';
-    if (tableAlign === 'Left') marginStyle = 'margin: 14px auto 14px 0;';
-    else if (tableAlign === 'Right') marginStyle = 'margin: 14px 0 14px auto;';
+    let marginStyle = 'margin: 0 auto;';
+    if (tableAlign === 'Left') marginStyle = 'margin: 0 auto 0 0;';
+    else if (tableAlign === 'Right') marginStyle = 'margin: 0 0 0 auto;';
 
     const bWidthStr = `${tableBorderWidth}px`;
     const hBorder = tableShowHorizontalBorder ? `${bWidthStr} ${tableBorderLineStyle} ${tableBorderColor}` : 'none';
@@ -11451,7 +11708,7 @@ export function RichDocumentEditor({
       case 'COLUMNS':
         return `<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(1)}</div><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(2)}</div></div>`;
       case 'TABLE':
-        return '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 16px 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
+        return '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
       case 'LINE_ITEMS':
         return getLineItemsSnippet();
       case 'PAGE_BREAK':
@@ -14562,6 +14819,24 @@ export function RichDocumentEditor({
                       >
                         - Delete Column
                       </button>
+                      <button
+                        type="button"
+                        onClick={handleMergeTableCellWithNext}
+                        className="py-1.5 px-2 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-medium text-foreground cursor-pointer text-center flex items-center justify-center gap-1"
+                        title="Merge active cell horizontally with next column"
+                      >
+                        <FoldHorizontal className="h-3 w-3 text-blue-600 shrink-0" />
+                        <span>Merge Col</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleUnmergeTableCell}
+                        className="py-1.5 px-2 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-medium text-foreground cursor-pointer text-center flex items-center justify-center gap-1"
+                        title="Split merged cell back into separate columns"
+                      >
+                        <Split className="h-3 w-3 text-amber-600 shrink-0" />
+                        <span>Unmerge</span>
+                      </button>
                     </div>
                   </div>
 
@@ -15882,7 +16157,7 @@ export function RichDocumentEditor({
                   const firstRowCells = Array.from(directRows[0].cells);
                   const effectiveRect = currentTableRect;
 
-                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen;
+                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen;
 
                   return (
                     <div
@@ -15968,6 +16243,34 @@ export function RichDocumentEditor({
                                 >
                                   +
                                 </button>
+                                {/* Merge Column with Next Column */}
+                                {cIdx < firstRowCells.length - 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleMergeColumnAtIndex(cIdx);
+                                    }}
+                                    title={`Merge Column ${cIdx + 1} with Column ${cIdx + 2}`}
+                                    className="p-0.5 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0"
+                                  >
+                                    <FoldHorizontal className="h-3 w-3 shrink-0" />
+                                  </button>
+                                )}
+                                {/* Unmerge Column if cell has colSpan > 1 */}
+                                {(cell.colSpan || 1) > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleUnmergeColumnAtIndex(cIdx);
+                                    }}
+                                    title={`Unmerge Column ${cIdx + 1}`}
+                                    className="p-0.5 rounded text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer shrink-0"
+                                  >
+                                    <Split className="h-3 w-3 shrink-0" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           );
@@ -16587,6 +16890,90 @@ export function RichDocumentEditor({
                                           className="w-5 h-5 rounded border border-border cursor-pointer p-0.5 bg-background ml-auto"
                                         />
                                       </div>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="relative shrink-0" data-toolbar-dropdown="table-merge">
+                                <button
+                                  type="button"
+                                  onClick={() => setTableMergeMenuOpen(!tableMergeMenuOpen)}
+                                  title="Merge Columns / Cells"
+                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                                    tableMergeMenuOpen
+                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                      : 'border-transparent hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400'
+                                  }`}
+                                >
+                                  <FoldHorizontal className={tableMergeMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-blue-600 dark:text-blue-400"} />
+                                  <span>Merge</span>
+                                  <ChevronDown className="h-2 w-2 opacity-60" />
+                                </button>
+
+                                {tableMergeMenuOpen && (
+                                  <div
+                                    className="absolute top-full left-0 mt-1.5 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-1.5 z-70 text-xs space-y-1 animate-in fade-in-50 duration-100 select-none"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onMouseMove={(e) => e.stopPropagation()}
+                                    onMouseEnter={(e) => {
+                                      e.stopPropagation();
+                                      setHoveredColIndex(null);
+                                      setHoveredRowIndex(null);
+                                      setHoveredTableEl(null);
+                                    }}
+                                  >
+                                    <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 px-2 py-1">
+                                      <span>Columns &amp; Cells</span>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        handleMergeTableCellWithNext();
+                                        setTableMergeMenuOpen(false);
+                                      }}
+                                      className="w-full flex items-center gap-2 px-2 py-1.5 text-left rounded-md hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-200 text-[11px] font-medium cursor-pointer transition-colors"
+                                    >
+                                      <FoldHorizontal className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                      <div className="flex-1">
+                                        <div className="font-semibold text-slate-800 dark:text-slate-100">Merge Cell with Next</div>
+                                        <div className="text-[9.5px] text-slate-400 dark:text-slate-500">Combines active cell horizontally (colSpan)</div>
+                                      </div>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const colIdx = activeTableCellEl ? activeTableCellEl.cellIndex : (hoveredColIndex ?? 0);
+                                        handleMergeColumnAtIndex(colIdx);
+                                        setTableMergeMenuOpen(false);
+                                      }}
+                                      className="w-full flex items-center gap-2 px-2 py-1.5 text-left rounded-md hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-200 text-[11px] font-medium cursor-pointer transition-colors"
+                                    >
+                                      <Columns className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                      <div className="flex-1">
+                                        <div className="font-semibold text-slate-800 dark:text-slate-100">Merge Entire Column</div>
+                                        <div className="text-[9.5px] text-slate-400 dark:text-slate-500">Merges column with next across all rows</div>
+                                      </div>
+                                    </button>
+
+                                    <div className="pt-1 border-t border-slate-100 dark:border-slate-700 mt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          handleUnmergeTableCell();
+                                          setTableMergeMenuOpen(false);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-2 py-1.5 text-left rounded-md hover:bg-amber-50 dark:hover:bg-amber-950/40 text-slate-700 dark:text-slate-200 text-[11px] font-medium cursor-pointer transition-colors"
+                                      >
+                                        <Split className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                        <div className="flex-1">
+                                          <div className="font-semibold text-amber-700 dark:text-amber-400">Unmerge / Split Cell</div>
+                                          <div className="text-[9.5px] text-slate-400 dark:text-slate-500">Splits merged cell back to separate columns</div>
+                                        </div>
+                                      </button>
                                     </div>
                                   </div>
                                 )}
@@ -17346,6 +17733,22 @@ export function RichDocumentEditor({
                         title="Delete current column"
                       >
                         - Col
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleMergeTableCellWithNext}
+                        className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 font-bold text-[10px] cursor-pointer"
+                        title="Merge active cell with next column"
+                      >
+                        Merge
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleUnmergeTableCell}
+                        className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 font-bold text-[10px] cursor-pointer"
+                        title="Unmerge active cell"
+                      >
+                        Unmerge
                       </button>
                     </div>
                   )}
