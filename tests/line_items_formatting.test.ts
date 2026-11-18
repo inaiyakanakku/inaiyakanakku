@@ -8,7 +8,7 @@ import {
   resolveCssFontFamily,
   scopeCssToCanvas,
 } from '../src/components/views/RichDocumentEditor';
-import { compileTemplateHtml, prepareHtmlForPdf } from '../server/services/documentEngine.js';
+import { compileTemplateHtml, prepareHtmlForPdf, sanitizeDocumentHtml } from '../server/services/documentEngine.js';
 
 describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
   it('Vertical Only mode hides horizontal row lines in between while keeping outer frame & column dividers', () => {
@@ -496,5 +496,38 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
 
     const fillerRowMatches = compiled.match(/<tr\b[^>]*data-filler-row=["']true["']/gi);
     expect(fillerRowMatches).toHaveLength(3);
+  });
+
+  it('honors table border radius, border width, and does not force 6px radius or 16px bottom margin', () => {
+    // 1. Test buildLineItemsTableBorders with custom borderWidth (2px) and borderRadius
+    const borders = buildLineItemsTableBorders({
+      headerTheme: 'classic',
+      showOuterBorder: true,
+      showHorizontalLines: true,
+      showVerticalLines: true,
+      showHeaderBottomBorder: true,
+      borderColor: '#0f172a',
+      borderWidth: 2,
+      borderRadius: 8,
+    });
+    expect(borders.tableBorderCss).toBe('2px solid #0f172a');
+    expect(borders.getThBorder(0, 3).borderBottom).toBe('2px solid #0f172a');
+    expect(borders.getTdBorder(0, 3, false).borderBottom).toBe('2px solid #0f172a');
+
+    // 2. Test sanitizeDocumentHtml with 0 radius table stays border-collapse: collapse
+    const sharpTable = '<table style="border-radius: 0px; margin-bottom: 0px;"><tbody><tr><td>A</td></tr></tbody></table>';
+    const sanitizedSharp = sanitizeDocumentHtml(sharpTable);
+    expect(sanitizedSharp).toContain('border-collapse: collapse;');
+    expect(sanitizedSharp).not.toContain('border-collapse: separate;');
+
+    // 3. Test sanitizeDocumentHtml with positive radius gets border-collapse: separate
+    const roundedTable = '<table style="border-radius: 8px; margin-bottom: 0px;"><tbody><tr><td>A</td></tr></tbody></table>';
+    const sanitizedRounded = sanitizeDocumentHtml(roundedTable);
+    expect(sanitizedRounded).toContain('border-collapse: separate;');
+
+    // 4. Test prepareHtmlForPdf does not contain hardcoded "border-radius: 6px !important" or "margin-bottom: 16px !important" on card tables
+    const pdfHtml = prepareHtmlForPdf('<div class="swipe-invoice-sheet"><table data-block="table" style="margin-bottom: 0px;"><tbody><tr><td>Header Info</td></tr></tbody></table></div>');
+    expect(pdfHtml).not.toContain('border-radius: 6px !important');
+    expect(pdfHtml).not.toMatch(/table\[data-block="table"\][^{]*{[^}]*margin-bottom:\s*16px\s*!important/i);
   });
 });

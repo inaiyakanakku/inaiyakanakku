@@ -285,15 +285,16 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               margin-right: 0 !important;
             }
             .invoice-tab-preview-container table:not([data-block="table"]:not([data-line-items="true"])) {
-              border-collapse: collapse !important;
+              border-collapse: collapse;
             }
             .invoice-tab-preview-container table[data-block="table"]:not([data-line-items="true"]) {
-              border: 1px solid #94a3b8 !important;
-              border-radius: 6px !important;
+              border-collapse: collapse;
+            }
+            .invoice-tab-preview-container table[data-border-radius]:not([data-border-radius="0"]):not([data-border-radius=""]),
+            .invoice-tab-preview-container table[style*="border-radius"]:not([style*="border-radius: 0"]):not([style*="border-radius:0"]):not([style*="border-radius: 0px"]):not([style*="border-radius:0px"]) {
               border-collapse: separate !important;
               border-spacing: 0 !important;
               overflow: hidden !important;
-              margin-bottom: 16px !important;
             }
             .invoice-tab-preview-container table[data-line-items="true"] {
               border-collapse: collapse !important;

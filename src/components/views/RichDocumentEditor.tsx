@@ -228,6 +228,8 @@ export interface LineItemsBorderStyleOpts {
   borderColor: string;
   headerBgColor?: string;
   headerTextColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
 }
 
 export interface CellBorderProps {
@@ -274,20 +276,22 @@ export function buildLineItemsTableBorders(opts: LineItemsBorderStyleOpts) {
   const headerBottomColor = isLightHeader ? lineColor : curTheme.border;
   const headerVBorderColor = isLightHeader ? lineColor : curTheme.border;
 
-  const tableBorderCss = opts.showOuterBorder ? `1px solid ${lineColor}` : 'none';
+  const borderWidth = opts.borderWidth && opts.borderWidth > 0 ? opts.borderWidth : 1;
+  const bWidthStr = `${borderWidth}px`;
+  const tableBorderCss = opts.showOuterBorder ? `${bWidthStr} solid ${lineColor}` : 'none';
 
   const getThBorder = (colIdx: number, totalCols: number): CellBorderProps => ({
     borderTop: 'none',
-    borderBottom: opts.showHeaderBottomBorder ? `1px solid ${headerBottomColor}` : 'none',
+    borderBottom: opts.showHeaderBottomBorder ? `${bWidthStr} solid ${headerBottomColor}` : 'none',
     borderLeft: 'none',
-    borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `1px solid ${headerVBorderColor}` : 'none',
+    borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `${bWidthStr} solid ${headerVBorderColor}` : 'none',
   });
 
   const getTdBorder = (colIdx: number, totalCols: number, isFiller = false): CellBorderProps => ({
     borderTop: 'none',
-    borderBottom: !isFiller && opts.showHorizontalLines ? `1px solid ${lineColor}` : 'none',
+    borderBottom: !isFiller && opts.showHorizontalLines ? `${bWidthStr} solid ${lineColor}` : 'none',
     borderLeft: 'none',
-    borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `1px solid ${lineColor}` : 'none',
+    borderRight: opts.showVerticalLines && colIdx < totalCols - 1 ? `${bWidthStr} solid ${lineColor}` : 'none',
   });
 
   const toCssStr = (b: CellBorderProps) =>
@@ -3171,6 +3175,10 @@ export function RichDocumentEditor({
   const [tableApplyAltRows, setTableApplyAltRows] = useState(false);
   const [tableShowHorizontalBorder, setTableShowHorizontalBorder] = useState(true);
   const [tableShowVerticalBorder, setTableShowVerticalBorder] = useState(true);
+  const [tableShowOuterBorder, setTableShowOuterBorder] = useState(true);
+  const [tableBorderWidth, setTableBorderWidth] = useState<number>(1);
+  const [tableBorderLineStyle, setTableBorderLineStyle] = useState<'solid' | 'dashed' | 'dotted'>('solid');
+  const [tableBorderRadius, setTableBorderRadius] = useState<number>(0);
   const [tableBorderColor, setTableBorderColor] = useState('#cbd5e1');
   const [tableIncludeHeader, setTableIncludeHeader] = useState(true);
   const [tableHeaders, setTableHeaders] = useState(['Item Description', 'HSN/SAC', 'Qty', 'Total (₹)']);
@@ -3273,6 +3281,8 @@ export function RichDocumentEditor({
   const [lineItemsShowVerticalLines, setLineItemsShowVerticalLines] = useState(true);
   const [lineItemsShowHeaderBottomBorder, setLineItemsShowHeaderBottomBorder] = useState(true);
   const [lineItemsBorderColor, setLineItemsBorderColor] = useState('#e2e8f0');
+  const [lineItemsBorderWidth, setLineItemsBorderWidth] = useState<number>(1);
+  const [lineItemsBorderRadius, setLineItemsBorderRadius] = useState<number>(0);
   const [lineItemsRowBgColor, setLineItemsRowBgColor] = useState('#ffffff');
   const [lineItemsAltRowBgColor, setLineItemsAltRowBgColor] = useState('#f1f5f9');
   const [lineItemsIncludeFillerRow, setLineItemsIncludeFillerRow] = useState(false);
@@ -3520,6 +3530,26 @@ export function RichDocumentEditor({
         setLineItemsEmptyRowsStyle(attrEmptyStyle);
       } else {
         setLineItemsEmptyRowsStyle('continuous');
+      }
+
+      // Restore border radius & border width
+      const attrRadius = metaSource.getAttribute('data-border-radius') ?? el.getAttribute('data-border-radius');
+      if (attrRadius !== null) {
+        const parsedR = parseInt(attrRadius, 10);
+        setLineItemsBorderRadius(!isNaN(parsedR) && parsedR >= 0 ? parsedR : 0);
+      } else if (tableEl?.style.borderRadius) {
+        const parsedR = parseInt(tableEl.style.borderRadius, 10);
+        setLineItemsBorderRadius(!isNaN(parsedR) && parsedR >= 0 ? parsedR : 0);
+      } else {
+        setLineItemsBorderRadius(0);
+      }
+
+      const attrWidth = metaSource.getAttribute('data-border-width') ?? el.getAttribute('data-border-width');
+      if (attrWidth !== null) {
+        const parsedW = parseFloat(attrWidth);
+        setLineItemsBorderWidth(!isNaN(parsedW) && parsedW > 0 ? parsedW : 1);
+      } else {
+        setLineItemsBorderWidth(1);
       }
 
       // Restore before/after vertical spacing around Line Items
@@ -5306,9 +5336,50 @@ export function RichDocumentEditor({
       const borderLeft = firstCell.style.borderLeft || tableEl.style.borderLeft;
       setTableShowHorizontalBorder(!borderTop.includes('none'));
       setTableShowVerticalBorder(!borderLeft.includes('none'));
+
+      const rawColor = firstCell.style.borderColor || tableEl.style.borderColor;
+      if (rawColor) {
+        setTableBorderColor(rgbToHex(rawColor));
+      }
     } else {
       setTableShowHorizontalBorder(true);
       setTableShowVerticalBorder(true);
+    }
+
+    const attrOuter = tableEl.getAttribute('data-outer-border');
+    if (attrOuter !== null) {
+      setTableShowOuterBorder(attrOuter === 'true');
+    } else {
+      setTableShowOuterBorder(tableEl.style.border !== 'none');
+    }
+
+    const attrWidth = tableEl.getAttribute('data-border-width');
+    if (attrWidth) {
+      const p = parseFloat(attrWidth);
+      setTableBorderWidth(!isNaN(p) && p > 0 ? p : 1);
+    } else if (firstCell?.style.borderWidth) {
+      const p = parseFloat(firstCell.style.borderWidth);
+      setTableBorderWidth(!isNaN(p) && p > 0 ? p : 1);
+    } else {
+      setTableBorderWidth(1);
+    }
+
+    const attrLineStyle = tableEl.getAttribute('data-border-line-style');
+    if (attrLineStyle === 'dashed' || attrLineStyle === 'dotted' || attrLineStyle === 'solid') {
+      setTableBorderLineStyle(attrLineStyle);
+    } else {
+      setTableBorderLineStyle('solid');
+    }
+
+    const attrRadius = tableEl.getAttribute('data-border-radius');
+    if (attrRadius !== null) {
+      const p = parseInt(attrRadius, 10);
+      setTableBorderRadius(!isNaN(p) && p >= 0 ? p : 0);
+    } else if (tableEl.style.borderRadius) {
+      const p = parseInt(tableEl.style.borderRadius, 10);
+      setTableBorderRadius(!isNaN(p) && p >= 0 ? p : 0);
+    } else {
+      setTableBorderRadius(0);
     }
 
     setTableModalOpen(true);
@@ -5570,6 +5641,8 @@ export function RichDocumentEditor({
       spaceBefore?: number;
       spaceAfter?: number;
       totalsTopGap?: number;
+      borderWidth?: number;
+      borderRadius?: number;
     } = {}
   ): string => {
     const borderStyle = formatting.borderStyle ?? lineItemsBorderStyle;
@@ -5590,6 +5663,8 @@ export function RichDocumentEditor({
     const spaceBefore = formatting.spaceBefore ?? lineItemsSpaceBefore;
     const spaceAfter = formatting.spaceAfter ?? lineItemsSpaceAfter;
     const totalsTopGap = formatting.totalsTopGap ?? lineItemsTotalsTopGap;
+    const borderWidth = formatting.borderWidth ?? lineItemsBorderWidth;
+    const borderRadius = formatting.borderRadius ?? lineItemsBorderRadius;
 
     const { curTheme, lineColor, tableBorderCss, getThBorder, getTdBorder, toCssStr } = buildLineItemsTableBorders({
       headerTheme: theme,
@@ -5600,6 +5675,8 @@ export function RichDocumentEditor({
       borderColor,
       headerBgColor,
       headerTextColor,
+      borderWidth,
+      borderRadius,
     });
     const accentColor = curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' ? '#0f172a' : curTheme.bg;
     const padding = density === 'compact' ? '6px 8px' : density === 'relaxed' ? '12px 14px' : '8px 10px';
@@ -5708,8 +5785,11 @@ export function RichDocumentEditor({
       </tr>`;
       }
 
+      const collapseCss = borderRadius > 0 ? 'border-collapse: separate; border-spacing: 0; overflow: hidden;' : 'border-collapse: collapse;';
+      const radiusCss = borderRadius > 0 ? `border-radius: ${borderRadius}px;` : 'border-radius: 0px;';
+
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; border-collapse: collapse; border: ${tableBorderCss}; margin-top: 0; margin-bottom: 0px; font-size: ${fontSize}; background-color: ${rowBgColor};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-border-width="${borderWidth}" data-border-radius="${borderRadius}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; ${collapseCss} ${radiusCss} border: ${tableBorderCss}; margin-top: 0; margin-bottom: 0px; font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}
@@ -10993,8 +11073,9 @@ export function RichDocumentEditor({
     if (tableAlign === 'Left') marginStyle = 'margin: 14px auto 14px 0;';
     else if (tableAlign === 'Right') marginStyle = 'margin: 14px 0 14px auto;';
 
-    const hBorder = tableShowHorizontalBorder ? `1px solid ${tableBorderColor}` : 'none';
-    const vBorder = tableShowVerticalBorder ? `1px solid ${tableBorderColor}` : 'none';
+    const bWidthStr = `${tableBorderWidth}px`;
+    const hBorder = tableShowHorizontalBorder ? `${bWidthStr} ${tableBorderLineStyle} ${tableBorderColor}` : 'none';
+    const vBorder = tableShowVerticalBorder ? `${bWidthStr} ${tableBorderLineStyle} ${tableBorderColor}` : 'none';
     const cellBorderCss = `border-top: ${hBorder}; border-bottom: ${hBorder}; border-left: ${vBorder}; border-right: ${vBorder};`;
 
     const targetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
@@ -11010,6 +11091,31 @@ export function RichDocumentEditor({
       if (parentCol) parentCol.style.alignItems = flexVal;
       if (table.parentElement && table.parentElement !== editableRef.current) {
         table.parentElement.style.textAlign = tableAlign.toLowerCase();
+      }
+
+      table.setAttribute('data-outer-border', String(tableShowOuterBorder));
+      table.setAttribute('data-border-width', String(tableBorderWidth));
+      table.setAttribute('data-border-line-style', tableBorderLineStyle);
+      table.setAttribute('data-border-radius', String(tableBorderRadius));
+      table.setAttribute('data-h-lines', String(tableShowHorizontalBorder));
+      table.setAttribute('data-v-lines', String(tableShowVerticalBorder));
+
+      if (tableShowOuterBorder) {
+        table.style.border = `${bWidthStr} ${tableBorderLineStyle} ${tableBorderColor}`;
+      } else {
+        table.style.border = 'none';
+      }
+
+      if (tableBorderRadius > 0) {
+        table.style.borderRadius = `${tableBorderRadius}px`;
+        table.style.borderCollapse = 'separate';
+        table.style.borderSpacing = '0';
+        table.style.overflow = 'hidden';
+      } else {
+        table.style.borderRadius = '0px';
+        table.style.borderCollapse = 'collapse';
+        table.style.borderSpacing = '0';
+        table.style.overflow = 'visible';
       }
 
       if (tableAlign === 'Left') {
@@ -11150,7 +11256,10 @@ export function RichDocumentEditor({
     const needHeaderRow = tableHeaderMode === 'top' || tableHeaderMode === 'both';
     const rowHeightCss = tableRowHeight && typeof tableRowHeight === 'number' ? `height: ${tableRowHeight}px; min-height: ${tableRowHeight}px; box-sizing: border-box;` : '';
     const equalColPct = (100 / cols).toFixed(2);
-    let tableHtml = `<table data-block="table" style="width: ${widthStr}; table-layout: fixed; border-collapse: collapse; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
+    const outerBorderCss = tableShowOuterBorder ? `${bWidthStr} ${tableBorderLineStyle} ${tableBorderColor}` : 'none';
+    const collapseCss = tableBorderRadius > 0 ? 'border-collapse: separate; border-spacing: 0; overflow: hidden;' : 'border-collapse: collapse;';
+    const radiusCss = tableBorderRadius > 0 ? `border-radius: ${tableBorderRadius}px;` : 'border-radius: 0px;';
+    let tableHtml = `<table data-block="table" data-outer-border="${tableShowOuterBorder}" data-border-width="${tableBorderWidth}" data-border-line-style="${tableBorderLineStyle}" data-border-radius="${tableBorderRadius}" data-h-lines="${tableShowHorizontalBorder}" data-v-lines="${tableShowVerticalBorder}" style="width: ${widthStr}; table-layout: fixed; ${collapseCss} ${radiusCss} border: ${outerBorderCss}; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
 
     if (needHeaderRow) {
       tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
@@ -17068,10 +17177,23 @@ export function RichDocumentEditor({
               )}
             </div>
 
-            {/* Borders */}
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-muted-foreground block">Border</label>
+            {/* Borders & Corner Radius */}
+            <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3">
+              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                Borders &amp; Corner Radius
+              </label>
+
+              {/* Line Toggles */}
               <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tableShowOuterBorder}
+                    onChange={(e) => setTableShowOuterBorder(e.target.checked)}
+                    className="rounded border-input text-blue-600 focus:ring-blue-500 h-4 w-4"
+                  />
+                  <span>Outer Frame</span>
+                </label>
                 <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
                   <input
                     type="checkbox"
@@ -17079,7 +17201,7 @@ export function RichDocumentEditor({
                     onChange={(e) => setTableShowHorizontalBorder(e.target.checked)}
                     className="rounded border-input text-blue-600 focus:ring-blue-500 h-4 w-4"
                   />
-                  <span>Show Horizontal Border</span>
+                  <span>Horizontal Lines</span>
                 </label>
                 <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
                   <input
@@ -17088,16 +17210,108 @@ export function RichDocumentEditor({
                     onChange={(e) => setTableShowVerticalBorder(e.target.checked)}
                     className="rounded border-input text-blue-600 focus:ring-blue-500 h-4 w-4"
                   />
-                  <span>Show Vertical Border</span>
+                  <span>Vertical Lines</span>
                 </label>
-                <div className="flex items-center gap-1.5 ml-auto">
-                  <span className="text-[11px] text-muted-foreground">Color:</span>
-                  <input
-                    type="color"
-                    value={tableBorderColor}
-                    onChange={(e) => setTableBorderColor(e.target.value)}
-                    className="h-6 w-6 rounded border border-border cursor-pointer p-0.5 bg-background"
-                  />
+              </div>
+
+              {/* Border Thickness & Line Style */}
+              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-border/50">
+                <div className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">Border Thickness:</span>
+                  <div className="flex items-center gap-1">
+                    {[1, 1.5, 2, 3].map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => setTableBorderWidth(w)}
+                        className={`px-2 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                          tableBorderWidth === w
+                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                            : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                        }`}
+                      >
+                        {w}px
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">Line Style:</span>
+                  <div className="flex items-center gap-1">
+                    {(['solid', 'dashed', 'dotted'] as const).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setTableBorderLineStyle(st)}
+                        className={`px-2 py-0.5 text-[10px] rounded border capitalize transition-colors cursor-pointer ${
+                          tableBorderLineStyle === st
+                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                            : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Border Color & Corner Radius */}
+              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-border/50">
+                <div className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">Border Color:</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={tableBorderColor}
+                      onChange={(e) => setTableBorderColor(e.target.value)}
+                      className="h-7 w-7 rounded border border-border cursor-pointer p-0.5 bg-background"
+                    />
+                    <Input
+                      type="text"
+                      value={tableBorderColor}
+                      onChange={(e) => setTableBorderColor(e.target.value)}
+                      className="h-7 text-xs font-mono w-24"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-[11px] text-muted-foreground font-medium">Corner Radius:</span>
+                  <div className="flex items-center gap-1">
+                    {[
+                      { r: 0, label: '0px' },
+                      { r: 4, label: '4px' },
+                      { r: 8, label: '8px' },
+                      { r: 12, label: '12px' },
+                    ].map((rad) => (
+                      <button
+                        key={rad.r}
+                        type="button"
+                        onClick={() => setTableBorderRadius(rad.r)}
+                        className={`px-1.5 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                          tableBorderRadius === rad.r
+                            ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                            : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                        }`}
+                      >
+                        {rad.label}
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={0}
+                      max={32}
+                      value={tableBorderRadius}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value, 10);
+                        setTableBorderRadius(!isNaN(v) && v >= 0 ? v : 0);
+                      }}
+                      className="w-12 h-6 px-1 text-[10.5px] rounded border border-border bg-background text-center font-mono"
+                      placeholder="0"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -17767,6 +17981,68 @@ export function RichDocumentEditor({
                           <span className="text-[10px] font-mono text-muted-foreground w-14">{lineItemsBorderColor}</span>
                         </div>
                       </div>
+
+                      {/* Border Width / Thickness */}
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/50">
+                        <span className="text-[11px] text-muted-foreground font-medium">Border Thickness:</span>
+                        <div className="flex items-center gap-1">
+                          {[1, 1.5, 2, 3].map((w) => (
+                            <button
+                              key={w}
+                              type="button"
+                              onClick={() => setLineItemsBorderWidth(w)}
+                              className={`px-2 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                                lineItemsBorderWidth === w
+                                  ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                                  : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                              }`}
+                            >
+                              {w}px
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Border Radius (Corner Rounding) */}
+                      <div className="flex items-center justify-between gap-2 pt-1.5">
+                        <span className="text-[11px] text-muted-foreground font-medium">Corner Radius:</span>
+                        <div className="flex items-center gap-1">
+                          {[
+                            { r: 0, label: '0px (Square)' },
+                            { r: 4, label: '4px' },
+                            { r: 8, label: '8px' },
+                            { r: 12, label: '12px' },
+                          ].map((rad) => (
+                            <button
+                              key={rad.r}
+                              type="button"
+                              onClick={() => setLineItemsBorderRadius(rad.r)}
+                              className={`px-2 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                                lineItemsBorderRadius === rad.r
+                                  ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                                  : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                              }`}
+                            >
+                              {rad.label}
+                            </button>
+                          ))}
+                          <div className="flex items-center gap-0.5 ml-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={32}
+                              value={lineItemsBorderRadius}
+                              onChange={(e) => {
+                                const v = parseInt(e.target.value, 10);
+                                setLineItemsBorderRadius(!isNaN(v) && v >= 0 ? v : 0);
+                              }}
+                              className="w-12 h-6 px-1 text-[10.5px] rounded border border-border bg-background text-center font-mono"
+                              placeholder="0"
+                            />
+                            <span className="text-[10px] text-muted-foreground">px</span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -18192,6 +18468,8 @@ export function RichDocumentEditor({
                       borderColor: lineItemsBorderColor,
                       headerBgColor: lineItemsHeaderBgColor,
                       headerTextColor: lineItemsHeaderTextColor,
+                      borderWidth: lineItemsBorderWidth,
+                      borderRadius: lineItemsBorderRadius,
                     });
                     const padding = lineItemsDensity === 'compact' ? '6px 8px' : lineItemsDensity === 'relaxed' ? '12px 14px' : '8px 10px';
                     const fontSize = lineItemsDensity === 'compact' ? '10px' : lineItemsDensity === 'relaxed' ? '12px' : '11px';
@@ -18279,7 +18557,10 @@ export function RichDocumentEditor({
                           <table
                             style={{
                               width: '100%',
-                              borderCollapse: 'collapse',
+                              borderCollapse: lineItemsBorderRadius > 0 ? 'separate' : 'collapse',
+                              borderSpacing: 0,
+                              borderRadius: lineItemsBorderRadius > 0 ? `${lineItemsBorderRadius}px` : '0px',
+                              overflow: 'hidden',
                               border: tableBorderCss,
                               fontSize,
                               backgroundColor: lineItemsRowBgColor,

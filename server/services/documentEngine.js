@@ -1340,7 +1340,7 @@ export function sanitizeDocumentHtml(rawHtml) {
     const originalStyle = styleMatch ? styleMatch[2] : '';
     const cleanAttrs = attrs.replace(/(?:^|\s)style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
 
-    const isSeparateOrRounded = /border-collapse\s*:\s*separate/i.test(originalStyle) || /border-radius/i.test(originalStyle);
+    const isSeparateOrRounded = /border-collapse\s*:\s*separate/i.test(originalStyle) || /(?:^|;)\s*border-radius\s*:\s*[1-9]/i.test(originalStyle) || /data-border-radius\s*=\s*["']?[1-9]/i.test(attrs);
     const collapseRule = isSeparateOrRounded ? 'border-collapse: separate; border-spacing: 0;' : 'border-collapse: collapse;';
 
     let cleanedStyle = originalStyle
@@ -1579,15 +1579,16 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         box-sizing: border-box !important;
       }
       table:not([data-block="table"]:not([data-line-items="true"])) {
-        border-collapse: collapse !important;
+        border-collapse: collapse;
       }
       table[data-block="table"]:not([data-line-items="true"]) {
-        border: 1px solid #94a3b8 !important;
-        border-radius: 6px !important;
+        border-collapse: collapse;
+      }
+      table[data-border-radius]:not([data-border-radius="0"]):not([data-border-radius=""]),
+      table[style*="border-radius"]:not([style*="border-radius: 0"]):not([style*="border-radius:0"]):not([style*="border-radius: 0px"]):not([style*="border-radius:0px"]) {
         border-collapse: separate !important;
         border-spacing: 0 !important;
         overflow: hidden !important;
-        margin-bottom: 16px !important;
       }
       table[data-line-items="true"] {
         border-collapse: collapse !important;

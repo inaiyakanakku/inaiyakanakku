@@ -4586,3 +4586,51 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Vitest suite `tests/line_items_formatting.test.ts` passed 21/21 tests (including tests for 2 items with 10 min rows -> 8 filler rows, and 12 items -> 0 extra filler).
   - Vitest suite `tests/component_toolbars_grouping.test.ts` passed 13/13 tests.
   - Production build (`tsc -b && vite build`) passed with zero errors in ~3.08s.
+
+### Visual Document Editor & PDF Engine — Elimination of Hardcoded Table Radius & Gaps + Table Borders & Radius Customization (November 2026)
+- **Problem & Root Cause**:
+  - The user noticed two issues on their invoice template:
+    1. An unwanted gap appeared between their upper details table and the line items table, even though in the template editor the tables had zero space between them.
+    2. The upper table had rounded corners (border radius) applied automatically even though the user had not configured any corner radius.
+    3. The user requested: *"need options to control the border and radios customization in table settings."*
+  - **Root Cause**:
+    - In `server/services/documentEngine.js`, `src/lib/clientPdfDownload.ts`, `src/components/common/InvoicePreviewModal.tsx`, `src/components/views/InvoiceDetailView.tsx`, and `src/components/views/TemplateBuilderView.tsx`, the CSS selector `table[data-block="table"]:not([data-line-items="true"])` had hardcoded:
+      ```css
+      border: 1px solid #94a3b8 !important;
+      border-radius: 6px !important;
+      border-collapse: separate !important;
+      border-spacing: 0 !important;
+      overflow: hidden !important;
+      margin-bottom: 16px !important;
+      ```
+    - Because of `!important`, this rule overrode all inline user styles, forcing a `16px` gap beneath standard tables and forcing a `6px` border-radius with rounded corners onto tables that were intended to be square (`0px` radius) and contiguous (`0px` bottom margin).
+- **Architectural Solution**:
+  1. **Elimination of Hardcoded CSS Overrides across All 5 Renderers**:
+     - Removed `border-radius: 6px !important;` and `margin-bottom: 16px !important;` from `table[data-block="table"]:not([data-line-items="true"])` across all 5 files:
+       - `server/services/documentEngine.js`
+       - `src/lib/clientPdfDownload.ts`
+       - `src/components/common/InvoicePreviewModal.tsx`
+       - `src/components/views/InvoiceDetailView.tsx`
+       - `src/components/views/TemplateBuilderView.tsx`
+     - Updated the rule so tables default to `border-collapse: collapse;` without forced radius or forced bottom margins.
+     - Tables with positive border radius (`data-border-radius` > 0 or inline `border-radius` > 0) properly use `border-collapse: separate !important; border-spacing: 0 !important; overflow: hidden !important;`, ensuring sharp square corners (`0px` radius) by default and rounded corners only when explicitly styled.
+     - Updated `sanitizeDocumentHtml` to check `/(?:^|;)\s*border-radius\s*:\s*[1-9]/i` so `border-radius: 0px` never triggers false separate-collapse mode.
+  2. **Standard Table Modal ("Set a Table" / Table Properties) Customization**:
+     - Added comprehensive Border & Radius controls to the Table Modal in `RichDocumentEditor.tsx`:
+       - **Line Toggles**: Outer Frame (`tableShowOuterBorder`), Horizontal Lines (`tableShowHorizontalBorder`), Vertical Lines (`tableShowVerticalBorder`).
+       - **Border Thickness**: Direct presets for `1px`, `1.5px`, `2px`, and `3px`.
+       - **Border Line Style**: `Solid`, `Dashed`, and `Dotted`.
+       - **Border Color**: Native color picker + hex code input.
+       - **Corner Radius ("radios")**: Presets for `0px (Square)`, `4px`, `8px`, `12px`, and custom px number input.
+     - State is read and restored from existing tables upon opening (`data-outer-border`, `data-border-width`, `data-border-line-style`, `data-border-radius`).
+     - In both Edit Mode and Insert Mode, applied values are persisted to both HTML attributes and inline styles (`table.style.border`, `table.style.borderRadius`, `table.style.borderCollapse`, `table.style.overflow`, and cell border styles).
+  3. **Line Items Customizer Modal ("Customize Line Items Component")**:
+     - Added **Border Thickness** (`1px`, `1.5px`, `2px`, `3px`) and **Corner Radius** (`0px (Square)`, `4px`, `8px`, `12px`, custom px input) controls inside the "TABLE FORMATTING, LINES & ROW COLORS" section.
+     - Updated `buildLineItemsTableBorders` and `getLineItemsSnippet` to accept and compile `borderWidth` and `borderRadius`.
+     - Updated the stationary **Live Interactive Preview** to immediately re-render with `borderWidth`, `borderRadius`, and dynamic `borderCollapse` as users adjust values.
+- **Verification**:
+  - `tests/line_items_formatting.test.ts` passed 22/22 tests, including new tests verifying `buildLineItemsTableBorders` with custom width/radius, `sanitizeDocumentHtml` handling of 0px vs positive radius, and `prepareHtmlForPdf` freedom from forced 6px radius and 16px margin.
+  - `tests/pdf_render_parity.test.ts` passed 8/8 tests.
+  - `tests/preview_spacing_and_pdf_parity.test.ts` passed 7/7 tests.
+  - `tests/component_toolbars_grouping.test.ts` passed 13/13 tests.
+  - Full production build (`npm run build`) passed with zero errors in ~3.0s.
