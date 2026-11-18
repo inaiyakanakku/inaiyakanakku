@@ -4628,6 +4628,11 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
      - Added **Border Thickness** (`1px`, `1.5px`, `2px`, `3px`) and **Corner Radius** (`0px (Square)`, `4px`, `8px`, `12px`, custom px input) controls inside the "TABLE FORMATTING, LINES & ROW COLORS" section.
      - Updated `buildLineItemsTableBorders` and `getLineItemsSnippet` to accept and compile `borderWidth` and `borderRadius`.
      - Updated the stationary **Live Interactive Preview** to immediately re-render with `borderWidth`, `borderRadius`, and dynamic `borderCollapse` as users adjust values.
+  4. **Floating Table Toolbar Quick Border Popover & Sidebar Panel Controls**:
+     - Added a dedicated **Border** menu button with `<Square />`, label `"Border"`, and `<ChevronDown />` on the floating table toolbar (`data-toolbar-dropdown="table-border"`):
+       - Positioned directly adjacent to `"Height"` and `"Table"`.
+       - When clicked, opens a fast, live popover allowing real-time adjustment of Outer Frame, Row Lines, Column Dividers, Thickness (1px, 1.5px, 2px, 3px), Corner Radius (0px Square, 4px, 8px, 12px), and Color without having to open the full modal.
+       - Embedded matching real-time Border & Radius controls directly in the Table Sidebar panel (`sidebarView === 'table'`).
 - **Verification**:
   - `tests/line_items_formatting.test.ts` passed 22/22 tests, including new tests verifying `buildLineItemsTableBorders` with custom width/radius, `sanitizeDocumentHtml` handling of 0px vs positive radius, and `prepareHtmlForPdf` freedom from forced 6px radius and 16px margin.
   - `tests/pdf_render_parity.test.ts` passed 8/8 tests.

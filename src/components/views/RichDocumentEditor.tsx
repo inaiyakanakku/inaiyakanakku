@@ -80,6 +80,7 @@ import {
   ArrowUpToLine,
   FoldVertical,
   SquareDashed,
+  Square,
   LayoutGrid,
   Move,
   Settings,
@@ -3740,6 +3741,7 @@ export function RichDocumentEditor({
   const [blockSpacingOpen, setBlockSpacingOpen] = useState(false);
   const [spacingTargetSide, setSpacingTargetSide] = useState<'bottom' | 'top' | 'both'>('bottom');
   const [tableHeightMenuOpen, setTableHeightMenuOpen] = useState(false);
+  const [tableBorderMenuOpen, setTableBorderMenuOpen] = useState(false);
   const [customTableRowHeightInput, setCustomTableRowHeightInput] = useState<string>('');
   const [tableHeightApplyAll, setTableHeightApplyAll] = useState<boolean>(true);
 
@@ -5088,6 +5090,130 @@ export function RichDocumentEditor({
     showEditorToast(`Row height set to ${newHeight}px!`, true);
   };
 
+  // Quick Table Border & Radius Handler
+  const handleOpenTableBorderMenu = () => {
+    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (table) {
+      const firstCell = (table.querySelector('th, td') as HTMLElement | null);
+      const attrOuter = table.getAttribute('data-outer-border');
+      if (attrOuter !== null) {
+        setTableShowOuterBorder(attrOuter === 'true');
+      } else {
+        setTableShowOuterBorder(table.style.border !== 'none');
+      }
+
+      const attrWidth = table.getAttribute('data-border-width');
+      if (attrWidth) {
+        const p = parseFloat(attrWidth);
+        setTableBorderWidth(!isNaN(p) && p > 0 ? p : 1);
+      } else if (firstCell?.style.borderWidth) {
+        const p = parseFloat(firstCell.style.borderWidth);
+        setTableBorderWidth(!isNaN(p) && p > 0 ? p : 1);
+      } else {
+        setTableBorderWidth(1);
+      }
+
+      const attrStyle = table.getAttribute('data-border-line-style');
+      if (attrStyle === 'dashed' || attrStyle === 'dotted' || attrStyle === 'solid') {
+        setTableBorderLineStyle(attrStyle);
+      } else {
+        setTableBorderLineStyle('solid');
+      }
+
+      const attrRadius = table.getAttribute('data-border-radius');
+      if (attrRadius !== null) {
+        const p = parseInt(attrRadius, 10);
+        setTableBorderRadius(!isNaN(p) && p >= 0 ? p : 0);
+      } else if (table.style.borderRadius) {
+        const p = parseInt(table.style.borderRadius, 10);
+        setTableBorderRadius(!isNaN(p) && p >= 0 ? p : 0);
+      } else {
+        setTableBorderRadius(0);
+      }
+
+      const rawColor = firstCell?.style.borderColor || table.style.borderColor;
+      if (rawColor) {
+        setTableBorderColor(rgbToHex(rawColor));
+      }
+    }
+    setTableBorderMenuOpen(!tableBorderMenuOpen);
+  };
+
+  const handleQuickUpdateTableBorder = (updates: {
+    outerBorder?: boolean;
+    horizontal?: boolean;
+    vertical?: boolean;
+    width?: number;
+    style?: 'solid' | 'dashed' | 'dotted';
+    color?: string;
+    radius?: number;
+  }) => {
+    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    const nextOuter = updates.outerBorder !== undefined ? updates.outerBorder : tableShowOuterBorder;
+    const nextH = updates.horizontal !== undefined ? updates.horizontal : tableShowHorizontalBorder;
+    const nextV = updates.vertical !== undefined ? updates.vertical : tableShowVerticalBorder;
+    const nextWidth = updates.width !== undefined ? updates.width : tableBorderWidth;
+    const nextStyle = updates.style !== undefined ? updates.style : tableBorderLineStyle;
+    const nextColor = updates.color !== undefined ? updates.color : tableBorderColor;
+    const nextRadius = updates.radius !== undefined ? updates.radius : tableBorderRadius;
+
+    if (updates.outerBorder !== undefined) setTableShowOuterBorder(nextOuter);
+    if (updates.horizontal !== undefined) setTableShowHorizontalBorder(nextH);
+    if (updates.vertical !== undefined) setTableShowVerticalBorder(nextV);
+    if (updates.width !== undefined) setTableBorderWidth(nextWidth);
+    if (updates.style !== undefined) setTableBorderLineStyle(nextStyle);
+    if (updates.color !== undefined) setTableBorderColor(nextColor);
+    if (updates.radius !== undefined) setTableBorderRadius(nextRadius);
+
+    const bWidthStr = `${nextWidth}px`;
+    const hBorder = nextH ? `${bWidthStr} ${nextStyle} ${nextColor}` : 'none';
+    const vBorder = nextV ? `${bWidthStr} ${nextStyle} ${nextColor}` : 'none';
+
+    table.setAttribute('data-outer-border', String(nextOuter));
+    table.setAttribute('data-border-width', String(nextWidth));
+    table.setAttribute('data-border-line-style', nextStyle);
+    table.setAttribute('data-border-radius', String(nextRadius));
+    table.setAttribute('data-h-lines', String(nextH));
+    table.setAttribute('data-v-lines', String(nextV));
+
+    if (nextOuter) {
+      table.style.border = `${bWidthStr} ${nextStyle} ${nextColor}`;
+    } else {
+      table.style.border = 'none';
+    }
+
+    if (nextRadius > 0) {
+      table.style.borderRadius = `${nextRadius}px`;
+      table.style.borderCollapse = 'separate';
+      table.style.borderSpacing = '0';
+      table.style.overflow = 'hidden';
+    } else {
+      table.style.borderRadius = '0px';
+      table.style.borderCollapse = 'collapse';
+      table.style.borderSpacing = '0';
+      table.style.overflow = 'visible';
+    }
+
+    // Update all cells inside table
+    table.querySelectorAll('th, td').forEach((c) => {
+      const el = c as HTMLElement;
+      el.style.borderTop = hBorder;
+      el.style.borderBottom = hBorder;
+      el.style.borderLeft = vBorder;
+      el.style.borderRight = vBorder;
+      el.style.borderColor = nextColor;
+      el.style.borderStyle = nextStyle;
+    });
+
+    syncDomContent();
+    const freshRect = getRelativeRect(table);
+    setTableOverlayRect(freshRect);
+    setBlockOverlayRect(freshRect);
+    showEditorToast('Table border & radius updated!', true);
+  };
+
   const handleAddTableRow = (position: 'below' | 'above' = 'below') => {
     const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
@@ -6393,6 +6519,7 @@ export function RichDocumentEditor({
       if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
       if (!target.closest('[data-toolbar-dropdown="block-spacing-align"]')) setBlockSpacingOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-height"]')) setTableHeightMenuOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="table-border"]')) setTableBorderMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="image-spacing-align"]')) setFloatingImageAlignOpen(false);
 
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
@@ -6403,6 +6530,7 @@ export function RichDocumentEditor({
         setFloatingImageLayoutOpen(false);
         setBlockSpacingOpen(false);
         setTableHeightMenuOpen(false);
+        setTableBorderMenuOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
@@ -14436,6 +14564,108 @@ export function RichDocumentEditor({
                       </button>
                     </div>
                   </div>
+
+                  <div className="pt-2 border-t border-border space-y-2">
+                    <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                      <span>Border &amp; Radius:</span>
+                      <span className="font-mono text-blue-600 font-semibold">{tableBorderWidth}px &bull; {tableBorderRadius}px rad</span>
+                    </div>
+
+                    {/* Quick Line Toggles */}
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <label className="flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={tableShowOuterBorder}
+                          onChange={(e) => handleQuickUpdateTableBorder({ outerBorder: e.target.checked })}
+                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
+                        />
+                        <span>Outer</span>
+                      </label>
+                      <label className="flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={tableShowHorizontalBorder}
+                          onChange={(e) => handleQuickUpdateTableBorder({ horizontal: e.target.checked })}
+                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
+                        />
+                        <span>Rows</span>
+                      </label>
+                      <label className="flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={tableShowVerticalBorder}
+                          onChange={(e) => handleQuickUpdateTableBorder({ vertical: e.target.checked })}
+                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
+                        />
+                        <span>Cols</span>
+                      </label>
+                    </div>
+
+                    {/* Thickness */}
+                    <div className="space-y-1">
+                      <span className="text-[10px] text-muted-foreground font-medium">Thickness:</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[1, 1.5, 2, 3].map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            onClick={() => handleQuickUpdateTableBorder({ width: w })}
+                            className={`py-1 text-center rounded border text-[10.5px] cursor-pointer transition-colors ${
+                              tableBorderWidth === w
+                                ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
+                                : 'border-border hover:bg-muted text-foreground bg-background'
+                            }`}
+                          >
+                            {w}px
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Corner Radius ("radios") */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-muted-foreground font-medium">Corner Radius (Radios):</span>
+                        <span className="text-[10px] text-blue-600 font-mono font-semibold">{tableBorderRadius}px</span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { r: 0, l: '0px' },
+                          { r: 4, l: '4px' },
+                          { r: 8, l: '8px' },
+                          { r: 12, l: '12px' },
+                        ].map((item) => (
+                          <button
+                            key={item.r}
+                            type="button"
+                            onClick={() => handleQuickUpdateTableBorder({ radius: item.r })}
+                            className={`py-1 text-center rounded border text-[10.5px] cursor-pointer transition-colors ${
+                              tableBorderRadius === item.r
+                                ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
+                                : 'border-border hover:bg-muted text-foreground bg-background'
+                            }`}
+                          >
+                            {item.l}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Color */}
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[10.5px] text-muted-foreground font-medium">Border Color:</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-mono text-muted-foreground">{tableBorderColor}</span>
+                        <input
+                          type="color"
+                          value={tableBorderColor}
+                          onChange={(e) => handleQuickUpdateTableBorder({ color: e.target.value })}
+                          className="h-6 w-6 rounded border border-border cursor-pointer p-0.5 bg-background"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : sidebarView === 'columns' ? (
@@ -15652,7 +15882,7 @@ export function RichDocumentEditor({
                   const firstRowCells = Array.from(directRows[0].cells);
                   const effectiveRect = currentTableRect;
 
-                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen;
+                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen;
 
                   return (
                     <div
@@ -16208,6 +16438,158 @@ export function RichDocumentEditor({
                                     </div>
                                   );
                                 })()}
+                              </div>
+
+                              <div className="relative shrink-0" data-toolbar-dropdown="table-border">
+                                <button
+                                  type="button"
+                                  onClick={handleOpenTableBorderMenu}
+                                  title="Table Border & Radius Options Menu"
+                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                                    tableBorderMenuOpen
+                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                      : 'border-transparent hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400'
+                                  }`}
+                                >
+                                  <Square className={tableBorderMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-blue-600 dark:text-blue-400"} />
+                                  <span>Border</span>
+                                  <ChevronDown className="h-2 w-2 opacity-60" />
+                                </button>
+
+                                {tableBorderMenuOpen && (
+                                  <div
+                                    className="absolute top-full left-0 mt-1.5 w-64 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onMouseMove={(e) => e.stopPropagation()}
+                                    onMouseEnter={(e) => {
+                                      e.stopPropagation();
+                                      setHoveredColIndex(null);
+                                      setHoveredRowIndex(null);
+                                      setHoveredTableEl(null);
+                                    }}
+                                  >
+                                    {/* Header */}
+                                    <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                                      <span>Table Border &amp; Radius</span>
+                                      <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono font-bold">
+                                        {tableBorderWidth}px &bull; {tableBorderRadius}px rad
+                                      </span>
+                                    </div>
+
+                                    {/* Line Toggles */}
+                                    <div className="flex flex-wrap items-center gap-2.5 text-[10.5px]">
+                                      <label className="flex items-center gap-1 cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={tableShowOuterBorder}
+                                          onChange={(e) => handleQuickUpdateTableBorder({ outerBorder: e.target.checked })}
+                                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
+                                        />
+                                        <span>Outer</span>
+                                      </label>
+                                      <label className="flex items-center gap-1 cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={tableShowHorizontalBorder}
+                                          onChange={(e) => handleQuickUpdateTableBorder({ horizontal: e.target.checked })}
+                                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
+                                        />
+                                        <span>Rows</span>
+                                      </label>
+                                      <label className="flex items-center gap-1 cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={tableShowVerticalBorder}
+                                          onChange={(e) => handleQuickUpdateTableBorder({ vertical: e.target.checked })}
+                                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
+                                        />
+                                        <span>Cols</span>
+                                      </label>
+                                    </div>
+
+                                    {/* Border Width / Thickness */}
+                                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700">
+                                      <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                        Border Thickness
+                                      </div>
+                                      <div className="grid grid-cols-4 gap-1">
+                                        {[1, 1.5, 2, 3].map((w) => (
+                                          <button
+                                            key={w}
+                                            type="button"
+                                            onClick={() => handleQuickUpdateTableBorder({ width: w })}
+                                            className={`py-1 text-center rounded border text-[10px] cursor-pointer transition-colors ${
+                                              tableBorderWidth === w
+                                                ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
+                                                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            {w}px
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+
+                                    {/* Corner Radius ("radios") */}
+                                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700">
+                                      <div className="flex items-center justify-between text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                        <span>Corner Radius (Radios)</span>
+                                        <span className="text-blue-600 font-mono font-semibold">{tableBorderRadius}px</span>
+                                      </div>
+                                      <div className="grid grid-cols-4 gap-1">
+                                        {[
+                                          { r: 0, l: '0px' },
+                                          { r: 4, l: '4px' },
+                                          { r: 8, l: '8px' },
+                                          { r: 12, l: '12px' },
+                                        ].map((item) => (
+                                          <button
+                                            key={item.r}
+                                            type="button"
+                                            onClick={() => handleQuickUpdateTableBorder({ radius: item.r })}
+                                            className={`py-1 text-center rounded border text-[10px] cursor-pointer transition-colors ${
+                                              tableBorderRadius === item.r
+                                                ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
+                                                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            {item.l}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+
+                                    {/* Border Color */}
+                                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700">
+                                      <div className="flex items-center justify-between text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                        <span>Border Color</span>
+                                        <span className="font-mono text-[9.5px] text-slate-500">{tableBorderColor}</span>
+                                      </div>
+                                      <div className="flex items-center gap-1.5">
+                                        {['#cbd5e1', '#94a3b8', '#64748b', '#334155', '#0f172a', '#2563eb'].map((clr) => (
+                                          <button
+                                            key={clr}
+                                            type="button"
+                                            onClick={() => handleQuickUpdateTableBorder({ color: clr })}
+                                            className={`w-4.5 h-4.5 rounded-full border cursor-pointer transition-transform ${
+                                              tableBorderColor.toLowerCase() === clr.toLowerCase()
+                                                ? 'ring-2 ring-blue-500 scale-110 border-white'
+                                                : 'border-slate-300'
+                                            }`}
+                                            style={{ backgroundColor: clr }}
+                                          />
+                                        ))}
+                                        <input
+                                          type="color"
+                                          value={tableBorderColor}
+                                          onChange={(e) => handleQuickUpdateTableBorder({ color: e.target.value })}
+                                          className="w-5 h-5 rounded border border-border cursor-pointer p-0.5 bg-background ml-auto"
+                                        />
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
 
                               <button
