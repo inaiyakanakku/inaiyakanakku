@@ -428,7 +428,6 @@ export function InvoicesView({
   const [salesTab, setSalesTab] = useState<'ALL' | 'PENDING' | 'PAID' | 'CANCELLED' | 'DRAFT'>('ALL');
   const [dateRangeFilter, setDateRangeFilter] = useState<'THIS_YEAR' | 'THIS_MONTH' | 'LAST_30_DAYS' | 'TODAY' | 'ALL'>('THIS_YEAR');
   const [openBulkActions, setOpenBulkActions] = useState(false);
-  const [openRowActionId, setOpenRowActionId] = useState<string | null>(null);
   const [hoveredCustomerInvoiceId, setHoveredCustomerInvoiceId] = useState<string | null>(null);
 
   // Screenshot 1 Invoice Preview Modal
@@ -2397,7 +2396,6 @@ export function InvoicesView({
               <tbody className="divide-y divide-border/50">
                 {filteredAndSortedInvoices.map((inv) => {
                   const isSelected = selectedInvoiceIds.has(inv.id);
-                  const isMenuOpen = openRowActionId === inv.id;
 
                   return (
                     <tr
@@ -2495,113 +2493,82 @@ export function InvoicesView({
                           </button>
 
                           {/* More Options (...) */}
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={() => setOpenRowActionId(isMenuOpen ? null : inv.id)}
-                              className="p-1.5 rounded-md hover:bg-accent text-muted-foreground cursor-pointer"
-                            >
-                              <MoreHorizontal className="h-4 w-4" />
-                            </button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                className="p-1.5 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground cursor-pointer focus:outline-none focus:ring-1 focus:ring-ring"
+                                title="More options"
+                                aria-label="More options"
+                              >
+                                <MoreHorizontal className="h-4 w-4" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48 z-50">
+                              <DropdownMenuItem
+                                onClick={() => handleOpenPreview(inv)}
+                                className="text-xs cursor-pointer flex items-center gap-2"
+                              >
+                                <Eye className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                                <span>PDF Preview</span>
+                              </DropdownMenuItem>
 
-                            {isMenuOpen && (
-                              <>
-                                <div
-                                  className="fixed inset-0 z-20"
-                                  onClick={() => setOpenRowActionId(null)}
-                                />
-                                <div className="absolute right-0 mt-1 w-48 bg-card border border-border rounded-xl shadow-xl z-30 p-1 text-xs space-y-0.5 text-left animate-in fade-in">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      handleOpenPreview(inv);
-                                      setOpenRowActionId(null);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
-                                  >
-                                    <Eye className="h-3.5 w-3.5 text-blue-600" />
-                                    <span>PDF Preview</span>
-                                  </button>
+                              <DropdownMenuItem
+                                onClick={() => handleDownloadInvoiceDirectly(inv)}
+                                className="text-xs cursor-pointer flex items-center gap-2"
+                              >
+                                <Download className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                <span>Download PDF</span>
+                              </DropdownMenuItem>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      handleDownloadInvoiceDirectly(inv);
-                                      setOpenRowActionId(null);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
-                                  >
-                                    <Download className="h-3.5 w-3.5 text-emerald-600" />
-                                    <span>Download PDF</span>
-                                  </button>
+                              <DropdownMenuItem
+                                onClick={() => openInvoiceDetail(inv)}
+                                className="text-xs cursor-pointer flex items-center gap-2 font-medium"
+                              >
+                                <FileText className="h-3.5 w-3.5 text-foreground shrink-0" />
+                                <span>Record Full View</span>
+                              </DropdownMenuItem>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInvoiceDetail(inv);
-                                      setOpenRowActionId(null);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer font-medium text-foreground"
-                                  >
-                                    <FileText className="h-3.5 w-3.5 text-foreground" />
-                                    <span>Record Full View</span>
-                                  </button>
+                              <DropdownMenuItem
+                                onClick={() => openInvoiceEdit(inv)}
+                                className="text-xs cursor-pointer flex items-center gap-2 font-medium"
+                              >
+                                <Edit className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                <span>Edit Invoice</span>
+                              </DropdownMenuItem>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInvoiceEdit(inv);
-                                      setOpenRowActionId(null);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer font-medium text-foreground"
-                                  >
-                                    <Edit className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                                    <span>Edit Invoice</span>
-                                  </button>
+                              {inv.status !== 'PAID' && (
+                                <DropdownMenuItem
+                                  onClick={() => handleMarkAsPaid(inv)}
+                                  className="text-xs cursor-pointer flex items-center gap-2 text-emerald-600 focus:text-emerald-600"
+                                >
+                                  <Check className="h-3.5 w-3.5 shrink-0" />
+                                  <span>Mark as Paid</span>
+                                </DropdownMenuItem>
+                              )}
 
-                                  {inv.status !== 'PAID' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        handleMarkAsPaid(inv);
-                                        setOpenRowActionId(null);
-                                      }}
-                                      className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 text-emerald-600 cursor-pointer"
-                                    >
-                                      <Check className="h-3.5 w-3.5" />
-                                      <span>Mark as Paid</span>
-                                    </button>
-                                  )}
+                              <DropdownMenuSeparator />
 
-                                  {inv.status !== 'CANCELLED' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setInvoiceToCancel(inv);
-                                        setOpenRowActionId(null);
-                                      }}
-                                      className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 text-rose-600 cursor-pointer"
-                                    >
-                                      <X className="h-3.5 w-3.5" />
-                                      <span>Cancel Invoice</span>
-                                    </button>
-                                  )}
+                              {inv.status !== 'CANCELLED' && (
+                                <DropdownMenuItem
+                                  onClick={() => setInvoiceToCancel(inv)}
+                                  className="text-xs cursor-pointer flex items-center gap-2 text-rose-600 focus:text-rose-600"
+                                >
+                                  <X className="h-3.5 w-3.5 shrink-0" />
+                                  <span>Cancel Invoice</span>
+                                </DropdownMenuItem>
+                              )}
 
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      handleDeleteInvoice(inv);
-                                      setOpenRowActionId(null);
-                                    }}
-                                    className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 text-rose-600 cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                    <span>Delete Invoice</span>
-                                  </button>
-                                </div>
-                              </>
-                            )}
-                          </div>
+                              <DropdownMenuItem
+                                onClick={() => handleDeleteInvoice(inv)}
+                                className="text-xs cursor-pointer flex items-center gap-2 text-rose-600 focus:text-rose-600"
+                                danger
+                              >
+                                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>Delete Invoice</span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
                       </td>
                     </tr>

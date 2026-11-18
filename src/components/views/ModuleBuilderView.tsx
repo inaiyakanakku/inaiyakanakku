@@ -74,6 +74,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { notifySuccess, notifyError } from '@/lib/notify';
 
 export type ModuleViewMode = 'create' | 'quick-create' | 'detail-view' | 'quick-view' | 'canvas-free-flow';
@@ -651,7 +652,6 @@ export function ModuleBuilderView({
 
   // Field Popover & Inline Editing State
   const [fieldActionMenuId, setFieldActionMenuId] = useState<string | null>(null);
-  const [rowActionMenuId, setRowActionMenuId] = useState<string | null>(null);
   const [editingFieldId, setEditingFieldId] = useState<string | null>(null);
   const [editFieldLabel, setEditFieldLabel] = useState('');
 
@@ -665,12 +665,10 @@ export function ModuleBuilderView({
     const handleDocumentClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (
-        target?.closest('.field-action-menu-container') ||
-        target?.closest('.row-action-menu-container')
+        target?.closest('.field-action-menu-container')
       ) {
         return;
       }
-      setRowActionMenuId(null);
       setFieldActionMenuId(null);
     };
     document.addEventListener('click', handleDocumentClick);
@@ -2198,58 +2196,15 @@ export function ModuleBuilderView({
                             <Info className="h-3 w-3" />
                           </span>
 
-                          {/* Three-dot Action Menu after name (appears on hover or when open) */}
-                          <div className="relative inline-flex items-center row-action-menu-container" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setRowActionMenuId((prev) => (prev === mod.id ? null : mod.id));
-                              }}
-                              className={`p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-all cursor-pointer ${
-                                rowActionMenuId === mod.id
-                                  ? 'opacity-100 bg-muted text-foreground'
-                                  : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
-                              }`}
-                              title="Module options"
-                            >
-                              <MoreHorizontal className="h-4 w-4" />
-                            </button>
-
-                            {rowActionMenuId === mod.id && (
-                              <div className="absolute left-0 top-full mt-1 w-44 bg-card border border-border rounded-xl shadow-xl py-1 z-50 text-xs animate-in fade-in zoom-in-95">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRowActionMenuId(null);
-                                    handleOpenStudio(mod);
-                                  }}
-                                  className="w-full text-left px-3 py-2 hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer font-medium"
-                                >
-                                  <Pencil className="h-3.5 w-3.5 text-primary" />
-                                  <span>Edit / Customize</span>
-                                </button>
-
-                                {!mod.is_system && (
-                                  <>
-                                    <div className="border-t border-border/60 my-0.5" />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setRowActionMenuId(null);
-                                        setDeleteError(null);
-                                        setModuleToDelete(mod);
-                                      }}
-                                      className="w-full text-left px-3 py-2 hover:bg-destructive/10 text-destructive flex items-center gap-2 cursor-pointer font-medium"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                      <span>Delete Module</span>
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            )}
-                          </div>
+                          {/* Three-dot Action Menu after name */}
+                          <RowActionMenu
+                            onEdit={() => handleOpenStudio(mod)}
+                            editLabel="Edit / Customize"
+                            onDelete={!mod.is_system ? () => { setDeleteError(null); setModuleToDelete(mod); } : undefined}
+                            deleteLabel="Delete Module"
+                            align="left"
+                            buttonClassName="p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-muted transition-all cursor-pointer opacity-0 group-hover:opacity-100 focus:opacity-100"
+                          />
                         </div>
                       </div>
                     </td>

@@ -4664,3 +4664,21 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - `tests/component_toolbars_grouping.test.ts` passed 14/14 tests.
   - All 51/51 critical tests across test suites passing.
   - Full production build (`npm run build`) succeeded in ~2.9s.
+
+### 49. Portal-Based Floating Overlays for Table Row Actions & Three-Dot Dropdowns (2026-11-18)
+- **Problem Statement**:
+  - In list views (specifically Invoices and other tables wrapped in scrollable containers like `overflow-x-auto` or `overflow-y-auto`), clicking the three-dot (`...`) row actions button was rendering a local `position: absolute` div inside the `<td>`.
+  - Because it was trapped within the table's DOM hierarchy, the menu was clipped by the scroll container or expanded inside the list view, creating awkward scrollbars and rendering partially or completely hidden rather than floating above all content.
+- **Architectural Solution**:
+  1. **Migration to Radix UI Portal Dropdowns in `InvoicesView.tsx`**:
+     - Replaced the manual inline `relative` + `absolute` container and full-page overlay backdrop with `<DropdownMenu>`, `<DropdownMenuTrigger asChild>`, and `<DropdownMenuContent align="end" className="w-48 z-50">`.
+     - The Radix DropdownMenu portal renders the popup directly into `document.body` outside the list view and table scroll container, with `LAYER.popover` (z-75) and smart boundary collision detection (`collisionPadding={8}`), ensuring it always opens on top of all elements and flips upward automatically near viewport edges.
+  2. **Universal Portal Dropdowns in `RowActionMenu.tsx`**:
+     - Upgraded the shared `RowActionMenu` component (used across 13 views: Quotations, Customers, Accounts, Orders, Payments, Products, Expenses, Inventory, Vendors, Tasks, Workflows, Custom Records) to use `@/components/ui/dropdown-menu`.
+     - Ensures all three-dot row action menus throughout the entire app portal cleanly to the top-level viewport.
+  3. **Module List Table Clean-Up in `ModuleBuilderView.tsx`**:
+     - Replaced custom inline popover with `RowActionMenu` so module action menus also float without clipping.
+- **Verification**:
+  - Created `tests/table_row_actions_dropdown.test.ts` verifying Radix DropdownMenu usage with portals and removal of trapped relative/absolute DOM wrappers.
+  - Vitest suite passed all 53/53 tests across all modules.
+  - Full production build (`npm run build`) completed with zero errors in ~3.4s.
