@@ -336,4 +336,47 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     expect(td.children.length).toBe(0);
     expect(td.innerHTML).toBe('<p><br/></p>');
   });
+
+  it('deleting an inner table nested inside a cell cleanly restores <p><br/></p> without breaking the parent table', () => {
+    const root = new MockNode('div');
+    const outerTable = new MockNode('table');
+    outerTable.setAttribute('data-block', 'table');
+    const outerTr = new MockNode('tr');
+    const outerTd1 = new MockNode('td');
+    outerTd1.textContent = 'Column 1 text';
+    const outerTd2 = new MockNode('td');
+
+    // Inner table inside outerTd2
+    const innerTable = new MockNode('table');
+    innerTable.setAttribute('data-block', 'table');
+    const innerTr = new MockNode('tr');
+    const innerTd = new MockNode('td');
+    innerTd.textContent = 'Inner content';
+    innerTr.appendChild(innerTd);
+    innerTable.appendChild(innerTr);
+    outerTd2.appendChild(innerTable);
+
+    outerTr.appendChild(outerTd1);
+    outerTr.appendChild(outerTd2);
+    outerTable.appendChild(outerTr);
+    root.appendChild(outerTable);
+
+    expect(outerTd2.children.length).toBe(1);
+    expect(outerTd2.children[0]).toBe(innerTable);
+
+    // Simulate deleting the inner table
+    const parentCell = innerTable.closest('td, th');
+    innerTable.remove();
+    if (parentCell && !hasCellNonPlaceholderContent(parentCell as unknown as HTMLElement)) {
+      parentCell.innerHTML = '<p><br/></p>';
+    }
+
+    // Inner table removed
+    expect(innerTable.parentElement).toBe(null);
+    expect(outerTd2.children.length).toBe(0);
+    expect(outerTd2.innerHTML).toBe('<p><br/></p>');
+    // Outer table and sibling cell remain perfectly intact
+    expect(outerTable.parentElement).toBe(root);
+    expect(outerTd1.textContent).toBe('Column 1 text');
+  });
 });

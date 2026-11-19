@@ -5248,10 +5248,41 @@ export function RichDocumentEditor({
     showEditorToast('Component duplicated!', true);
   };
 
+  // Delete active table or specific table target cleanly (including nested tables inside cells)
+  const deleteActiveTable = (targetTbl?: HTMLTableElement | null) => {
+    const table = targetTbl || activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
+    if (table && editableRef.current?.contains(table)) {
+      const parentCell = table.closest('td, th') as HTMLTableCellElement | null;
+      table.remove();
+      if (parentCell && !hasCellNonPlaceholderContent(parentCell)) {
+        parentCell.innerHTML = '<p><br/></p>';
+      } else if (editableRef.current && !editableRef.current.textContent?.trim() && editableRef.current.children.length === 0) {
+        editableRef.current.innerHTML = '<p><br/></p>';
+      }
+      setActiveTableEl(null);
+      setActiveTableCellEl(null);
+      activeTableCellRef.current = null;
+      setActiveBlockEl(null);
+      setBlockOverlayRect(null);
+      setTableOverlayRect(null);
+      syncDomContent();
+      showEditorToast('Table deleted!', true);
+    }
+  };
+
   // Delete active block or column
   const handleDeleteActiveBlock = () => {
     if (!activeBlockEl) return;
+    if (activeBlockEl.tagName === 'TABLE' || activeBlockEl.closest('table')) {
+      const tbl = activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement);
+      deleteActiveTable(tbl);
+      return;
+    }
+    const parentCell = activeBlockEl.closest('td, th') as HTMLTableCellElement | null;
     activeBlockEl.remove();
+    if (parentCell && !hasCellNonPlaceholderContent(parentCell)) {
+      parentCell.innerHTML = '<p><br/></p>';
+    }
     setActiveBlockEl(null);
     setActiveTableEl(null);
     setActiveTableCellEl(null);
@@ -5259,6 +5290,7 @@ export function RichDocumentEditor({
     setActiveSpacerEl(null);
     setSelectedImageEl(null);
     setBlockOverlayRect(null);
+    setTableOverlayRect(null);
     updateElementSelectionAttrs(null, null, null);
     syncDomContent();
     showEditorToast('Component deleted!', true);
@@ -5271,7 +5303,7 @@ export function RichDocumentEditor({
 
     const directRows = Array.from(table.rows);
     if (directRows.length <= 1) {
-      showEditorToast('Cannot delete the only remaining row.');
+      deleteActiveTable(table);
       return;
     }
 
@@ -5298,11 +5330,14 @@ export function RichDocumentEditor({
     if (!table) return;
 
     const directRows = Array.from(table.rows);
-    if (directRows.length === 0) return;
+    if (directRows.length === 0) {
+      deleteActiveTable(table);
+      return;
+    }
 
     const firstRowCells = Array.from(directRows[0].cells);
     if (firstRowCells.length <= 1) {
-      showEditorToast('Cannot delete the only remaining column.');
+      deleteActiveTable(table);
       return;
     }
 
@@ -5864,7 +5899,7 @@ export function RichDocumentEditor({
 
     const allRows = Array.from(table.querySelectorAll('tr'));
     if (allRows.length <= 1) {
-      showEditorToast('Cannot delete the only remaining row.');
+      deleteActiveTable(table);
       return;
     }
 
@@ -5936,7 +5971,7 @@ export function RichDocumentEditor({
 
     const firstRowCells = Array.from(allRows[0].children);
     if (firstRowCells.length <= 1) {
-      showEditorToast('Cannot delete the only remaining column.');
+      deleteActiveTable(table);
       return;
     }
 
@@ -9364,15 +9399,6 @@ export function RichDocumentEditor({
     }
   };
 
-  const deleteActiveTable = () => {
-    if (activeTableEl) {
-      activeTableEl.remove();
-      setActiveTableEl(null);
-      setActiveTableCellEl(null);
-      activeTableCellRef.current = null;
-      syncDomContent();
-    }
-  };
 
   const handleImageFileChange = async (file: File) => {
     if (!file || !file.type.startsWith('image/')) return;
@@ -9958,7 +9984,21 @@ export function RichDocumentEditor({
             const clone = range.cloneContents();
             if (clone.querySelector('table')) {
               // Selection range spans into or encompasses a table!
-              // NEVER let browser native delete destroy the table!
+              // If it encompasses a nested table inside a cell, delete the nested table:
+              const commonAncestor = range.commonAncestorContainer instanceof HTMLElement
+                ? range.commonAncestorContainer
+                : range.commonAncestorContainer.parentElement;
+              const parentCell = commonAncestor?.closest('td, th') as HTMLTableCellElement | null;
+              if (parentCell) {
+                const nestedTable = parentCell.querySelector('table');
+                if (nestedTable) {
+                  e.preventDefault();
+                  deleteActiveTable(nestedTable);
+                  return;
+                }
+              }
+
+              // Otherwise protect outer tables from accidental partial erasure during bulk text deletion
               e.preventDefault();
 
               // Find the active text element (p, h1..h6, span, td, th) where selection started
@@ -9990,6 +10030,19 @@ export function RichDocumentEditor({
               const currentBlock = (anchor instanceof HTMLElement ? anchor : anchor?.parentElement)?.closest('[data-block], p, h1, h2, h3, h4, h5, h6, div');
               const prevSibling = currentBlock?.previousElementSibling;
               if (prevSibling && (prevSibling.tagName === 'TABLE' || prevSibling.querySelector('table'))) {
+                const targetTbl = (prevSibling.tagName === 'TABLE' ? prevSibling : prevSibling.querySelector('table')) as HTMLTableElement;
+                const parentCell = targetTbl.closest('td, th') as HTMLTableCellElement | null;
+                const isEmptyPara = currentBlock?.tagName === 'P' && (!currentBlock.textContent?.trim() || currentBlock.innerHTML === '<br>' || currentBlock.innerHTML === '<br/>');
+
+                if (parentCell) {
+                  e.preventDefault();
+                  if (isEmptyPara && currentBlock && currentBlock !== parentCell) {
+                    currentBlock.remove();
+                  }
+                  deleteActiveTable(targetTbl);
+                  return;
+                }
+
                 // Hitting backspace at start of text immediately following a table:
                 // PREVENT deleting the table!
                 e.preventDefault();
@@ -10007,6 +10060,19 @@ export function RichDocumentEditor({
               const currentBlock = (anchor instanceof HTMLElement ? anchor : anchor?.parentElement)?.closest('[data-block], p, h1, h2, h3, h4, h5, h6, div');
               const nextSibling = currentBlock?.nextElementSibling;
               if (nextSibling && (nextSibling.tagName === 'TABLE' || nextSibling.querySelector('table'))) {
+                const targetTbl = (nextSibling.tagName === 'TABLE' ? nextSibling : nextSibling.querySelector('table')) as HTMLTableElement;
+                const parentCell = targetTbl.closest('td, th') as HTMLTableCellElement | null;
+                const isEmptyPara = currentBlock?.tagName === 'P' && (!currentBlock.textContent?.trim() || currentBlock.innerHTML === '<br>' || currentBlock.innerHTML === '<br/>');
+
+                if (parentCell) {
+                  e.preventDefault();
+                  if (isEmptyPara && currentBlock && currentBlock !== parentCell) {
+                    currentBlock.remove();
+                  }
+                  deleteActiveTable(targetTbl);
+                  return;
+                }
+
                 // Hitting delete at end of text immediately preceding a table:
                 // PREVENT deleting the table!
                 e.preventDefault();
@@ -10108,6 +10174,26 @@ export function RichDocumentEditor({
         updateElementSelectionAttrs(null, null, null);
         syncDomContent();
         return;
+      }
+    }
+
+    // If a nested table (or selected table block) is active and user hits Backspace or Delete:
+    const activeTargetTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
+    if (activeTargetTable && (e.key === 'Backspace' || e.key === 'Delete')) {
+      const activeEl = document.activeElement;
+      if (activeEl?.tagName !== 'INPUT' && activeEl?.tagName !== 'TEXTAREA') {
+        const parentCell = activeTargetTable.closest('td, th') as HTMLTableCellElement | null;
+        if (parentCell) {
+          const sel = window.getSelection();
+          const isTypingText = sel && sel.anchorNode && activeTargetTable.contains(sel.anchorNode) &&
+            sel.anchorNode.nodeType === Node.TEXT_NODE && (sel.anchorNode.textContent || '').trim().length > 1;
+
+          if (!isTypingText) {
+            e.preventDefault();
+            deleteActiveTable(activeTargetTable);
+            return;
+          }
+        }
       }
     }
 
@@ -15968,6 +16054,16 @@ export function RichDocumentEditor({
                         <span>Unmerge</span>
                       </button>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => deleteActiveTable()}
+                      className="w-full py-1.5 px-2 mt-2 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:hover:bg-red-950/50 text-red-600 dark:text-red-400 text-[11px] font-semibold cursor-pointer text-center flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+                      title="Delete the entire table"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Delete Entire Table</span>
+                    </button>
                   </div>
 
                   <div className="pt-2 border-t border-border space-y-2">
@@ -17329,6 +17425,29 @@ export function RichDocumentEditor({
                       data-table-toolbar="true"
                       className={`z-30 ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}
                     >
+                      {/* Floating Delete Table Action */}
+                      <div
+                        className={`absolute z-40 flex items-center justify-end ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}
+                        style={{
+                          top: `${effectiveRect.top - 32}px`,
+                          left: `${effectiveRect.left}px`,
+                          width: `${effectiveRect.width}px`,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteActiveTable(tableEl);
+                          }}
+                          title="Delete this table"
+                          className="h-6 px-2 rounded-md bg-red-500 hover:bg-red-600 active:bg-red-700 text-white shadow-md flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors pointer-events-auto shrink-0 -translate-y-full"
+                        >
+                          <Trash2 className="h-3 w-3 shrink-0" />
+                          <span>Delete Table</span>
+                        </button>
+                      </div>
+
                       {/* Top Column Hover Controls */}
                       <div className={`absolute z-35 flex ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`} style={{ top: `${effectiveRect.top - 28}px`, left: `${effectiveRect.left}px`, width: `${effectiveRect.width}px` }}>
                         {firstRowCells.map((cell, cIdx) => {

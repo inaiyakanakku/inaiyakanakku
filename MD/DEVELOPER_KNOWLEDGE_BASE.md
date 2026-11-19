@@ -439,6 +439,11 @@ npm run dev
        - Dropping into an empty cell immediately places the component inside the cell (`pos = 'inside'`), sizing it cleanly to 100% width and providing an empty trailing `<p><br/></p>` for continuous typing.
        - Dropping into a populated cell places the component before or after existing cell elements (`before` / `after`).
        - Reordering existing canvas blocks into a table cell smoothly reparents the element inside the target cell.
+     - **Comprehensive Table Deletion & Nested Table Lifecycle**:
+       - *Floating Header Button*: A dedicated red `Delete Table` button sits atop the table controls, instantly removing the table and restoring `<p><br/></p>` in its parent cell if nested.
+       - *Sidebar Properties Action*: "Delete Entire Table" button in the right sidebar properties panel under `sidebarView === 'table'`.
+       - *Last Row/Column Deletion*: Deleting the only remaining row or column in a table now smoothly deletes the table rather than blocking the user with an error toast.
+       - *Keyboard Backspace/Delete*: Pressing Backspace on the empty trailing paragraph after a nested table, pressing Delete before a nested table, selecting the nested table across a range, or pressing Backspace/Delete when the nested table is active reliably deletes the nested table and restores `<p><br/></p>` in the parent cell without breaking the outer table.
      - Selected tables expose an interactive toolbar for toggling `<thead>` headers, inserting/deleting rows/columns, cell background fills, alignment, and table deletion.
      - The "Set a Table" insertion/configuration modal is streamlined, reserving structural row/column modifications for the canvas toolbar and properties panel.
    - **Images**: Images support direct file upload, public URL with live preview, 4-corner interactive resizing handles ("dots to expand"), and a two-stroke delete pattern (first backspace highlights image with bounding cursor, second backspace removes from DOM). Images can also be inserted directly into table cells.
