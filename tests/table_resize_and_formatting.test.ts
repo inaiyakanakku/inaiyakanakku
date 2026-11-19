@@ -177,7 +177,7 @@ describe('Table Resizing and Formatting Context Integrity', () => {
     expect(table.style.tableLayout).toBe('fixed');
   });
 
-  it('separateEmbeddedTables un-nests tables from table cells', () => {
+  it('separateEmbeddedTables preserves nested tables inside table cells with fluid 100% sizing and fixed layout', () => {
     const root = new MockElement('DIV');
     root.setAttribute('data-canvas-root', 'true');
 
@@ -191,13 +191,13 @@ describe('Table Resizing and Formatting Context Integrity', () => {
     outerTable.appendChild(tr);
     root.appendChild(outerTable);
 
-    const modified = separateEmbeddedTables(root as unknown as HTMLElement);
-    expect(modified).toBe(true);
+    separateEmbeddedTables(root as unknown as HTMLElement);
 
-    // Inner table must have been moved out of the td
-    expect(innerTable.parentElement).toBe(root);
-    expect(outerTable.nextElementSibling).toBe(innerTable);
+    // Inner table must remain safely inside the td with proper sizing and fixed layout
+    expect(innerTable.parentElement).toBe(td);
+    expect(innerTable.style.width).toBe('100%');
     expect(innerTable.style.tableLayout).toBe('fixed');
+    expect(innerTable.style.boxSizing).toBe('border-box');
   });
 
   it('scopeCssToCanvas guarantees table display is table and cell images are fluid', () => {

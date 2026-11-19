@@ -1551,6 +1551,7 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         margin: 0;
       }
       p:empty { display: none !important; margin: 0 !important; }
+      [data-column-placeholder="true"], [data-block="image-placeholder"] { display: none !important; }
       table,
       table[data-block="table"],
       table[data-line-items="true"],

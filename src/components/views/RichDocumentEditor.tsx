@@ -909,8 +909,8 @@ export function getImagePlaceholderSnippet(): string {
  * Gives each column a dedicated drop target for images, image+text, or custom content,
  * or allows the user to click to immediately type.
  */
-export function getColumnPlaceholderHtml(colNum?: number): string {
-  const title = colNum ? `Column ${colNum} Drop Area` : 'Column Drop Area';
+export function getColumnPlaceholderHtml(colNum?: number, label?: string): string {
+  const title = label || (colNum ? `Column ${colNum} Drop Area` : 'Column Drop Area');
   return `<div data-column-placeholder="true" contenteditable="false" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 22px 14px; border: 1.5px dashed #cbd5e1; border-radius: 8px; background-color: #f8fafc; color: #64748b; text-align: center; cursor: pointer; user-select: none; min-height: 80px; box-sizing: border-box; transition: all 0.2s ease;"><div style="width: 26px; height: 26px; border-radius: 50%; background-color: #eff6ff; border: 1.5px solid #3b82f6; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 15px; font-weight: bold; margin-bottom: 5px; line-height: 1;">+</div><div style="font-size: 12px; font-weight: 600; color: #334155;">${title}</div><div style="font-size: 10px; color: #94a3b8; margin-top: 2px;">Drop image, text, or click to edit</div></div>`;
 }
 
@@ -2293,20 +2293,14 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
       el.style.boxSizing = 'border-box';
     });
 
-    // 1. Un-nest any table that is accidentally trapped inside another table cell (td, th)
+    // 1. Maintain proper containment and sizing for tables placed inside table cells (td, th)
     const cellParent = table.closest('td, th');
-    if (cellParent && !table.getAttribute('data-line-items')) {
-      const outerTable = cellParent.closest('table');
-      if (outerTable && outerTable !== table && root.contains(outerTable)) {
-        table.remove();
-        outerTable.after(table);
-        table.setAttribute('data-block', 'table');
-        table.style.tableLayout = 'fixed';
-        table.style.width = table.style.width || '100%';
-        normalizeTableColumnWidths(table);
-        modified = true;
-        continue;
-      }
+    if (cellParent) {
+      table.style.width = '100%';
+      table.style.maxWidth = '100%';
+      table.style.boxSizing = 'border-box';
+      table.style.tableLayout = 'fixed';
+      continue;
     }
 
     // Skip if table is inside line-items component
@@ -2368,6 +2362,45 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
     }
   }
 
+  // 2. Ensure all empty table cells have an interactive drop placeholder so users can easily drop components into any column/row
+  const emptyCells = Array.from(root.querySelectorAll('table td, table th')).filter((cell) => {
+    const c = cell as HTMLElement;
+    if (c.closest('[data-block="line-items"], [data-line-items="true"]')) return false;
+    if (
+      typeof document !== 'undefined' &&
+      (c.contains(document.activeElement) ||
+        (typeof window !== 'undefined' && window.getSelection()?.anchorNode && c.contains(window.getSelection()!.anchorNode!)))
+    ) {
+      return false;
+    }
+    return !hasCellNonPlaceholderContent(c) && !c.querySelector('[data-column-placeholder="true"]');
+  }) as HTMLTableCellElement[];
+
+  emptyCells.forEach((c) => {
+    const colNum = (c.cellIndex ?? 0) + 1;
+    c.innerHTML = getColumnPlaceholderHtml(colNum);
+    modified = true;
+  });
+
+  return modified;
+}
+
+export function ensureTableCellPlaceholders(rootOrTable: HTMLElement): boolean {
+  if (!rootOrTable) return false;
+  let modified = false;
+  const tables = rootOrTable.tagName === 'TABLE' ? [rootOrTable as HTMLTableElement] : Array.from(rootOrTable.querySelectorAll('table'));
+  tables.forEach((table) => {
+    if (table.getAttribute('data-line-items') === 'true' || table.closest('[data-block="line-items"]')) return;
+    Array.from(table.querySelectorAll('td, th')).forEach((cell) => {
+      const c = cell as HTMLElement;
+      if (!hasCellNonPlaceholderContent(c) && !c.querySelector('[data-column-placeholder="true"]')) {
+        const cellEl = cell as HTMLTableCellElement;
+        const colNum = (cellEl.cellIndex ?? 0) + 1;
+        cellEl.innerHTML = getColumnPlaceholderHtml(colNum);
+        modified = true;
+      }
+    });
+  });
   return modified;
 }
 
@@ -2558,7 +2591,8 @@ export function hasNonPlaceholderContent(container: HTMLElement | null): boolean
   if (
     remainingText.length > 0 &&
     !/^Data\s*\d+,\d+$/i.test(remainingText) &&
-    !/^Column(?:\s+\d+)?\s+Drop\s+Area$/i.test(remainingText)
+    !/^Column(?:\s+\d+)?\s+Drop\s+Area$/i.test(remainingText) &&
+    !/Drop\s+Area$/i.test(remainingText)
   ) {
     return true;
   }
@@ -5279,7 +5313,7 @@ export function RichDocumentEditor({
 
     for (let c = 0; c < colCount; c++) {
       const newTd = document.createElement('td');
-      newTd.innerHTML = '&nbsp;';
+      newTd.innerHTML = getColumnPlaceholderHtml(c + 1);
       const refCell = targetTr.cells[c];
       if (refCell) {
         newTd.style.cssText = refCell.style.cssText;
@@ -5320,7 +5354,7 @@ export function RichDocumentEditor({
       const isHeaderRow = tr.closest('thead') !== null || tr.firstElementChild?.tagName === 'TH';
       const cellTag = isHeaderRow ? 'th' : 'td';
       const newCell = document.createElement(cellTag);
-      newCell.innerHTML = '&nbsp;';
+      newCell.innerHTML = getColumnPlaceholderHtml(colIndex + 1);
 
       const cells = Array.from(tr.cells);
       const refCell = cells[colIndex] || cells[cells.length - 1];
@@ -5767,7 +5801,7 @@ export function RichDocumentEditor({
 
     for (let c = 0; c < colCount; c++) {
       const newTd = document.createElement('td');
-      newTd.innerHTML = '&nbsp;';
+      newTd.innerHTML = getColumnPlaceholderHtml(c + 1);
       const refCell = targetTr?.children[c] as HTMLElement | null;
       if (refCell) {
         newTd.style.cssText = refCell.style.cssText;
@@ -5830,7 +5864,7 @@ export function RichDocumentEditor({
       const isHeaderRow = tr.closest('thead') !== null || tr.firstElementChild?.tagName === 'TH';
       const cellTag = isHeaderRow ? 'th' : 'td';
       const newCell = document.createElement(cellTag);
-      newCell.innerHTML = '&nbsp;';
+      newCell.innerHTML = getColumnPlaceholderHtml(targetIndex >= 0 ? targetIndex + 1 : 1);
 
       const cells = Array.from(tr.children) as HTMLElement[];
       const refCell = targetIndex >= 0 && cells[targetIndex] ? cells[targetIndex] : cells[cells.length - 1];
@@ -5994,14 +6028,16 @@ export function RichDocumentEditor({
       const c2 = nextItem.cell;
       c1.colSpan = Math.max(1, c1.colSpan || 1) + Math.max(1, c2.colSpan || 1);
 
-      const t2 = c2.innerHTML?.trim();
-      if (t2 && t2 !== '&nbsp;' && t2 !== '<br>' && t2 !== '<br/>') {
-        const t1 = c1.innerHTML?.trim();
-        if (!t1 || t1 === '&nbsp;' || t1 === '<br>' || t1 === '<br/>') {
-          c1.innerHTML = t2;
+      const hasContent1 = hasCellNonPlaceholderContent(c1);
+      const hasContent2 = hasCellNonPlaceholderContent(c2);
+      if (hasContent2) {
+        if (!hasContent1) {
+          c1.innerHTML = c2.innerHTML;
         } else {
-          c1.innerHTML = `${t1} ${t2}`;
+          c1.innerHTML = `${c1.innerHTML} ${c2.innerHTML}`;
         }
+      } else if (!hasContent1) {
+        c1.innerHTML = getColumnPlaceholderHtml(colIndex + 1);
       }
 
       const w1 = parseFloat(c1.style.width || '0');
@@ -6773,11 +6809,15 @@ export function RichDocumentEditor({
 
     // 1. In-place edit of existing line items component (prevents duplication)
     let existingTarget: HTMLElement | null = null;
+    const isCellTargeted = Boolean(
+      (activeTableCellEl && editableRef.current?.contains(activeTableCellEl)) ||
+      (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current))
+    );
+
     if (editingLineItemTableElRef.current && editableRef.current?.contains(editingLineItemTableElRef.current)) {
       existingTarget = editingLineItemTableElRef.current;
-    } else if (editableRef.current && !pendingLineItemDropRef.current) {
+    } else if (editableRef.current && !pendingLineItemDropRef.current && !isCellTargeted) {
       existingTarget = (editableRef.current.querySelector('[data-block="line-items"], [data-line-items="true"]') ||
-        editableRef.current.querySelector('table[data-block="table"]') ||
         Array.from(editableRef.current.querySelectorAll('table')).find((t) => (t.innerHTML || '').includes('lines.'))) as HTMLElement | null;
     }
 
@@ -6856,29 +6896,140 @@ export function RichDocumentEditor({
       const wrapper = document.createElement('div');
       wrapper.innerHTML = snippet.trim();
       const targetEl = dropInfo.targetEl;
-      const isEmptyPara =
-        targetEl.tagName === 'P' &&
-        (targetEl.innerHTML === '<br>' || targetEl.innerHTML === '' || targetEl.textContent?.trim() === '');
+      const targetCell = (targetEl.tagName === 'TD' || targetEl.tagName === 'TH')
+        ? (targetEl as HTMLTableCellElement)
+        : (targetEl.closest('td, th') as HTMLTableCellElement | null);
 
       const firstChild = wrapper.firstElementChild as HTMLElement;
-      if (isEmptyPara) {
-        targetEl.parentNode.replaceChild(firstChild, targetEl);
-      } else if (dropInfo.position === 'before') {
-        targetEl.parentNode.insertBefore(firstChild, targetEl);
-      } else {
-        targetEl.after(firstChild);
-      }
-
-      pendingLineItemDropRef.current = null;
-      syncDomContent();
       if (firstChild) {
+        firstChild.style.width = '100%';
+        firstChild.style.maxWidth = '100%';
+        firstChild.style.boxSizing = 'border-box';
+        const innerTable = firstChild.tagName === 'TABLE' ? firstChild : firstChild.querySelector('table');
+        if (innerTable) {
+          innerTable.style.width = '100%';
+          innerTable.style.maxWidth = '100%';
+          innerTable.style.boxSizing = 'border-box';
+          innerTable.style.tableLayout = 'fixed';
+        }
+
+        if (targetCell && editableRef.current?.contains(targetCell)) {
+          const colPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]') ||
+            (targetEl.getAttribute('data-column-placeholder') === 'true' ? targetEl : null);
+
+          if (colPlaceholder) {
+            colPlaceholder.replaceWith(firstChild);
+          } else if (!hasCellNonPlaceholderContent(targetCell)) {
+            targetCell.innerHTML = '';
+            targetCell.appendChild(firstChild);
+          } else if (targetCell.contains(targetEl) && targetEl !== targetCell) {
+            if (dropInfo.position === 'before') {
+              targetEl.before(firstChild);
+            } else {
+              targetEl.after(firstChild);
+            }
+          } else {
+            targetCell.appendChild(firstChild);
+          }
+
+          const afterP = document.createElement('p');
+          afterP.innerHTML = '<br/>';
+          firstChild.after(afterP);
+
+          pendingLineItemDropRef.current = null;
+          syncDomContent();
+          setActiveBlockEl(firstChild);
+          setActiveBlockType('line-items');
+          setBlockOverlayRect(getRelativeRect(firstChild));
+          setLineItemsModalOpen(false);
+          showEditorToast('Line items component placed inside table cell!', true);
+          return;
+        }
+
+        const isEmptyPara =
+          targetEl.tagName === 'P' &&
+          (targetEl.innerHTML === '<br>' || targetEl.innerHTML === '' || targetEl.textContent?.trim() === '');
+
+        if (isEmptyPara) {
+          targetEl.parentNode.replaceChild(firstChild, targetEl);
+        } else if (dropInfo.position === 'before') {
+          targetEl.parentNode.insertBefore(firstChild, targetEl);
+        } else {
+          targetEl.after(firstChild);
+        }
+
+        pendingLineItemDropRef.current = null;
+        syncDomContent();
         setActiveBlockEl(firstChild);
         setActiveBlockType('line-items');
         setBlockOverlayRect(getRelativeRect(firstChild));
+        setLineItemsModalOpen(false);
+        showEditorToast('Line items component inserted!', true);
+        return;
       }
-      setLineItemsModalOpen(false);
-      showEditorToast('Line items component inserted!', true);
-      return;
+    }
+
+    // 3. Cursor Insertion inside an active table cell
+    const targetCell = (activeTableCellEl && editableRef.current?.contains(activeTableCellEl) ? activeTableCellEl : null) ||
+      (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null);
+
+    if (targetCell && editableRef.current?.contains(targetCell)) {
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = snippet.trim();
+      const firstChild = wrapper.firstElementChild as HTMLElement;
+      if (firstChild) {
+        firstChild.style.width = '100%';
+        firstChild.style.maxWidth = '100%';
+        firstChild.style.boxSizing = 'border-box';
+        const innerTable = firstChild.tagName === 'TABLE' ? firstChild : firstChild.querySelector('table');
+        if (innerTable) {
+          innerTable.style.width = '100%';
+          innerTable.style.maxWidth = '100%';
+          innerTable.style.boxSizing = 'border-box';
+          innerTable.style.tableLayout = 'fixed';
+        }
+
+        const colPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]');
+        if (colPlaceholder) {
+          colPlaceholder.replaceWith(firstChild);
+        } else if (!hasCellNonPlaceholderContent(targetCell)) {
+          targetCell.innerHTML = '';
+          targetCell.appendChild(firstChild);
+        } else {
+          // If cursor is within a specific child element inside the cell, insert relative to it
+          const sel = window.getSelection();
+          let inserted = false;
+          if (sel && sel.rangeCount > 0 && targetCell.contains(sel.anchorNode)) {
+            let childNode: Node | null = sel.anchorNode;
+            while (childNode && childNode.parentNode !== targetCell) {
+              childNode = childNode.parentNode;
+            }
+            if (childNode && childNode.parentNode === targetCell) {
+              if (childNode.nodeType === Node.ELEMENT_NODE && (childNode as HTMLElement).tagName === 'P' && !hasNonPlaceholderContent(childNode as HTMLElement)) {
+                (childNode as HTMLElement).replaceWith(firstChild);
+              } else {
+                (childNode as HTMLElement).after(firstChild);
+              }
+              inserted = true;
+            }
+          }
+          if (!inserted) {
+            targetCell.appendChild(firstChild);
+          }
+        }
+
+        const afterP = document.createElement('p');
+        afterP.innerHTML = '<br/>';
+        firstChild.after(afterP);
+
+        syncDomContent();
+        setActiveBlockEl(firstChild);
+        setActiveBlockType('line-items');
+        setBlockOverlayRect(getRelativeRect(firstChild));
+        setLineItemsModalOpen(false);
+        showEditorToast('Line items component inserted inside cell!', true);
+        return;
+      }
     }
 
     insertHtmlAtCursor(snippet);
@@ -9289,6 +9440,60 @@ export function RichDocumentEditor({
       const range = normalizeRangeToPreserveImages(sel.getRangeAt(0));
       const ancestor = range.commonAncestorContainer;
       const targetEl = (ancestor.nodeType === Node.ELEMENT_NODE ? ancestor : ancestor.parentElement) as HTMLElement | null;
+      const targetCell = targetEl?.closest('td, th') as HTMLTableCellElement | null;
+      if (targetCell && editableRef.current?.contains(targetCell)) {
+        const divWrap = document.createElement('div');
+        divWrap.innerHTML = htmlSnippet.trim();
+        const firstChild = divWrap.firstElementChild as HTMLElement;
+        if (firstChild) {
+          firstChild.style.width = '100%';
+          firstChild.style.maxWidth = '100%';
+          firstChild.style.boxSizing = 'border-box';
+          const innerTbl = firstChild.tagName === 'TABLE' ? firstChild : firstChild.querySelector('table');
+          if (innerTbl) {
+            innerTbl.style.width = '100%';
+            innerTbl.style.maxWidth = '100%';
+            innerTbl.style.boxSizing = 'border-box';
+            innerTbl.style.tableLayout = 'fixed';
+          }
+
+          const colPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]') ||
+            (targetEl?.getAttribute('data-column-placeholder') === 'true' ? targetEl : null);
+
+          if (colPlaceholder) {
+            colPlaceholder.replaceWith(firstChild);
+          } else if (!hasCellNonPlaceholderContent(targetCell)) {
+            targetCell.innerHTML = '';
+            targetCell.appendChild(firstChild);
+          } else if (targetEl && targetCell.contains(targetEl) && targetEl !== targetCell) {
+            let childBlock: HTMLElement | null = targetEl;
+            while (childBlock && childBlock.parentElement !== targetCell) {
+              childBlock = childBlock.parentElement;
+            }
+            if (childBlock && childBlock.parentElement === targetCell) {
+              if (childBlock.tagName === 'P' && !hasNonPlaceholderContent(childBlock)) {
+                childBlock.replaceWith(firstChild);
+              } else {
+                childBlock.after(firstChild);
+              }
+            } else {
+              targetCell.appendChild(firstChild);
+            }
+          } else {
+            targetCell.appendChild(firstChild);
+          }
+
+          const afterP = document.createElement('p');
+          afterP.innerHTML = '<br/>';
+          firstChild.after(afterP);
+          syncDomContent();
+          setActiveBlockEl(firstChild);
+          setActiveBlockType(firstChild.getAttribute('data-block') || firstChild.tagName.toLowerCase());
+          setBlockOverlayRect(getRelativeRect(firstChild));
+          return;
+        }
+      }
+
       const tableAncestor = targetEl?.closest('table');
       if (tableAncestor && htmlSnippet.includes('<table')) {
         // PREVENT NESTED TABLE: Insert after the ancestor table instead of inside its cell!
@@ -10969,6 +11174,13 @@ export function RichDocumentEditor({
     // 0. Check if clicked a column drop area placeholder
     const colPlaceholder = target.closest('[data-column-placeholder="true"]') as HTMLElement | null;
     if (colPlaceholder && editableRef.current?.contains(colPlaceholder)) {
+      const inCell = colPlaceholder.closest('td, th') as HTMLTableCellElement | null;
+      const inTable = inCell?.closest('table') as HTMLTableElement | null;
+      if (inCell && inTable) {
+        setActiveTableCellEl(inCell);
+        activeTableCellRef.current = inCell;
+        setActiveTableEl(inTable);
+      }
       const p = document.createElement('p');
       p.style.cssText = 'font-size: 13px; color: #334155; line-height: 1.5; margin: 0; min-height: 24px; outline: none;';
       p.innerHTML = '<br/>';
@@ -10984,6 +11196,7 @@ export function RichDocumentEditor({
         range.collapse(true);
         sel.removeAllRanges();
         sel.addRange(range);
+        savedSelectionRef.current = range;
       }
       return;
     }
@@ -12399,16 +12612,51 @@ export function RichDocumentEditor({
         const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
         const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
         if (isLeftHeader) {
-          tableHtml += `      <th style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
+          tableHtml += `      <th style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">${getColumnPlaceholderHtml(c + 1)}</th>\n`;
         } else {
-          tableHtml += `      <td style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</td>\n`;
+          tableHtml += `      <td style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}">${getColumnPlaceholderHtml(c + 1)}</td>\n`;
         }
       }
       tableHtml += `    </tr>\n`;
     }
     tableHtml += `  </tbody>\n</table>\n<p><br/></p>`;
 
-    // If cursor/selection is inside an existing table, insert the new table AFTER the existing table (never nest inside a cell)
+    // If cursor/selection is inside an existing table cell, insert the new table INSIDE that cell!
+    const targetCell = (activeTableCellEl && editableRef.current?.contains(activeTableCellEl) ? activeTableCellEl : null) ||
+      (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null);
+
+    if (targetCell && editableRef.current?.contains(targetCell)) {
+      const divWrap = document.createElement('div');
+      divWrap.innerHTML = tableHtml.trim();
+      const newTblEl = divWrap.firstElementChild as HTMLElement;
+      if (newTblEl) {
+        newTblEl.style.width = '100%';
+        newTblEl.style.maxWidth = '100%';
+        newTblEl.style.boxSizing = 'border-box';
+        newTblEl.style.tableLayout = 'fixed';
+        const colPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]');
+        if (colPlaceholder) {
+          colPlaceholder.replaceWith(newTblEl);
+        } else if (!hasCellNonPlaceholderContent(targetCell)) {
+          targetCell.innerHTML = '';
+          targetCell.appendChild(newTblEl);
+        } else {
+          targetCell.appendChild(newTblEl);
+        }
+        const afterP = document.createElement('p');
+        afterP.innerHTML = '<br/>';
+        newTblEl.after(afterP);
+        syncDomContent();
+        setActiveTableEl(newTblEl as HTMLTableElement);
+        setActiveBlockEl(newTblEl);
+        setActiveBlockType('table');
+        setBlockOverlayRect(getRelativeRect(newTblEl));
+        setTableModalOpen(false);
+        showEditorToast('Table inserted inside cell!', true);
+        return;
+      }
+    }
+
     const existingTable = activeTableEl || activeTableCellEl?.closest('table');
     if (existingTable && existingTable.parentNode) {
       const divWrap = document.createElement('div');
@@ -12441,7 +12689,7 @@ export function RichDocumentEditor({
       case 'COLUMNS':
         return `<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(1)}</div><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(2)}</div></div>`;
       case 'TABLE':
-        return '<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th><th style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">&nbsp;</th></tr></thead><tbody><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">&nbsp;</td></tr></tbody></table>';
+        return `<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">${getColumnPlaceholderHtml(1)}</th><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">${getColumnPlaceholderHtml(2)}</th><th style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;">${getColumnPlaceholderHtml(3)}</th></tr></thead><tbody><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">${getColumnPlaceholderHtml(1)}</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">${getColumnPlaceholderHtml(2)}</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">${getColumnPlaceholderHtml(3)}</td></tr><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">${getColumnPlaceholderHtml(1)}</td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">${getColumnPlaceholderHtml(2)}</td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;">${getColumnPlaceholderHtml(3)}</td></tr></tbody></table>`;
       case 'LINE_ITEMS':
         return getLineItemsSnippet();
       case 'PAGE_BREAK':
@@ -12455,9 +12703,17 @@ export function RichDocumentEditor({
   const handleInsertComponentTile = (type: string) => {
     if (type === 'LINE_ITEMS') {
       saveSelection();
+      const targetCell = (activeTableCellEl && editableRef.current?.contains(activeTableCellEl) ? activeTableCellEl : null) ||
+        (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null);
+      if (targetCell) {
+        editingLineItemTableElRef.current = null;
+        pendingLineItemDropRef.current = null;
+        setLineItemsModalOpen(true);
+        return;
+      }
+
       const existingLineItems = (
         editableRef.current?.querySelector('[data-block="line-items"], [data-line-items="true"]') ||
-        editableRef.current?.querySelector('table[data-block="table"]') ||
         Array.from(editableRef.current?.querySelectorAll('table') || []).find((t) => (t.innerHTML || '').includes('lines.'))
       ) as HTMLElement | null;
       if (existingLineItems) {
@@ -12594,11 +12850,6 @@ export function RichDocumentEditor({
     if (targetBlock) {
       const isTableGridComponent = draggedComponent === 'TABLE' || draggedComponent === 'LINE_ITEMS' || draggedComponent === 'COLUMNS';
 
-      // If dragging a table/columns component, normalize cell targets to the outer table to prevent nesting
-      if (isTableGridComponent && ['TR', 'TD', 'TH', 'TBODY', 'THEAD'].includes(targetBlock.tagName)) {
-        targetBlock = targetBlock.closest('table') || targetBlock;
-      }
-
       // Check if target is inside a layout column or table cell
       const targetCol = targetBlock.hasAttribute('data-col')
         ? targetBlock
@@ -12608,7 +12859,7 @@ export function RichDocumentEditor({
         : (targetBlock.closest('td, th') as HTMLTableCellElement | null);
 
       const isInsideCol = !!targetCol;
-      const isInsideCell = !!targetCell && !isTableGridComponent;
+      const isInsideCell = !!targetCell;
 
       const rect = targetBlock.getBoundingClientRect();
       const relX = mouseX - rect.left;
@@ -12628,7 +12879,7 @@ export function RichDocumentEditor({
       if (
         targetBlock.getAttribute('data-column-placeholder') === 'true' ||
         (isInsideCol && targetBlock === targetCol && isTargetBlockEmpty) ||
-        isInsideCell
+        (isInsideCell && targetBlock === targetCell && isTargetBlockEmpty)
       ) {
         pos = 'inside';
       } else if (!isInsideCol && !isInsideCell && !isFullRowOnly && !isTargetBlockEmpty) {
@@ -12954,33 +13205,16 @@ export function RichDocumentEditor({
           table.style.width = table.style.width || '100%';
         }
 
-        const isTableOrGrid = compType === 'TABLE' ||
-          compType === 'LINE_ITEMS' ||
-          compType === 'COLUMNS' ||
-          newElement.tagName === 'TABLE' ||
-          !!newElement.querySelector('table');
-
-        if (isTableOrGrid) {
-          // NEVER nest tables or multi-column layouts inside a table cell! Insert as an independent sibling after outer table
-          if (table && table.parentNode) {
-            table.after(newElement);
-            syncDomContent();
-            setDropTargetInfo(null);
-            setDraggedComponent(null);
-            showEditorToast('Table placed after existing table', true);
-            return;
-          }
+        const innerTable = newElement.tagName === 'TABLE' ? newElement : newElement.querySelector('table');
+        if (innerTable) {
+          innerTable.style.width = '100%';
+          innerTable.style.maxWidth = '100%';
+          innerTable.style.boxSizing = 'border-box';
+          innerTable.style.tableLayout = 'fixed';
         }
 
-        if (!hasCellNonPlaceholderContent(targetCell) && !targetCell.querySelector('[data-block="image-placeholder"], [data-image-uploader="true"]')) {
-          targetCell.innerHTML = '';
-        }
-
-        // Remove only empty column placeholders if dropping real content into the cell
-        const emptyColPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]');
-        if (emptyColPlaceholder) {
-          emptyColPlaceholder.remove();
-        }
+        const colPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]') ||
+          (target.getAttribute('data-column-placeholder') === 'true' ? target : null);
 
         if (compType === 'IMAGE') {
           newElement.style.width = '100%';
@@ -12996,7 +13230,25 @@ export function RichDocumentEditor({
           newElement.style.boxSizing = 'border-box';
         }
 
-        targetCell.appendChild(newElement);
+        if (colPlaceholder) {
+          colPlaceholder.replaceWith(newElement);
+        } else if (!hasCellNonPlaceholderContent(targetCell) && !targetCell.querySelector('[data-block="image-placeholder"], [data-image-uploader="true"]')) {
+          targetCell.innerHTML = '';
+          targetCell.appendChild(newElement);
+        } else if (targetCell.contains(target) && target !== targetCell) {
+          if (dropTargetInfo.position === 'before') {
+            target.before(newElement);
+          } else {
+            target.after(newElement);
+          }
+        } else {
+          targetCell.appendChild(newElement);
+        }
+
+        const afterP = document.createElement('p');
+        afterP.innerHTML = '<br/>';
+        newElement.after(afterP);
+
         if (editableRef.current) {
           separateEmbeddedTables(editableRef.current);
         }
@@ -17793,6 +18045,35 @@ export function RichDocumentEditor({
                                   </div>
                                 )}
                               </div>
+
+                              {activeTableCellEl && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (activeTableCellEl) {
+                                      const colNum = (activeTableCellEl.cellIndex ?? 0) + 1;
+                                      const placeholderDiv = document.createElement('div');
+                                      placeholderDiv.innerHTML = getColumnPlaceholderHtml(colNum);
+                                      const el = placeholderDiv.firstElementChild as HTMLElement;
+                                      if (el) {
+                                        if (!hasCellNonPlaceholderContent(activeTableCellEl)) {
+                                          activeTableCellEl.innerHTML = '';
+                                          activeTableCellEl.appendChild(el);
+                                        } else {
+                                          activeTableCellEl.appendChild(el);
+                                        }
+                                        syncDomContent();
+                                        showEditorToast(`Drop placeholder added to Column ${colNum}!`, true);
+                                      }
+                                    }
+                                  }}
+                                  title="Add Drop Area Placeholder to Cell"
+                                  className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center justify-center gap-1 cursor-pointer transition-colors text-[10px] font-semibold"
+                                >
+                                  <Plus className="h-2.5 w-2.5" />
+                                  <span>Drop Slot</span>
+                                </button>
+                              )}
 
                               <button
                                 type="button"

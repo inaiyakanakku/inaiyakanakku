@@ -5005,5 +5005,50 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Unit tests in `tests/customization_transfer.test.ts` (4/4 passing) validating email generation, manifest inspection, 409 conflict blocking on customized orgs, and deep cloning into fresh orgs without transactional records.
   - Production build (`npm run build`) compiled cleanly with zero errors.
 
+### 60. Nested Tables & Line Items in Table Cells, Vanishing Table Prevention, and Flexible Column Drop Placeholders (2026-11-19)
+- **Problem Statement & User Feedback**:
+  - **Table Vanishing Bug (Destructive Overwrite)**: In `RichDocumentEditor`, when a user had cursor focused inside a table cell (e.g. a 2-row table where row 1 has 4 metadata columns and row 2 is a wide merged row) and clicked "Line Items", the entire outer table vanished, leaving only the Line Items component.
+  - **Forced Table Ejection / Anti-Nesting Guards**: Previously, `insertHtmlAtCursor`, `handleInsertTable`, drag-and-drop, and `separateEmbeddedTables` contained hardcoded anti-nesting rules (`// PREVENT NESTED TABLE: Insert after the ancestor table instead of inside its cell!`) that forcibly ejected tables or line items out of cells or replaced layout tables.
+  - **Missing Table Cell Placeholders & Flexibility**: Table cells (`<td>`, `<th>`) were instantiated with raw `&nbsp;`, leaving them devoid of visual drop zones. Furthermore, users lacked the flexibility to drop or insert components before, next to, or inside specific columns/cells.
+- **Root Cause Analysis**:
+  1. In `handleSaveLineItems` and `handleInsertComponentTile('LINE_ITEMS')`, the logic queried `editableRef.current.querySelector('table[data-block="table"]')` whenever `editingLineItemTableElRef.current` was unset. Because standard layout tables carry `data-block="table"`, the editor falsely identified the user's outer table as the existing line-items component and executed `oldEl.parentNode.replaceChild(newEl, oldEl)`, completely destroying the outer layout table.
+  2. `insertHtmlAtCursor` matched `targetEl?.closest('table')` and forcibly placed snippets after `tableAncestor.after(firstChild)`.
+  3. In `handleCanvasDragOver` and `handleCanvasDrop`, dragging a table or line items normalized the target away from cells to the outer table (`targetBlock = targetBlock.closest('table')`), and `handleCanvasDrop` forcibly ejected tables outside with `table.after(newElement)`.
+  4. In `separateEmbeddedTables`, lines 2296–2310 un-nested any table inside a `td, th` by removing it and placing it after the outer table.
+  5. `handleInsertTable`, `handleAddRowAtIndex`, `handleAddColumnAtIndex`, and `handleMergeColumnAtIndex` filled empty cells with `&nbsp;` without interactive placeholder slots.
+- **Architectural Solution & Technical Implementations**:
+  1. **Vanishing Table Fix & Strict Line-Items Targeting (`handleSaveLineItems` & `handleInsertComponentTile`)**:
+     - Removed all fallback queries to generic `table[data-block="table"]`.
+     - In-place editing is strictly confined to `editingLineItemTableElRef.current` when explicitly set by the user clicking "Customize Line Items" on an existing line-items element.
+     - When cursor or active selection resides inside a table cell (`activeTableCellEl` or `activeTableCellRef.current`), clicking "Line Items" is recognized as an explicit **insertion** into that cell.
+     - When saving line items inside a cell, the component is inserted directly into the cell (`targetCell`), replacing any placeholder or empty paragraph, and leaving the outer multi-row table 100% intact.
+  2. **Nested Tables & Line Items Inside Table Cells (`RichDocumentEditor.tsx`)**:
+     - In `insertHtmlAtCursor`, detected `targetCell = targetEl?.closest('td, th')`. If cursor is inside a cell, the snippet is inserted directly into `targetCell` (replacing placeholders or empty paragraphs, or inserting adjacent to cursor) without ejecting outside the ancestor table.
+     - In `handleInsertTable`, if active context is a table cell (`activeTableCellEl`), the new table is inserted cleanly inside that cell with `width: 100%; max-width: 100%; box-sizing: border-box; table-layout: fixed;`.
+     - In `separateEmbeddedTables`, removed the destructive un-nesting routine and replaced it with strict fluid containment (`width: 100%; max-width: 100%; box-sizing: border-box; table-layout: fixed;`), ensuring nested tables and line items remain safely inside their designated cells.
+  3. **Table Cell Drop & Click Placeholders (`getColumnPlaceholderHtml` & `ensureTableCellPlaceholders`)**:
+     - Extended `getColumnPlaceholderHtml(colNum?: number, label?: string)` to support custom titles and responsive padding.
+     - In `handleInsertTable`, `handleAddRowAtIndex`, `handleAddColumnAtIndex`, and `handleMergeColumnAtIndex`, newly created empty cells are populated with `getColumnPlaceholderHtml(colNum)`.
+     - In `separateEmbeddedTables`, added automated placeholder assurance (`ensureTableCellPlaceholders`) so any unfocused, empty cell across existing tables automatically renders the interactive `[data-column-placeholder="true"]`.
+     - In `handleCanvasClick`, clicking a `[data-column-placeholder="true"]` inside a table cell sets `activeTableCellEl`, replaces the placeholder with an editable `<p><br/></p>`, and focuses the caret for instant typing.
+  4. **Flexible Placement Before or Next to Components Inside Columns (`handleCanvasDragOver` & `handleCanvasDrop`)**:
+     - In `handleCanvasDragOver`, eliminated the forced normalization to outer tables for `isTableGridComponent`, allowing dragging directly over cells and components inside cells.
+     - When dragging over a component within a cell or column, calculates relative Y position (`relY < height * 0.5 ? 'before' : 'after'`), presenting accurate drop lines above, below, or next to components.
+     - In `handleCanvasDrop`, dropping onto a child component inside a cell places `newElement` before or after that component (`target.before(newElement)` / `target.after(newElement)`), granting full flexibility to assemble modular layouts inside table cells.
+  5. **Floating Toolbar Quick Action (`+ Drop Slot`)**:
+     - Added an interactive `+ Drop Slot` button in the floating table toolbar when a cell is active, allowing users to insert a drop area placeholder before or after existing content in that cell with a single click.
+  6. **PDF & Print Sanitization (`server/services/documentEngine.js`)**:
+     - Configured `[data-column-placeholder="true"], [data-block="image-placeholder"] { display: none !important; }` in print and PDF engine stylesheets so unfilled placeholder slots never appear on generated invoice documents.
+- **Verification**:
+  - Created new unit test suite `tests/table_nested_line_items_and_placeholders.test.ts` (5/5 passing) validating:
+    - Preservation of outer 2-row table when line-items is placed in row 2.
+    - Preservation of nested layout tables inside cells without ejection.
+    - Interactive placeholder creation in empty table cells via `ensureTableCellPlaceholders`.
+    - Custom labels and column numbering in `getColumnPlaceholderHtml`.
+    - Recognition of placeholders as non-content in `hasNonPlaceholderContent` and `hasCellNonPlaceholderContent`.
+  - Updated `tests/table_resize_and_formatting.test.ts` to assert that tables inside cells are preserved with 100% width and fixed layout (11/11 passing).
+  - Validated focused suite across 7 test files (`tests/table_nested_line_items_and_placeholders.test.ts`, `tests/table_resize_and_formatting.test.ts`, `tests/image_column_and_paste_preserve.test.ts`, `tests/template_save_and_highlight.test.ts`, `tests/template_toolbar_typography_reflection.test.ts`, `tests/template_gallery_and_studio.test.ts`, `tests/customization_transfer.test.ts`) with all 66 tests passing.
+  - Production build (`npm run build`) succeeded with zero errors.
+
 
 
