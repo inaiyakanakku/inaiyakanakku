@@ -17,6 +17,12 @@
     "hooks": "@/hooks"
   },
   "registries": {
+    "@liro": {
+      "url": "https://liro.dev/r/{name}",
+      "headers": {
+        "Authorization": "Bearer ${LIRO_KEY}"
+      }
+    },
     "@layro": {
       "url": "https://layropro.com/r/{name}",
       "headers": {
