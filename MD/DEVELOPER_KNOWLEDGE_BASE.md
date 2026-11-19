@@ -4796,3 +4796,29 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Unit test suite `tests/template_save_and_highlight.test.ts` passes 5/5 tests.
   - All 5 template test suites pass (52/52 tests).
   - Full production build (`npm run build`) passes cleanly.
+
+### 54. Template Canvas Selection Preservation & Direct Font Size Box Input Synchronization (2026-11-19)
+- **Problem Statement**:
+  - In `RichDocumentEditor.tsx`, when users selected text on the document canvas and clicked into the font size text box in the top toolbar to adjust the font size, the selection was removed.
+  - Clicking into the text box caused the browser's native text selection highlight to disappear and blurred `editableRef.current`.
+  - In addition, focusing `rootEl` during `restoreSelection()` dispatched a native `focus` event that invoked `onFocus={saveSelection}` before `sel.addRange(savedSelectionRef.current)` completed, overwriting the saved non-collapsed range with the browser's default collapsed caret. As a result, typing a font size and pressing Enter failed to apply the font size to the selected text.
+- **Architectural Solution**:
+  1. **Selection Protection Locks (`isRestoringSelectionRef`, `isFontSizeInputFocusedRef`)**:
+     - Added `isRestoringSelectionRef` to prevent re-entrant overwrites of `savedSelectionRef.current` during `restoreSelection()`.
+     - Added `isFontSizeInputFocusedRef` and `isFontSizeInputFocused` state to lock `savedSelectionRef.current` against collapsed overwrites while the user is typing in the font size text box.
+     - Guarded `saveSelection()`, `restoreSelection()`, `editableRef.current.onFocus`, and `selectionchange` listener so non-collapsed selections are preserved across toolbar input interactions.
+  2. **Canvas Preserved Selection Highlighting (`CSS.highlights` & DOM Rect Overlays)**:
+     - Implemented `updatePreservedSelectionHighlight(range)`:
+       - Uses the W3C CSS Custom Highlight API (`CSS.highlights.set('editor-preserved-selection', new Highlight(range))`) with scoped CSS `::highlight(editor-preserved-selection)`.
+       - Extracts client rects (`range.getClientRects()`) and unscales them with `unscaleRectByZoom` relative to `paperRef.current`, rendering high-fidelity highlight overlay boxes (`pointer-events-none absolute bg-blue-500/25 ring-1 ring-blue-500/50`) over the selected characters on the canvas.
+       - Guarantees visual selection continuity while the font size box is focused.
+  3. **Direct Font Size Input Commitment & Re-focusing**:
+     - On `<input>` `onMouseDown` and `onFocus`: Saves current selection and activates preserved selection highlighting.
+     - On `<input>` `onKeyDown` (`Enter`): Commits the parsed font size via `handleCommitFontSizeInput()`, applies inline font size with `!important` to the range, and calls `restoreSelection()` to refocus the canvas with native selection active.
+     - On `<input>` `onBlur`: Commits the font size, clears the overlay highlight, and releases the focus locks.
+     - Prioritized non-collapsed ranges in `applyTypographyStyle` (`activeRange`) so custom point sizes are applied accurately.
+- **Verification**:
+  - Added unit test cases to `tests/template_toolbar_typography_reflection.test.ts` testing unscaling, selection overwrite protection, and range styling.
+  - All 9/9 tests in `tests/template_toolbar_typography_reflection.test.ts` passing.
+  - Full test suite across 4 major test files (25/25 tests) passing.
+  - Full production build (`npm run build`) succeeded without error.

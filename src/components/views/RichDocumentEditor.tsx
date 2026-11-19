@@ -3251,6 +3251,8 @@ export function RichDocumentEditor({
   const [currentFont, setCurrentFont] = useState('Segoe UI');
   const [currentFontSize, setCurrentFontSize] = useState('12 pt');
   const [fontSizeInput, setFontSizeInput] = useState('12');
+  const [isFontSizeInputFocused, setIsFontSizeInputFocused] = useState(false);
+  const [preservedSelectionRects, setPreservedSelectionRects] = useState<{ top: number; left: number; width: number; height: number }[]>([]);
 
   useEffect(() => {
     const pt = parseFontSizePt(currentFontSize);
@@ -4240,6 +4242,8 @@ export function RichDocumentEditor({
 
   const editableRef = useRef<HTMLDivElement>(null);
   const savedSelectionRef = useRef<Range | null>(null);
+  const isRestoringSelectionRef = useRef(false);
+  const isFontSizeInputFocusedRef = useRef(false);
   const isInternalEditRef = useRef(false);
   const lastLoadedHtmlRef = useRef<string>(initialHtml || '');
   const lastEmittedHtmlRef = useRef<string>(initialHtml || '');
@@ -6948,13 +6952,51 @@ export function RichDocumentEditor({
     }
   };
 
+  // Updates preserved visual selection highlights (both CSS.highlights API and DOM overlay rects)
+  const updatePreservedSelectionHighlight = useCallback((range: Range | null) => {
+    if (!range || range.collapsed || !paperRef.current || !editableRef.current) {
+      setPreservedSelectionRects([]);
+      if (typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined') {
+        try {
+          (CSS as any).highlights?.delete?.('editor-preserved-selection');
+        } catch {}
+      }
+      return;
+    }
+
+    try {
+      if (typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined') {
+        try {
+          const hl = new (window as any).Highlight(range);
+          (CSS as any).highlights?.set?.('editor-preserved-selection', hl);
+        } catch {}
+      }
+
+      const paperBounds = paperRef.current.getBoundingClientRect();
+      const z = zoomScaleRef.current || 1;
+      const clientRects = Array.from(range.getClientRects());
+      const rects = clientRects
+        .map((r) => unscaleRectByZoom(r, paperBounds, z))
+        .filter((r) => r.width > 0 && r.height > 0);
+      setPreservedSelectionRects(rects);
+    } catch {
+      setPreservedSelectionRects([]);
+    }
+  }, []);
+
   // Save current DOM selection so toolbar actions and modals don't lose caret position
   const saveSelection = () => {
+    if (isRestoringSelectionRef.current) return;
     const rootEl = editableRef.current;
     if (!rootEl) return;
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0 && rootEl.contains(sel.anchorNode)) {
-      savedSelectionRef.current = sel.getRangeAt(0).cloneRange();
+      const activeRange = sel.getRangeAt(0);
+      // If font size input or toolbar input is focused and activeRange collapsed while we have a saved non-collapsed selection, protect it
+      if (isFontSizeInputFocusedRef.current && activeRange.collapsed && savedSelectionRef.current && !savedSelectionRef.current.collapsed) {
+        return;
+      }
+      savedSelectionRef.current = activeRange.cloneRange();
       const node = sel.anchorNode;
       const el = (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement) as HTMLElement | null;
       if (el && rootEl.contains(el)) {
@@ -6977,32 +7019,49 @@ export function RichDocumentEditor({
   };
 
   const restoreSelection = () => {
-    const rootEl = editableRef.current;
-    if (rootEl && document.activeElement !== rootEl && !rootEl.contains(document.activeElement)) {
-      try {
-        rootEl.focus({ preventScroll: true });
-      } catch {
-        rootEl.focus();
+    isRestoringSelectionRef.current = true;
+    try {
+      const rootEl = editableRef.current;
+      const targetRange = savedSelectionRef.current ? savedSelectionRef.current.cloneRange() : null;
+
+      if (rootEl && document.activeElement !== rootEl && !rootEl.contains(document.activeElement)) {
+        try {
+          rootEl.focus({ preventScroll: true });
+        } catch {
+          rootEl.focus();
+        }
       }
-    }
-    const sel = window.getSelection();
-    if (sel && savedSelectionRef.current) {
-      try {
-        sel.removeAllRanges();
-        sel.addRange(savedSelectionRef.current);
-      } catch {
-        // Ignore stale detached range
+
+      const sel = window.getSelection();
+      if (sel && targetRange) {
+        try {
+          sel.removeAllRanges();
+          sel.addRange(targetRange);
+        } catch {
+          // Ignore stale detached range
+        }
+        savedSelectionRef.current = targetRange.cloneRange();
       }
+    } finally {
+      setTimeout(() => {
+        isRestoringSelectionRef.current = false;
+      }, 0);
     }
   };
 
   useEffect(() => {
     const handleDocumentSelectionChange = () => {
+      if (isRestoringSelectionRef.current) return;
+      if (isFontSizeInputFocusedRef.current) return;
       const rootEl = editableRef.current;
       if (!rootEl) return;
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0 && rootEl.contains(sel.anchorNode)) {
-        savedSelectionRef.current = sel.getRangeAt(0).cloneRange();
+        const range = sel.getRangeAt(0);
+        if (range.collapsed && savedSelectionRef.current && !savedSelectionRef.current.collapsed && document.activeElement?.getAttribute('aria-label') === 'Font size in points') {
+          return;
+        }
+        savedSelectionRef.current = range.cloneRange();
         const node = sel.anchorNode;
         const el = (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement) as HTMLElement | null;
         if (el && rootEl.contains(el)) {
@@ -10985,11 +11044,18 @@ export function RichDocumentEditor({
     const rootEl = editableRef.current;
     const sel = window.getSelection();
     const activeRange =
-      sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
-        ? sel.getRangeAt(0)
-        : savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+      (savedSelectionRef.current && !savedSelectionRef.current.collapsed && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
         ? savedSelectionRef.current
-        : null;
+        : null) ||
+      (sel && sel.rangeCount > 0 && !sel.isCollapsed && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : null) ||
+      (savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+        ? savedSelectionRef.current
+        : null) ||
+      (sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : null);
 
     if (rootEl && activeRange && !activeRange.collapsed) {
       const applied = applyInlineStyleToRange(activeRange, rootEl, cssProp, cssValue);
@@ -11103,11 +11169,18 @@ export function RichDocumentEditor({
     const rootEl = editableRef.current;
     const sel = window.getSelection();
     const activeRange =
-      sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
-        ? sel.getRangeAt(0)
-        : savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+      (savedSelectionRef.current && !savedSelectionRef.current.collapsed && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
         ? savedSelectionRef.current
-        : null;
+        : null) ||
+      (sel && sel.rangeCount > 0 && !sel.isCollapsed && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : null) ||
+      (savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+        ? savedSelectionRef.current
+        : null) ||
+      (sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : null);
 
     // 1. If text is highlighted in a range, apply directly to that range
     if (rootEl && activeRange && !activeRange.collapsed) {
@@ -11276,11 +11349,18 @@ export function RichDocumentEditor({
     const rootEl = editableRef.current;
     const sel = window.getSelection();
     const activeRange =
-      sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
-        ? sel.getRangeAt(0)
-        : savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+      (savedSelectionRef.current && !savedSelectionRef.current.collapsed && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
         ? savedSelectionRef.current
-        : null;
+        : null) ||
+      (sel && sel.rangeCount > 0 && !sel.isCollapsed && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : null) ||
+      (savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+        ? savedSelectionRef.current
+        : null) ||
+      (sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : null);
 
     if (align === 'left') execCmd('justifyLeft');
     else if (align === 'center') execCmd('justifyCenter');
@@ -13822,9 +13902,18 @@ export function RichDocumentEditor({
             value={fontSizeInput}
             onMouseDown={() => {
               saveSelection();
+              if (savedSelectionRef.current && !savedSelectionRef.current.collapsed) {
+                isFontSizeInputFocusedRef.current = true;
+                updatePreservedSelectionHighlight(savedSelectionRef.current);
+              }
             }}
             onFocus={(e) => {
               saveSelection();
+              isFontSizeInputFocusedRef.current = true;
+              setIsFontSizeInputFocused(true);
+              if (savedSelectionRef.current && !savedSelectionRef.current.collapsed) {
+                updatePreservedSelectionHighlight(savedSelectionRef.current);
+              }
               e.target.select();
             }}
             onChange={(e) => {
@@ -13834,7 +13923,10 @@ export function RichDocumentEditor({
               if (e.key === 'Enter') {
                 e.preventDefault();
                 handleCommitFontSizeInput();
-                (e.target as HTMLElement).blur();
+                isFontSizeInputFocusedRef.current = false;
+                setIsFontSizeInputFocused(false);
+                updatePreservedSelectionHighlight(null);
+                restoreSelection();
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 handleStepFontSize(1);
@@ -13845,6 +13937,9 @@ export function RichDocumentEditor({
             }}
             onBlur={() => {
               handleCommitFontSizeInput();
+              isFontSizeInputFocusedRef.current = false;
+              setIsFontSizeInputFocused(false);
+              updatePreservedSelectionHighlight(null);
             }}
             className="w-8 sm:w-9 h-full text-center text-xs font-semibold bg-transparent border-x border-border/40 outline-none focus:bg-muted/40 focus:text-primary transition-colors select-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             title="Enter font size (e.g. 11, 12, 13, 14, 15 pt)"
@@ -15635,8 +15730,35 @@ export function RichDocumentEditor({
                   <div className="absolute top-0 left-0 right-0 h-1.5 bg-repeat-x bg-[radial-gradient(circle,_#cbd5e1_1px,_transparent_1px)] bg-[size:8px_4px]" />
                 )}
 
+                {/* Visual Highlight Overlay for Preserved Selection while Toolbar Input is Focused */}
+                {isFontSizeInputFocused && preservedSelectionRects.length > 0 && (
+                  <div
+                    data-preserved-selection-overlay="true"
+                    className="pointer-events-none select-none z-30"
+                  >
+                    {preservedSelectionRects.map((rect, idx) => (
+                      <div
+                        key={idx}
+                        className="absolute bg-blue-500/25 ring-1 ring-blue-500/50 rounded-xs animate-in fade-in-50 duration-100"
+                        style={{
+                          top: `${rect.top}px`,
+                          left: `${rect.left}px`,
+                          width: `${rect.width}px`,
+                          height: `${rect.height}px`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+
                 {/* Injected custom CSS strictly scoped to editable canvas container */}
-                <style>{scopedCss}</style>
+                <style>{`
+                  ${scopedCss}
+                  ::highlight(editor-preserved-selection) {
+                    background-color: rgba(59, 130, 246, 0.35) !important;
+                    color: inherit !important;
+                  }
+                `}</style>
 
                 {/* 
                   THE WYSIWYG EDITABLE ROOT
@@ -15692,7 +15814,11 @@ export function RichDocumentEditor({
                       return;
                     }
                   }}
-                  onFocus={saveSelection}
+                  onFocus={() => {
+                    if (isRestoringSelectionRef.current) return;
+                    if (isFontSizeInputFocusedRef.current) return;
+                    saveSelection();
+                  }}
                   onDragStart={() => {
                     // Instantly hide stale component overlays whenever content is dragged
                     setBlockOverlayRect(null);

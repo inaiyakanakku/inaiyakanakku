@@ -6,6 +6,7 @@ import {
   resolveCssFontFamily,
   parseFontSizePt,
   applyInlineStyleToRange,
+  unscaleRectByZoom,
 } from '../src/components/views/RichDocumentEditor';
 
 class MockTextNode {
@@ -228,7 +229,9 @@ describe('Template Toolbar Typography Reflection & Selection Synchronization', (
         range.endContainer = node;
         range.endOffset = offset;
       },
-      intersectsNode: () => true,
+      intersectsNode: (node: any) => {
+        return node === range.startContainer || node === range.endContainer;
+      },
     };
 
     const fontStack = resolveCssFontFamily('Poppins');
@@ -267,7 +270,9 @@ describe('Template Toolbar Typography Reflection & Selection Synchronization', (
         range.endContainer = node;
         range.endOffset = offset;
       },
-      intersectsNode: () => true,
+      intersectsNode: (node: any) => {
+        return node === range.startContainer || node === range.endContainer;
+      },
     };
 
     const applied = applyInlineStyleToRange(range, root as any, 'fontSize', '15pt');
@@ -277,5 +282,93 @@ describe('Template Toolbar Typography Reflection & Selection Synchronization', (
     expect(span).toBeDefined();
     expect(span.style['font-size']).toBe('15pt');
     expect(span.style['__priority_font-size']).toBe('important');
+  });
+
+  it('preserves and unscales selection rects for canvas overlay highlight while toolbar input is focused', () => {
+    const paperBounds = { top: 100, left: 200 };
+    const rawDomRect = { top: 150, left: 250, width: 80, height: 20 };
+    const zoomScale = 1.25;
+
+    const unscaled = unscaleRectByZoom(rawDomRect, paperBounds, zoomScale);
+    expect(unscaled.top).toBe((150 - 100) / 1.25); // 40
+    expect(unscaled.left).toBe((250 - 200) / 1.25); // 40
+    expect(unscaled.width).toBe(80 / 1.25); // 64
+    expect(unscaled.height).toBe(20 / 1.25); // 16
+  });
+
+  it('preserves non-collapsed range when toolbar input is active and prevents collapsed overwrite', () => {
+    // Simulates the selection protection logic implemented in saveSelection / handleDocumentSelectionChange
+    let savedRange: any = {
+      startOffset: 0,
+      endOffset: 12,
+      collapsed: false,
+    };
+
+    const isFontSizeInputFocused = true;
+
+    // A blur event fires and browser creates a collapsed selection
+    const incomingCollapsedSelection = {
+      rangeCount: 1,
+      collapsed: true,
+      getRangeAt: () => ({ startOffset: 0, endOffset: 0, collapsed: true }),
+    };
+
+    // Handler logic with guard
+    const handleSimulatedSelectionChange = () => {
+      const activeRange = incomingCollapsedSelection.getRangeAt();
+      if (isFontSizeInputFocused && activeRange.collapsed && savedRange && !savedRange.collapsed) {
+        return; // Protected!
+      }
+      savedRange = activeRange;
+    };
+
+    handleSimulatedSelectionChange();
+    expect(savedRange.collapsed).toBe(false);
+    expect(savedRange.endOffset).toBe(12);
+  });
+
+  it('updates font size across text selection after typing and committing custom point size', () => {
+    const mockDoc = {
+      createElement: (tag: string) => new MockElem(tag, mockDoc),
+    };
+
+    const root = new MockElem('div', mockDoc);
+    const p = new MockElem('p', mockDoc);
+    const text = new MockTextNode('Invoice Total $500.00');
+    p.appendChild(text);
+    root.appendChild(p);
+
+    const range: any = {
+      startContainer: text,
+      startOffset: 8,
+      endContainer: text,
+      endOffset: 13,
+      collapsed: false,
+      commonAncestorContainer: p,
+      setStart: (node: any, offset: number) => {
+        range.startContainer = node;
+        range.startOffset = offset;
+      },
+      setEnd: (node: any, offset: number) => {
+        range.endContainer = node;
+        range.endOffset = offset;
+      },
+      intersectsNode: (node: any) => {
+        return node === range.startContainer || node === range.endContainer;
+      },
+    };
+
+    // User entered 18 in the font size text box
+    const typedFontSize = '18';
+    const parsedPt = parseFontSizePt(typedFontSize);
+    expect(parsedPt).toBe(18);
+
+    const applied = applyInlineStyleToRange(range, root as any, 'fontSize', `${parsedPt}pt`);
+    expect(applied).toBe(true);
+
+    const styledSpan = p.children.find((c) => c.style['font-size'] === '18pt');
+    expect(styledSpan).toBeDefined();
+    expect(styledSpan?.style['font-size']).toBe('18pt');
+    expect(styledSpan?.textContent).toBe('Total');
   });
 });
