@@ -4845,3 +4845,47 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Unit tests added to `tests/template_toolbar_typography_reflection.test.ts` verifying `applyInlineStyleToRange` with `backgroundColor` and custom color hex normalization/persistence.
   - All 11/11 tests passing.
   - Production build (`npm run build`) compiled successfully in 3.04s.
+
+### 56. Liro Component Library & MCP Integration Transition (Rebranded from Layro/Layropro) (2026-11-19)
+- **Background & Context**:
+  - Layro / Layropro has officially rebranded to **Liro** (hosted at `liro.dev`).
+  - Liro provides a library of production-ready React + Tailwind CSS v4 components (TypeScript, light/dark themes built in) alongside a dedicated Model Context Protocol (MCP) server for automated discovery, code retrieval, and installation by AI coding agents.
+- **Architectural & Configuration Changes**:
+  1. **Global MCP Server Configuration (`~/.gemini/config/mcp_config.json`)**:
+     - Updated the remote MCP server entry from `layro` (`https://layropro.com/api/mcp`) to `liro` (`https://liro.dev/api/mcp`).
+     - Preserved user authorization bearer token in headers:
+       ```json
+       {
+         "mcpServers": {
+           "liro": {
+             "url": "https://liro.dev/api/mcp",
+             "headers": {
+               "Authorization": "Bearer <TOKEN>"
+             }
+           }
+         }
+       }
+       ```
+     - Tools exposed: `search_components`, `get_component`, `get_component_code`, `get_installation`, `list_categories`, `search_templates`, `get_template`, `check_access`, `get_theme`, `get_recipe`.
+  2. **Workspace Component Registries (`components.json`)**:
+     - Added the `@liro` registry (`https://liro.dev/r/{name}`) alongside `@layro` in `components.json` to support both modern and legacy component installation paths:
+       ```json
+       "registries": {
+         "@liro": {
+           "url": "https://liro.dev/r/{name}",
+           "headers": {
+             "Authorization": "Bearer ${LIRO_KEY}"
+           }
+         },
+         "@layro": {
+           "url": "https://layropro.com/r/{name}",
+           "headers": {
+             "Authorization": "Bearer ${LAYRO_KEY}"
+           }
+         }
+       }
+       ```
+  3. **Standard Operating Protocol for UI Components**:
+     - Before creating new UI components or screens from scratch, search the Liro catalog (`search_components` / `get_component`).
+     - When matching components exist, install or import directly from `@/components/ui/<slug>` instead of crafting one-off replacements.
+     - Brand color customization should be achieved via CSS variable themes (`get_theme`) rather than hardcoding component-level styles.
