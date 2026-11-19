@@ -310,7 +310,10 @@ export function SettingsView({
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
       if (hash.startsWith('#/settings/templates/') && !hash.endsWith('/templates')) {
-        return hash.includes('/new') ? 'gallery' : 'designer';
+        const id = hash.slice('#/settings/templates/'.length).split('?')[0].trim().toLowerCase();
+        if (id === 'gallery') return 'gallery';
+        if (id === 'create' || id === 'new') return 'manager';
+        return 'designer';
       }
     }
     return 'manager';
@@ -351,10 +354,13 @@ export function SettingsView({
         setCurrentSection('modules');
         setModuleStudioMode('list');
       } else if (lower.startsWith('#/settings/templates/')) {
-        const id = hash.slice('#/settings/templates/'.length).split('?')[0].trim();
-        if (id === 'new') {
+        const id = hash.slice('#/settings/templates/'.length).split('?')[0].trim().toLowerCase();
+        if (id === 'gallery') {
           setCurrentSection('templates');
           setTemplateStudioMode('gallery');
+        } else if (id === 'create' || id === 'new') {
+          setCurrentSection('templates');
+          setTemplateStudioMode('manager');
         } else if (id) {
           setCurrentSection('templates');
           setTemplateStudioMode('designer');
@@ -1906,12 +1912,8 @@ export function SettingsView({
                   }
                   setIsTemplateDirty(false);
                   setTemplateStudioMode('manager');
-                  if (typeof window !== 'undefined' && window.location.hash.startsWith('#/settings/templates/')) {
-                    if (window.history.length > 1) {
-                      window.history.back();
-                    } else {
-                      window.history.replaceState({ tab: 'settings', subTab: 'templates' }, '', '#/settings/templates');
-                    }
+                  if (typeof window !== 'undefined') {
+                    window.history.replaceState({ tab: 'settings', subTab: 'templates' }, '', '#/settings/templates');
                   }
                 } else {
                   selectSection(previousNormalSection || 'company_details');

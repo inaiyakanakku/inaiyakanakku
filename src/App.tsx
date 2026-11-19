@@ -503,7 +503,7 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
 
   // 1. Templates: /template/create, /template/:id/edit, /template/:id/delete, /templates/...
   if (first === 'template' || first === 'templates' || first === 'template-builder') {
-    if (parts.length === 1) {
+    if (parts.length === 1 || parts[1] === 'gallery' || parts[1] === 'designer') {
       return { tab: 'settings', subTab: 'templates' };
     }
     if (parts[1] === 'create' || parts[1] === 'new') {
@@ -579,6 +579,9 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
     if (cleanSub === 'templates' || (cleanSub as any) === 'template_builder') {
       if (parts[2] === 'create' || parts[2] === 'new') {
         return { tab: 'settings', subTab: 'templates', isCreate: true };
+      }
+      if (parts[2] === 'gallery' || parts[2] === 'designer') {
+        return { tab: 'settings', subTab: 'templates' };
       }
       const id = parts[2];
       const action = parts[3]?.toLowerCase();

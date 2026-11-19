@@ -283,6 +283,7 @@ export function TemplateBuilderView({
     setSelectedTemplate(null);
     setInitialEditorSnapshot('');
     onDirtyChange?.(false);
+    hasHandledCreateModalRef.current = false;
     if (typeof window !== 'undefined') {
       const isSettings = window.location.hash.startsWith('#/settings') || window.location.pathname.includes('/settings');
       const listHash = isSettings ? '#/settings/templates' : '#/templates';
@@ -306,6 +307,7 @@ export function TemplateBuilderView({
   const [selectedTemplate, setSelectedTemplate] = useState<DocumentTemplate | null>(null);
   const [highlightedTemplateId, setHighlightedTemplateId] = useState<string | null>(null);
   const hasSyncedInitialUrlRef = useRef(false);
+  const hasHandledCreateModalRef = useRef(false);
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('');
 
@@ -437,6 +439,7 @@ export function TemplateBuilderView({
 
   // Open Step 1 Create Modal
   const openCreateModal = () => {
+    hasHandledCreateModalRef.current = true;
     let defMod = 'invoices';
     let defName = 'Standard Tax Invoice';
     if (activeTab === 'email_templates') {
@@ -450,10 +453,23 @@ export function TemplateBuilderView({
     setCreateModalModule(defMod);
     setIsCreateModalOpen(true);
     if (typeof window !== 'undefined') {
-      const isSettings = window.location.hash.startsWith('#/settings');
+      const isSettings = window.location.hash.startsWith('#/settings') || window.location.pathname.includes('/settings');
       const targetHash = isSettings ? '#/settings/templates/create' : '#/template/create';
       if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'templates', isCreate: true }, '', targetHash);
+      }
+    }
+  };
+
+  // Close / Cancel Step 1 Create Modal
+  const handleCloseCreateModal = () => {
+    setIsCreateModalOpen(false);
+    hasHandledCreateModalRef.current = false;
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings') || window.location.pathname.includes('/settings');
+      const baseHash = isSettings ? '#/settings/templates' : '#/templates';
+      if (window.location.hash.includes('/create') || window.location.hash.includes('/new')) {
+        window.history.replaceState({ tab: 'templates' }, '', baseHash);
       }
     }
   };
@@ -466,7 +482,13 @@ export function TemplateBuilderView({
     setActiveNewTemplateName(createModalName.trim());
     setGalleryModule(createModalModule);
     setIsCreateModalOpen(false);
+    hasHandledCreateModalRef.current = true;
     setTemplateViewMode('gallery');
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings') || window.location.pathname.includes('/settings');
+      const galleryHash = isSettings ? '#/settings/templates/gallery' : '#/templates/gallery';
+      window.history.replaceState({ tab: 'templates', mode: 'gallery' }, '', galleryHash);
+    }
   };
 
   // Step 2 -> Step 3: Select Gallery Preset -> Launch Builder with locked module
@@ -487,8 +509,14 @@ export function TemplateBuilderView({
     setEditorData(initial);
     setInitialEditorSnapshot(JSON.stringify(initial));
     setSelectedTemplate(null);
+    hasHandledCreateModalRef.current = true;
     setTemplateViewMode('designer');
     loadMergeFields(galleryModule);
+    if (typeof window !== 'undefined') {
+      const isSettings = window.location.hash.startsWith('#/settings') || window.location.pathname.includes('/settings');
+      const designerHash = isSettings ? '#/settings/templates/designer' : '#/templates/designer';
+      window.history.replaceState({ tab: 'templates', mode: 'designer' }, '', designerHash);
+    }
   };
 
   // Edit existing template from manager hub
@@ -637,23 +665,50 @@ export function TemplateBuilderView({
 
       if (!isSettings && !isDirect) return;
 
-      const isCreate = (!hasSyncedInitialUrlRef.current && initialCreate) || parts.includes('create') || parts.includes('new');
-      let targetId: string | undefined = undefined;
-
       const idSegment = isSettings ? parts[2] : parts[1];
-      if (idSegment && idSegment !== 'create' && idSegment !== 'new' && idSegment !== 'edit') {
+      const isGalleryRoute = idSegment === 'gallery';
+      const isDesignerRoute = idSegment === 'designer';
+      const isCreate = (!hasSyncedInitialUrlRef.current && initialCreate) || parts.includes('create') || parts.includes('new');
+
+      let targetId: string | undefined = undefined;
+      if (
+        idSegment &&
+        idSegment !== 'create' &&
+        idSegment !== 'new' &&
+        idSegment !== 'edit' &&
+        idSegment !== 'gallery' &&
+        idSegment !== 'designer'
+      ) {
         targetId = idSegment;
-      } else if (!hasSyncedInitialUrlRef.current && initialTemplateId && initialTemplateId !== 'create' && initialTemplateId !== 'new' && initialTemplateId !== 'edit') {
+      } else if (
+        !hasSyncedInitialUrlRef.current &&
+        initialTemplateId &&
+        initialTemplateId !== 'create' &&
+        initialTemplateId !== 'new' &&
+        initialTemplateId !== 'edit' &&
+        initialTemplateId !== 'gallery' &&
+        initialTemplateId !== 'designer'
+      ) {
         targetId = initialTemplateId;
       }
+
+      const isInitialSync = !hasSyncedInitialUrlRef.current;
       hasSyncedInitialUrlRef.current = true;
 
-      if (targetId && targetId !== 'edit' && targetId !== 'create' && targetId !== 'new') {
+      if (!isCreate) {
+        hasHandledCreateModalRef.current = false;
+      }
+
+      if (targetId) {
         setTemplateViewMode('designer');
         loadTemplateDetail(targetId);
-      } else if (isCreate) {
+      } else if (isCreate && !hasHandledCreateModalRef.current) {
         openCreateModal();
-      } else if (mode === undefined) {
+      } else if (isGalleryRoute) {
+        setTemplateViewMode('gallery');
+      } else if (isDesignerRoute) {
+        setTemplateViewMode('designer');
+      } else if (!isCreate && isInitialSync && mode === undefined) {
         setTemplateViewMode('manager');
         setSelectedTemplate(null);
       }
@@ -666,7 +721,7 @@ export function TemplateBuilderView({
       window.removeEventListener('popstate', syncTemplateFromUrl);
       window.removeEventListener('hashchange', syncTemplateFromUrl);
     };
-  }, [token, initialTemplateId, initialCreate, initialEdit, mode]);
+  }, [token, initialTemplateId, initialCreate, initialEdit]);
 
   // Load merge fields
   const loadMergeFields = async (modName: string) => {
@@ -817,6 +872,7 @@ export function TemplateBuilderView({
       setInitialEditorSnapshot('');
       onDirtyChange?.(false);
       setSelectedTemplate(null);
+      hasHandledCreateModalRef.current = false;
       setTemplateViewMode('manager');
 
       // Update URL to the list view without triggering router bounce or back loop
@@ -953,7 +1009,7 @@ export function TemplateBuilderView({
             <div className="flex items-center gap-1.5 bg-muted p-1 rounded-lg border border-border self-start sm:self-auto">
               <button
                 type="button"
-                onClick={() => { setActiveTab('templates'); setTemplateViewMode('manager'); }}
+                onClick={() => { setActiveTab('templates'); setTemplateViewMode('manager'); hasHandledCreateModalRef.current = false; }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                   activeTab === 'templates'
                     ? 'pill-active-theme shadow-xs font-bold'
@@ -966,7 +1022,7 @@ export function TemplateBuilderView({
 
               <button
                 type="button"
-                onClick={() => { setActiveTab('email_templates'); setTemplateViewMode('manager'); }}
+                onClick={() => { setActiveTab('email_templates'); setTemplateViewMode('manager'); hasHandledCreateModalRef.current = false; }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                   activeTab === 'email_templates'
                     ? 'pill-active-theme shadow-xs font-bold'
@@ -979,7 +1035,7 @@ export function TemplateBuilderView({
 
               <button
                 type="button"
-                onClick={() => { setActiveTab('inventory_templates'); setTemplateViewMode('manager'); }}
+                onClick={() => { setActiveTab('inventory_templates'); setTemplateViewMode('manager'); hasHandledCreateModalRef.current = false; }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
                   activeTab === 'inventory_templates'
                     ? 'pill-active-theme shadow-xs font-bold'
@@ -1504,7 +1560,12 @@ export function TemplateBuilderView({
           STEP 1 MODAL: CREATE NEW TEMPLATE (Name + Target Module Selection)
       ========================================================================= */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div 
+          className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleCloseCreateModal();
+          }}
+        >
           <form
             onSubmit={handleContinueToGallery}
             className="bg-card border border-border rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
@@ -1521,7 +1582,7 @@ export function TemplateBuilderView({
               </div>
               <button
                 type="button"
-                onClick={() => setIsCreateModalOpen(false)}
+                onClick={handleCloseCreateModal}
                 className="text-muted-foreground hover:text-foreground p-1 cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -1596,7 +1657,7 @@ export function TemplateBuilderView({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setIsCreateModalOpen(false)}
+                onClick={handleCloseCreateModal}
                 className="cursor-pointer"
               >
                 Cancel
@@ -1672,8 +1733,14 @@ export function TemplateBuilderView({
                   setEditorData(initial);
                   setInitialEditorSnapshot(JSON.stringify(initial));
                   setInsertHtmlModalOpen(false);
+                  hasHandledCreateModalRef.current = true;
                   setTemplateViewMode('designer');
                   loadMergeFields(galleryModule);
+                  if (typeof window !== 'undefined') {
+                    const isSettings = window.location.hash.startsWith('#/settings') || window.location.pathname.includes('/settings');
+                    const designerHash = isSettings ? '#/settings/templates/designer' : '#/templates/designer';
+                    window.history.replaceState({ tab: 'templates', mode: 'designer' }, '', designerHash);
+                  }
                 }}
                 className="btn-save cursor-pointer font-semibold"
               >

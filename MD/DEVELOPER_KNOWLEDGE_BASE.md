@@ -5050,5 +5050,59 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Validated focused suite across 7 test files (`tests/table_nested_line_items_and_placeholders.test.ts`, `tests/table_resize_and_formatting.test.ts`, `tests/image_column_and_paste_preserve.test.ts`, `tests/template_save_and_highlight.test.ts`, `tests/template_toolbar_typography_reflection.test.ts`, `tests/template_gallery_and_studio.test.ts`, `tests/customization_transfer.test.ts`) with all 66 tests passing.
   - Production build (`npm run build`) succeeded with zero errors.
 
+### 61. Template Studio Workflow Stabilization: Elimination of Repeated Create Modal Popups During Gallery and Designer Navigation (2026-11-19)
+- **Problem Statement & User Feedback**:
+  - **Repeated "Create New Template" Dialog**: When creating a new document template, the user filled in the "Create New Template" dialog (Template Name: "Standard Tax Invoice", Target Module: "Invoices") and clicked "Continue to Gallery →". Instead of cleanly progressing to the design gallery and canvas, the "Create New Template" dialog popped up repeatedly—after clicking to move to the gallery, after selecting a preset sample, and further into the workflow.
+- **Root Cause Analysis**:
+  1. **URL Hash Desynchronization & Linger**:
+     - When the user clicked "Create Template" in `TemplateBuilderView`, `openCreateModal()` pushed `#/settings/templates/create` (or `#/template/create`) to the browser history.
+     - When the user clicked "Continue to Gallery →" (`handleContinueToGallery`), `setTemplateViewMode('gallery')` and `setIsCreateModalOpen(false)` were called, but the browser address bar hash remained stuck on `#/settings/templates/create`.
+  2. **Circular `mode` Dependency Loop in `syncTemplateFromUrl`**:
+     - `setTemplateViewMode('gallery')` triggered `onModeChange?.('gallery')`, which called `setTemplateStudioMode('gallery')` in the parent `SettingsView.tsx`.
+     - `SettingsView` re-rendered and passed the updated `mode="gallery"` prop down into `TemplateBuilderView`.
+     - `TemplateBuilderView` had an active `useEffect` for URL synchronization whose dependency array included `mode` (`[token, initialTemplateId, initialCreate, initialEdit, mode]`).
+     - Because `mode` changed to `'gallery'`, the effect fired and executed `syncTemplateFromUrl()`.
+     - In `syncTemplateFromUrl()`, `const isCreate = (!hasSyncedInitialUrlRef.current && initialCreate) || parts.includes('create') || parts.includes('new');` evaluated to `true` because `parts` was still `['settings', 'templates', 'create']`.
+     - Consequently, `else if (isCreate)` matched and called `openCreateModal()`, setting `setIsCreateModalOpen(true)` and re-popping the modal over the gallery view.
+     - When the user chose a sample in the gallery (`handleSelectGalleryPreset`), `setTemplateViewMode('designer')` was called, `onModeChange` fired, `mode` changed to `'designer'`, `syncTemplateFromUrl()` ran again, and the create modal popped up yet again over the designer canvas.
+  3. **Route Parsing & UUID Misidentification**:
+     - In `App.tsx` and `SettingsView.tsx`, sub-paths under `/settings/templates/` that were not `/create` were blindly parsed as template UUIDs (`detailId = parts[2]`), meaning routes like `#/settings/templates/gallery` or `#/settings/templates/designer` would cause the app to attempt to load template `gallery` or `designer` from the API (`GET /api/v1/templates/gallery` -> 404).
+     - Furthermore, `SettingsView.tsx` state initializer and URL sync inspected `hash.startsWith('#/settings/templates/')` and set `templateStudioMode = 'designer'` for `/create`, conflicting with the manager view.
+- **Architectural Solution & Technical Implementations**:
+  1. **Lifecycle Guard Ref (`hasHandledCreateModalRef`)**:
+     - Added `const hasHandledCreateModalRef = useRef(false);` in `TemplateBuilderView.tsx`.
+     - Marked `hasHandledCreateModalRef.current = true;` when the modal is opened or the workflow advances.
+     - In `syncTemplateFromUrl()`, gated the create modal branch behind `else if (isCreate && !hasHandledCreateModalRef.current) { openCreateModal(); }`, completely preventing re-invocation while navigating inside the studio.
+     - Guard resets cleanly to `false` when the user exits to the manager table (`handleExitDesigner`), saves the template (`handleSaveTemplate`), switches main tabs, or closes/cancels the modal.
+  2. **URL Hash Transitions for Gallery and Designer Stages**:
+     - In `handleContinueToGallery()`, updated URL hash via `window.history.replaceState({ tab: 'templates', mode: 'gallery' }, '', galleryHash)` to `#/settings/templates/gallery` (or `#/templates/gallery`).
+     - In `handleSelectGalleryPreset()` and the custom HTML modal, updated URL hash via `window.history.replaceState({ tab: 'templates', mode: 'designer' }, '', designerHash)` to `#/settings/templates/designer` (or `#/templates/designer`).
+     - In `handleCloseCreateModal()`, if the URL contains `/create` or `/new`, cleanly reverts the URL hash to `#/settings/templates` (or `#/templates`).
+  3. **Decoupled URL Sync from Mode State**:
+     - Removed `mode` from the dependency array of `syncTemplateFromUrl` in `TemplateBuilderView.tsx`, leaving mode syncing solely to its dedicated one-way effect (`useEffect([mode])`). This eliminates the circular feedback loop between `onModeChange` and `useEffect`.
+  4. **Strict Route Segregation in `App.tsx` and `SettingsView.tsx`**:
+     - In `App.tsx` (`parseRouteFromLocation`), explicitly guarded `'gallery'` and `'designer'` so they return `{ tab: 'settings', subTab: 'templates' }` and are never misconstrued as template IDs (`detailId`) or create triggers (`isCreate`).
+     - In `SettingsView.tsx`, updated `useState` initializer and `syncFromLocation` so `id === 'gallery'` sets mode `'gallery'`, `id === 'create' || id === 'new'` sets mode `'manager'`, and real template UUIDs or `id === 'designer'` set mode `'designer'`.
+     - Configured the top header back button in `SettingsView.tsx` to cleanly replace history to `#/settings/templates` when exiting studio modes.
+  5. **Modal Backdrop & Close Action Standardization**:
+     - Added backdrop click dismiss (`if (e.target === e.currentTarget) handleCloseCreateModal()`) and bound both Cancel and '✕' buttons to `handleCloseCreateModal()`.
+- **Verification**:
+  - Created dedicated test suite `tests/template_create_modal_lifecycle.test.ts` (6/6 passing) verifying:
+    - Exclusion of `'gallery'` and `'designer'` from `detailId` in `App.tsx`.
+    - Proper mode classification in `SettingsView.tsx`.
+    - Presence of `hasHandledCreateModalRef` and `handleCloseCreateModal` in `TemplateBuilderView.tsx`.
+    - Clean URL replacement in `handleContinueToGallery` and `handleSelectGalleryPreset`.
+    - Absence of circular `mode` dependency in URL sync effect.
+    - Wire-up of `handleCloseCreateModal` to Cancel, '✕', and backdrop.
+  - Re-verified full template test suite (53/53 passing across 6 test files):
+    - `tests/template_create_modal_lifecycle.test.ts` (6/6)
+    - `tests/template_gallery_and_studio.test.ts` (24/24)
+    - `tests/template_save_and_highlight.test.ts` (5/5)
+    - `tests/table_nested_line_items_and_placeholders.test.ts` (5/5)
+    - `tests/template_customization.test.js` (7/7)
+    - `tests/default_invoice_template.test.js` (6/6)
+  - Verified production build (`npm run build`) succeeded with zero TypeScript or packaging errors.
+
+
 
 
