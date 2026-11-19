@@ -22,6 +22,7 @@ import {
   Filter,
   Download,
   Trash2,
+  Play,
 } from 'lucide-react';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
@@ -42,13 +43,15 @@ interface MessageDispatch {
   recipient: string;
   recipient_name?: string;
   subject?: string;
-  body_rendered: string;
+  body_text?: string;
+  body_rendered?: string;
   status: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
   source_type?: string;
   source_id?: string;
   template_key?: string;
   idempotency_key?: string;
   provider_message_id?: string;
+  error_details?: string;
   created_at: string;
   sent_at?: string;
   delivered_at?: string;
@@ -236,8 +239,8 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
     return preview;
   };
 
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendMessage = async (e?: React.FormEvent, queue: boolean = false) => {
+    if (e) e.preventDefault();
     setComposerError('');
     setComposerSuccess('');
 
@@ -273,6 +276,8 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
           variables: templateVariables,
           idempotencyKey,
           sourceType: 'MANUAL_DISPATCH',
+          status: queue ? 'QUEUED' : 'DELIVERED',
+          queue,
         }),
       });
 
@@ -281,7 +286,9 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
         throw new Error(json.error?.message || 'Failed to dispatch message.');
       }
 
-      const msg = `Message dispatched successfully! Ref: ${json.data?.dispatch_number || ''}`;
+      const msg = queue
+        ? `Message placed into queue! Ref: ${json.data?.dispatch_number || ''}`
+        : `Message dispatched successfully! Ref: ${json.data?.dispatch_number || ''}`;
       setComposerSuccess(msg);
       notifySuccess(msg);
       setTimeout(() => {
@@ -369,14 +376,20 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
   const filteredDispatches = dispatches.filter((d) => {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
+    const rendered = d.body_rendered || d.body_text || '';
     return (
       d.dispatch_number.toLowerCase().includes(q) ||
       d.recipient.toLowerCase().includes(q) ||
       (d.recipient_name && d.recipient_name.toLowerCase().includes(q)) ||
       (d.subject && d.subject.toLowerCase().includes(q)) ||
-      d.body_rendered.toLowerCase().includes(q)
+      rendered.toLowerCase().includes(q)
     );
   });
+
+  // Processing & Retry state
+  const [processingQueue, setProcessingQueue] = useState<boolean>(false);
+  const [retryingDispatches, setRetryingDispatches] = useState<boolean>(false);
+  const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
 
   // Multi-select & Bulk operations
   const [selectedDispatchIds, setSelectedDispatchIds] = useState<Set<string>>(new Set());
@@ -399,6 +412,146 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
       setSelectedDispatchIds(new Set());
     } else {
       setSelectedDispatchIds(new Set(filteredDispatches.map((d) => d.id)));
+    }
+  };
+
+  // Process all queued messages or specific target IDs from queue
+  const handleProcessQueue = async (targetIds?: string[]) => {
+    setProcessingQueue(true);
+    try {
+      const res = await fetch('/api/v1/communications/queue/process', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ dispatchIds: targetIds }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to process queue.');
+
+      notifySuccess(data.message || `Processed ${data.data?.processedCount || 0} queued message(s).`);
+      setSelectedDispatchIds(new Set());
+      await fetchDispatches();
+      if (selectedDispatch && (!targetIds || targetIds.includes(selectedDispatch.id))) {
+        setSelectedDispatch((prev) => prev ? { ...prev, status: 'DELIVERED', error_details: undefined } : null);
+      }
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to process queue.');
+    } finally {
+      setProcessingQueue(false);
+    }
+  };
+
+  // Retry all failed messages or specific target IDs
+  const handleRetryFailed = async (targetIds?: string[]) => {
+    setRetryingDispatches(true);
+    try {
+      const res = await fetch('/api/v1/communications/queue/retry-failed', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ dispatchIds: targetIds }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to retry messages.');
+
+      notifySuccess(data.message || `Retried ${data.data?.retriedCount || 0} message(s).`);
+      setSelectedDispatchIds(new Set());
+      await fetchDispatches();
+      if (selectedDispatch && (!targetIds || targetIds.includes(selectedDispatch.id))) {
+        setSelectedDispatch((prev) => prev ? { ...prev, status: 'DELIVERED', error_details: undefined } : null);
+      }
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to retry messages.');
+    } finally {
+      setRetryingDispatches(false);
+    }
+  };
+
+  // Process single dispatch from queue
+  const handleProcessSingle = async (dispatchId: string) => {
+    setActionInProgressId(dispatchId);
+    try {
+      const res = await fetch(`/api/v1/communications/dispatches/${dispatchId}/process`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to process dispatch.');
+
+      notifySuccess(data.message || 'Message processed from queue successfully.');
+      await fetchDispatches();
+      if (selectedDispatch?.id === dispatchId) {
+        setSelectedDispatch(data.data);
+      }
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to process dispatch.');
+    } finally {
+      setActionInProgressId(null);
+    }
+  };
+
+  // Retry a single dispatch
+  const handleRetrySingle = async (dispatchId: string) => {
+    setActionInProgressId(dispatchId);
+    try {
+      const res = await fetch(`/api/v1/communications/dispatches/${dispatchId}/retry`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to retry dispatch.');
+
+      notifySuccess(data.message || 'Message retried successfully.');
+      await fetchDispatches();
+      if (selectedDispatch?.id === dispatchId) {
+        setSelectedDispatch(data.data);
+      }
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to retry dispatch.');
+    } finally {
+      setActionInProgressId(null);
+    }
+  };
+
+  // Update dispatch status (e.g. from kanban drag or action menu)
+  const handleStatusChange = async (dispatchId: string, newStatus: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED') => {
+    try {
+      const res = await fetch(`/api/v1/communications/dispatches/${dispatchId}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to update status.');
+
+      notifySuccess(`Status updated to ${newStatus}.`);
+      await fetchDispatches();
+      if (selectedDispatch?.id === dispatchId) {
+        setSelectedDispatch(data.data);
+      }
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to update status.');
+    }
+  };
+
+  // Handle Kanban board drag column change
+  const handleKanbanColumnsChange = async (newColumns: KanbanColumn[]) => {
+    for (const col of newColumns) {
+      const targetStatus = col.id as 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
+      for (const task of col.tasks) {
+        const d = dispatches.find((x) => x.id === task.id);
+        if (d && d.status !== targetStatus) {
+          await handleStatusChange(d.id, targetStatus);
+          return;
+        }
+      }
     }
   };
 
@@ -478,6 +631,8 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
   const emailsSentCount = dispatches.filter((d) => d.channel === 'EMAIL').length;
   const whatsappSentCount = dispatches.filter((d) => d.channel === 'WHATSAPP').length;
   const deliveredCount = dispatches.filter((d) => d.status === 'DELIVERED' || d.status === 'SENT').length;
+  const queuedCount = dispatches.filter((d) => d.status === 'QUEUED').length;
+  const failedCount = dispatches.filter((d) => d.status === 'FAILED').length;
   const successRate = totalDispatchesCount > 0 ? Math.round((deliveredCount / totalDispatchesCount) * 100) : 100;
 
   // -------------------------------------------------------------
@@ -691,9 +846,20 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                 </Button>
                 <Button
                   type="button"
-                  onClick={handleSendMessage}
+                  variant="outline"
+                  onClick={() => handleSendMessage(undefined, true)}
                   disabled={submittingMessage || !isComposerDirty || !composerRecipient.trim() || !composerBody.trim()}
-                  className="btn-save px-5 text-xs font-semibold shadow-xs"
+                  className="border-amber-300 dark:border-amber-700/60 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-semibold cursor-pointer"
+                  title="Place message into the queue without immediate dispatch"
+                >
+                  <Clock className="w-3.5 h-3.5 mr-1.5 text-amber-600" />
+                  Queue in Outbox
+                </Button>
+                <Button
+                  type="button"
+                  onClick={(e) => handleSendMessage(e, false)}
+                  disabled={submittingMessage || !isComposerDirty || !composerRecipient.trim() || !composerBody.trim()}
+                  className="btn-save px-5 text-xs font-semibold shadow-xs cursor-pointer"
                 >
                   {submittingMessage ? (
                     <>
@@ -1134,11 +1300,52 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                 className="bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary h-9"
               >
                 <option value="ALL">All Statuses</option>
-                <option value="QUEUED">Queued</option>
+                <option value="QUEUED">Queued ({queuedCount})</option>
                 <option value="SENT">Sent</option>
                 <option value="DELIVERED">Delivered</option>
-                <option value="FAILED">Failed</option>
+                <option value="FAILED">Failed ({failedCount})</option>
               </select>
+
+              {/* Process Queue Button */}
+              <Button
+                variant={queuedCount > 0 ? "primary" : "outline"}
+                size="sm"
+                onClick={() => handleProcessQueue()}
+                disabled={processingQueue || queuedCount === 0}
+                className={cn(
+                  "h-9 text-xs font-semibold cursor-pointer transition-all gap-1.5",
+                  queuedCount > 0
+                    ? "bg-amber-600 hover:bg-amber-700 text-white shadow-xs border-amber-600"
+                    : "border-border text-muted-foreground hover:text-foreground"
+                )}
+                title={queuedCount > 0 ? `Process ${queuedCount} queued messages now` : "No queued messages"}
+              >
+                <Play className={cn("w-3.5 h-3.5", queuedCount > 0 ? "fill-white text-white" : "text-muted-foreground", processingQueue && "animate-spin")} />
+                <span>Process Queue</span>
+                {queuedCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/25 text-white">
+                    {queuedCount}
+                  </span>
+                )}
+              </Button>
+
+              {/* Retry Failed Button */}
+              {failedCount > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleRetryFailed()}
+                  disabled={retryingDispatches}
+                  className="h-9 text-xs font-semibold border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/40 cursor-pointer shadow-xs transition-all gap-1.5"
+                  title={`Retry ${failedCount} failed dispatches`}
+                >
+                  <RefreshCw className={cn("w-3.5 h-3.5 text-rose-600 dark:text-rose-400", retryingDispatches && "animate-spin")} />
+                  <span>Retry Failed</span>
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-200 dark:bg-rose-900 text-rose-800 dark:text-rose-200">
+                    {failedCount}
+                  </span>
+                </Button>
+              )}
 
               <Button
                 variant="outline"
@@ -1325,6 +1532,38 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                                 onDelete={() => handleDeleteDispatch(d.id)}
                                 deleteLabel="Delete Dispatch Log"
                                 deleteConfirmMessage={`Are you sure you want to delete dispatch log #${d.dispatch_number}?`}
+                                extraItems={[
+                                  ...(d.status === 'QUEUED'
+                                    ? [
+                                        {
+                                          id: 'process',
+                                          label: 'Process Now',
+                                          icon: <Play className="w-4 h-4 text-amber-600 fill-amber-600" />,
+                                          onClick: () => handleProcessSingle(d.id),
+                                        },
+                                      ]
+                                    : []),
+                                  ...(d.status === 'FAILED'
+                                    ? [
+                                        {
+                                          id: 'retry',
+                                          label: 'Retry Dispatch',
+                                          icon: <RefreshCw className="w-4 h-4 text-primary" />,
+                                          onClick: () => handleRetrySingle(d.id),
+                                        },
+                                      ]
+                                    : []),
+                                  ...(d.status === 'DELIVERED' || d.status === 'SENT'
+                                    ? [
+                                        {
+                                          id: 'requeue',
+                                          label: 'Send to Queue',
+                                          icon: <Clock className="w-4 h-4 text-amber-600" />,
+                                          onClick: () => handleStatusChange(d.id, 'QUEUED'),
+                                        },
+                                      ]
+                                    : []),
+                                ]}
                               />
                             </div>
                           </td>
@@ -1341,14 +1580,41 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
           {/* VIEW: KANBAN MODE (Layro Pro KanbanBoard) */}
           {viewMode === 'kanban' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+              <div className="flex flex-wrap items-center justify-between text-xs text-muted-foreground px-1 gap-2">
                 <span className="font-medium text-foreground">
-                  Communication dispatches lifecycle board • Click card to view details
+                  Communication dispatches lifecycle board • Drag cards to change status or click to view
                 </span>
-                <span className="font-mono text-[11px] font-semibold">{filteredDispatches.length} Dispatches</span>
+                <div className="flex items-center gap-2">
+                  {queuedCount > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleProcessQueue()}
+                      disabled={processingQueue}
+                      className="h-7 text-xs font-semibold text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700/60 hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer gap-1"
+                    >
+                      <Play className="w-3 h-3 fill-amber-500 text-amber-500" />
+                      Process Queued ({queuedCount})
+                    </Button>
+                  )}
+                  {failedCount > 0 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleRetryFailed()}
+                      disabled={retryingDispatches}
+                      className="h-7 text-xs font-semibold text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700/60 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3 text-rose-500" />
+                      Retry Failed ({failedCount})
+                    </Button>
+                  )}
+                  <span className="font-mono text-[11px] font-semibold">{filteredDispatches.length} Dispatches</span>
+                </div>
               </div>
               <KanbanBoard
                 columns={commKanbanColumns}
+                onChange={handleKanbanColumnsChange}
                 addTaskLabel="New Message"
                 label="Communications Queue"
                 onAddTask={() => setIsComposing(true)}
@@ -1400,7 +1666,9 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                           ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
                           : d.status === 'SENT'
                           ? "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
-                          : "bg-muted text-muted-foreground border-border"
+                          : d.status === 'QUEUED'
+                          ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900"
+                          : "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900"
                       )}
                     >
                       {d.status}
@@ -1421,18 +1689,44 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                   )}
 
                   <div className="p-3 bg-muted/30 rounded-xl border border-border text-xs font-mono text-muted-foreground line-clamp-3 leading-relaxed">
-                    {d.body_rendered}
+                    {d.body_rendered || d.body_text}
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-border">
-                    <span>
-                      {new Date(d.created_at).toLocaleString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span>
+                        {new Date(d.created_at).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                      {d.status === 'QUEUED' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleProcessSingle(d.id);
+                          }}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 cursor-pointer"
+                        >
+                          <Play className="w-2.5 h-2.5 fill-amber-500 text-amber-500" /> Process
+                        </button>
+                      )}
+                      {d.status === 'FAILED' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRetrySingle(d.id);
+                          }}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 cursor-pointer"
+                        >
+                          <RefreshCw className="w-2.5 h-2.5 text-rose-500" /> Retry
+                        </button>
+                      )}
+                    </div>
                     <span className="text-muted-foreground flex items-center gap-1 group-hover:text-primary transition-colors font-medium">
                       View details <ChevronRight className="w-3.5 h-3.5" />
                     </span>
@@ -1577,7 +1871,20 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
               </div>
               <div>
                 <span className="text-muted-foreground block font-medium">Status:</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{selectedDispatch.status}</span>
+                <span
+                  className={cn(
+                    "font-bold text-xs uppercase px-2 py-0.5 rounded-full inline-block mt-0.5 border",
+                    selectedDispatch.status === 'DELIVERED'
+                      ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                      : selectedDispatch.status === 'SENT'
+                      ? "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800"
+                      : selectedDispatch.status === 'QUEUED'
+                      ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
+                      : "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+                  )}
+                >
+                  {selectedDispatch.status}
+                </span>
               </div>
               <div>
                 <span className="text-muted-foreground block font-medium">Dispatched At:</span>
@@ -1601,6 +1908,18 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
               )}
             </div>
 
+            {selectedDispatch.error_details && (
+              <div className="p-3 bg-rose-50 dark:bg-rose-950/50 rounded-xl border border-rose-200 dark:border-rose-900/60 text-xs text-rose-800 dark:text-rose-200 space-y-1">
+                <span className="font-semibold flex items-center gap-1.5 text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                  Delivery Failure Details:
+                </span>
+                <p className="font-mono text-[11px] whitespace-pre-wrap pl-5.5">
+                  {selectedDispatch.error_details}
+                </p>
+              </div>
+            )}
+
             {selectedDispatch.subject && (
               <div className="text-xs">
                 <span className="text-muted-foreground font-semibold block mb-1">Subject:</span>
@@ -1613,23 +1932,59 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
             <div className="text-xs">
               <span className="text-muted-foreground font-semibold block mb-1">Rendered Message Body:</span>
               <div className="p-4 bg-muted/30 rounded-xl border border-border text-foreground font-mono whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
-                {selectedDispatch.body_rendered}
+                {selectedDispatch.body_rendered || selectedDispatch.body_text}
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-border/50">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete dispatch log #${selectedDispatch.dispatch_number}?`)) {
-                    handleDeleteDispatch(selectedDispatch.id);
-                  }
-                }}
-                className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete Log
-              </Button>
+            <div className="flex flex-wrap items-center justify-between pt-2 border-t border-border/50 gap-2">
+              <div className="flex items-center gap-2">
+                {selectedDispatch.status === 'QUEUED' && (
+                  <Button
+                    size="sm"
+                    onClick={() => handleProcessSingle(selectedDispatch.id)}
+                    disabled={actionInProgressId === selectedDispatch.id}
+                    className="h-8 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer shadow-xs gap-1.5"
+                  >
+                    <Play className="h-3.5 w-3.5 fill-white" />
+                    Process Queue Now
+                  </Button>
+                )}
+                {selectedDispatch.status === 'FAILED' && (
+                  <Button
+                    size="sm"
+                    onClick={() => handleRetrySingle(selectedDispatch.id)}
+                    disabled={actionInProgressId === selectedDispatch.id}
+                    className="h-8 text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer shadow-xs gap-1.5"
+                  >
+                    <RefreshCw className={cn("h-3.5 w-3.5", actionInProgressId === selectedDispatch.id && "animate-spin")} />
+                    Retry Dispatch Now
+                  </Button>
+                )}
+                {(selectedDispatch.status === 'DELIVERED' || selectedDispatch.status === 'SENT') && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleRetrySingle(selectedDispatch.id)}
+                    disabled={actionInProgressId === selectedDispatch.id}
+                    className="h-8 text-xs font-semibold border-border text-foreground hover:bg-muted cursor-pointer gap-1.5"
+                  >
+                    <RefreshCw className={cn("h-3.5 w-3.5", actionInProgressId === selectedDispatch.id && "animate-spin")} />
+                    Resend / Retry
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (confirm(`Are you sure you want to delete dispatch log #${selectedDispatch.dispatch_number}?`)) {
+                      handleDeleteDispatch(selectedDispatch.id);
+                    }
+                  }}
+                  className="h-8 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 border-rose-200 dark:border-rose-900/40 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5 mr-1 text-rose-500" /> Delete Log
+                </Button>
+              </div>
               <Button
                 variant="outline"
                 size="sm"
@@ -1643,19 +1998,57 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
         </div>
       )}
       {/* Floating Bulk Action Bar */}
-      <BulkActionBar
-        selectedCount={selectedDispatchIds.size}
-        entityLabel="dispatches"
-        onClearSelection={() => setSelectedDispatchIds(new Set())}
-      >
-        <BulkActionButton
-          variant="default"
-          icon={<Download className="h-3.5 w-3.5" />}
-          onClick={handleBulkExportCSV}
-        >
-          Export CSV
-        </BulkActionButton>
-      </BulkActionBar>
+      {(() => {
+        const selectedDispatches = filteredDispatches.filter((d) => selectedDispatchIds.has(d.id));
+        const selectedQueued = selectedDispatches.filter((d) => d.status === 'QUEUED');
+        const selectedFailed = selectedDispatches.filter((d) => d.status === 'FAILED');
+
+        return (
+          <BulkActionBar
+            selectedCount={selectedDispatchIds.size}
+            entityLabel="dispatches"
+            onClearSelection={() => setSelectedDispatchIds(new Set())}
+          >
+            {selectedQueued.length > 0 && (
+              <BulkActionButton
+                variant="default"
+                icon={<Play className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />}
+                onClick={() => handleProcessQueue(selectedQueued.map((d) => d.id))}
+                disabled={processingQueue}
+              >
+                Process Queued ({selectedQueued.length})
+              </BulkActionButton>
+            )}
+            {selectedFailed.length > 0 && (
+              <BulkActionButton
+                variant="default"
+                icon={<RefreshCw className="h-3.5 w-3.5 text-rose-400" />}
+                onClick={() => handleRetryFailed(selectedFailed.map((d) => d.id))}
+                disabled={retryingDispatches}
+              >
+                Retry Failed ({selectedFailed.length})
+              </BulkActionButton>
+            )}
+            {selectedQueued.length === 0 && selectedFailed.length === 0 && selectedDispatchIds.size > 0 && (
+              <BulkActionButton
+                variant="default"
+                icon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => handleRetryFailed(Array.from(selectedDispatchIds))}
+                disabled={retryingDispatches}
+              >
+                Process / Retry ({selectedDispatchIds.size})
+              </BulkActionButton>
+            )}
+            <BulkActionButton
+              variant="outline"
+              icon={<Download className="h-3.5 w-3.5" />}
+              onClick={handleBulkExportCSV}
+            >
+              Export CSV
+            </BulkActionButton>
+          </BulkActionBar>
+        );
+      })()}
     </div>
   );
 }

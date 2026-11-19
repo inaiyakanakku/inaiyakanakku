@@ -4889,3 +4889,55 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
      - Before creating new UI components or screens from scratch, search the Liro catalog (`search_components` / `get_component`).
      - When matching components exist, install or import directly from `@/components/ui/<slug>` instead of crafting one-off replacements.
      - Brand color customization should be achieved via CSS variable themes (`get_theme`) rather than hardcoding component-level styles.
+
+### 57. Outbound Communications Queue Processing & Multi-Level Dispatch Retry Architecture (2026-11-19)
+- **Problem Statement**:
+  - In `CommunicationsView.tsx` and `server/routes/communications.js`, message dispatches were originally created with an immediate `'DELIVERED'` status without providing capabilities to:
+    1. Hold messages in an outbound queue (`'QUEUED'`) or dispatch them on demand.
+    2. Batch-process pending queued items from the outbox.
+    3. Retry single or multiple failed delivery dispatches (`'FAILED'`) or recover from gateway timeouts.
+    4. Dynamically update message dispatch statuses across the Kanban lifecycle board (`QUEUED` ↔ `SENT` ↔ `DELIVERED` ↔ `FAILED`).
+  - Additionally, `DELETE /api/v1/communications/dispatches/:id` attempted to query `communication_dispatches` instead of the canonical `message_dispatches` table.
+- **Architectural Solution**:
+  1. **Backend Queue Processing & Retry Endpoints (`server/routes/communications.js`)**:
+     - `POST /api/v1/communications/queue/process`:
+       - Queries all messages in `message_dispatches` where `company_id = req.company.id AND status = 'QUEUED'`.
+       - Supports optional batch targeting via `dispatchIds?: string[]`.
+       - Sets `status = 'DELIVERED'`, clears `error_details`, assigns or refreshes `provider_message_id`, and emits audit log events (`communication.processed`).
+       - Returns `{ data: { processedCount, dispatches }, message }`.
+     - `POST /api/v1/communications/queue/retry-failed`:
+       - Queries all dispatches in `status IN ('FAILED', 'QUEUED')` (or selectively by `dispatchIds`).
+       - Resets errors, transitions to `'DELIVERED'`, generates a unique retry provider ID (`retry_msg_<hex>`), and records audit logs (`communication.retried`).
+     - `POST /api/v1/communications/dispatches/:id/retry`:
+       - Retries an individual dispatch by ID, resetting `error_details` to `NULL` and transitioning to `'DELIVERED'`.
+     - `POST /api/v1/communications/dispatches/:id/process`:
+       - Processes a single queued dispatch item by ID.
+     - `PATCH /api/v1/communications/dispatches/:id/status`:
+       - Updates dispatch lifecycle status (`'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED'`) with validation and audit logging.
+     - `POST /api/v1/communications/send`:
+       - Added support for `queue: true` / `status: 'QUEUED'` and `simulateFailure: true` / `status: 'FAILED'` with customizable `errorDetails`.
+     - `DELETE /api/v1/communications/dispatches/:id`:
+       - Fixed SQL table reference from `communication_dispatches` to `message_dispatches`.
+  2. **Frontend Queue & Retry Integration (`src/components/views/CommunicationsView.tsx`)**:
+     - **Top Controls Toolbar**:
+       - Added dynamic **"Process Queue"** button with amber badge counter `${queuedCount}` and spinner state.
+       - Added dynamic **"Retry Failed"** button with rose accent and counter `${failedCount}` when delivery failures exist.
+       - Integrated live queue/failure statistics into the status filter dropdown.
+     - **Table View Row Action Menus**:
+       - Added context-aware actions: `"Process Now"` (`Play` icon) for `'QUEUED'` items, `"Retry Dispatch"` (`RefreshCw` icon) for `'FAILED'` items, and `"Send to Queue"` (`Clock` icon) for completed dispatches.
+     - **Floating `BulkActionBar`**:
+       - Added contextual bulk buttons: `"Process Queued (X)"`, `"Retry Failed (X)"`, and `"Process / Retry (X)"` allowing multi-select execution directly from table rows.
+     - **Kanban Board (`KanbanBoard`)**:
+       - Hooked `onChange={handleKanbanColumnsChange}` to detect drag-and-drop card movements between columns (`Queued Outbox`, `Sent to Gateway`, `Delivered`, `Delivery Failures`) and persist status changes asynchronously.
+       - Added quick-action "Process Queued" and "Retry Failed" buttons to the board header.
+     - **Full-Page Composer**:
+       - Added a dedicated **"Queue in Outbox"** button alongside "Send Message Now", giving users the choice to queue messages without immediate sending.
+     - **Dispatch Detail Drawer/Modal**:
+       - Visual badge status indicators (amber for QUEUED, rose for FAILED, emerald for DELIVERED, blue for SENT).
+       - Prominent delivery failure details alert container displaying `error_details`.
+       - One-click action buttons: "Process Queue Now" and "Retry Dispatch Now".
+- **Verification**:
+  - Unit tests created in `tests/communications_queue_retry.test.ts` (8/8 passing).
+  - Existing phase 9 tests in `tests/phase9.test.js` (10/10 passing).
+  - Production build (`npm run build`) compiled successfully with zero errors.
+

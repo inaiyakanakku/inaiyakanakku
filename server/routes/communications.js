@@ -187,13 +187,19 @@ export function createCommunicationsRouter(db, authenticate) {
       const dispatchNumber = `MSG-${todayStr}-${String(nextNum).padStart(4, '0')}`;
       const providerMsgId = `mock_msg_${crypto.randomBytes(8).toString('hex')}`;
 
+      // Determine initial status & error details
+      const rawStatus = req.body.status || (req.body.queue ? 'QUEUED' : req.body.simulateFailure ? 'FAILED' : 'DELIVERED');
+      const validStatuses = ['QUEUED', 'SENT', 'DELIVERED', 'READ', 'FAILED'];
+      const dispatchStatus = validStatuses.includes(rawStatus) ? rawStatus : 'DELIVERED';
+      const errorDetails = req.body.errorDetails || req.body.errorMessage || (dispatchStatus === 'FAILED' ? 'Simulated gateway delivery failure' : null);
+
       // 4. Save dispatch record
       const insertRes = await db.query(
         `INSERT INTO message_dispatches (
           company_id, dispatch_number, channel, recipient, recipient_name,
           subject, body_text, template_key, source_type, source_id,
-          status, provider_message_id, idempotency_key
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'DELIVERED', $11, $12)
+          status, provider_message_id, idempotency_key, error_details
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         RETURNING *;`,
         [
           companyId,
@@ -206,8 +212,10 @@ export function createCommunicationsRouter(db, authenticate) {
           templateKey || null,
           sourceType || null,
           sourceId || null,
+          dispatchStatus,
           providerMsgId,
           idempotencyKey || null,
+          errorDetails,
         ]
       );
       const dispatch = insertRes.rows[0];
@@ -220,7 +228,7 @@ export function createCommunicationsRouter(db, authenticate) {
           companyId,
           userId,
           dispatch.id,
-          JSON.stringify({ dispatchNumber, channel, recipient, templateKey }),
+          JSON.stringify({ dispatchNumber, channel, recipient, templateKey, status: dispatchStatus }),
         ]
       );
 
@@ -231,14 +239,300 @@ export function createCommunicationsRouter(db, authenticate) {
     }
   });
 
-  // DELETE /api/v1/communications/dispatches/:id - Delete dispatch log
+  // 5. POST /api/v1/communications/queue/process - Process queued messages
+  router.post('/queue/process', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const { dispatchIds, limit = 100 } = req.body || {};
+
+      let query = `
+        SELECT * FROM message_dispatches
+        WHERE company_id = $1 AND status = 'QUEUED'
+      `;
+      const params = [companyId];
+
+      if (Array.isArray(dispatchIds) && dispatchIds.length > 0) {
+        query += ` AND id = ANY($2::uuid[])`;
+        params.push(dispatchIds);
+      }
+
+      query += ` ORDER BY created_at ASC LIMIT $${params.length + 1};`;
+      params.push(parseInt(limit));
+
+      const queuedRes = await db.query(query, params);
+      const queuedItems = queuedRes.rows;
+
+      if (queuedItems.length === 0) {
+        return res.status(200).json({
+          data: { processedCount: 0, dispatches: [] },
+          message: 'No queued messages found to process.'
+        });
+      }
+
+      const targetIds = queuedItems.map((item) => item.id);
+      const updateRes = await db.query(
+        `UPDATE message_dispatches
+         SET status = 'DELIVERED',
+             error_details = NULL,
+             provider_message_id = COALESCE(provider_message_id, 'proc_msg_' || substr(md5(random()::text), 1, 16))
+         WHERE company_id = $1 AND id = ANY($2::uuid[])
+         RETURNING *;`,
+        [companyId, targetIds]
+      );
+
+      for (const item of updateRes.rows) {
+        await db.query(
+          `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+           VALUES ($1, $2, 'communication.processed', 'message', $3, $4);`,
+          [
+            companyId,
+            userId,
+            item.id,
+            JSON.stringify({ dispatchNumber: item.dispatch_number, channel: item.channel, recipient: item.recipient, fromStatus: 'QUEUED', toStatus: 'DELIVERED' }),
+          ]
+        );
+      }
+
+      return res.status(200).json({
+        data: {
+          processedCount: updateRes.rows.length,
+          dispatches: updateRes.rows,
+        },
+        message: `Successfully processed ${updateRes.rows.length} queued message(s).`
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Queue process error:', err);
+      return res.status(500).json({ error: { code: 'QUEUE_PROCESS_ERROR', message: err.message || 'Failed to process queue.' } });
+    }
+  });
+
+  // 6. POST /api/v1/communications/queue/retry-failed - Retry failed or pending dispatches
+  router.post('/queue/retry-failed', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const { dispatchIds, includeQueued = true, limit = 100 } = req.body || {};
+
+      let query = `
+        SELECT * FROM message_dispatches
+        WHERE company_id = $1 AND status ${includeQueued ? "IN ('FAILED', 'QUEUED')" : "= 'FAILED'"}
+      `;
+      const params = [companyId];
+
+      if (Array.isArray(dispatchIds) && dispatchIds.length > 0) {
+        query += ` AND id = ANY($2::uuid[])`;
+        params.push(dispatchIds);
+      }
+
+      query += ` ORDER BY created_at ASC LIMIT $${params.length + 1};`;
+      params.push(parseInt(limit));
+
+      const itemsRes = await db.query(query, params);
+      const items = itemsRes.rows;
+
+      if (items.length === 0) {
+        return res.status(200).json({
+          data: { retriedCount: 0, dispatches: [] },
+          message: 'No failed or pending messages found to retry.'
+        });
+      }
+
+      const targetIds = items.map((item) => item.id);
+      const updateRes = await db.query(
+        `UPDATE message_dispatches
+         SET status = 'DELIVERED',
+             error_details = NULL,
+             provider_message_id = 'retry_msg_' || substr(md5(random()::text), 1, 16)
+         WHERE company_id = $1 AND id = ANY($2::uuid[])
+         RETURNING *;`,
+        [companyId, targetIds]
+      );
+
+      for (const item of updateRes.rows) {
+        await db.query(
+          `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+           VALUES ($1, $2, 'communication.retried', 'message', $3, $4);`,
+          [
+            companyId,
+            userId,
+            item.id,
+            JSON.stringify({ dispatchNumber: item.dispatch_number, channel: item.channel, recipient: item.recipient }),
+          ]
+        );
+      }
+
+      return res.status(200).json({
+        data: {
+          retriedCount: updateRes.rows.length,
+          dispatches: updateRes.rows,
+        },
+        message: `Successfully retried ${updateRes.rows.length} message(s).`
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Queue retry error:', err);
+      return res.status(500).json({ error: { code: 'QUEUE_RETRY_ERROR', message: err.message || 'Failed to retry messages.' } });
+    }
+  });
+
+  // 7. POST /api/v1/communications/dispatches/:id/retry - Retry single dispatch
+  router.post('/dispatches/:id/retry', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const { id } = req.params;
+
+      const checkRes = await db.query(
+        `SELECT * FROM message_dispatches WHERE company_id = $1 AND id = $2;`,
+        [companyId, id]
+      );
+
+      if (checkRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Message dispatch not found.' } });
+      }
+
+      const original = checkRes.rows[0];
+      const newProviderId = `retry_msg_${crypto.randomBytes(8).toString('hex')}`;
+
+      const updateRes = await db.query(
+        `UPDATE message_dispatches
+         SET status = 'DELIVERED',
+             error_details = NULL,
+             provider_message_id = $1
+         WHERE company_id = $2 AND id = $3
+         RETURNING *;`,
+        [newProviderId, companyId, id]
+      );
+
+      const updated = updateRes.rows[0];
+
+      await db.query(
+        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, 'communication.retried', 'message', $3, $4);`,
+        [
+          companyId,
+          userId,
+          updated.id,
+          JSON.stringify({ dispatchNumber: updated.dispatch_number, fromStatus: original.status, toStatus: 'DELIVERED' }),
+        ]
+      );
+
+      return res.status(200).json({
+        data: updated,
+        message: `Dispatch #${updated.dispatch_number} retried successfully.`
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Dispatch retry error:', err);
+      return res.status(500).json({ error: { code: 'RETRY_ERROR', message: err.message || 'Failed to retry dispatch.' } });
+    }
+  });
+
+  // 8. POST /api/v1/communications/dispatches/:id/process - Process single queued dispatch
+  router.post('/dispatches/:id/process', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const { id } = req.params;
+
+      const checkRes = await db.query(
+        `SELECT * FROM message_dispatches WHERE company_id = $1 AND id = $2;`,
+        [companyId, id]
+      );
+
+      if (checkRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Message dispatch not found.' } });
+      }
+
+      const original = checkRes.rows[0];
+      const newProviderId = original.provider_message_id || `proc_msg_${crypto.randomBytes(8).toString('hex')}`;
+
+      const updateRes = await db.query(
+        `UPDATE message_dispatches
+         SET status = 'DELIVERED',
+             error_details = NULL,
+             provider_message_id = $1
+         WHERE company_id = $2 AND id = $3
+         RETURNING *;`,
+        [newProviderId, companyId, id]
+      );
+
+      const updated = updateRes.rows[0];
+
+      await db.query(
+        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, 'communication.processed', 'message', $3, $4);`,
+        [
+          companyId,
+          userId,
+          updated.id,
+          JSON.stringify({ dispatchNumber: updated.dispatch_number, fromStatus: original.status, toStatus: 'DELIVERED' }),
+        ]
+      );
+
+      return res.status(200).json({
+        data: updated,
+        message: `Dispatch #${updated.dispatch_number} processed from queue.`
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Dispatch process error:', err);
+      return res.status(500).json({ error: { code: 'PROCESS_ERROR', message: err.message || 'Failed to process dispatch from queue.' } });
+    }
+  });
+
+  // 9. PATCH /api/v1/communications/dispatches/:id/status - Update dispatch status
+  router.patch('/dispatches/:id/status', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const { id } = req.params;
+      const { status, errorDetails } = req.body;
+
+      const validStatuses = ['QUEUED', 'SENT', 'DELIVERED', 'READ', 'FAILED'];
+      if (!status || !validStatuses.includes(status)) {
+        return res.status(400).json({ error: { code: 'INVALID_STATUS', message: `Status must be one of: ${validStatuses.join(', ')}` } });
+      }
+
+      const updateRes = await db.query(
+        `UPDATE message_dispatches
+         SET status = $1,
+             error_details = CASE WHEN $1 = 'FAILED' THEN COALESCE($2, error_details, 'Marked as failed') ELSE NULL END
+         WHERE company_id = $3 AND id = $4
+         RETURNING *;`,
+        [status, errorDetails || null, companyId, id]
+      );
+
+      if (updateRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Message dispatch not found.' } });
+      }
+
+      const updated = updateRes.rows[0];
+
+      await db.query(
+        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+         VALUES ($1, $2, 'communication.status_updated', 'message', $3, $4);`,
+        [
+          companyId,
+          userId,
+          updated.id,
+          JSON.stringify({ dispatchNumber: updated.dispatch_number, status }),
+        ]
+      );
+
+      return res.status(200).json({ data: updated });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Status update error:', err);
+      return res.status(500).json({ error: { code: 'STATUS_UPDATE_ERROR', message: err.message || 'Failed to update status.' } });
+    }
+  });
+
+  // 10. DELETE /api/v1/communications/dispatches/:id - Delete dispatch log
   router.delete('/dispatches/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
 
       const delRes = await db.query(
-        `DELETE FROM communication_dispatches WHERE company_id = $1 AND id = $2 RETURNING id;`,
+        `DELETE FROM message_dispatches WHERE company_id = $1 AND id = $2 RETURNING id;`,
         [companyId, id]
       );
 
