@@ -91,6 +91,7 @@ import {
   Unlock,
   RotateCcw,
   Minus,
+  Pipette,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1958,7 +1959,7 @@ export function extractTextAlignFromElement(el: HTMLElement | null): 'left' | 'c
 export function applyInlineStyleToRange(
   range: Range,
   root: HTMLElement,
-  cssProp: 'fontFamily' | 'fontSize' | 'color',
+  cssProp: 'fontFamily' | 'fontSize' | 'color' | 'backgroundColor',
   cssValue: string
 ): boolean {
   if (!range || !root || range.collapsed) return false;
@@ -2047,6 +2048,7 @@ export function applyInlineStyleToRange(
           if (cssProp === 'fontFamily') (parent.style as any).setProperty('font-family', cssValue, 'important');
           else if (cssProp === 'fontSize') (parent.style as any).setProperty('font-size', cssValue, 'important');
           else if (cssProp === 'color') (parent.style as any).setProperty('color', cssValue, 'important');
+          else if (cssProp === 'backgroundColor') (parent.style as any).setProperty('background-color', cssValue, 'important');
         }
         if (!firstApplied) firstApplied = txt;
         lastApplied = txt;
@@ -2062,6 +2064,7 @@ export function applyInlineStyleToRange(
           if (cssProp === 'fontFamily') (span.style as any).setProperty('font-family', cssValue, 'important');
           else if (cssProp === 'fontSize') (span.style as any).setProperty('font-size', cssValue, 'important');
           else if (cssProp === 'color') (span.style as any).setProperty('color', cssValue, 'important');
+          else if (cssProp === 'backgroundColor') (span.style as any).setProperty('background-color', cssValue, 'important');
         }
         txt.parentNode.insertBefore(span, txt);
         span.appendChild(txt);
@@ -2885,6 +2888,272 @@ export function unscaleRectByZoom(
   };
 }
 
+interface ColorPickerPopoverContentProps {
+  title: string;
+  currentColor: string;
+  presetColors: string[];
+  allowTransparent?: boolean;
+  customColors: string[];
+  onSelectColor: (color: string) => void;
+  onAddCustomColor: (color: string) => void;
+  onRemoveCustomColor?: (color: string) => void;
+}
+
+export function ColorPickerPopoverContent({
+  title,
+  currentColor,
+  presetColors,
+  allowTransparent = false,
+  customColors,
+  onSelectColor,
+  onAddCustomColor,
+  onRemoveCustomColor,
+}: ColorPickerPopoverContentProps) {
+  const [typedHex, setTypedHex] = useState(
+    currentColor && currentColor.startsWith('#') ? currentColor : '#2563eb'
+  );
+  const [activeTabColor, setActiveTabColor] = useState(
+    currentColor && currentColor.startsWith('#') ? currentColor : '#2563eb'
+  );
+  const hasEyeDropper =
+    typeof window !== 'undefined' && typeof (window as any).EyeDropper === 'function';
+
+  useEffect(() => {
+    if (currentColor && currentColor.startsWith('#')) {
+      setTypedHex(currentColor);
+      setActiveTabColor(currentColor);
+    }
+  }, [currentColor]);
+
+  const normalizeHex = (val: string) => {
+    const clean = val.trim();
+    if (!clean) return null;
+    let withHash = clean.startsWith('#') ? clean : `#${clean}`;
+    if (/^#([0-9a-f]{3})$/i.test(withHash)) {
+      withHash = `#${withHash[1]}${withHash[1]}${withHash[2]}${withHash[2]}${withHash[3]}${withHash[3]}`;
+    }
+    if (/^#([0-9a-f]{6})$/i.test(withHash)) {
+      return withHash.toLowerCase();
+    }
+    return null;
+  };
+
+  const handleApplyColor = (color: string) => {
+    onSelectColor(color);
+  };
+
+  const handleAddAndApply = (color: string) => {
+    const valid = normalizeHex(color);
+    if (valid) {
+      onAddCustomColor(valid);
+      onSelectColor(valid);
+    }
+  };
+
+  const handleEyeDropper = async () => {
+    if (hasEyeDropper) {
+      try {
+        const eyeDropper = new (window as any).EyeDropper();
+        const res = await eyeDropper.open();
+        if (res?.sRGBHex) {
+          const hex = res.sRGBHex.toLowerCase();
+          setTypedHex(hex);
+          setActiveTabColor(hex);
+          onAddCustomColor(hex);
+          onSelectColor(hex);
+        }
+      } catch {
+        // User canceled eyedropper
+      }
+    }
+  };
+
+  return (
+    <div
+      className="p-3 bg-popover border border-border rounded-xl shadow-2xl z-50 w-64 space-y-3 animate-in fade-in zoom-in-95 select-none"
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between pb-1.5 border-b border-border/50">
+        <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+          <Palette className="h-3.5 w-3.5 text-primary" />
+          <span>{title}</span>
+        </span>
+        {hasEyeDropper && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleEyeDropper}
+            className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            title="Pick color from screen (Eyedropper)"
+            aria-label="Pick color from screen"
+          >
+            <Pipette className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Preset Swatches */}
+      <div className="space-y-1.5">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Default Presets</span>
+        <div className="grid grid-cols-5 gap-1.5">
+          {presetColors.map((c) => {
+            const isSelected = currentColor.toLowerCase() === c.toLowerCase();
+            return (
+              <button
+                key={c}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleApplyColor(c)}
+                className={`w-7 h-7 rounded-md border border-border shadow-2xs hover:scale-110 transition-transform cursor-pointer relative flex items-center justify-center ${
+                  isSelected ? 'ring-2 ring-primary ring-offset-1' : ''
+                }`}
+                style={{ backgroundColor: c }}
+                title={c}
+              >
+                {isSelected && (
+                  <Check
+                    className={`h-3.5 w-3.5 ${
+                      c.toLowerCase() === '#ffffff' ||
+                      c.toLowerCase() === '#fef08a' ||
+                      c.toLowerCase() === '#bbf7d0'
+                        ? 'text-slate-900'
+                        : 'text-white'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+          {allowTransparent && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleApplyColor('transparent')}
+              className={`w-7 h-7 rounded-md border border-border border-dashed shadow-2xs hover:scale-110 transition-transform cursor-pointer relative flex items-center justify-center bg-background ${
+                currentColor === 'transparent' ? 'ring-2 ring-primary ring-offset-1' : ''
+              }`}
+              title="None / Transparent"
+            >
+              <Ban className="h-3.5 w-3.5 text-red-500" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Custom Selected Colors Palette */}
+      <div className="space-y-1.5 pt-1 border-t border-border/40">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Custom Colors</span>
+          <span className="text-[10px] text-muted-foreground">({customColors.length}/15)</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5 items-center min-h-[30px]">
+          {customColors.map((c) => {
+            const isSelected = currentColor.toLowerCase() === c.toLowerCase();
+            return (
+              <button
+                key={c}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleApplyColor(c)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (onRemoveCustomColor) onRemoveCustomColor(c);
+                }}
+                className={`w-7 h-7 rounded-md border border-border shadow-2xs hover:scale-110 transition-transform cursor-pointer relative flex items-center justify-center ${
+                  isSelected ? 'ring-2 ring-primary ring-offset-1' : ''
+                }`}
+                style={{ backgroundColor: c }}
+                title={`${c} (Right-click to remove)`}
+              >
+                {isSelected && (
+                  <Check
+                    className={`h-3.5 w-3.5 ${
+                      c.toLowerCase() === '#ffffff' ? 'text-slate-900' : 'text-white'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+          {/* Add Color Button (plus trigger) */}
+          <label
+            className="w-7 h-7 rounded-md border border-dashed border-primary/60 hover:border-primary hover:bg-primary/10 transition-colors flex items-center justify-center text-primary cursor-pointer shadow-2xs"
+            title="Pick & Add Custom Color"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <input
+              type="color"
+              value={activeTabColor}
+              onChange={(e) => {
+                const hex = e.target.value.toLowerCase();
+                setActiveTabColor(hex);
+                setTypedHex(hex);
+                handleAddAndApply(hex);
+              }}
+              className="sr-only"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Direct Color Picker & Hex Input Field */}
+      <div className="pt-2 border-t border-border/40 space-y-1.5">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Select Custom Color</span>
+        <div className="flex items-center gap-1.5">
+          <div className="relative w-8 h-8 rounded-lg border border-border shadow-xs overflow-hidden shrink-0 cursor-pointer bg-background">
+            <input
+              type="color"
+              value={activeTabColor}
+              onChange={(e) => {
+                const hex = e.target.value.toLowerCase();
+                setActiveTabColor(hex);
+                setTypedHex(hex);
+                handleApplyColor(hex);
+              }}
+              className="absolute -top-3 -left-3 w-14 h-14 cursor-pointer border-0 p-0"
+              title="Open Color Wheel"
+            />
+          </div>
+          <Input
+            type="text"
+            value={typedHex}
+            onChange={(e) => {
+              const val = e.target.value;
+              setTypedHex(val);
+              const valid = normalizeHex(val);
+              if (valid) {
+                setActiveTabColor(valid);
+                handleApplyColor(valid);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddAndApply(typedHex);
+              }
+            }}
+            placeholder="#000000"
+            className="h-8 text-xs font-mono px-2 uppercase flex-1"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => handleAddAndApply(typedHex)}
+            className="h-8 px-2 text-xs font-semibold gap-1 shrink-0 cursor-pointer hover:bg-primary hover:text-primary-foreground transition-colors"
+            title="Add to Custom Colors"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RichDocumentEditor({
   initialHtml,
   initialCss,
@@ -3264,6 +3533,53 @@ export function RichDocumentEditor({
   const [currentAlign, setCurrentAlign] = useState<'left' | 'center' | 'right' | 'justify'>('left');
   const [textColor, setTextColor] = useState('#1e293b');
   const [highlightColor, setHighlightColor] = useState('#fef08a');
+
+  // Shared Custom Colors Palette across Font Color & Fill Color Tools (persisted to localStorage)
+  const [customColors, setCustomColors] = useState<string[]>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const saved = localStorage.getItem('antigravity_editor_custom_colors');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      }
+    } catch {}
+    return ['#2563eb', '#16a34a', '#ea580c', '#7c3aed', '#0284c7'];
+  });
+
+  const handleAddCustomColor = useCallback((color: string) => {
+    if (!color) return;
+    const clean = color.trim().toLowerCase();
+    let withHash = clean.startsWith('#') ? clean : `#${clean}`;
+    if (/^#([0-9a-f]{3})$/i.test(withHash)) {
+      withHash = `#${withHash[1]}${withHash[1]}${withHash[2]}${withHash[2]}${withHash[3]}${withHash[3]}`;
+    }
+    if (!/^#([0-9a-f]{6})$/i.test(withHash)) return;
+    setCustomColors((prev) => {
+      const filtered = prev.filter((c) => c.toLowerCase() !== withHash);
+      const updated = [withHash, ...filtered].slice(0, 15);
+      try {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('antigravity_editor_custom_colors', JSON.stringify(updated));
+        }
+      } catch {}
+      return updated;
+    });
+  }, []);
+
+  const handleRemoveCustomColor = useCallback((color: string) => {
+    if (!color) return;
+    setCustomColors((prev) => {
+      const updated = prev.filter((c) => c.toLowerCase() !== color.toLowerCase());
+      try {
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('antigravity_editor_custom_colors', JSON.stringify(updated));
+        }
+      } catch {}
+      return updated;
+    });
+  }, []);
 
   // Popover Toggles
   const [fontDropdownOpen, setFontDropdownOpen] = useState(false);
@@ -11302,7 +11618,40 @@ export function RichDocumentEditor({
     setHighlightColor(color);
     setHighlightPickerOpen(false);
     restoreSelection();
+    const rootEl = editableRef.current;
+    const sel = window.getSelection();
     const bgVal = color === 'transparent' ? '' : color;
+
+    const activeRange =
+      (savedSelectionRef.current && !savedSelectionRef.current.collapsed && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+        ? savedSelectionRef.current
+        : null) ||
+      (sel && sel.rangeCount > 0 && !sel.isCollapsed && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : null) ||
+      (savedSelectionRef.current && rootEl?.contains(savedSelectionRef.current.commonAncestorContainer)
+        ? savedSelectionRef.current
+        : null) ||
+      (sel && sel.rangeCount > 0 && rootEl?.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0)
+        : null);
+
+    if (rootEl && activeRange && !activeRange.collapsed) {
+      const applied = applyInlineStyleToRange(activeRange, rootEl, 'backgroundColor', bgVal);
+      if (applied) {
+        if (sel) {
+          try {
+            sel.removeAllRanges();
+            sel.addRange(activeRange);
+          } catch {}
+        }
+        savedSelectionRef.current = activeRange.cloneRange();
+        syncDomContent();
+        showEditorToast(color === 'transparent' ? 'Highlight removed!' : 'Highlight applied!', true);
+        return;
+      }
+    }
+
     try {
       document.execCommand('styleWithCSS', false, 'true');
       execCmd('hiliteColor', color);
@@ -14081,10 +14430,11 @@ export function RichDocumentEditor({
           </button>
 
           {colorPickerOpen && (
-            <div className="absolute top-full left-0 mt-1 p-2.5 bg-popover border border-border rounded-lg shadow-xl z-50 w-48 space-y-2">
-              <span className="text-[11px] font-semibold text-muted-foreground">Text Color</span>
-              <div className="grid grid-cols-5 gap-1.5">
-                {[
+            <div className="absolute top-full left-0 mt-1 z-50">
+              <ColorPickerPopoverContent
+                title="Text Color"
+                currentColor={textColor}
+                presetColors={[
                   '#0f172a',
                   '#475569',
                   '#dc2626',
@@ -14095,17 +14445,12 @@ export function RichDocumentEditor({
                   '#7c3aed',
                   '#db2777',
                   '#ffffff',
-                ].map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleTextColor(c)}
-                    className="w-6 h-6 rounded border border-border shadow-2xs hover:scale-110 transition-transform cursor-pointer"
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
-              </div>
+                ]}
+                customColors={customColors}
+                onSelectColor={handleTextColor}
+                onAddCustomColor={handleAddCustomColor}
+                onRemoveCustomColor={handleRemoveCustomColor}
+              />
             </div>
           )}
         </div>
@@ -14137,10 +14482,12 @@ export function RichDocumentEditor({
           </button>
 
           {highlightPickerOpen && (
-            <div className="absolute top-full left-0 mt-1 p-2.5 bg-popover border border-border rounded-lg shadow-xl z-50 w-48 space-y-2">
-              <span className="text-[11px] font-semibold text-muted-foreground">Highlight Color</span>
-              <div className="grid grid-cols-5 gap-1.5">
-                {[
+            <div className="absolute top-full left-0 mt-1 z-50">
+              <ColorPickerPopoverContent
+                title="Fill / Highlight Color"
+                currentColor={highlightColor}
+                allowTransparent
+                presetColors={[
                   '#fef08a',
                   '#bbf7d0',
                   '#bae6fd',
@@ -14148,21 +14495,15 @@ export function RichDocumentEditor({
                   '#fed7aa',
                   '#e9d5ff',
                   '#ffffff',
-                  'transparent',
-                ].map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleHighlightColor(c)}
-                    className="w-6 h-6 rounded border border-border shadow-2xs hover:scale-110 transition-transform flex items-center justify-center text-[10px] cursor-pointer"
-                    style={{ backgroundColor: c === 'transparent' ? '#fff' : c }}
-                    title={c}
-                  >
-                    {c === 'transparent' ? '✕' : ''}
-                  </button>
-                ))}
-              </div>
+                  '#f1f5f9',
+                  '#e2e8f0',
+                  '#0f172a',
+                ]}
+                customColors={customColors}
+                onSelectColor={handleHighlightColor}
+                onAddCustomColor={handleAddCustomColor}
+                onRemoveCustomColor={handleRemoveCustomColor}
+              />
             </div>
           )}
         </div>

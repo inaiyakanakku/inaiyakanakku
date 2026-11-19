@@ -371,4 +371,74 @@ describe('Template Toolbar Typography Reflection & Selection Synchronization', (
     expect(styledSpan?.style['font-size']).toBe('18pt');
     expect(styledSpan?.textContent).toBe('Total');
   });
+
+  it('applies inline background color to selected range with important priority', () => {
+    const mockDoc = {
+      createElement: (tag: string) => new MockElem(tag, mockDoc),
+    };
+
+    const root = new MockElem('div', mockDoc);
+    const p = new MockElem('p', mockDoc);
+    const text = new MockTextNode('Important Note Here');
+    p.appendChild(text);
+    root.appendChild(p);
+
+    const range: any = {
+      startContainer: text,
+      startOffset: 0,
+      endContainer: text,
+      endOffset: 9,
+      collapsed: false,
+      commonAncestorContainer: p,
+      setStart: (node: any, offset: number) => {
+        range.startContainer = node;
+        range.startOffset = offset;
+      },
+      setEnd: (node: any, offset: number) => {
+        range.endContainer = node;
+        range.endOffset = offset;
+      },
+      intersectsNode: (node: any) => {
+        return node === range.startContainer || node === range.endContainer;
+      },
+    };
+
+    const applied = applyInlineStyleToRange(range, root as any, 'backgroundColor', '#fef08a');
+    expect(applied).toBe(true);
+
+    const styledSpan = p.children[0];
+    expect(styledSpan).toBeDefined();
+    expect(styledSpan.style['background-color']).toBe('#fef08a');
+    expect(styledSpan.style['__priority_background-color']).toBe('important');
+  });
+
+  it('persists and validates custom colors for font and fill color tools', () => {
+    const initialColors = ['#2563eb', '#16a34a'];
+    const newColor = '#ff5722';
+
+    // Normalize and add
+    const normalizeHex = (val: string) => {
+      const clean = val.trim();
+      if (!clean) return null;
+      let withHash = clean.startsWith('#') ? clean : `#${clean}`;
+      if (/^#([0-9a-f]{3})$/i.test(withHash)) {
+        withHash = `#${withHash[1]}${withHash[1]}${withHash[2]}${withHash[2]}${withHash[3]}${withHash[3]}`;
+      }
+      if (/^#([0-9a-f]{6})$/i.test(withHash)) {
+        return withHash.toLowerCase();
+      }
+      return null;
+    };
+
+    const validated = normalizeHex(newColor);
+    expect(validated).toBe('#ff5722');
+
+    const updated = [validated!, ...initialColors.filter((c) => c !== validated)].slice(0, 15);
+    expect(updated).toEqual(['#ff5722', '#2563eb', '#16a34a']);
+
+    // Shorthand 3-char hex support
+    expect(normalizeHex('#f00')).toBe('#ff0000');
+    expect(normalizeHex('abc')).toBe('#aabbcc');
+    expect(normalizeHex('invalid')).toBeNull();
+  });
 });

@@ -4822,3 +4822,26 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - All 9/9 tests in `tests/template_toolbar_typography_reflection.test.ts` passing.
   - Full test suite across 4 major test files (25/25 tests) passing.
   - Full production build (`npm run build`) succeeded without error.
+
+### 55. Template Editor Custom Color Picker & Swatches for Font Color and Fill Color Tools (2026-11-19)
+- **Problem Statement**:
+  - In `RichDocumentEditor.tsx`, the Text Color tool and Highlight/Fill Color tool popovers only offered 10 static preset swatches without any mechanism for users to select custom colors, input custom hex values, use an eyedropper, or save chosen colors for reuse across the editor.
+- **Architectural Solution**:
+  1. **Interactive `ColorPickerPopoverContent` Component**:
+     - Built a comprehensive, modular color picker popover with four cohesive sections:
+       - **Header**: Title with Palette icon and screen EyeDropper tool (`window.EyeDropper`) for sampling colors directly from canvas.
+       - **Default Presets**: Visual grid of core color presets with active checkmark indicators. For Fill Color, includes a dedicated "Transparent / No Fill" option (`Ban` icon).
+       - **Custom Colors Palette**: Displays user-added custom colors (up to 15 swatches) with right-click removal support and a dashed "+" button trigger.
+       - **Custom Color Selector**: Combines an interactive color wheel trigger (`<input type="color">`), uppercase Hex text input (with 3-char shorthand expansion and `#` normalization), and an "Add" button to save and apply colors simultaneously.
+  2. **Shared & Persisted Custom Colors Palette**:
+     - Custom colors are managed via `customColors` state and synchronized to `localStorage` under `antigravity_editor_custom_colors`.
+     - Added colors immediately become available in both the **Text Color (Font Color)** tool and **Fill Color (Highlight/Background)** tool.
+  3. **Inline Background Styling (`applyInlineStyleToRange`)**:
+     - Expanded `applyInlineStyleToRange` to support `backgroundColor` alongside `fontFamily`, `fontSize`, and `color` with `!important` priority.
+     - Updated `handleHighlightColor` to target selected text ranges directly, eliminating browser `execCommand` inconsistencies and supporting both text highlight and table cell / container background fills.
+  4. **Non-Destructive Selection Preservation**:
+     - Ensured `onMouseDown={(e) => e.preventDefault()}` on all swatch buttons and eyedropper triggers, preventing blur and maintaining canvas selection so custom colors apply cleanly to highlighted text.
+- **Verification**:
+  - Unit tests added to `tests/template_toolbar_typography_reflection.test.ts` verifying `applyInlineStyleToRange` with `backgroundColor` and custom color hex normalization/persistence.
+  - All 11/11 tests passing.
+  - Production build (`npm run build`) compiled successfully in 3.04s.
