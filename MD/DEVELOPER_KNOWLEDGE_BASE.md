@@ -5103,6 +5103,30 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
     - `tests/default_invoice_template.test.js` (6/6)
   - Verified production build (`npm run build`) succeeded with zero TypeScript or packaging errors.
 
+### 62. "Set a Table" Configuration Modal UI Fix: Removal of Broken Inline Row/Column Actions (2026-11-19)
+- **Problem Statement & User Feedback**:
+  - In the "Set a Table" popup dialog (`tableModalOpen` in `RichDocumentEditor.tsx`), the `Rows` and `Columns` label rows were cramped with inline action buttons (`+ Row`, `- Row`, `+ Col`, `- Col`, `Merge`, `Unmerge`).
+  - Because `Columns` had 4 action badges packed into a two-column grid header, it caused horizontal overflow, awkward wrapping, and visual breakage across the dialog.
+  - The user requested: *"UI broken, remove row plus, column + options from this pop alone"*.
+- **Root Cause Analysis**:
+  - The "Set a Table" modal was originally designed for specifying dimensions and layout attributes (row count, column count, width, alignment, minimum cell height, header mode, and borders/colors).
+  - An inline editing feature had embedded live canvas mutation buttons (`handleAddTableRow`, `handleDeleteTableRow`, `handleAddTableColumn`, `handleDeleteTableColumn`, `handleMergeTableCellWithNext`, `handleUnmergeTableCell`) directly within the input field headers inside the modal.
+  - These in-place table mutations already exist and are properly housed in the canvas floating table overlay toolbar and the right sidebar's table properties panel. Having them crammed into the modal's input labels caused severe layout breakage.
+- **Architectural Solution & Technical Implementations**:
+  1. **Clean Label Layout in "Set a Table" Modal (`RichDocumentEditor.tsx`)**:
+     - Removed all inline row/col/merge buttons from the "Set a Table" modal headers.
+     - Kept clean `<label className="text-xs font-semibold text-muted-foreground">Rows</label>` and `<label className="text-xs font-semibold text-muted-foreground">Columns</label>` stacked directly above their corresponding numerical input fields.
+  2. **Preservation of Table Actions in Canvas and Sidebar**:
+     - The floating table overlay on the canvas and the right sidebar's table properties panel continue to offer full table manipulation capabilities (`+ Add Row`, `- Delete Row`, `+ Add Column`, `- Delete Column`, Merge, Unmerge, Add Row Below/Above, Add Column Left/Right, and Column Width Resizing).
+- **Verification**:
+  - Updated test suite `tests/template_create_modal_lifecycle.test.ts` (7/7 passing) to verify:
+    - Clean `Rows` and `Columns` labels in the "Set a Table" modal slice.
+    - Total absence of inline `+ Row`, `- Row`, `+ Col`, `- Col` buttons in the modal.
+    - Full retention of row/column management buttons in the sidebar.
+  - Re-ran 53/53 tests across 5 related test suites (`tests/template_create_modal_lifecycle.test.ts`, `tests/template_gallery_and_studio.test.ts`, `tests/template_save_and_highlight.test.ts`, `tests/table_nested_line_items_and_placeholders.test.ts`, `tests/template_toolbar_typography_reflection.test.ts`) with 100% pass rate.
+  - Verified production build (`npm run build`) succeeded with zero TypeScript or packaging errors.
+
+
 
 
 

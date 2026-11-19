@@ -70,4 +70,28 @@ describe('Template Creation Modal Lifecycle and URL Synchronization', () => {
     expect(templateBuilderSrc).toContain('onClick={handleCloseCreateModal}');
     expect(templateBuilderSrc).toContain('if (e.target === e.currentTarget) handleCloseCreateModal();');
   });
+
+  it('verifies "Set a Table" popup has clean Rows & Columns labels without broken inline row/col buttons', () => {
+    const editorSrc = fs.readFileSync(path.resolve('src/components/views/RichDocumentEditor.tsx'), 'utf8');
+    const tableModalIdx = editorSrc.indexOf('MODAL 1: "Set a Table" Modal');
+    expect(tableModalIdx).toBeGreaterThan(-1);
+
+    const tableModalSlice = editorSrc.slice(tableModalIdx, tableModalIdx + 3500);
+
+    // Modal must contain clean labels
+    expect(tableModalSlice).toContain('<label className="text-xs font-semibold text-muted-foreground">Rows</label>');
+    expect(tableModalSlice).toContain('<label className="text-xs font-semibold text-muted-foreground">Columns</label>');
+
+    // Modal must NOT contain inline "+ Row", "- Row", "+ Col", "- Col" buttons that break UI
+    expect(tableModalSlice).not.toContain('+ Row');
+    expect(tableModalSlice).not.toContain('- Row');
+    expect(tableModalSlice).not.toContain('+ Col');
+    expect(tableModalSlice).not.toContain('- Col');
+
+    // Sidebar table management section still preserves row/column management buttons
+    expect(editorSrc).toContain('+ Add Row');
+    expect(editorSrc).toContain('- Delete Row');
+    expect(editorSrc).toContain('+ Add Column');
+    expect(editorSrc).toContain('- Delete Column');
+  });
 });

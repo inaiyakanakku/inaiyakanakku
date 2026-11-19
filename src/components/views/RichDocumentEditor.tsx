@@ -18766,32 +18766,10 @@ export function RichDocumentEditor({
               </button>
             </div>
 
-            {/* Rows & Columns with Quick Add/Remove */}
+            {/* Rows & Columns */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-muted-foreground">Rows</label>
-                  {tableModalMode === 'edit' && activeTableEl && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleAddTableRow('below')}
-                        className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 font-bold text-[10px] cursor-pointer"
-                        title="Add row below"
-                      >
-                        + Row
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDeleteTableRow}
-                        className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 font-bold text-[10px] cursor-pointer"
-                        title="Delete current row"
-                      >
-                        - Row
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <label className="text-xs font-semibold text-muted-foreground">Rows</label>
                 <Input
                   type="number"
                   min={1}
@@ -18810,45 +18788,7 @@ export function RichDocumentEditor({
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-muted-foreground">Columns</label>
-                  {tableModalMode === 'edit' && activeTableEl && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleAddTableColumn('right')}
-                        className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 font-bold text-[10px] cursor-pointer"
-                        title="Add column right"
-                      >
-                        + Col
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDeleteTableColumn}
-                        className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 font-bold text-[10px] cursor-pointer"
-                        title="Delete current column"
-                      >
-                        - Col
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleMergeTableCellWithNext}
-                        className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 font-bold text-[10px] cursor-pointer"
-                        title="Merge active cell with next column"
-                      >
-                        Merge
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleUnmergeTableCell}
-                        className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 font-bold text-[10px] cursor-pointer"
-                        title="Unmerge active cell"
-                      >
-                        Unmerge
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <label className="text-xs font-semibold text-muted-foreground">Columns</label>
                 <Input
                   type="number"
                   min={1}
