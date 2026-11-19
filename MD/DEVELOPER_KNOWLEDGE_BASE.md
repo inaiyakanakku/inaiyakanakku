@@ -432,7 +432,15 @@ npm run dev
        - *Border Color*: Swatches (Slate `#cbd5e1`, Dark Slate `#64748b`, Navy `#0f172a`, Blue `#2563eb`, Green `#10b981`, Red `#ef4444`, Purple `#8b5cf6`) + native HTML5 color picker.
        - *Corner Radius*: `0px` (Square), `6px` (Subtle), `12px` (Card), `20px` (Rounded).
      - **Reorder & Management**: Move Up / Down reordering, duplicate block, and delete.
-   - **Tables**: Selected tables expose an interactive toolbar for toggling `<thead>` headers, inserting/deleting rows/columns, cell background fills, alignment, and table deletion.
+   - **Tables & Drag-and-Drop Cell Insertion**:
+     - **Clean Cell Defaults**: Newly created tables, added rows, and added columns default strictly to clean empty cells containing `<p><br/></p>` rather than cluttering the editor with static `data-column-placeholder` cards.
+     - **Drag-and-Drop Component Insertion into Cells**:
+       - Dragging any component from the "All Components" sidebar (Text, Image, Table, Line Items, Button, Columns) or dragging an image file from the desktop directly highlights the target table cell (`⬇ Drop inside cell`).
+       - Dropping into an empty cell immediately places the component inside the cell (`pos = 'inside'`), sizing it cleanly to 100% width and providing an empty trailing `<p><br/></p>` for continuous typing.
+       - Dropping into a populated cell places the component before or after existing cell elements (`before` / `after`).
+       - Reordering existing canvas blocks into a table cell smoothly reparents the element inside the target cell.
+     - Selected tables expose an interactive toolbar for toggling `<thead>` headers, inserting/deleting rows/columns, cell background fills, alignment, and table deletion.
+     - The "Set a Table" insertion/configuration modal is streamlined, reserving structural row/column modifications for the canvas toolbar and properties panel.
    - **Images**: Images support direct file upload, public URL with live preview, 4-corner interactive resizing handles ("dots to expand"), and a two-stroke delete pattern (first backspace highlights image with bounding cursor, second backspace removes from DOM). Images can also be inserted directly into table cells.
 4. **Background Themes, Patterns, Transparency & Fill Customization**:
    - Accessible via the "BACKGROUND" component tile (switches the sidebar to the 3-column Themes drawer) and the top toolbar `PaintBucket` modal.

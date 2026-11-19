@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   separateEmbeddedTables,
   ensureTableCellPlaceholders,
+  extractDropCandidateBlocks,
   getColumnPlaceholderHtml,
   hasNonPlaceholderContent,
   hasCellNonPlaceholderContent,
@@ -128,11 +129,17 @@ class MockNode {
     const traverse = (node: MockNode) => {
       for (const child of node.children) {
         const tag = child.tagName.toLowerCase();
-        if (sel === 'table' && tag === 'table') results.push(child);
-        else if (sel.includes('td') && (tag === 'td' || tag === 'th')) results.push(child);
-        else if (sel.includes('[data-column-placeholder="true"]') && child.getAttribute('data-column-placeholder') === 'true') results.push(child);
-        else if (sel.includes('[data-block="image-placeholder"]') && child.getAttribute('data-block') === 'image-placeholder') results.push(child);
-        else if (sel.includes('[data-image-uploader="true"]') && child.getAttribute('data-image-uploader') === 'true') results.push(child);
+        if (sel === 'table' && tag === 'table') {
+          results.push(child);
+        } else if ((sel === 'td, th' || sel === 'table td, table th' || sel === 'table td' || sel === 'td') && (tag === 'td' || tag === 'th')) {
+          results.push(child);
+        } else if (sel.includes('[data-column-placeholder="true"]') && child.getAttribute('data-column-placeholder') === 'true') {
+          results.push(child);
+        } else if (sel.includes('[data-block="image-placeholder"]') && child.getAttribute('data-block') === 'image-placeholder') {
+          results.push(child);
+        } else if (sel.includes('[data-image-uploader="true"]') && child.getAttribute('data-image-uploader') === 'true') {
+          results.push(child);
+        }
         traverse(child);
       }
     };
@@ -238,7 +245,7 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     expect(nestedTable.style.boxSizing).toBe('border-box');
   });
 
-  it('ensureTableCellPlaceholders adds interactive drop placeholder to empty cells', () => {
+  it('ensureTableCellPlaceholders cleans up placeholder cards and keeps cells clean with <p><br/></p>', () => {
     const table = new MockNode('table');
     const tr = new MockNode('tr');
     const td1 = new MockNode('td');
@@ -247,14 +254,21 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     td2.cellIndex = 1;
     // td2 is empty
 
+    const td3 = new MockNode('td');
+    td3.cellIndex = 2;
+    const placeholder = new MockNode('div');
+    placeholder.setAttribute('data-column-placeholder', 'true');
+    td3.appendChild(placeholder);
+
     tr.appendChild(td1);
     tr.appendChild(td2);
+    tr.appendChild(td3);
     table.appendChild(tr);
 
     const modified = ensureTableCellPlaceholders(table as unknown as HTMLElement);
     expect(modified).toBe(true);
-    expect(td2.innerHTML).toContain('data-column-placeholder="true"');
-    expect(td2.innerHTML).toContain('Column 2 Drop Area');
+    expect(td2.innerHTML).toBe('<p><br/></p>');
+    expect(td3.innerHTML).toBe('<p><br/></p>');
     // td1 with content should not be overwritten
     expect(td1.textContent).toBe('Non empty content');
   });
@@ -286,5 +300,40 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
 
     expect(hasNonPlaceholderContent(cell as unknown as HTMLElement)).toBe(true);
     expect(hasCellNonPlaceholderContent(cell as unknown as HTMLElement)).toBe(true);
+  });
+
+  it('extractDropCandidateBlocks extracts all table cells as drop candidates', () => {
+    const root = new MockNode('div');
+    const table = new MockNode('table');
+    table.setAttribute('data-block', 'table');
+    const tr = new MockNode('tr');
+    const td1 = new MockNode('td');
+    const td2 = new MockNode('td');
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    table.appendChild(tr);
+    root.appendChild(table);
+
+    const candidates = extractDropCandidateBlocks(root as unknown as HTMLElement);
+    expect(candidates).toContain(td1);
+    expect(candidates).toContain(td2);
+  });
+
+  it('separateEmbeddedTables strips legacy placeholder cards from cells and preserves clean cells', () => {
+    const root = new MockNode('div');
+    const table = new MockNode('table');
+    table.setAttribute('data-block', 'table');
+    const tr = new MockNode('tr');
+    const td = new MockNode('td');
+    const placeholder = new MockNode('div');
+    placeholder.setAttribute('data-column-placeholder', 'true');
+    td.appendChild(placeholder);
+    tr.appendChild(td);
+    table.appendChild(tr);
+    root.appendChild(table);
+
+    separateEmbeddedTables(root as unknown as HTMLElement);
+    expect(td.children.length).toBe(0);
+    expect(td.innerHTML).toBe('<p><br/></p>');
   });
 });
