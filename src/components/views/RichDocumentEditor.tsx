@@ -2897,6 +2897,9 @@ interface ColorPickerPopoverContentProps {
   onSelectColor: (color: string) => void;
   onAddCustomColor: (color: string) => void;
   onRemoveCustomColor?: (color: string) => void;
+  onClose?: () => void;
+  isPickingRef?: React.MutableRefObject<boolean>;
+  isInputFocusedRef?: React.MutableRefObject<boolean>;
 }
 
 export function ColorPickerPopoverContent({
@@ -2908,6 +2911,9 @@ export function ColorPickerPopoverContent({
   onSelectColor,
   onAddCustomColor,
   onRemoveCustomColor,
+  onClose,
+  isPickingRef,
+  isInputFocusedRef,
 }: ColorPickerPopoverContentProps) {
   const [typedHex, setTypedHex] = useState(
     currentColor && currentColor.startsWith('#') ? currentColor : '#2563eb'
@@ -2952,6 +2958,7 @@ export function ColorPickerPopoverContent({
 
   const handleEyeDropper = async () => {
     if (hasEyeDropper) {
+      if (isPickingRef) isPickingRef.current = true;
       try {
         const eyeDropper = new (window as any).EyeDropper();
         const res = await eyeDropper.open();
@@ -2964,13 +2971,19 @@ export function ColorPickerPopoverContent({
         }
       } catch {
         // User canceled eyedropper
+      } finally {
+        setTimeout(() => {
+          if (isPickingRef) isPickingRef.current = false;
+        }, 150);
       }
     }
   };
 
   return (
     <div
+      data-color-picker-popover="true"
       className="p-3 bg-popover border border-border rounded-xl shadow-2xl z-50 w-64 space-y-3 animate-in fade-in zoom-in-95 select-none"
+      onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
       {/* Header */}
@@ -2979,18 +2992,38 @@ export function ColorPickerPopoverContent({
           <Palette className="h-3.5 w-3.5 text-primary" />
           <span>{title}</span>
         </span>
-        {hasEyeDropper && (
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={handleEyeDropper}
-            className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            title="Pick color from screen (Eyedropper)"
-            aria-label="Pick color from screen"
-          >
-            <Pipette className="h-3.5 w-3.5" />
-          </button>
-        )}
+        <div className="flex items-center gap-1">
+          {hasEyeDropper && (
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onClick={handleEyeDropper}
+              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              title="Pick color from screen (Eyedropper)"
+              aria-label="Pick color from screen"
+            >
+              <Pipette className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onClick={onClose}
+              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              title="Close Color Picker"
+              aria-label="Close"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Preset Swatches */}
@@ -3003,7 +3036,10 @@ export function ColorPickerPopoverContent({
               <button
                 key={c}
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onClick={() => handleApplyColor(c)}
                 className={`w-7 h-7 rounded-md border border-border shadow-2xs hover:scale-110 transition-transform cursor-pointer relative flex items-center justify-center ${
                   isSelected ? 'ring-2 ring-primary ring-offset-1' : ''
@@ -3028,7 +3064,10 @@ export function ColorPickerPopoverContent({
           {allowTransparent && (
             <button
               type="button"
-              onMouseDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
               onClick={() => handleApplyColor('transparent')}
               className={`w-7 h-7 rounded-md border border-border border-dashed shadow-2xs hover:scale-110 transition-transform cursor-pointer relative flex items-center justify-center bg-background ${
                 currentColor === 'transparent' ? 'ring-2 ring-primary ring-offset-1' : ''
@@ -3054,10 +3093,14 @@ export function ColorPickerPopoverContent({
               <button
                 key={c}
                 type="button"
-                onMouseDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
                 onClick={() => handleApplyColor(c)}
                 onContextMenu={(e) => {
                   e.preventDefault();
+                  e.stopPropagation();
                   if (onRemoveCustomColor) onRemoveCustomColor(c);
                 }}
                 className={`w-7 h-7 rounded-md border border-border shadow-2xs hover:scale-110 transition-transform cursor-pointer relative flex items-center justify-center ${
@@ -3080,11 +3123,18 @@ export function ColorPickerPopoverContent({
           <label
             className="w-7 h-7 rounded-md border border-dashed border-primary/60 hover:border-primary hover:bg-primary/10 transition-colors flex items-center justify-center text-primary cursor-pointer shadow-2xs"
             title="Pick & Add Custom Color"
+            onMouseDown={(e) => e.stopPropagation()}
           >
             <Plus className="h-3.5 w-3.5" />
             <input
               type="color"
               value={activeTabColor}
+              onFocus={() => {
+                if (isInputFocusedRef) isInputFocusedRef.current = true;
+              }}
+              onBlur={() => {
+                if (isInputFocusedRef) isInputFocusedRef.current = false;
+              }}
               onChange={(e) => {
                 const hex = e.target.value.toLowerCase();
                 setActiveTabColor(hex);
@@ -3105,6 +3155,12 @@ export function ColorPickerPopoverContent({
             <input
               type="color"
               value={activeTabColor}
+              onFocus={() => {
+                if (isInputFocusedRef) isInputFocusedRef.current = true;
+              }}
+              onBlur={() => {
+                if (isInputFocusedRef) isInputFocusedRef.current = false;
+              }}
               onChange={(e) => {
                 const hex = e.target.value.toLowerCase();
                 setActiveTabColor(hex);
@@ -3118,6 +3174,12 @@ export function ColorPickerPopoverContent({
           <Input
             type="text"
             value={typedHex}
+            onFocus={() => {
+              if (isInputFocusedRef) isInputFocusedRef.current = true;
+            }}
+            onBlur={() => {
+              if (isInputFocusedRef) isInputFocusedRef.current = false;
+            }}
             onChange={(e) => {
               const val = e.target.value;
               setTypedHex(val);
@@ -3140,7 +3202,10 @@ export function ColorPickerPopoverContent({
             type="button"
             variant="outline"
             size="sm"
-            onMouseDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             onClick={() => handleAddAndApply(typedHex)}
             className="h-8 px-2 text-xs font-semibold gap-1 shrink-0 cursor-pointer hover:bg-primary hover:text-primary-foreground transition-colors"
             title="Add to Custom Colors"
@@ -3150,6 +3215,24 @@ export function ColorPickerPopoverContent({
           </Button>
         </div>
       </div>
+
+      {/* Done / Close footer */}
+      {onClose && (
+        <div className="pt-2 border-t border-border/40 flex items-center justify-between text-[11px]">
+          <span className="text-[10px] text-muted-foreground">Click outside to dismiss</span>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={onClose}
+            className="px-2.5 py-0.5 rounded bg-muted hover:bg-muted/80 text-foreground font-semibold cursor-pointer transition-colors text-[11px]"
+          >
+            Done
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -4560,6 +4643,8 @@ export function RichDocumentEditor({
   const savedSelectionRef = useRef<Range | null>(null);
   const isRestoringSelectionRef = useRef(false);
   const isFontSizeInputFocusedRef = useRef(false);
+  const isColorPickerInputFocusedRef = useRef(false);
+  const isEyeDropperActiveRef = useRef(false);
   const isInternalEditRef = useRef(false);
   const lastLoadedHtmlRef = useRef<string>(initialHtml || '');
   const lastEmittedHtmlRef = useRef<string>(initialHtml || '');
@@ -7196,12 +7281,14 @@ export function RichDocumentEditor({
   // Auto-close popovers on outside click
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
+      if (isEyeDropperActiveRef.current) return;
       const target = e.target as HTMLElement;
+      if (target.closest('[data-color-picker-popover="true"]')) return;
       if (!target.closest('[data-toolbar-dropdown="block"]')) setBlockDropdownOpen(false);
       if (!target.closest('[data-toolbar-dropdown="font"]')) setFontDropdownOpen(false);
       if (!target.closest('[data-toolbar-dropdown="size"]')) setSizeDropdownOpen(false);
-      if (!target.closest('[data-toolbar-dropdown="color"]')) setColorPickerOpen(false);
-      if (!target.closest('[data-toolbar-dropdown="highlight"]')) setHighlightPickerOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="color"]') && !target.closest('[data-color-picker-popover="true"]')) setColorPickerOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="highlight"]') && !target.closest('[data-color-picker-popover="true"]')) setHighlightPickerOpen(false);
       if (!target.closest('[data-toolbar-dropdown="align"]')) setAlignDropdownOpen(false);
       if (!target.closest('[data-toolbar-dropdown="margin"]')) setMarginDropdownOpen(false);
       if (!target.closest('[data-toolbar-dropdown="spacing"]')) setToolbarSpacingDropdownOpen(false);
@@ -7308,8 +7395,13 @@ export function RichDocumentEditor({
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0 && rootEl.contains(sel.anchorNode)) {
       const activeRange = sel.getRangeAt(0);
-      // If font size input or toolbar input is focused and activeRange collapsed while we have a saved non-collapsed selection, protect it
-      if (isFontSizeInputFocusedRef.current && activeRange.collapsed && savedSelectionRef.current && !savedSelectionRef.current.collapsed) {
+      // If font size input, color picker input, or toolbar popover input is focused and activeRange collapsed while we have a saved non-collapsed selection, protect it
+      if (
+        (isFontSizeInputFocusedRef.current || isColorPickerInputFocusedRef.current || document.activeElement?.closest('[data-color-picker-popover="true"]')) &&
+        activeRange.collapsed &&
+        savedSelectionRef.current &&
+        !savedSelectionRef.current.collapsed
+      ) {
         return;
       }
       savedSelectionRef.current = activeRange.cloneRange();
@@ -7340,7 +7432,14 @@ export function RichDocumentEditor({
       const rootEl = editableRef.current;
       const targetRange = savedSelectionRef.current ? savedSelectionRef.current.cloneRange() : null;
 
-      if (rootEl && document.activeElement !== rootEl && !rootEl.contains(document.activeElement)) {
+      if (
+        rootEl &&
+        document.activeElement !== rootEl &&
+        !rootEl.contains(document.activeElement) &&
+        !isFontSizeInputFocusedRef.current &&
+        !isColorPickerInputFocusedRef.current &&
+        !document.activeElement?.closest('[data-color-picker-popover="true"]')
+      ) {
         try {
           rootEl.focus({ preventScroll: true });
         } catch {
@@ -7369,6 +7468,7 @@ export function RichDocumentEditor({
     const handleDocumentSelectionChange = () => {
       if (isRestoringSelectionRef.current) return;
       if (isFontSizeInputFocusedRef.current) return;
+      if (isColorPickerInputFocusedRef.current || document.activeElement?.closest('[data-color-picker-popover="true"]')) return;
       const rootEl = editableRef.current;
       if (!rootEl) return;
       const sel = window.getSelection();
@@ -11610,13 +11710,11 @@ export function RichDocumentEditor({
 
   const handleTextColor = (color: string) => {
     setTextColor(color);
-    setColorPickerOpen(false);
     applyTypographyStyle('color', color, 'foreColor', color);
   };
 
   const handleHighlightColor = (color: string) => {
     setHighlightColor(color);
-    setHighlightPickerOpen(false);
     restoreSelection();
     const rootEl = editableRef.current;
     const sel = window.getSelection();
@@ -14430,7 +14528,7 @@ export function RichDocumentEditor({
           </button>
 
           {colorPickerOpen && (
-            <div className="absolute top-full left-0 mt-1 z-50">
+            <div className="absolute top-full left-0 mt-1 z-50" data-color-picker-popover="true">
               <ColorPickerPopoverContent
                 title="Text Color"
                 currentColor={textColor}
@@ -14450,6 +14548,9 @@ export function RichDocumentEditor({
                 onSelectColor={handleTextColor}
                 onAddCustomColor={handleAddCustomColor}
                 onRemoveCustomColor={handleRemoveCustomColor}
+                onClose={() => setColorPickerOpen(false)}
+                isPickingRef={isEyeDropperActiveRef}
+                isInputFocusedRef={isColorPickerInputFocusedRef}
               />
             </div>
           )}
@@ -14482,7 +14583,7 @@ export function RichDocumentEditor({
           </button>
 
           {highlightPickerOpen && (
-            <div className="absolute top-full left-0 mt-1 z-50">
+            <div className="absolute top-full left-0 mt-1 z-50" data-color-picker-popover="true">
               <ColorPickerPopoverContent
                 title="Fill / Highlight Color"
                 currentColor={highlightColor}
@@ -14503,6 +14604,9 @@ export function RichDocumentEditor({
                 onSelectColor={handleHighlightColor}
                 onAddCustomColor={handleAddCustomColor}
                 onRemoveCustomColor={handleRemoveCustomColor}
+                onClose={() => setHighlightPickerOpen(false)}
+                isPickingRef={isEyeDropperActiveRef}
+                isInputFocusedRef={isColorPickerInputFocusedRef}
               />
             </div>
           )}

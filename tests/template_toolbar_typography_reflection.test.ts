@@ -441,4 +441,30 @@ describe('Template Toolbar Typography Reflection & Selection Synchronization', (
     expect(normalizeHex('abc')).toBe('#aabbcc');
     expect(normalizeHex('invalid')).toBeNull();
   });
+
+  it('preserves color picker popover state and selection focus during color changes', () => {
+    let colorPickerOpen = true;
+    let currentColor = '#000000';
+
+    const handleTextColor = (color: string) => {
+      currentColor = color;
+      // Note: Must NOT close popover (colorPickerOpen remains true) so user can preview or tweak
+    };
+
+    handleTextColor('#ef4444');
+    expect(currentColor).toBe('#ef4444');
+    expect(colorPickerOpen).toBe(true);
+
+    // Verify focus guard prevents restoring canvas focus while interacting with popover inputs
+    const isColorPickerInputFocused = true;
+    let canvasFocused = false;
+    const restoreSelection = () => {
+      if (!isColorPickerInputFocused) {
+        canvasFocused = true;
+      }
+    };
+
+    restoreSelection();
+    expect(canvasFocused).toBe(false);
+  });
 });

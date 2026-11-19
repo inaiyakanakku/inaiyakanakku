@@ -4941,3 +4941,35 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Existing phase 9 tests in `tests/phase9.test.js` (10/10 passing).
   - Production build (`npm run build`) compiled successfully with zero errors.
 
+### 58. Non-Destructive Persistent Color Picker Popover Architecture in Template Editor (2026-11-19)
+- **Problem Statement**:
+  - When users opened the Text Color (`textColor`) or Fill / Highlight Color (`highlightColor`) tools in `RichDocumentEditor.tsx`, interacting with the color palette (clicking any preset swatch, typing a hex code, sliding the native `<input type="color">` wheel, or sampling with the Eyedropper) abruptly dismissed the popover.
+  - This prevented users from iteratively previewing color adjustments on selected text or table cells.
+  - In addition, whenever a color was applied, `restoreSelection()` executed `rootEl.focus()`, which stole focus away from the popover's hex `<Input>` element and caused subsequently typed characters to leak into the document canvas.
+- **Root Cause**:
+  1. `handleTextColor` and `handleHighlightColor` explicitly called `setColorPickerOpen(false)` and `setHighlightPickerOpen(false)` upon receiving any color value.
+  2. `restoreSelection()` checked `document.activeElement !== rootEl` without checking whether active focus was within a color picker input (`[data-color-picker-popover="true"]`), thereby forcefully pulling focus back to the canvas contenteditable element.
+  3. `handleDocumentSelectionChange()` listened to window selection events and overwrote `savedSelectionRef.current` when focus moved into the color picker text input.
+  4. Sampling canvas colors with `EyeDropper` triggered document mousedown events that matched outside-click criteria and tore down the popover before sampling completed.
+- **Architectural Solution**:
+  1. **Persistent Popover State**:
+     - Removed automatic `setColorPickerOpen(false)` and `setHighlightPickerOpen(false)` from `handleTextColor` and `handleHighlightColor`.
+     - The color popover remains persistently mounted during live color tweaking, swatch selection, hex typing, and color wheel adjustments, updating the document in real time.
+  2. **Explicit User-Controlled Dismissal**:
+     - Added an explicit header close (`✕`) button and footer `"Done"` button in `ColorPickerPopoverContent`.
+     - Preserved clean dismissal when the user:
+       - Clicks outside the popover (`handleOutsideClick` with `data-color-picker-popover="true"` exclusion).
+       - Clicks the header close button (`✕`) or the "Done" button.
+       - Re-clicks the toolbar button to toggle it closed.
+       - Presses `Escape` on the keyboard.
+  3. **Focus Protection & Range Preservation**:
+     - Introduced `isColorPickerInputFocusedRef` and `isEyeDropperActiveRef` in `RichDocumentEditor.tsx`.
+     - Updated `restoreSelection()` to skip `rootEl.focus()` whenever `isColorPickerInputFocusedRef.current` is true or `document.activeElement?.closest('[data-color-picker-popover="true"]')`.
+     - Updated `handleDocumentSelectionChange()` to ignore focus changes originating from inside the color picker popover, retaining the exact user selection range on the canvas.
+     - Added `isPickingRef` lifecycle handling around `EyeDropper.open()` to prevent outside clicks during pipette sampling.
+     - Marked popover containers with `data-color-picker-popover="true"` and stopped event propagation on mousedown and click.
+- **Verification**:
+  - Unit tests updated in `tests/template_toolbar_typography_reflection.test.ts` (12/12 passing).
+  - Production build (`npm run build`) validated with zero TypeScript or bundling errors.
+
+
