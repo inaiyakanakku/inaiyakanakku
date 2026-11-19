@@ -283,12 +283,15 @@ export type SettingsSubTab =
   | 'module-builder'
   | 'template-builder'
   | 'templates'
+  | 'copy_customizations'
   | 'users'
   | 'rbac'
   | 'audit'
   | 'health';
 
 export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab }> = {
+  copy_customizations: { tab: 'settings', subTab: 'copy_customizations' },
+  'copy-customizations': { tab: 'settings', subTab: 'copy_customizations' },
   overview: { tab: 'overview' },
   dashboard: { tab: 'overview' },
   reports: { tab: 'reports' },
@@ -593,6 +596,11 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
     if (action === 'delete') return { tab: 'settings', subTab: cleanSub, detailId: id, isDelete: true };
     if (id) return { tab: 'settings', subTab: cleanSub, detailId: id };
     return { tab: 'settings', subTab: cleanSub };
+  }
+
+  // 4b. Customization Transfer: /accept-transfer/:token or /accept-customization-transfer/:token
+  if (first === 'accept-transfer' || first === 'accept-customization-transfer') {
+    return { tab: 'settings', subTab: 'copy_customizations', detailId: parts[1] };
   }
 
   // 5. Standard modules: /invoices/create, /invoices/:id/edit, /invoices/:id/delete, /customers/...

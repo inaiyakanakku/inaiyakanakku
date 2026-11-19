@@ -53,6 +53,7 @@ import {
   Edit2,
   Star,
   Download,
+  GitFork,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -63,6 +64,7 @@ import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
+import { CopyCustomizationsSection } from './settings/CopyCustomizationsSection';
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
 import { notifySuccess, notifyError } from '@/lib/notify';
@@ -1338,6 +1340,12 @@ export function SettingsView({
           icon: FileText,
           keywords: 'templates pdf document invoice print design layout header footer signature margin css html builder swipe grid thermal pos standard quotation',
         },
+        {
+          id: 'copy_customizations',
+          label: 'Copy Customizations',
+          icon: GitFork,
+          keywords: 'copy customizations clone organization new org replication transfer settings templates modules invite email link accept',
+        },
       ],
     },
     {
@@ -1681,6 +1689,28 @@ export function SettingsView({
                   <Save className="h-3.5 w-3.5" />
                   <span>Save Sequence Settings</span>
                 </Button>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'copy_customizations':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-primary/10 text-primary rounded-lg">
+                    <GitFork className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Copy Customizations</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-primary/5 text-primary border-primary/20">
+                    Cross-Org Replication
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Send an invitation to replicate this organization's custom modules, fields, templates, workflows, and branding to another clean organization.
+                </p>
               </div>
             </div>
           </div>
@@ -3720,6 +3750,17 @@ export function SettingsView({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* TAB: COPY CUSTOMIZATIONS TO ANOTHER ORG */}
+          {currentSection === 'copy_customizations' && (
+            <CopyCustomizationsSection
+              activeCompany={activeCompany}
+              token={token}
+              currentUser={currentUser}
+              showToast={showToast}
+              initialToken={initialDetailId}
+            />
           )}
 
           {/* TAB 7: ALL USERS & ROLES */}

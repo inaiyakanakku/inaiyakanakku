@@ -33,6 +33,7 @@ import { createDataManagementRouter } from './routes/data_management.js';
 import { createLayoutsRouter } from './routes/layouts.js';
 import { createSalesPersonsRouter } from './routes/sales_persons.js';
 import { createSavedViewsRouter } from './routes/saved_views.js';
+import { createCustomizationTransfersRouter } from './routes/customizationTransfers.js';
 
 export function createApp(db) {
   const app = express();
@@ -217,6 +218,7 @@ export function createApp(db) {
   app.use('/api/v1/layouts', createLayoutsRouter(db, authenticate));
   app.use('/api/v1/sales-persons', createSalesPersonsRouter(db, authenticate));
   app.use('/api/v1/saved-views', createSavedViewsRouter(db, authenticate));
+  app.use('/api/v1/customization-transfers', createCustomizationTransfersRouter(db, authenticate));
 
   // 404 Handler for undefined API routes
   app.use('/api', (req, res) => {

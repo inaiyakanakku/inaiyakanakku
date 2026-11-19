@@ -4972,4 +4972,38 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Unit tests updated in `tests/template_toolbar_typography_reflection.test.ts` (12/12 passing).
   - Production build (`npm run build`) validated with zero TypeScript or bundling errors.
 
+### 59. Organization Customization Replication & Transfer Engine (2026-11-19)
+- **Problem Statement & Business Requirements**:
+  - Multi-tenant organization owners need the ability to replicate customized setups (custom modules, custom fields, document templates, page layouts, workflows, branding themes, numbering sequences, and general preferences) to new subsidiaries, branches, or client accounts.
+  - Strict Data Isolation: Invoices, customers, payments, expenses, orders, bank accounts, and confidential transactional records must **never** be copied.
+  - Secure Email Invitation Workflow: An owner specifies an email address, generating a tokenized invitation link sent via the communications system (`message_dispatches`) with a 7-day expiration.
+  - Strict Customization Pre-Condition Check: When the recipient opens the link, if they select an existing organization that already has custom modules, fields, workflows, or templates, the operation is blocked with a clear failure message (`ORGANIZATION_ALREADY_CUSTOMIZED`). Customizations can only be applied into a fresh, uncustomized organization or a newly created organization.
+- **Architectural Solution**:
+  1. **Database Schema (`V035__organization_customization_transfers.sql`)**:
+     - `customization_transfers`:
+       - `id`, `source_company_id`, `created_by_user_id`, `recipient_email`, `target_company_id`, `target_company_name`, `transfer_token`, `status` (`PENDING`, `ACCEPTED`, `EXPIRED`, `REVOKED`), `customization_manifest`, `expires_at`, `accepted_at`.
+       - Indexes on `transfer_token`, `source_company_id`, and `recipient_email`.
+  2. **Backend API (`server/routes/customizationTransfers.js`)**:
+     - `POST /api/v1/customization-transfers`: Computes a live manifest snapshot of source configurations, generates a 64-char crypto hex token, creates the transfer record, and dispatches an invitation email into `message_dispatches`.
+     - `GET /api/v1/customization-transfers`: Lists sent transfer invitations for the active company with statuses and expiration.
+     - `POST /api/v1/customization-transfers/:id/resend`: Resends reminder emails and extends expiration by 7 days.
+     - `DELETE /api/v1/customization-transfers/:id`: Revokes pending transfer invitations.
+     - `GET /api/v1/customization-transfers/inspect/:token`: Inspects invitation metadata, source company info, manifest contents, and returns caller-owned organizations with real-time pre-condition evaluation (`hasCustomizations`).
+     - `POST /api/v1/customization-transfers/accept`:
+       - Validates token status and expiration.
+       - Mode A (`CREATE_NEW_ORG`): Provisions a brand-new organization, adds caller as Owner, and clones all customizations into it.
+       - Mode B (`APPLY_TO_EXISTING_ORG`): Evaluates `checkOrgCustomizations(targetCompanyId)`. If any custom modules, fields, workflows, or templates exist, rolls back and returns HTTP 409 with:
+         `"Cannot copy customizations: Target organization '<Name>' already contains existing customizations (...). Customizations can only be copied into a fresh, uncustomized organization to prevent overwriting or conflicting configurations."`
+       - Deep Cloner (`cloneCustomizations`): Atomically clones custom modules (mapping new UUIDs), custom fields, field options, page layouts, document templates & version histories, template image assets, workflows, theme settings, company settings, communication templates, and document sequences within a single transaction.
+  3. **Frontend Integration (`src/components/views/settings/CopyCustomizationsSection.tsx`)**:
+     - Added `copy_customizations` tab in `SettingsView.tsx` under `General Settings`.
+     - Displays live source customization manifest pills (modules, fields, templates, workflows, branding, preferences) and records privacy guarantee.
+     - Sending form with email validation, optional target name, personal note, and one-click "Copy Link" clipboard button.
+     - Sent invitations ledger with live status indicators, resend, and revoke controls.
+     - Interactive acceptance banner / claim view when `?token=...` or `#/accept-transfer/:token` is loaded, featuring destination mode selector, live validation warnings, and instant organization switcher.
+- **Verification**:
+  - Unit tests in `tests/customization_transfer.test.ts` (4/4 passing) validating email generation, manifest inspection, 409 conflict blocking on customized orgs, and deep cloning into fresh orgs without transactional records.
+  - Production build (`npm run build`) compiled cleanly with zero errors.
+
+
 
