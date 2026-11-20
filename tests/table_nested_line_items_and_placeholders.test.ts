@@ -8,6 +8,8 @@ import {
   hasNonPlaceholderContent,
   hasCellNonPlaceholderContent,
   applyVerticalSpacingToBlock,
+  normalizeTableColumnWidths,
+  getTableRowLogicalCells,
 } from '../src/components/views/RichDocumentEditor';
 import { prepareHtmlForPdf } from '../server/services/documentEngine.js';
 import { prepareHtmlForClientPdfCapture } from '../src/lib/clientPdfDownload';
@@ -31,6 +33,40 @@ class MockNode {
   innerHTML: string = '';
   colSpan: number = 1;
   cellIndex: number = 0;
+
+  get rows(): MockNode[] {
+    if (this.tagName === 'TABLE') {
+      const rowList: MockNode[] = [];
+      const traverse = (n: MockNode) => {
+        for (const child of n.children) {
+          if (child.tagName === 'TR') rowList.push(child);
+          else if (['TBODY', 'THEAD', 'TFOOT'].includes(child.tagName)) traverse(child);
+        }
+      };
+      traverse(this);
+      return rowList;
+    }
+    return [];
+  }
+
+  get cells(): MockNode[] {
+    if (this.tagName === 'TR') {
+      return this.children.filter((c) => c.tagName === 'TD' || c.tagName === 'TH');
+    }
+    return [];
+  }
+
+  matches(selector: string): boolean {
+    const selList = selector.split(',').map((s) => s.trim().toLowerCase());
+    const tag = this.tagName.toLowerCase();
+    for (const sel of selList) {
+      if (sel === tag) return true;
+      if (sel.includes('[data-block="') && this.getAttribute('data-block') === sel.match(/\[data-block="([^"]+)"\]/)?.[1]) return true;
+      if (sel.includes('[data-image-uploader="true"]') && this.getAttribute('data-image-uploader') === 'true') return true;
+      if (sel.includes('[data-line-items="true"]') && this.getAttribute('data-line-items') === 'true') return true;
+    }
+    return false;
+  }
 
   get textContent(): string {
     if (this._textContent) return this._textContent;
@@ -155,6 +191,12 @@ class MockNode {
         } else if (sel.includes('[data-block="image-placeholder"]') && child.getAttribute('data-block') === 'image-placeholder') {
           results.push(child);
         } else if (sel.includes('[data-image-uploader="true"]') && child.getAttribute('data-image-uploader') === 'true') {
+          results.push(child);
+        } else if (sel.includes('img') && tag === 'img') {
+          results.push(child);
+        } else if (sel.includes('[data-block="image-text"]') && child.getAttribute('data-block') === 'image-text') {
+          results.push(child);
+        } else if (sel.includes('[data-block="image"]') && child.getAttribute('data-block') === 'image') {
           results.push(child);
         }
         traverse(child);
@@ -606,5 +648,202 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     );
 
     expect(isColForColumn).toBe(true);
+  });
+
+  it('getTableRowLogicalCells accurately calculates logical column intervals for rows with colSpan', () => {
+    const tr = new MockNode('tr');
+    const td1 = new MockNode('td');
+    td1.colSpan = 2;
+    const td2 = new MockNode('td');
+    td2.colSpan = 1;
+    const td3 = new MockNode('td');
+    td3.colSpan = 3;
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    tr.appendChild(td3);
+
+    const intervals = getTableRowLogicalCells(tr as unknown as HTMLTableRowElement);
+    expect(intervals).toHaveLength(3);
+    expect(intervals[0]).toEqual({ cell: td1, startCol: 0, endCol: 1 });
+    expect(intervals[1]).toEqual({ cell: td2, startCol: 2, endCol: 2 });
+    expect(intervals[2]).toEqual({ cell: td3, startCol: 3, endCol: 5 });
+  });
+
+  it('normalizeTableColumnWidths normalizes percentage widths on tables with colSpan in row 0', () => {
+    const table = new MockNode('table');
+    const tr1 = new MockNode('tr');
+    const headerCell = new MockNode('th');
+    headerCell.colSpan = 4;
+    tr1.appendChild(headerCell);
+
+    const tr2 = new MockNode('tr');
+    const td1 = new MockNode('td');
+    const td2 = new MockNode('td');
+    const td3 = new MockNode('td');
+    const td4 = new MockNode('td');
+    tr2.appendChild(td1);
+    tr2.appendChild(td2);
+    tr2.appendChild(td3);
+    tr2.appendChild(td4);
+
+    table.appendChild(tr1);
+    table.appendChild(tr2);
+
+    const modified = normalizeTableColumnWidths(table as unknown as HTMLElement);
+    expect(modified).toBe(true);
+    expect(td1.style.width).toBe('25.00%');
+    expect(td2.style.width).toBe('25.00%');
+    expect(td3.style.width).toBe('25.00%');
+    expect(td4.style.width).toBe('25.00%');
+    expect(headerCell.style.width).toBe('100%');
+  });
+
+  it('parent table containing child line items allows parent table and child line items to be selected separately', () => {
+    const parentTable = new MockNode('table');
+    parentTable.setAttribute('data-block', 'table');
+
+    const row1 = new MockNode('tr');
+    const parentCell1 = new MockNode('td');
+    parentCell1.textContent = 'Company Header';
+    row1.appendChild(parentCell1);
+    parentTable.appendChild(row1);
+
+    const row2 = new MockNode('tr');
+    const parentCell2 = new MockNode('td');
+    parentCell2.colSpan = 4;
+
+    const childLineItems = new MockNode('div');
+    childLineItems.setAttribute('data-block', 'line-items');
+    childLineItems.setAttribute('data-line-items', 'true');
+
+    const lineItemsTable = new MockNode('table');
+    lineItemsTable.setAttribute('data-line-items', 'true');
+    const lineRow = new MockNode('tr');
+    const lineCell = new MockNode('td');
+    lineCell.textContent = '${lines.product_name}';
+    lineRow.appendChild(lineCell);
+    lineItemsTable.appendChild(lineRow);
+    childLineItems.appendChild(lineItemsTable);
+
+    parentCell2.appendChild(childLineItems);
+    row2.appendChild(parentCell2);
+    parentTable.appendChild(row2);
+
+    // Click inside the child line items
+    const clickInsideChild = lineCell;
+    const clickedTableChild = clickInsideChild.closest('table');
+    const explicitLineItemsChild = (clickInsideChild.closest('[data-block="line-items"], [data-line-items="true"]') as unknown as MockNode | null) ||
+      (clickedTableChild && clickedTableChild.getAttribute('data-line-items') === 'true' ? clickedTableChild : null);
+
+    const isCustomTableInsideLineItemsChild = Boolean(
+      explicitLineItemsChild &&
+      clickedTableChild &&
+      clickedTableChild !== explicitLineItemsChild &&
+      clickedTableChild.getAttribute('data-line-items') !== 'true' &&
+      explicitLineItemsChild.contains(clickedTableChild)
+    );
+
+    const selectedLineItemComponent = (!isCustomTableInsideLineItemsChild && explicitLineItemsChild)
+      ? ((explicitLineItemsChild.closest('[data-block="line-items"]') as unknown as MockNode | null) || explicitLineItemsChild)
+      : null;
+
+    expect(selectedLineItemComponent).toBe(childLineItems);
+
+    // Click on the parent table outside the child line items (e.g. parentCell1)
+    const clickOnParent = parentCell1;
+    const clickedTableParent = clickOnParent.closest('table');
+    const explicitLineItemsParent = (clickOnParent.closest('[data-block="line-items"], [data-line-items="true"]') as unknown as MockNode | null) ||
+      (clickedTableParent && clickedTableParent.getAttribute('data-line-items') === 'true' ? clickedTableParent : null);
+
+    const isCustomTableInsideLineItemsParent = Boolean(
+      explicitLineItemsParent &&
+      clickedTableParent &&
+      clickedTableParent !== explicitLineItemsParent &&
+      clickedTableParent.getAttribute('data-line-items') !== 'true' &&
+      explicitLineItemsParent.contains(clickedTableParent)
+    );
+
+    const parentLineItemComponent = (!isCustomTableInsideLineItemsParent && explicitLineItemsParent)
+      ? explicitLineItemsParent
+      : (!isCustomTableInsideLineItemsParent && clickedTableParent && !clickedTableParent.parentElement?.closest('table') && !clickedTableParent.querySelector('td table, th table') && clickedTableParent.rows.some((r) => r.textContent.includes('lines.')))
+      ? clickedTableParent
+      : null;
+
+    // Must be NULL so parent table falls through to Section 4 (Table Properties) rather than being falsely hijacked as line items!
+    expect(parentLineItemComponent).toBeNull();
+    expect(clickedTableParent).toBe(parentTable);
+  });
+
+  it('hasNonPlaceholderContent recognizes IMAGE+TEXT and image uploader as content preventing wipe during paste', () => {
+    const cell = new MockNode('td');
+    const imgText = new MockNode('div');
+    imgText.setAttribute('data-block', 'image-text');
+
+    const imgCol = new MockNode('div');
+    const uploader = new MockNode('div');
+    uploader.setAttribute('data-image-uploader', 'true');
+    imgCol.appendChild(uploader);
+
+    const textCol = new MockNode('div');
+    const p = new MockNode('p');
+    p.textContent = 'Heading Title';
+    textCol.appendChild(p);
+
+    imgText.appendChild(imgCol);
+    imgText.appendChild(textCol);
+    cell.appendChild(imgText);
+
+    expect(hasNonPlaceholderContent(cell as unknown as HTMLElement)).toBe(true);
+    expect(hasCellNonPlaceholderContent(cell as unknown as HTMLElement)).toBe(true);
+  });
+
+  it('deleting a logical column in a table with merged cells decrements colSpan and preserves the table', () => {
+    const table = new MockNode('table');
+    const tr1 = new MockNode('tr');
+    const cellSpan4 = new MockNode('td');
+    cellSpan4.colSpan = 4;
+    tr1.appendChild(cellSpan4);
+
+    const tr2 = new MockNode('tr');
+    const c0 = new MockNode('td');
+    const c1 = new MockNode('td');
+    const c2 = new MockNode('td');
+    const c3 = new MockNode('td');
+    tr2.appendChild(c0);
+    tr2.appendChild(c1);
+    tr2.appendChild(c2);
+    tr2.appendChild(c3);
+
+    table.appendChild(tr1);
+    table.appendChild(tr2);
+
+    const directRows = table.rows;
+    const totalLogicalCols = Math.max(
+      1,
+      ...directRows.map((r) => r.cells.reduce((acc, c) => acc + Math.max(1, c.colSpan || 1), 0))
+    );
+    expect(totalLogicalCols).toBe(4);
+
+    // Delete logical column 1 (c1)
+    const targetLogicalCol = 1;
+    directRows.forEach((tr) => {
+      const logicalCells = getTableRowLogicalCells(tr as unknown as HTMLTableRowElement);
+      const matched = logicalCells.find((entry) => targetLogicalCol >= entry.startCol && targetLogicalCol <= entry.endCol);
+      if (matched) {
+        const cell = matched.cell as unknown as MockNode;
+        const currentSpan = Math.max(1, cell.colSpan || 1);
+        if (currentSpan > 1) {
+          cell.colSpan = currentSpan - 1;
+        } else {
+          cell.remove();
+        }
+      }
+    });
+
+    // Row 1's spanning cell was decremented from colSpan 4 to 3!
+    expect(cellSpan4.colSpan).toBe(3);
+    // Row 2's cell c1 was removed, leaving 3 cells: c0, c2, c3
+    expect(tr2.cells).toHaveLength(3);
+    expect(tr2.cells.map((c) => c)).toEqual([c0, c2, c3]);
   });
 });

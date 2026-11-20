@@ -5268,4 +5268,34 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Unit tests in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (16/16 passed).
   - Production build `npm run build` (`tsc -b && vite build`) passed in 2.89s with 0 errors.
 
+### 66. Document Template Builder — Image+Text Paste Shielding, Robust ColSpan-Aware Column Deletion, Parent Table / Child Line Items Separation & Row Height Persistence (2026-11-21)
+- **Problem Context & User Pain Points**:
+  1. *Image with text deleted on paste*: Pasting plain text or rich HTML into a table cell or column containing an `IMAGE+TEXT` component or an image stripped and wiped the entire image/uploader element because `hasCellNonPlaceholderContent` removed uploader nodes and `targetCell.innerHTML = cleanHtml` or `targetCell.innerHTML = ''` destroyed the cell contents.
+  2. *Delete Column not working / deleting whole table*: When row 0 had a header or title cell with `colspan="4"`, `firstRowCells.length <= 1` evaluated true, causing "Delete Column" to delete the entire table or fail. Furthermore, indexing with `tr.children[targetIndex]` pointed to the wrong cells on rows with merged cells.
+  3. *Parent table and child line items fused*: When a parent table contained a child line-items component inside one of its cells (e.g. `<td colspan="4">`), clicking the parent table evaluated `parentTable.innerHTML.includes('lines.') === true`, hijacking the parent table as line-items and preventing the user from customizing the parent table and child line-items separately.
+  4. *Column/row height shrinking on click*: When a custom row or column height was set (e.g. 241px), clicking any column in the table ran `table.style.removeProperty('height')` and stripped `height` and `min-height` from all rows and cells, collapsing the user's custom height back to default.
+- **Architectural & Implementation Details**:
+  1. **Image+Text & Media Preservation During Paste ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Updated `MEDIA_PRESERVE_SELECTOR` to include `[data-block="image-text"]` and `[data-block="image-text"] > div:first-child`.
+     - In `hasNonPlaceholderContent`: Added explicit check for `img, [data-block="image"], [data-block="image-text"], [data-image-uploader="true"]` so any container holding media is recognized as real content and never flagged as empty.
+     - In `handlePaste` (both Table Cell Section A and Canvas/Column Section B): Added dedicated `cellImageTextBlock` and `targetImageTextBlock` routing. Pasted text/HTML is inserted directly into `textCol` (`imageTextBlock.lastElementChild`), strictly preserving the image side (`imageTextBlock.firstElementChild`).
+     - Added strict `cellHasMedia` guard forbidding `targetCell.innerHTML = cleanHtml` or `targetCell.innerHTML = ''` whenever an image or media component is present.
+  2. **ColSpan-Aware Logical Column Deletion ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Exported `getTableRowLogicalCells(tr)` to accurately map each row's cells to logical column intervals `[startCol, endCol]`.
+     - In `handleDeleteColumnAtIndex`: Calculates `totalLogicalCols` across all rows. If `totalLogicalCols <= 1`, deletes the table; otherwise, locates the cell spanning `targetLogicalCol` in each row. If `currentSpan > 1`, decrements `cell.colSpan = currentSpan - 1`; if `currentSpan === 1`, removes the cell. Removes any empty row (`tr.cells.length === 0`).
+     - In `handleDeleteTableColumn` (Sidebar button): Determines the logical column index of `activeTableCellEl` via `getTableRowLogicalCells` and delegates to `handleDeleteColumnAtIndex(targetLogicalCol)`.
+     - In `normalizeTableColumnWidths`: Updated to support rows with `colSpan` by deriving column percentages from the row with the maximum logical cells and summing percentages for spanned cells.
+  3. **Strict Separation of Parent Table & Child Line Items ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In `handleCanvasClick`: Replaced naive `target.closest('table')?.innerHTML.includes('lines.')` with precise containment resolution:
+       - `explicitLineItems`: Resolves `target.closest('[data-block="line-items"], [data-line-items="true"]')`.
+       - `isCustomTableInsideLineItems`: Flags custom sub-tables embedded inside a line items cell so they are selected as tables.
+       - If `explicitLineItems` is clicked, selects `line-items` (`activeBlockType = 'line-items'`) with Line Items settings.
+       - If the parent table is clicked outside `explicitLineItems`, selects the parent table (`activeBlockType = 'table'`) with Table Properties, keeping the parent table and child line items 100% separate and independently customizable.
+  4. **Row & Cell Height Persistence on Click ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Removed destructive `table.style.removeProperty('height')` and row/cell height deletion from `handleCanvasClick`.
+     - Removed aggressive `offsetHeight <= naturalTableContentHeight + 5` row height deletion from `handleStartBlockResize` `onPointerUp`. Custom row and cell heights (e.g. 241px) remain locked and never shrink on click.
+- **Verification**:
+  - Unit tests in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (21/21 passed) and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) (11/11 passed).
+  - Production build `npm run build` (`tsc -b && vite build`) passed in 3.06s with 0 errors.
+
 
