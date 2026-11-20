@@ -1839,6 +1839,20 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         margin-bottom: 0 !important;
         margin: 0 !important;
       }
+      td:has(> [data-block]),
+      th:has(> [data-block]),
+      td:has([data-block="line-items"]),
+      th:has([data-block="line-items"]),
+      td:has([data-block="table"]),
+      th:has([data-block="table"]),
+      td[data-cell-padding="0"],
+      th[data-cell-padding="0"],
+      td[style*="padding: 0"],
+      td[style*="padding:0"],
+      th[style*="padding: 0"],
+      th[style*="padding:0"] {
+        padding: 0 !important;
+      }
       [data-block="totals"],
       .totals-bank-grid {
         margin-top: 16px !important;

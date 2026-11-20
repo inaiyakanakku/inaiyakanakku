@@ -1958,6 +1958,20 @@ export function TemplateBuilderView({
                       margin-bottom: 0 !important;
                       margin: 0 !important;
                     }
+                    .template-builder-preview-sheet td:has(> [data-block]),
+                    .template-builder-preview-sheet th:has(> [data-block]),
+                    .template-builder-preview-sheet td:has([data-block="line-items"]),
+                    .template-builder-preview-sheet th:has([data-block="line-items"]),
+                    .template-builder-preview-sheet td:has([data-block="table"]),
+                    .template-builder-preview-sheet th:has([data-block="table"]),
+                    .template-builder-preview-sheet td[data-cell-padding="0"],
+                    .template-builder-preview-sheet th[data-cell-padding="0"],
+                    .template-builder-preview-sheet td[style*="padding: 0"],
+                    .template-builder-preview-sheet td[style*="padding:0"],
+                    .template-builder-preview-sheet th[style*="padding: 0"],
+                    .template-builder-preview-sheet th[style*="padding:0"] {
+                      padding: 0 !important;
+                    }
                     .template-builder-preview-sheet [data-block="totals"],
                     .template-builder-preview-sheet .totals-bank-grid {
                       margin-top: 16px !important;

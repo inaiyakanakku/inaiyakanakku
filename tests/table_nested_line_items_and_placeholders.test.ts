@@ -8,6 +8,8 @@ import {
   hasCellNonPlaceholderContent,
   applyVerticalSpacingToBlock,
 } from '../src/components/views/RichDocumentEditor';
+import { prepareHtmlForPdf } from '../server/services/documentEngine.js';
+import { prepareHtmlForClientPdfCapture } from '../src/lib/clientPdfDownload';
 
 // Mock DOM elements for server/headless test environment
 class MockNode {
@@ -144,6 +146,10 @@ class MockNode {
         } else if ((sel === 'td, th' || sel === 'table td, table th' || sel === 'table td' || sel === 'td') && (tag === 'td' || tag === 'th')) {
           results.push(child);
         } else if (sel.includes('[data-column-placeholder="true"]') && child.getAttribute('data-column-placeholder') === 'true') {
+          results.push(child);
+        } else if (sel.includes('[data-block="line-items"]') && child.getAttribute('data-block') === 'line-items') {
+          results.push(child);
+        } else if (sel.includes('[data-line-items="true"]') && child.getAttribute('data-line-items') === 'true') {
           results.push(child);
         } else if (sel.includes('[data-block="image-placeholder"]') && child.getAttribute('data-block') === 'image-placeholder') {
           results.push(child);
@@ -452,5 +458,55 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     expect(innerTable.getAttribute('data-space-before')).toBe('8');
     expect(innerTable.getAttribute('data-space-after')).toBe('16');
     expect(innerTable.style['marginBottom']).toBe('16px');
+  });
+
+  it('separateEmbeddedTables zeroes cell padding when containing line-items or nested tables', () => {
+    const root = new MockNode('div');
+    const table = new MockNode('table');
+    const tr = new MockNode('tr');
+    const td = new MockNode('td');
+    td.style.padding = '8px 10px';
+    tr.appendChild(td);
+    table.appendChild(tr);
+    root.appendChild(table);
+
+    const lineItemsBlock = new MockNode('div');
+    lineItemsBlock.setAttribute('data-block', 'line-items');
+    td.appendChild(lineItemsBlock);
+
+    separateEmbeddedTables(root as unknown as HTMLElement);
+
+    expect(td.style.padding).toBe('0px');
+    expect(td.getAttribute('data-cell-padding')).toBe('0');
+  });
+
+  it('applyVerticalSpacingToBlock zeroes parent cell padding for 100% flush fit when margin is 0', () => {
+    const table = new MockNode('table');
+    const tr = new MockNode('tr');
+    const td = new MockNode('td');
+    td.style.padding = '8px 10px';
+    tr.appendChild(td);
+    table.appendChild(tr);
+
+    const lineItemsBlock = new MockNode('div');
+    lineItemsBlock.setAttribute('data-block', 'line-items');
+    td.appendChild(lineItemsBlock);
+
+    applyVerticalSpacingToBlock(lineItemsBlock as unknown as HTMLElement, 0, 0);
+
+    expect(td.style.padding).toBe('0px');
+    expect(td.getAttribute('data-cell-padding')).toBe('0');
+  });
+
+  it('prepareHtmlForPdf and prepareHtmlForClientPdfCapture contain zero-padding stylesheet rules for nested components', () => {
+    const serverHtml = prepareHtmlForPdf('<div>Test</div>', {});
+    expect(serverHtml).toContain('td:has(> [data-block])');
+    expect(serverHtml).toContain('td[data-cell-padding="0"]');
+    expect(serverHtml).toContain('padding: 0 !important;');
+
+    const clientHtml = prepareHtmlForClientPdfCapture('<div>Test</div>', {});
+    expect(clientHtml).toContain('td:has(> [data-block])');
+    expect(clientHtml).toContain('td[data-cell-padding="0"]');
+    expect(clientHtml).toContain('padding: 0 !important;');
   });
 });

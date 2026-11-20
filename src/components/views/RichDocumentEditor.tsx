@@ -2316,12 +2316,22 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
     });
 
     // 1. Maintain proper containment and sizing for tables placed inside table cells (td, th)
-    const cellParent = table.closest('td, th');
+    const cellParent = table.closest('td, th') as HTMLElement | null;
     if (cellParent) {
       table.style.width = '100%';
       table.style.maxWidth = '100%';
       table.style.boxSizing = 'border-box';
       table.style.tableLayout = 'fixed';
+      // When a cell contains a table or line items, strip cell padding so the component fits 100% flush
+      const isZeroMargin = table.getAttribute('data-margin') === '0' || table.style.margin === '0px' || cellParent.getAttribute('data-cell-padding') === '0';
+      if (isZeroMargin || table.getAttribute('data-line-items') === 'true') {
+        cellParent.style.padding = '0px';
+        if (typeof cellParent.style?.setProperty === 'function') {
+          cellParent.style.setProperty('padding', '0px', 'important');
+        }
+        cellParent.setAttribute('data-cell-padding', '0');
+        modified = true;
+      }
       continue;
     }
 
@@ -2405,6 +2415,22 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
     if (!c.querySelector('p')) {
       c.innerHTML = '<p><br/></p>';
       modified = true;
+    }
+  });
+
+  // Ensure table cells containing line-items or block components have zero cell padding so components can fit 100%
+  const lineItemBlocks = Array.from(root.querySelectorAll('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement[];
+  lineItemBlocks.forEach((li) => {
+    const parentCell = li.closest('td, th') as HTMLElement | null;
+    if (parentCell) {
+      if (parentCell.getAttribute('data-cell-padding') !== '0' || parentCell.style.padding !== '0px') {
+        parentCell.style.padding = '0px';
+        if (typeof parentCell.style?.setProperty === 'function') {
+          parentCell.style.setProperty('padding', '0px', 'important');
+        }
+        parentCell.setAttribute('data-cell-padding', '0');
+        modified = true;
+      }
     }
   });
 
@@ -2827,7 +2853,7 @@ export function applyVerticalSpacingToBlock(
       innerTotals.style.marginBottom = `${botPx}px`;
     }
 
-    const cellParent = blockEl.closest('td, th');
+    const cellParent = blockEl.closest('td, th') as HTMLElement | null;
     if (cellParent && (topPx === 0 || botPx === 0)) {
       cellParent.querySelectorAll('p').forEach((p) => {
         if (isEmptySpacerParagraph(p) || p.innerHTML === '<br>' || p.innerHTML === '<br/>') {
@@ -2835,6 +2861,13 @@ export function applyVerticalSpacingToBlock(
           p.style.lineHeight = '1';
         }
       });
+      if (topPx === 0 && botPx === 0) {
+        cellParent.style.padding = '0px';
+        if (typeof cellParent.style?.setProperty === 'function') {
+          cellParent.style.setProperty('padding', '0px', 'important');
+        }
+        cellParent.setAttribute('data-cell-padding', '0');
+      }
     }
   }
 
@@ -3519,6 +3552,30 @@ export function RichDocumentEditor({
   overflow: hidden !important;
   vertical-align: top;
 }
+/* Zero-padding for table cells holding components or zero-margin blocks (Flush 100% Fit) */
+[data-canvas-paper] td:has(> [data-block]),
+[data-canvas-paper] th:has(> [data-block]),
+[data-canvas-paper] td:has([data-block="line-items"]),
+[data-canvas-paper] th:has([data-block="line-items"]),
+[data-canvas-paper] td:has([data-block="table"]),
+[data-canvas-paper] th:has([data-block="table"]),
+[data-canvas-paper] td[data-cell-padding="0"],
+[data-canvas-paper] th[data-cell-padding="0"],
+[data-canvas-paper] td[style*="padding: 0"],
+[data-canvas-paper] td[style*="padding:0"],
+[data-canvas-paper] th[style*="padding: 0"],
+[data-canvas-paper] th[style*="padding:0"] {
+  padding: 0 !important;
+}
+
+[data-canvas-paper] td > [data-block="line-items"],
+[data-canvas-paper] th > [data-block="line-items"],
+[data-canvas-paper] td > [data-block="table"],
+[data-canvas-paper] th > [data-block="table"] {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
 [data-canvas-paper] table td > *,
 [data-canvas-paper] table th > *,
 [data-canvas-paper] .grid-col > *,
@@ -3795,6 +3852,7 @@ export function RichDocumentEditor({
   const [tableWidth, setTableWidth] = useState('100%');
   const [tableBorderStyle, setTableBorderStyle] = useState<'modern' | 'striped' | 'minimal' | 'grid' | 'borderless'>('modern');
   const [tablePadding, setTablePadding] = useState<'compact' | 'standard' | 'spacious'>('standard');
+  const [tableCellPadding, setTableCellPadding] = useState<string>('8px 10px');
   const [tableHeaderBg, setTableHeaderBg] = useState('#f1f5f9');
   const [tableHeaderColor, setTableHeaderColor] = useState('#0f172a');
   const [activeResizingColIndex, setActiveResizingColIndex] = useState<number | null>(null);
@@ -3900,8 +3958,8 @@ export function RichDocumentEditor({
   const [lineItemsMinRows, setLineItemsMinRows] = useState<number>(0);
   const [lineItemsMinHeight, setLineItemsMinHeight] = useState<number>(0);
   const [lineItemsEmptyRowsStyle, setLineItemsEmptyRowsStyle] = useState<'continuous' | 'grid'>('continuous');
-  const [lineItemsSpaceBefore, setLineItemsSpaceBefore] = useState<number>(0);
-  const [lineItemsSpaceAfter, setLineItemsSpaceAfter] = useState<number>(0);
+  const [lineItemsSpaceBefore, setLineItemsSpaceBefore] = useState<number>(4);
+  const [lineItemsSpaceAfter, setLineItemsSpaceAfter] = useState<number>(4);
   const [lineItemsIncludeTotals, setLineItemsIncludeTotals] = useState(true);
   const [lineItemsIncludeWords, setLineItemsIncludeWords] = useState(true);
   const [lineItemsIncludeBank, setLineItemsIncludeBank] = useState(false);
@@ -5869,6 +5927,43 @@ export function RichDocumentEditor({
     showEditorToast('Table border & radius updated!', true);
   };
 
+  const handleSetTableCellPadding = (paddingVal: string, applyToEntireTable: boolean = true) => {
+    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (!table) return;
+
+    setTableCellPadding(paddingVal);
+    const isZero = paddingVal === '0px' || paddingVal === '0' || paddingVal === 'none';
+    const effectivePadding = isZero ? '0px' : paddingVal;
+
+    const cellsToUpdate = applyToEntireTable
+      ? (Array.from(table.querySelectorAll('th, td')) as HTMLElement[])
+      : (activeTableCellEl ? [activeTableCellEl] : (Array.from(table.querySelectorAll('th, td')) as HTMLElement[]));
+
+    cellsToUpdate.forEach((cell) => {
+      cell.style.padding = effectivePadding;
+      if (typeof cell.style?.setProperty === 'function') {
+        cell.style.setProperty('padding', effectivePadding, isZero ? 'important' : '');
+      }
+      if (isZero) {
+        cell.setAttribute('data-cell-padding', '0');
+      } else {
+        cell.removeAttribute('data-cell-padding');
+      }
+    });
+
+    if (isZero) {
+      table.setAttribute('data-cell-padding', '0');
+    } else {
+      table.removeAttribute('data-cell-padding');
+    }
+
+    syncDomContent();
+    const freshRect = getRelativeRect(table);
+    setTableOverlayRect(freshRect);
+    setBlockOverlayRect(freshRect);
+    showEditorToast(isZero ? 'Table cell padding set to 0 (Flush fit)!' : `Cell padding set to ${paddingVal}!`, true);
+  };
+
   const handleAddTableRow = (position: 'below' | 'above' = 'below') => {
     const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
@@ -6298,6 +6393,8 @@ export function RichDocumentEditor({
     const sampleCell = firstRow?.cells[0];
     const existingRowHeight = sampleCell?.style.height ? parseInt(sampleCell.style.height, 10) : (firstRow?.offsetHeight || 40);
     setTableRowHeight(existingRowHeight || 40);
+    const samplePadding = sampleCell?.style.padding || (sampleCell?.getAttribute('data-cell-padding') === '0' ? '0px' : '8px 10px');
+    setTableCellPadding(samplePadding);
 
     const styleWidth = tableEl.style.width || tableEl.getAttribute('width') || '100%';
     if (styleWidth.endsWith('%')) {
@@ -7003,6 +7100,15 @@ export function RichDocumentEditor({
         oldEl.parentNode.replaceChild(newEl, oldEl);
         if (nextTotals) nextTotals.remove();
 
+        const parentCell = newEl.closest('td, th') as HTMLElement | null;
+        if (parentCell) {
+          parentCell.style.padding = '0px';
+          if (typeof parentCell.style?.setProperty === 'function') {
+            parentCell.style.setProperty('padding', '0px', 'important');
+          }
+          parentCell.setAttribute('data-cell-padding', '0');
+        }
+
         syncDomContent();
         setActiveBlockEl(newEl);
         setActiveBlockType('line-items');
@@ -7038,6 +7144,13 @@ export function RichDocumentEditor({
         }
 
         if (targetCell && editableRef.current?.contains(targetCell)) {
+          // Zero cell padding so component can fit 100% flush
+          targetCell.style.padding = '0px';
+          if (typeof targetCell.style?.setProperty === 'function') {
+            targetCell.style.setProperty('padding', '0px', 'important');
+          }
+          targetCell.setAttribute('data-cell-padding', '0');
+
           const colPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]') ||
             (targetEl.getAttribute('data-column-placeholder') === 'true' ? targetEl : null);
 
@@ -7104,6 +7217,13 @@ export function RichDocumentEditor({
       (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null);
 
     if (targetCell && editableRef.current?.contains(targetCell)) {
+      // Zero cell padding so component fits 100% flush against cell borders
+      targetCell.style.padding = '0px';
+      if (typeof targetCell.style?.setProperty === 'function') {
+        targetCell.style.setProperty('padding', '0px', 'important');
+      }
+      targetCell.setAttribute('data-cell-padding', '0');
+
       const wrapper = document.createElement('div');
       wrapper.innerHTML = snippet.trim();
       const firstChild = wrapper.firstElementChild as HTMLElement;
@@ -7150,6 +7270,14 @@ export function RichDocumentEditor({
 
         const afterP = document.createElement('p');
         afterP.innerHTML = '<br/>';
+        afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
+        if (lineItemsSpaceBefore === 0 && lineItemsSpaceAfter === 0) {
+          firstChild.style.margin = '0px';
+          if (typeof firstChild.style?.setProperty === 'function') {
+            firstChild.style.setProperty('margin', '0px', 'important');
+          }
+          firstChild.setAttribute('data-margin', '0');
+        }
         firstChild.after(afterP);
 
         syncDomContent();
@@ -9583,6 +9711,13 @@ export function RichDocumentEditor({
       const targetEl = (ancestor.nodeType === Node.ELEMENT_NODE ? ancestor : ancestor.parentElement) as HTMLElement | null;
       const targetCell = targetEl?.closest('td, th') as HTMLTableCellElement | null;
       if (targetCell && editableRef.current?.contains(targetCell)) {
+        // Zero cell padding so component fits 100% flush against cell borders
+        targetCell.style.padding = '0px';
+        if (typeof targetCell.style?.setProperty === 'function') {
+          targetCell.style.setProperty('padding', '0px', 'important');
+        }
+        targetCell.setAttribute('data-cell-padding', '0');
+
         const divWrap = document.createElement('div');
         divWrap.innerHTML = htmlSnippet.trim();
         const firstChild = divWrap.firstElementChild as HTMLElement;
@@ -9626,11 +9761,19 @@ export function RichDocumentEditor({
 
           const afterP = document.createElement('p');
           afterP.innerHTML = '<br/>';
+          afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
           if (lineItemsSpaceBefore === 0 && lineItemsSpaceAfter === 0) {
-            afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
             firstChild.style.margin = '0px';
             firstChild.style.setProperty('margin', '0px', 'important');
             firstChild.setAttribute('data-margin', '0');
+          } else if (!firstChild.style.margin) {
+            if (firstChild.getAttribute('data-block') === 'image' || firstChild.tagName === 'IMG' || firstChild.querySelector('img')) {
+              firstChild.style.margin = '4px auto';
+            } else {
+              firstChild.style.margin = '4px 0';
+              firstChild.setAttribute('data-space-before', '4');
+              firstChild.setAttribute('data-space-after', '4');
+            }
           }
           firstChild.after(afterP);
           syncDomContent();
@@ -12692,7 +12835,11 @@ export function RichDocumentEditor({
             cell.replaceWith(th);
             cell = th;
           }
-          cell.style.cssText = `padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss}`;
+          const padValue = tableCellPadding || '8px 10px';
+          const isPadZero = padValue === '0px' || padValue === '0';
+          cell.style.cssText = `padding: ${padValue}; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss}`;
+          if (isPadZero) cell.setAttribute('data-cell-padding', '0');
+          else cell.removeAttribute('data-cell-padding');
         }
         while (headRow.children.length > cols) {
           headRow.lastElementChild?.remove();
@@ -12748,7 +12895,11 @@ export function RichDocumentEditor({
             }
           }
           const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
-          cell.style.cssText = `padding: 8px 10px; background-color: ${cellBg}; ${isLeftHeader ? 'font-weight: 600;' : ''} ${cellBorderCss}`;
+          const padValue = tableCellPadding || '8px 10px';
+          const isPadZero = padValue === '0px' || padValue === '0';
+          cell.style.cssText = `padding: ${padValue}; background-color: ${cellBg}; ${isLeftHeader ? 'font-weight: 600;' : ''} ${cellBorderCss}`;
+          if (isPadZero) cell.setAttribute('data-cell-padding', '0');
+          else cell.removeAttribute('data-cell-padding');
         }
         while (tr.children.length > cols) {
           tr.lastElementChild?.remove();
@@ -12789,13 +12940,17 @@ export function RichDocumentEditor({
     const outerBorderCss = tableShowOuterBorder ? `${bWidthStr} ${tableBorderLineStyle} ${tableBorderColor}` : 'none';
     const collapseCss = tableBorderRadius > 0 ? 'border-collapse: separate; border-spacing: 0; overflow: hidden;' : 'border-collapse: collapse;';
     const radiusCss = tableBorderRadius > 0 ? `border-radius: ${tableBorderRadius}px;` : 'border-radius: 0px;';
-    let tableHtml = `<table data-block="table" data-outer-border="${tableShowOuterBorder}" data-border-width="${tableBorderWidth}" data-border-line-style="${tableBorderLineStyle}" data-border-radius="${tableBorderRadius}" data-h-lines="${tableShowHorizontalBorder}" data-v-lines="${tableShowVerticalBorder}" style="width: ${widthStr}; table-layout: fixed; ${collapseCss} ${radiusCss} border: ${outerBorderCss}; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
+    const effectivePad = tableCellPadding || '8px 10px';
+    const isZeroPad = effectivePad === '0px' || effectivePad === '0';
+    const cellPadAttr = isZeroPad ? ' data-cell-padding="0"' : '';
+    const cellPadCss = `padding: ${effectivePad};`;
+    let tableHtml = `<table data-block="table"${cellPadAttr} data-outer-border="${tableShowOuterBorder}" data-border-width="${tableBorderWidth}" data-border-line-style="${tableBorderLineStyle}" data-border-radius="${tableBorderRadius}" data-h-lines="${tableShowHorizontalBorder}" data-v-lines="${tableShowVerticalBorder}" style="width: ${widthStr}; table-layout: fixed; ${collapseCss} ${radiusCss} border: ${outerBorderCss}; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
 
     if (needHeaderRow) {
       tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
       for (let c = 0; c < cols; c++) {
         const cPct = c === cols - 1 ? `${(100 - (parseFloat(equalColPct) * (cols - 1))).toFixed(2)}%` : `${equalColPct}%`;
-        tableHtml += `      <th style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
+        tableHtml += `      <th${cellPadAttr} style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
       }
       tableHtml += `    </tr>\n  </thead>\n`;
     }
@@ -12811,9 +12966,9 @@ export function RichDocumentEditor({
         const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
         const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
         if (isLeftHeader) {
-          tableHtml += `      <th style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}"><p><br/></p></th>\n`;
+          tableHtml += `      <th${cellPadAttr} style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}"><p><br/></p></th>\n`;
         } else {
-          tableHtml += `      <td style="width: ${cPct}; box-sizing: border-box; padding: 8px 10px; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}"><p><br/></p></td>\n`;
+          tableHtml += `      <td${cellPadAttr} style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}"><p><br/></p></td>\n`;
         }
       }
       tableHtml += `    </tr>\n`;
@@ -12833,6 +12988,11 @@ export function RichDocumentEditor({
         newTblEl.style.maxWidth = '100%';
         newTblEl.style.boxSizing = 'border-box';
         newTblEl.style.tableLayout = 'fixed';
+        targetCell.style.padding = '0px';
+        if (typeof targetCell.style?.setProperty === 'function') {
+          targetCell.style.setProperty('padding', '0px', 'important');
+        }
+        targetCell.setAttribute('data-cell-padding', '0');
         const colPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]');
         if (colPlaceholder) {
           colPlaceholder.replaceWith(newTblEl);
@@ -13460,18 +13620,30 @@ export function RichDocumentEditor({
         const colPlaceholder = targetCell.querySelector('[data-column-placeholder="true"]') ||
           (target.getAttribute('data-column-placeholder') === 'true' ? target : null);
 
+        // Strip parent table cell padding so the component can control its own margin & fit 100% flush
+        targetCell.style.padding = '0px';
+        if (typeof targetCell.style?.setProperty === 'function') {
+          targetCell.style.setProperty('padding', '0px', 'important');
+        }
+        targetCell.setAttribute('data-cell-padding', '0');
+
         if (compType === 'IMAGE') {
           newElement.style.width = '100%';
           newElement.style.maxWidth = '100%';
           newElement.style.height = 'auto';
           newElement.style.maxHeight = '100%';
-          newElement.style.margin = '0 auto';
+          newElement.style.margin = '4px auto';
           newElement.style.display = 'block';
           newElement.style.boxSizing = 'border-box';
         } else {
           newElement.style.width = '100%';
           newElement.style.maxWidth = '100%';
           newElement.style.boxSizing = 'border-box';
+          if (!newElement.style.margin) {
+            newElement.style.margin = '4px 0';
+            newElement.setAttribute('data-space-before', '4');
+            newElement.setAttribute('data-space-after', '4');
+          }
         }
 
         if (colPlaceholder) {
@@ -13491,6 +13663,7 @@ export function RichDocumentEditor({
 
         const afterP = document.createElement('p');
         afterP.innerHTML = '<br/>';
+        afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
         newElement.after(afterP);
 
         if (editableRef.current) {
@@ -16296,6 +16469,57 @@ export function RichDocumentEditor({
                       </div>
                     </div>
                   </div>
+
+                  {/* Table Cell Padding Section (Inner Spacing with Option to Set Padding 0 for 100% Flush Fit) */}
+                  <div className="pt-2 border-t border-border space-y-2">
+                    <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                      <div className="flex items-center gap-1">
+                        <Maximize2 className="h-3 w-3 text-blue-600" />
+                        <span>Cell Padding:</span>
+                      </div>
+                      <span className={`font-mono font-semibold ${tableCellPadding === '0px' || tableCellPadding === '0' ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600'}`}>
+                        {tableCellPadding === '0px' || tableCellPadding === '0' ? '0px (Flush)' : tableCellPadding}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSetTableCellPadding('0px', true)}
+                      className="w-full py-1.5 px-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer text-center flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+                      title="Set table cell padding to 0px so nested tables/components fit 100% flush against cell borders"
+                    >
+                      <Maximize2 className="h-3 w-3 shrink-0" />
+                      <span>✓ Set Cell Padding 0 (Flush 100%)</span>
+                    </button>
+
+                    <div className="space-y-1">
+                      <span className="text-[10px] text-muted-foreground font-medium">Cell Padding Presets:</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { l: '0px', v: '0px' },
+                          { l: '4px', v: '4px 6px' },
+                          { l: '6px', v: '6px 8px' },
+                          { l: '8px', v: '8px 10px' },
+                        ].map((p) => {
+                          const active = tableCellPadding === p.v;
+                          return (
+                            <button
+                              key={p.l}
+                              type="button"
+                              onClick={() => handleSetTableCellPadding(p.v, true)}
+                              className={`py-1 text-center rounded border text-[10.5px] cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
+                                  : 'border-border hover:bg-muted text-foreground bg-background'
+                              }`}
+                            >
+                              {p.l}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : sidebarView === 'columns' ? (
@@ -18456,6 +18680,7 @@ export function RichDocumentEditor({
                                 {lineItemMarginMenuOpen && (() => {
                                   const curSpacing = getActiveBlockSpacing();
                                   const isZero = curSpacing.top === 0 && curSpacing.bottom === 0;
+                                  const parentCell = activeBlockEl?.closest('td, th') as HTMLElement | null;
 
                                   return (
                                     <div
@@ -18496,6 +18721,30 @@ export function RichDocumentEditor({
                                         <span>✓ Set Margin 0 (None)</span>
                                       </button>
 
+                                      {/* If inside table cell: Zero Parent Cell Padding (Flush 100%) */}
+                                      {parentCell && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            parentCell.style.padding = '0px';
+                                            if (typeof parentCell.style?.setProperty === 'function') {
+                                              parentCell.style.setProperty('padding', '0px', 'important');
+                                            }
+                                            parentCell.setAttribute('data-cell-padding', '0');
+                                            handleSetBlockSpacing(0, 0);
+                                            setLineItemsSpaceBefore(0);
+                                            setLineItemsSpaceAfter(0);
+                                            setLineItemMarginMenuOpen(false);
+                                            showEditorToast('Cell padding & margin set to 0 (Flush 100%)!', true);
+                                          }}
+                                          className="w-full py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-bold border border-emerald-400 bg-emerald-100/70 hover:bg-emerald-200/80 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-200 cursor-pointer transition-colors shadow-2xs"
+                                          title="Strip parent table cell padding to 0 and set margin to 0 so component fits 100% flush against cell borders"
+                                        >
+                                          <Maximize2 className="h-3 w-3 shrink-0" />
+                                          <span>✓ Cell Padding 0 (Flush 100%)</span>
+                                        </button>
+                                      )}
+
                                       {/* Quick Presets */}
                                       <div>
                                         <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
@@ -18504,11 +18753,11 @@ export function RichDocumentEditor({
                                         <div className="grid grid-cols-3 gap-1">
                                           {[
                                             { label: '0px (Zero)', val: 0 },
-                                            { label: '4px', val: 4 },
+                                            { label: '4px (Def)', val: 4 },
+                                            { label: '6px', val: 6 },
                                             { label: '8px', val: 8 },
                                             { label: '12px', val: 12 },
                                             { label: '16px', val: 16 },
-                                            { label: '24px', val: 24 },
                                           ].map((p) => {
                                             const active = curSpacing.top === p.val && curSpacing.bottom === p.val;
                                             return (
@@ -19642,6 +19891,42 @@ export function RichDocumentEditor({
               </div>
             </div>
 
+            {/* Cell Padding (Inner Spacing) Control */}
+            <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                  Cell Padding (Inner Spacing)
+                </label>
+                <span className={`text-xs font-mono font-semibold ${tableCellPadding === '0px' || tableCellPadding === '0' ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600'}`}>
+                  {tableCellPadding === '0px' || tableCellPadding === '0' ? '0px (Flush 100%)' : tableCellPadding}
+                </span>
+              </div>
+              <p className="text-[10.5px] text-muted-foreground">
+                Set to 0px to allow nested tables, line items, and images to fit 100% flush against cell borders.
+              </p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[
+                  { label: '0px (Flush)', value: '0px' },
+                  { label: '4px', value: '4px 6px' },
+                  { label: '6px', value: '6px 8px' },
+                  { label: '8px 10px (Standard)', value: '8px 10px' },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => setTableCellPadding(item.value)}
+                    className={`px-2.5 py-1 text-xs rounded-lg border transition-colors cursor-pointer ${
+                      tableCellPadding === item.value
+                        ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                        : 'border-border hover:bg-muted text-foreground bg-background'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Footer Buttons */}
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
               <Button
@@ -20602,11 +20887,11 @@ export function RichDocumentEditor({
                       <span className="text-[10px] text-muted-foreground font-medium mr-1">Presets:</span>
                       {[
                         { label: '0px (Margin 0)', val: 0 },
-                        { label: '4px', val: 4 },
+                        { label: '4px (Default)', val: 4 },
+                        { label: '6px', val: 6 },
                         { label: '8px', val: 8 },
                         { label: '12px', val: 12 },
                         { label: '16px', val: 16 },
-                        { label: '24px', val: 24 },
                       ].map((preset) => {
                         const isSelected = lineItemsSpaceBefore === preset.val && lineItemsSpaceAfter === preset.val;
                         return (

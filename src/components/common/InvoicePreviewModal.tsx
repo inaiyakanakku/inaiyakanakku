@@ -793,6 +793,20 @@ export function InvoicePreviewModal({
                   margin-bottom: 0 !important;
                   margin: 0 !important;
                 }
+                .invoice-template-render-container td:has(> [data-block]),
+                .invoice-template-render-container th:has(> [data-block]),
+                .invoice-template-render-container td:has([data-block="line-items"]),
+                .invoice-template-render-container th:has([data-block="line-items"]),
+                .invoice-template-render-container td:has([data-block="table"]),
+                .invoice-template-render-container th:has([data-block="table"]),
+                .invoice-template-render-container td[data-cell-padding="0"],
+                .invoice-template-render-container th[data-cell-padding="0"],
+                .invoice-template-render-container td[style*="padding: 0"],
+                .invoice-template-render-container td[style*="padding:0"],
+                .invoice-template-render-container th[style*="padding: 0"],
+                .invoice-template-render-container th[style*="padding:0"] {
+                  padding: 0 !important;
+                }
                 .invoice-template-render-container [data-block="totals"],
                 .invoice-template-render-container .totals-bank-grid {
                   margin-top: 16px !important;
