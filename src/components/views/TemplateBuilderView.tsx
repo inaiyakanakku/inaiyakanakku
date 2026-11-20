@@ -1948,6 +1948,16 @@ export function TemplateBuilderView({
                       margin-bottom: 16px !important;
                       box-sizing: border-box !important;
                     }
+                    .template-builder-preview-sheet [data-block="line-items"][data-space-after="0"],
+                    .template-builder-preview-sheet [data-block="line-items"][data-margin="0"],
+                    .template-builder-preview-sheet [data-block="line-items"][style*="margin: 0"],
+                    .template-builder-preview-sheet [data-block="line-items"][style*="margin:0"],
+                    .template-builder-preview-sheet td [data-block="line-items"],
+                    .template-builder-preview-sheet th [data-block="line-items"] {
+                      margin-top: 0 !important;
+                      margin-bottom: 0 !important;
+                      margin: 0 !important;
+                    }
                     .template-builder-preview-sheet [data-block="totals"],
                     .template-builder-preview-sheet .totals-bank-grid {
                       margin-top: 16px !important;

@@ -783,6 +783,16 @@ export function InvoicePreviewModal({
                   margin-bottom: 16px !important;
                   box-sizing: border-box !important;
                 }
+                .invoice-template-render-container [data-block="line-items"][data-space-after="0"],
+                .invoice-template-render-container [data-block="line-items"][data-margin="0"],
+                .invoice-template-render-container [data-block="line-items"][style*="margin: 0"],
+                .invoice-template-render-container [data-block="line-items"][style*="margin:0"],
+                .invoice-template-render-container td [data-block="line-items"],
+                .invoice-template-render-container th [data-block="line-items"] {
+                  margin-top: 0 !important;
+                  margin-bottom: 0 !important;
+                  margin: 0 !important;
+                }
                 .invoice-template-render-container [data-block="totals"],
                 .invoice-template-render-container .totals-bank-grid {
                   margin-top: 16px !important;

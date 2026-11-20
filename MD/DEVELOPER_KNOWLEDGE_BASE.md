@@ -5139,7 +5139,47 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Re-ran 53/53 tests across 5 related test suites (`tests/template_create_modal_lifecycle.test.ts`, `tests/template_gallery_and_studio.test.ts`, `tests/template_save_and_highlight.test.ts`, `tests/table_nested_line_items_and_placeholders.test.ts`, `tests/template_toolbar_typography_reflection.test.ts`) with 100% pass rate.
   - Verified production build (`npm run build`) succeeded with zero TypeScript or packaging errors.
 
-
-
-
+### 63. Configurable Line Item Margins with Dedicated "Set Margin 0" Action Across Modal, Floating Toolbar, and Sidebar (2026-11-20)
+- **Problem Statement & User Feedback**:
+  - The Line Items component had hardcoded default vertical spacing or buried margin inputs labeled "Space Before Table" / "Space After Table" under general properties.
+  - Users placing line items inside table cells or tight document sections had phantom gaps, preventing flush alignment with surrounding columns or outer borders.
+  - Users specifically requested: *"Give me an option to set line item margin configurable, need option to set margin 0"*.
+- **Root Cause Analysis**:
+  - `getLineItemsSnippet()` emitted hardcoded or default vertical spacing (`style="... margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;"`), with no quick 1-click option to reset margins to `0`.
+  - In downstream PDF generation (`server/services/documentEngine.js`, `src/lib/clientPdfDownload.ts`) and preview modal CSS (`InvoicePreviewModal.tsx`, `InvoiceDetailView.tsx`, `TemplateBuilderView.tsx`), a legacy rule `[data-block="line-items"] { margin-bottom: 16px !important; }` overrode inline zero margins unless explicitly overridden by high-specificity selectors.
+  - When nesting line items inside table cells, `handleSaveLineItems` appended an unstyled trailing `<p><br/></p>` paragraph to allow typing below the table, which contributed browser default paragraph margins.
+- **Architectural Solution & Technical Implementations**:
+  1. **Line Items Customizer Modal ("Line Item Margin" Section)**:
+     - Replaced the generic spacing block with an explicit **"Line Item Margin"** panel in `RichDocumentEditor.tsx`.
+     - Added a prominent green **"✓ Set Margin 0"** 1-click button alongside 6 preset buttons (`0px (Margin 0)`, `4px`, `8px`, `12px`, `16px`, `24px`).
+     - Added clear numeric inputs for **"Top Margin (Space Before Table)"** and **"Bottom Margin (Space After Table)"** with real-time value display.
+  2. **Floating Action Toolbar Quick Margin Control**:
+     - Added a dedicated `[data-toolbar-dropdown="line-item-margin"]` dropdown button directly in the floating overlay toolbar when a line item block or table is active.
+     - Displays `Margin: 0px` (highlighted in emerald when 0) or `Margin: T/Bpx`.
+     - Opens a quick popover with **"✓ Set Margin 0 (None)"**, preset chips (`0px`, `4px`, `8px`, `12px`, `16px`, `24px`), granular target selectors (`Both`, `Top`, `Bottom`), and nudge adjustments (`-4px Reduce`, `+4px Expand`).
+  3. **Sidebar Table Properties Margin Section**:
+     - Added a dedicated **"Margin & Spacing"** panel under `sidebarView === 'table'` with a full-width **"✓ Set Margin 0 (None)"** button and 4 presets (`0px`, `4px`, `8px`, `16px`).
+  4. **DOM Spacing & Attribute Engine (`applyVerticalSpacingToBlock`)**:
+     - When `margin === 0`, marks `data-margin="0"`, `data-space-before="0"`, `data-space-after="0"`, and enforces `margin-top: 0px !important; margin-bottom: 0px !important; margin: 0px !important;`.
+     - Automatically zeroes inner line item tables and totals containers when bottom margin is zero.
+     - When nested inside a table cell (`td` / `th`), applies `margin: 0 !important;` to trailing spacer paragraphs (`afterP`) to eliminate phantom cell overflow.
+  5. **Downstream PDF Engine & Preview CSS Specificity Overrides**:
+     - In `documentEngine.js`, `clientPdfDownload.ts`, `InvoicePreviewModal.tsx`, `InvoiceDetailView.tsx`, and `TemplateBuilderView.tsx`:
+       ```css
+       [data-block="line-items"][data-space-after="0"],
+       [data-block="line-items"][data-margin="0"],
+       [data-block="line-items"][style*="margin: 0"],
+       [data-block="line-items"][style*="margin:0"],
+       td [data-block="line-items"],
+       th [data-block="line-items"] {
+         margin-top: 0 !important;
+         margin-bottom: 0 !important;
+         margin: 0 !important;
+       }
+       ```
+     - Preserves the legacy default `margin-bottom: 16px !important;` for older templates while guaranteeing that zero-margin line items and table cell-nested line items render completely flush.
+- **Verification**:
+  - Added unit tests in `tests/table_nested_line_items_and_placeholders.test.ts` verifying `applyVerticalSpacingToBlock`, attribute stamping, zero margin styles, and DOM tree propagation.
+  - Ran test suite `tests/table_nested_line_items_and_placeholders.test.ts` and `tests/preview_spacing_and_pdf_parity.test.ts` (17/17 passed).
+  - Executed full production build `npm run build` (`tsc -b && vite build`) with zero compilation errors.
 

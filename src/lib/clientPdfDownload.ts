@@ -543,6 +543,16 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         margin-bottom: 16px !important;
         box-sizing: border-box !important;
       }
+      [data-block="line-items"][data-space-after="0"],
+      [data-block="line-items"][data-margin="0"],
+      [data-block="line-items"][style*="margin: 0"],
+      [data-block="line-items"][style*="margin:0"],
+      td [data-block="line-items"],
+      th [data-block="line-items"] {
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+        margin: 0 !important;
+      }
       [data-block="totals"],
       .totals-bank-grid {
         margin-top: 16px !important;

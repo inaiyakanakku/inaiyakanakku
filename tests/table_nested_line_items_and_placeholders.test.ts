@@ -6,6 +6,7 @@ import {
   getColumnPlaceholderHtml,
   hasNonPlaceholderContent,
   hasCellNonPlaceholderContent,
+  applyVerticalSpacingToBlock,
 } from '../src/components/views/RichDocumentEditor';
 
 // Mock DOM elements for server/headless test environment
@@ -14,7 +15,14 @@ class MockNode {
   tagName: string;
   children: MockNode[] = [];
   parentElement: MockNode | null = null;
-  style: Record<string, string> = {};
+  style: Record<string, any> = {
+    setProperty: (prop: string, val: string) => {
+      (this.style as any)[prop] = val;
+    },
+    removeProperty: (prop: string) => {
+      delete (this.style as any)[prop];
+    },
+  };
   attributes: Record<string, string> = {};
   _textContent: string = '';
   innerHTML: string = '';
@@ -129,7 +137,9 @@ class MockNode {
     const traverse = (node: MockNode) => {
       for (const child of node.children) {
         const tag = child.tagName.toLowerCase();
-        if (sel === 'table' && tag === 'table') {
+        if ((sel === 'table' || sel.includes('table')) && tag === 'table') {
+          results.push(child);
+        } else if ((sel === 'p' || sel === 'p, div') && tag === 'p') {
           results.push(child);
         } else if ((sel === 'td, th' || sel === 'table td, table th' || sel === 'table td' || sel === 'td') && (tag === 'td' || tag === 'th')) {
           results.push(child);
@@ -378,5 +388,69 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     // Outer table and sibling cell remain perfectly intact
     expect(outerTable.parentElement).toBe(root);
     expect(outerTd1.textContent).toBe('Column 1 text');
+  });
+
+  it('applyVerticalSpacingToBlock correctly sets margin 0 on line-items component and inner table', () => {
+    const root = new MockNode('div');
+    const table = new MockNode('table');
+    const tr = new MockNode('tr');
+    const td = new MockNode('td');
+
+    const lineItemsBlock = new MockNode('div');
+    lineItemsBlock.setAttribute('data-block', 'line-items');
+    lineItemsBlock.setAttribute('data-line-items', 'true');
+
+    const innerTable = new MockNode('table');
+    innerTable.setAttribute('data-line-items', 'true');
+    lineItemsBlock.appendChild(innerTable);
+
+    const afterP = new MockNode('p');
+    afterP.innerHTML = '<br/>';
+
+    td.appendChild(lineItemsBlock);
+    td.appendChild(afterP);
+    tr.appendChild(td);
+    table.appendChild(tr);
+    root.appendChild(table);
+
+    // Set margin to 0
+    applyVerticalSpacingToBlock(lineItemsBlock as unknown as HTMLElement, 0, 0);
+
+    expect(lineItemsBlock.getAttribute('data-margin')).toBe('0');
+    expect(lineItemsBlock.getAttribute('data-space-before')).toBe('0');
+    expect(lineItemsBlock.getAttribute('data-space-after')).toBe('0');
+    expect(lineItemsBlock.style['margin-top']).toBe('0px');
+    expect(lineItemsBlock.style['margin-bottom']).toBe('0px');
+
+    expect(innerTable.getAttribute('data-margin')).toBe('0');
+    expect(innerTable.getAttribute('data-space-before')).toBe('0');
+    expect(innerTable.getAttribute('data-space-after')).toBe('0');
+    expect(innerTable.style['margin-top']).toBe('0px');
+    expect(innerTable.style['margin-bottom']).toBe('0px');
+
+    // Trailing empty paragraph in cell has margin zeroed out
+    expect(afterP.style['margin']).toBe('0px');
+  });
+
+  it('applyVerticalSpacingToBlock supports custom configurable line-items margins', () => {
+    const lineItemsBlock = new MockNode('div');
+    lineItemsBlock.setAttribute('data-block', 'line-items');
+    lineItemsBlock.setAttribute('data-line-items', 'true');
+
+    const innerTable = new MockNode('table');
+    innerTable.setAttribute('data-line-items', 'true');
+    lineItemsBlock.appendChild(innerTable);
+
+    // Configure custom margins: 8px top, 16px bottom
+    applyVerticalSpacingToBlock(lineItemsBlock as unknown as HTMLElement, 8, 16);
+
+    expect(lineItemsBlock.getAttribute('data-space-before')).toBe('8');
+    expect(lineItemsBlock.getAttribute('data-space-after')).toBe('16');
+    expect(lineItemsBlock.style['marginTop']).toBe('8px');
+    expect(lineItemsBlock.style['marginBottom']).toBe('16px');
+
+    expect(innerTable.getAttribute('data-space-before')).toBe('8');
+    expect(innerTable.getAttribute('data-space-after')).toBe('16');
+    expect(innerTable.style['marginBottom']).toBe('16px');
   });
 });

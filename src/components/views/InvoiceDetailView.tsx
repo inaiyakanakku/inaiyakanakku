@@ -387,6 +387,16 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               margin-bottom: 16px !important;
               box-sizing: border-box !important;
             }
+            .invoice-tab-preview-container [data-block="line-items"][data-space-after="0"],
+            .invoice-tab-preview-container [data-block="line-items"][data-margin="0"],
+            .invoice-tab-preview-container [data-block="line-items"][style*="margin: 0"],
+            .invoice-tab-preview-container [data-block="line-items"][style*="margin:0"],
+            .invoice-tab-preview-container td [data-block="line-items"],
+            .invoice-tab-preview-container th [data-block="line-items"] {
+              margin-top: 0 !important;
+              margin-bottom: 0 !important;
+              margin: 0 !important;
+            }
             .invoice-tab-preview-container [data-block="totals"],
             .invoice-tab-preview-container .totals-bank-grid {
               margin-top: 16px !important;

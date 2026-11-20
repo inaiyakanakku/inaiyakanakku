@@ -2777,11 +2777,19 @@ export function applyVerticalSpacingToBlock(
 
   if (topPx !== null) {
     blockEl.style.marginTop = `${topPx}px`;
-    if (isLineItems) blockEl.setAttribute('data-space-before', String(topPx));
+    if (topPx === 0 && typeof blockEl.style?.setProperty === 'function') blockEl.style.setProperty('margin-top', '0px', 'important');
+    if (isLineItems) {
+      blockEl.setAttribute('data-space-before', String(topPx));
+      if (topPx === 0 && (botPx === 0 || botPx === null)) blockEl.setAttribute('data-margin', '0');
+    }
   }
   if (botPx !== null) {
     blockEl.style.marginBottom = `${botPx}px`;
-    if (isLineItems) blockEl.setAttribute('data-space-after', String(botPx));
+    if (botPx === 0 && typeof blockEl.style?.setProperty === 'function') blockEl.style.setProperty('margin-bottom', '0px', 'important');
+    if (isLineItems) {
+      blockEl.setAttribute('data-space-after', String(botPx));
+      if (botPx === 0 && (topPx === 0 || topPx === null)) blockEl.setAttribute('data-margin', '0');
+    }
   }
 
   if (isLineItems) {
@@ -2794,21 +2802,39 @@ export function applyVerticalSpacingToBlock(
     const innerTotals = blockEl.querySelector('[data-block="totals"]') as HTMLElement | null;
 
     if (innerTable) {
-      if (topPx !== null && blockEl !== innerTable) innerTable.style.marginTop = '0px';
-      else if (topPx !== null) innerTable.style.marginTop = `${topPx}px`;
+      if (topPx !== null && blockEl !== innerTable) {
+        innerTable.style.marginTop = '0px';
+        if (topPx === 0 && typeof innerTable.style?.setProperty === 'function') innerTable.style.setProperty('margin-top', '0px', 'important');
+      } else if (topPx !== null) {
+        innerTable.style.marginTop = `${topPx}px`;
+        if (topPx === 0 && typeof innerTable.style?.setProperty === 'function') innerTable.style.setProperty('margin-top', '0px', 'important');
+      }
       if (botPx !== null) {
         innerTable.style.marginBottom = `${botPx}px`;
+        if (botPx === 0 && typeof innerTable.style?.setProperty === 'function') innerTable.style.setProperty('margin-bottom', '0px', 'important');
         innerTable.setAttribute('data-space-after', String(botPx));
       }
       if (topPx !== null) innerTable.setAttribute('data-space-before', String(topPx));
+      if (topPx === 0 && botPx === 0) innerTable.setAttribute('data-margin', '0');
     }
     if (innerCards && botPx !== null) {
       innerCards.style.marginBottom = `${botPx}px`;
+      if (botPx === 0 && typeof innerCards.style?.setProperty === 'function') innerCards.style.setProperty('margin-bottom', '0px', 'important');
       innerCards.setAttribute('data-space-after', String(botPx));
     }
     if (innerTotals && botPx !== null) {
       innerTotals.style.marginTop = `${botPx}px`;
       innerTotals.style.marginBottom = `${botPx}px`;
+    }
+
+    const cellParent = blockEl.closest('td, th');
+    if (cellParent && (topPx === 0 || botPx === 0)) {
+      cellParent.querySelectorAll('p').forEach((p) => {
+        if (isEmptySpacerParagraph(p) || p.innerHTML === '<br>' || p.innerHTML === '<br/>') {
+          p.style.margin = '0px';
+          p.style.lineHeight = '1';
+        }
+      });
     }
   }
 
@@ -4139,10 +4165,15 @@ export function RichDocumentEditor({
       // Restore before/after vertical spacing around Line Items
       const attrBefore = el.getAttribute('data-space-before') ?? metaSource.getAttribute('data-space-before');
       const attrAfter = el.getAttribute('data-space-after') ?? metaSource.getAttribute('data-space-after');
-      const parsedBefore = attrBefore !== null ? parseInt(attrBefore, 10) : parseInt(el.style.marginTop || '0', 10);
-      const parsedAfter = attrAfter !== null
+      const attrMargin = el.getAttribute('data-margin') ?? metaSource.getAttribute('data-margin');
+      let parsedBefore = attrBefore !== null ? parseInt(attrBefore, 10) : parseInt(el.style.marginTop || '0', 10);
+      let parsedAfter = attrAfter !== null
         ? parseInt(attrAfter, 10)
         : parseInt(tableEl?.style.marginBottom || el.style.marginBottom || '0', 10);
+      if (attrMargin === '0' || el.style.margin === '0px' || el.style.margin === '0' || tableEl?.style.margin === '0px') {
+        parsedBefore = 0;
+        parsedAfter = 0;
+      }
       setLineItemsSpaceBefore(Number.isFinite(parsedBefore) && parsedBefore >= 0 ? parsedBefore : 0);
       setLineItemsSpaceAfter(Number.isFinite(parsedAfter) && parsedAfter >= 0 ? parsedAfter : 0);
 
@@ -4326,6 +4357,7 @@ export function RichDocumentEditor({
   const [tableHeightMenuOpen, setTableHeightMenuOpen] = useState(false);
   const [tableBorderMenuOpen, setTableBorderMenuOpen] = useState(false);
   const [tableMergeMenuOpen, setTableMergeMenuOpen] = useState(false);
+  const [lineItemMarginMenuOpen, setLineItemMarginMenuOpen] = useState(false);
   const [customTableRowHeightInput, setCustomTableRowHeightInput] = useState<string>('');
   const [tableHeightApplyAll, setTableHeightApplyAll] = useState<boolean>(true);
 
@@ -6810,9 +6842,10 @@ export function RichDocumentEditor({
 
       const collapseCss = borderRadius > 0 ? 'border-collapse: separate; border-spacing: 0; overflow: hidden;' : 'border-collapse: collapse;';
       const radiusCss = borderRadius > 0 ? `border-radius: ${borderRadius}px;` : 'border-radius: 0px;';
+      const isTableZeroMargin = spaceBefore === 0 && spaceAfter === 0;
 
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-border-width="${borderWidth}" data-border-radius="${borderRadius}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; ${collapseCss} ${radiusCss} border: ${tableBorderCss}; margin-top: 0; margin-bottom: 0px; font-size: ${fontSize}; background-color: ${rowBgColor};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-border-width="${borderWidth}" data-border-radius="${borderRadius}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-margin="${isTableZeroMargin ? '0' : `${spaceBefore}px ${spaceAfter}px`}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; ${collapseCss} ${radiusCss} border: ${tableBorderCss}; ${isTableZeroMargin ? 'margin: 0px !important; margin-top: 0px !important; margin-bottom: 0px !important;' : 'margin-top: 0; margin-bottom: 0px;'} font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}
@@ -6876,8 +6909,13 @@ export function RichDocumentEditor({
   </div>`;
     }
 
+    const isBlockZeroMargin = spaceBefore === 0 && spaceAfter === 0;
+    const blockMarginCss = isBlockZeroMargin
+      ? 'margin: 0px !important; margin-top: 0px !important; margin-bottom: 0px !important;'
+      : `margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;`;
+
     return `
-<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-totals-top-gap="${totalsTopGap}" style="width: 100%; box-sizing: border-box; margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;">
+<div data-block="line-items" data-line-items="true" data-layout="${displayMode}" data-gst-mode="${gstMode}" data-totals-format="${totalsFormat}" data-border-style="${borderStyle}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-margin="${isBlockZeroMargin ? '0' : `${spaceBefore}px ${spaceAfter}px`}" data-totals-top-gap="${totalsTopGap}" style="width: 100%; box-sizing: border-box; ${blockMarginCss}">
   ${itemsContentHtml}
   ${totalsHtml}
 </div>`.trim();
@@ -7020,6 +7058,12 @@ export function RichDocumentEditor({
 
           const afterP = document.createElement('p');
           afterP.innerHTML = '<br/>';
+          if (lineItemsSpaceBefore === 0 && lineItemsSpaceAfter === 0) {
+            afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
+            firstChild.style.margin = '0px';
+            firstChild.style.setProperty('margin', '0px', 'important');
+            firstChild.setAttribute('data-margin', '0');
+          }
           firstChild.after(afterP);
 
           pendingLineItemDropRef.current = null;
@@ -7553,6 +7597,7 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="table-height"]')) setTableHeightMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-border"]')) setTableBorderMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-merge"]')) setTableMergeMenuOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="line-item-margin"]')) setLineItemMarginMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="image-spacing-align"]')) setFloatingImageAlignOpen(false);
 
       if (!target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-image-overlay="true"]')) {
@@ -7565,6 +7610,7 @@ export function RichDocumentEditor({
         setTableHeightMenuOpen(false);
         setTableBorderMenuOpen(false);
         setTableMergeMenuOpen(false);
+        setLineItemMarginMenuOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
         setInlineMention((prev) => ({ ...prev, active: false }));
@@ -9580,6 +9626,12 @@ export function RichDocumentEditor({
 
           const afterP = document.createElement('p');
           afterP.innerHTML = '<br/>';
+          if (lineItemsSpaceBefore === 0 && lineItemsSpaceAfter === 0) {
+            afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
+            firstChild.style.margin = '0px';
+            firstChild.style.setProperty('margin', '0px', 'important');
+            firstChild.setAttribute('data-margin', '0');
+          }
           firstChild.after(afterP);
           syncDomContent();
           setActiveBlockEl(firstChild);
@@ -9599,6 +9651,12 @@ export function RichDocumentEditor({
           tableAncestor.after(firstChild);
           const afterP = document.createElement('p');
           afterP.innerHTML = '<br/>';
+          if (lineItemsSpaceBefore === 0 && lineItemsSpaceAfter === 0) {
+            afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
+            firstChild.style.margin = '0px';
+            firstChild.style.setProperty('margin', '0px', 'important');
+            firstChild.setAttribute('data-margin', '0');
+          }
           firstChild.after(afterP);
           syncDomContent();
           return;
@@ -9644,6 +9702,12 @@ export function RichDocumentEditor({
 
           const afterP = document.createElement('p');
           afterP.innerHTML = '<br/>';
+          if (lineItemsSpaceBefore === 0 && lineItemsSpaceAfter === 0) {
+            afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
+            firstChild.style.margin = '0px';
+            firstChild.style.setProperty('margin', '0px', 'important');
+            firstChild.setAttribute('data-margin', '0');
+          }
           firstChild.after(afterP);
 
           if (targetTable) {
@@ -16167,6 +16231,71 @@ export function RichDocumentEditor({
                       </div>
                     </div>
                   </div>
+
+                  {/* Table & Line Item Margin Section (with Option to set Margin 0) */}
+                  <div className="pt-2 border-t border-border space-y-2">
+                    <div className="flex items-center justify-between text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                      <div className="flex items-center gap-1">
+                        <FoldVertical className="h-3 w-3 text-blue-600" />
+                        <span>Margin &amp; Spacing:</span>
+                      </div>
+                      {(() => {
+                        const curSpacing = getActiveBlockSpacing();
+                        const isZero = curSpacing.top === 0 && curSpacing.bottom === 0;
+                        return (
+                          <span className={`font-mono font-semibold ${isZero ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600'}`}>
+                            {isZero ? 'Margin 0' : `T:${curSpacing.top}px · B:${curSpacing.bottom}px`}
+                          </span>
+                        );
+                      })()}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSetBlockSpacing(0, 0);
+                        setLineItemsSpaceBefore(0);
+                        setLineItemsSpaceAfter(0);
+                      }}
+                      className="w-full py-1.5 px-2 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer text-center flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+                      title="Set table/line-item margin to 0 for flush fit"
+                    >
+                      <span>✓ Set Margin 0 (None)</span>
+                    </button>
+
+                    <div className="space-y-1">
+                      <span className="text-[10px] text-muted-foreground font-medium">Margin Presets:</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          { l: '0px', v: 0 },
+                          { l: '4px', v: 4 },
+                          { l: '8px', v: 8 },
+                          { l: '16px', v: 16 },
+                        ].map((p) => {
+                          const curSpacing = getActiveBlockSpacing();
+                          const active = curSpacing.top === p.v && curSpacing.bottom === p.v;
+                          return (
+                            <button
+                              key={p.l}
+                              type="button"
+                              onClick={() => {
+                                handleSetBlockSpacing(p.v, p.v);
+                                setLineItemsSpaceBefore(p.v);
+                                setLineItemsSpaceAfter(p.v);
+                              }}
+                              className={`py-1 text-center rounded border text-[10.5px] cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
+                                  : 'border-border hover:bg-muted text-foreground bg-background'
+                              }`}
+                            >
+                              {p.l}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : sidebarView === 'columns' ? (
@@ -17418,7 +17547,7 @@ export function RichDocumentEditor({
                   const firstRowCells = Array.from(directRows[0].cells);
                   const effectiveRect = currentTableRect;
 
-                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen;
+                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen || lineItemMarginMenuOpen;
 
                   return (
                     <div
@@ -18304,6 +18433,165 @@ export function RichDocumentEditor({
                               >
                                 <Table className="h-3 w-3" />
                               </button>
+
+                              {/* Line Item / Table Margin Configurable Menu (with Option to set Margin 0) */}
+                              <div className="relative shrink-0" data-toolbar-dropdown="line-item-margin">
+                                <button
+                                  type="button"
+                                  onClick={() => setLineItemMarginMenuOpen(!lineItemMarginMenuOpen)}
+                                  title="Configure Line Item Margin (Option to set Margin 0)"
+                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                                    lineItemMarginMenuOpen
+                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                      : (getActiveBlockSpacing().top === 0 && getActiveBlockSpacing().bottom === 0)
+                                      ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold'
+                                      : 'border-transparent hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400'
+                                  }`}
+                                >
+                                  <FoldVertical className={lineItemMarginMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-blue-600 dark:text-blue-400"} />
+                                  <span>Margin: {getActiveBlockSpacing().top === 0 && getActiveBlockSpacing().bottom === 0 ? '0' : `${getActiveBlockSpacing().top}/${getActiveBlockSpacing().bottom}px`}</span>
+                                  <ChevronDown className="h-2 w-2 opacity-60" />
+                                </button>
+
+                                {lineItemMarginMenuOpen && (() => {
+                                  const curSpacing = getActiveBlockSpacing();
+                                  const isZero = curSpacing.top === 0 && curSpacing.bottom === 0;
+
+                                  return (
+                                    <div
+                                      className="absolute top-full left-0 mt-1.5 w-60 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
+                                      onClick={(e) => e.stopPropagation()}
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onMouseMove={(e) => e.stopPropagation()}
+                                      onMouseEnter={(e) => {
+                                        e.stopPropagation();
+                                        setHoveredColIndex(null);
+                                        setHoveredRowIndex(null);
+                                        setHoveredTableEl(null);
+                                      }}
+                                    >
+                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                                        <span>Line Item Margin</span>
+                                        <span className={`text-[10px] font-mono font-bold ${isZero ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'}`}>
+                                          {isZero ? 'Margin 0' : `T:${curSpacing.top}px · B:${curSpacing.bottom}px`}
+                                        </span>
+                                      </div>
+
+                                      {/* 1-Click Action: Set Margin 0 */}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          handleSetBlockSpacing(0, 0);
+                                          setLineItemsSpaceBefore(0);
+                                          setLineItemsSpaceAfter(0);
+                                          setLineItemMarginMenuOpen(false);
+                                        }}
+                                        className={`w-full py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-bold border cursor-pointer transition-colors ${
+                                          isZero
+                                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                            : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                                        }`}
+                                        title="Instantly set margin to 0 for flush fit inside table cell or canvas"
+                                      >
+                                        <span>✓ Set Margin 0 (None)</span>
+                                      </button>
+
+                                      {/* Quick Presets */}
+                                      <div>
+                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                          Margin Presets
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-1">
+                                          {[
+                                            { label: '0px (Zero)', val: 0 },
+                                            { label: '4px', val: 4 },
+                                            { label: '8px', val: 8 },
+                                            { label: '12px', val: 12 },
+                                            { label: '16px', val: 16 },
+                                            { label: '24px', val: 24 },
+                                          ].map((p) => {
+                                            const active = curSpacing.top === p.val && curSpacing.bottom === p.val;
+                                            return (
+                                              <button
+                                                key={p.label}
+                                                type="button"
+                                                onClick={() => {
+                                                  handleSetBlockSpacing(p.val, p.val);
+                                                  setLineItemsSpaceBefore(p.val);
+                                                  setLineItemsSpaceAfter(p.val);
+                                                  setLineItemMarginMenuOpen(false);
+                                                }}
+                                                className={`py-1 px-1 rounded-lg text-center text-[10.5px] font-medium border cursor-pointer transition-colors ${
+                                                  active
+                                                    ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
+                                                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/80'
+                                                }`}
+                                              >
+                                                {p.label}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+
+                                      {/* Granular Adjustments (Target Top / Bottom) */}
+                                      <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700 space-y-1.5">
+                                        <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                                          <span>Granular Adjust</span>
+                                          <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
+                                            <button
+                                              type="button"
+                                              onClick={() => setSpacingTargetSide('both')}
+                                              className={`px-1 py-0.5 rounded text-[9px] font-semibold cursor-pointer ${
+                                                spacingTargetSide === 'both' ? 'bg-white dark:bg-slate-700 text-blue-600' : 'text-slate-500'
+                                              }`}
+                                            >
+                                              Both
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setSpacingTargetSide('top')}
+                                              className={`px-1 py-0.5 rounded text-[9px] font-semibold cursor-pointer ${
+                                                spacingTargetSide === 'top' ? 'bg-white dark:bg-slate-700 text-blue-600' : 'text-slate-500'
+                                              }`}
+                                            >
+                                              Top
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setSpacingTargetSide('bottom')}
+                                              className={`px-1 py-0.5 rounded text-[9px] font-semibold cursor-pointer ${
+                                                spacingTargetSide === 'bottom' ? 'bg-white dark:bg-slate-700 text-blue-600' : 'text-slate-500'
+                                              }`}
+                                            >
+                                              Bottom
+                                            </button>
+                                          </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAdjustBlockSpacing(-4)}
+                                            className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
+                                          >
+                                            <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
+                                            <span>-4px Reduce</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAdjustBlockSpacing(4)}
+                                            className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
+                                          >
+                                            <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
+                                            <span>+4px Expand</span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
                             </div>
                           )}
 
@@ -20285,79 +20573,135 @@ export function RichDocumentEditor({
                     </div>
                   )}
 
-                  {/* Outer Section Gaps */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs text-muted-foreground font-medium">Space Before Table</label>
-                        <div className="flex items-center gap-1">
-                          {[0, 4, 8, 12].map((px) => (
-                            <button
-                              key={px}
-                              type="button"
-                              onClick={() => setLineItemsSpaceBefore(px)}
-                              className={`px-1.5 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
-                                lineItemsSpaceBefore === px
-                                  ? 'bg-blue-600 text-white border-blue-600 font-semibold'
-                                  : 'border-border hover:bg-muted text-muted-foreground bg-card'
-                              }`}
-                            >
-                              {px === 0 ? 'None' : `${px}px`}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                  {/* Line Item Margin & Outer Spacing (Configurable with Option to Set Margin 0) */}
+                  <div className="pt-2.5 border-t border-border/60 space-y-2">
+                    <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={lineItemsSpaceBefore}
-                          onChange={(e) => {
-                            const v = Number(e.target.value);
-                            setLineItemsSpaceBefore(Number.isFinite(v) && v >= 0 ? v : 0);
-                          }}
-                          className="w-full h-8 px-2.5 text-xs rounded-lg border border-border bg-background focus:ring-1 focus:ring-blue-500"
-                          placeholder="0"
-                        />
-                        <span className="text-xs text-muted-foreground font-mono">px</span>
+                        <FoldVertical className="h-3.5 w-3.5 text-blue-600" />
+                        <label className="text-xs font-bold text-foreground uppercase tracking-wider">Line Item Margin</label>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLineItemsSpaceBefore(0);
+                          setLineItemsSpaceAfter(0);
+                        }}
+                        className={`px-2 py-0.5 text-[10.5px] rounded-md border font-semibold transition-colors cursor-pointer flex items-center gap-1 ${
+                          lineItemsSpaceBefore === 0 && lineItemsSpaceAfter === 0
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                            : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                        title="Set margin to 0 for flush fit inside table cell or canvas"
+                      >
+                        <span>✓ Set Margin 0</span>
+                      </button>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs text-muted-foreground font-medium">Space After Table</label>
-                        <div className="flex items-center gap-1">
-                          {[0, 4, 8, 12].map((px) => (
-                            <button
-                              key={px}
-                              type="button"
-                              onClick={() => setLineItemsSpaceAfter(px)}
-                              className={`px-1.5 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
-                                lineItemsSpaceAfter === px
-                                  ? 'bg-blue-600 text-white border-blue-600 font-semibold'
-                                  : 'border-border hover:bg-muted text-muted-foreground bg-card'
-                              }`}
-                            >
-                              {px === 0 ? 'None' : `${px}px`}
-                            </button>
-                          ))}
+                    {/* Quick Preset Buttons */}
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="text-[10px] text-muted-foreground font-medium mr-1">Presets:</span>
+                      {[
+                        { label: '0px (Margin 0)', val: 0 },
+                        { label: '4px', val: 4 },
+                        { label: '8px', val: 8 },
+                        { label: '12px', val: 12 },
+                        { label: '16px', val: 16 },
+                        { label: '24px', val: 24 },
+                      ].map((preset) => {
+                        const isSelected = lineItemsSpaceBefore === preset.val && lineItemsSpaceAfter === preset.val;
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              setLineItemsSpaceBefore(preset.val);
+                              setLineItemsSpaceAfter(preset.val);
+                            }}
+                            className={`px-2 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                : 'border-border bg-card text-muted-foreground hover:bg-muted'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] text-muted-foreground font-medium">Top Margin (Space Before Table)</label>
+                          <div className="flex items-center gap-1">
+                            {[0, 4, 8, 12, 16].map((px) => (
+                              <button
+                                key={px}
+                                type="button"
+                                onClick={() => setLineItemsSpaceBefore(px)}
+                                className={`px-1.5 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                                  lineItemsSpaceBefore === px
+                                    ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                    : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                                }`}
+                              >
+                                {px === 0 ? '0px' : `${px}px`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={lineItemsSpaceBefore}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setLineItemsSpaceBefore(Number.isFinite(v) && v >= 0 ? v : 0);
+                            }}
+                            className="w-full h-8 px-2.5 text-xs rounded-lg border border-border bg-background focus:ring-1 focus:ring-blue-500 font-mono"
+                            placeholder="0"
+                          />
+                          <span className="text-xs text-muted-foreground font-mono">px</span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={lineItemsSpaceAfter}
-                          onChange={(e) => {
-                            const v = Number(e.target.value);
-                            setLineItemsSpaceAfter(Number.isFinite(v) && v >= 0 ? v : 0);
-                          }}
-                          className="w-full h-8 px-2.5 text-xs rounded-lg border border-border bg-background focus:ring-1 focus:ring-blue-500"
-                          placeholder="0"
-                        />
-                        <span className="text-xs text-muted-foreground font-mono">px</span>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[11px] text-muted-foreground font-medium">Bottom Margin (Space After Table)</label>
+                          <div className="flex items-center gap-1">
+                            {[0, 4, 8, 12, 16].map((px) => (
+                              <button
+                                key={px}
+                                type="button"
+                                onClick={() => setLineItemsSpaceAfter(px)}
+                                className={`px-1.5 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                                  lineItemsSpaceAfter === px
+                                    ? 'bg-blue-600 text-white border-blue-600 font-semibold'
+                                    : 'border-border hover:bg-muted text-muted-foreground bg-card'
+                                }`}
+                              >
+                                {px === 0 ? '0px' : `${px}px`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={lineItemsSpaceAfter}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setLineItemsSpaceAfter(Number.isFinite(v) && v >= 0 ? v : 0);
+                            }}
+                            className="w-full h-8 px-2.5 text-xs rounded-lg border border-border bg-background focus:ring-1 focus:ring-blue-500 font-mono"
+                            placeholder="0"
+                          />
+                          <span className="text-xs text-muted-foreground font-mono">px</span>
+                        </div>
                       </div>
                     </div>
                   </div>
