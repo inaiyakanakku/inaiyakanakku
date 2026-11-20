@@ -2707,15 +2707,15 @@ export function findEnclosingColumnContainer(el: HTMLElement | null, root?: HTML
  */
 export function hasNonPlaceholderContent(container: HTMLElement | null): boolean {
   if (!container) return false;
-  // If container explicitly is or contains an image, image block, image-text component, or uploader widget, it is non-empty!
+  // If container explicitly is or contains an image or image block, it is non-empty!
   if (
-    container.matches?.('img, [data-block="image"], [data-block="image-text"], [data-image-uploader="true"]') ||
-    container.querySelector('img, [data-block="image"], [data-block="image-text"], [data-image-uploader="true"]')
+    container.matches?.('img, [data-block="image"]') ||
+    container.querySelector('img, [data-block="image"]')
   ) {
     return true;
   }
   const clone = container.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('[data-block="image-placeholder"], [data-column-placeholder="true"]').forEach((el) => el.remove());
+  clone.querySelectorAll('[data-block="image-placeholder"], [data-column-placeholder="true"], [data-image-uploader="true"]').forEach((el) => el.remove());
   const remainingText = (clone.textContent || '').replace(/\u00a0/g, ' ').trim();
   if (
     remainingText.length > 0 &&
@@ -18048,7 +18048,7 @@ export function RichDocumentEditor({
                     >
                       {/* Floating Delete Table Action */}
                       <div
-                        className={`absolute z-40 flex items-center justify-end ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}
+                        className="absolute z-40 flex items-center justify-end pointer-events-none"
                         style={{
                           top: `${effectiveRect.top - 32}px`,
                           left: `${effectiveRect.left}px`,
@@ -18062,7 +18062,9 @@ export function RichDocumentEditor({
                             deleteActiveTable(tableEl);
                           }}
                           title="Delete this table"
-                          className="h-6 px-2 rounded-md bg-red-500 hover:bg-red-600 active:bg-red-700 text-white shadow-md flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors pointer-events-auto shrink-0 -translate-y-full"
+                          className={`h-6 px-2 rounded-md bg-red-500 hover:bg-red-600 active:bg-red-700 text-white shadow-md flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors shrink-0 -translate-y-full ${
+                            isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'
+                          }`}
                         >
                           <Trash2 className="h-3 w-3 shrink-0" />
                           <span>Delete Table</span>
@@ -18070,34 +18072,109 @@ export function RichDocumentEditor({
                       </div>
 
                       {/* Top Column Hover Controls */}
-                      <div className={`absolute z-35 flex ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`} style={{ top: `${effectiveRect.top - 28}px`, left: `${effectiveRect.left}px`, width: `${effectiveRect.width}px` }}>
+                      <div
+                        className="absolute z-45 flex pointer-events-none"
+                        style={{
+                          top: `${effectiveRect.top - 28}px`,
+                          left: `${effectiveRect.left}px`,
+                          width: `${effectiveRect.width}px`,
+                        }}
+                      >
                         {firstRowCells.map((cell, cIdx) => {
                           const cRect = getRelativeRect(cell);
                           if (!cRect) return null;
-                          const isHovered = !isAnyPopoverOpen && hoveredColIndex === cIdx;
+                          const isColSelected = Boolean(
+                            activeTableCellEl &&
+                            tableEl.contains(activeTableCellEl) &&
+                            (() => {
+                              const parentRow = activeTableCellEl.parentElement as HTMLTableRowElement | null;
+                              if (!parentRow) return false;
+                              const logicalCells = getTableRowLogicalCells(parentRow);
+                              const match = logicalCells.find((entry) => entry.cell === activeTableCellEl);
+                              return match ? (cIdx >= match.startCol && cIdx <= match.endCol) : (activeTableCellEl.cellIndex === cIdx);
+                            })()
+                          );
+                          const isHovered = !isAnyPopoverOpen && (hoveredColIndex === cIdx || isColSelected);
+
+                          const handleSelectColumnForEditing = (e?: React.MouseEvent) => {
+                            if (e) e.stopPropagation();
+                            let targetCell: HTMLTableCellElement | null = null;
+                            if (activeTableCellEl && tableEl.contains(activeTableCellEl)) {
+                              const parentRow = activeTableCellEl.parentElement as HTMLTableRowElement | null;
+                              if (parentRow) {
+                                const logicalCells = getTableRowLogicalCells(parentRow);
+                                const match = logicalCells.find((entry) => entry.cell === activeTableCellEl);
+                                if (match && cIdx >= match.startCol && cIdx <= match.endCol) {
+                                  targetCell = activeTableCellEl;
+                                }
+                              }
+                            }
+                            if (!targetCell) {
+                              targetCell = (firstRowCells[cIdx] as HTMLTableCellElement) || null;
+                              if (!targetCell) {
+                                for (const r of directRows) {
+                                  const logicalCells = getTableRowLogicalCells(r);
+                                  const match = logicalCells.find((entry) => cIdx >= entry.startCol && cIdx <= entry.endCol);
+                                  if (match) {
+                                    targetCell = match.cell;
+                                    break;
+                                  }
+                                }
+                              }
+                            }
+                            if (targetCell) {
+                              setActiveTableEl(tableEl);
+                              setActiveTableCellEl(targetCell);
+                              activeTableCellRef.current = targetCell;
+                              setActiveBlockEl(tableEl);
+                              setActiveBlockType('table');
+                              setHoveredColIndex(cIdx);
+                              try {
+                                const sel = window.getSelection();
+                                const range = document.createRange();
+                                range.selectNodeContents(targetCell);
+                                range.collapse(false);
+                                sel?.removeAllRanges();
+                                sel?.addRange(range);
+                                savedSelectionRef.current = range.cloneRange();
+                                targetCell.focus?.();
+                              } catch {}
+                              syncDomContent();
+                              showEditorToast(`Column ${cIdx + 1} selected for editing`, true);
+                            }
+                          };
+
                           return (
                             <div
                               key={`col-arrow-${cIdx}`}
                               className={`absolute flex items-center justify-center transition-all ${
-                                isHovered ? 'z-35 overflow-visible' : 'z-30 overflow-hidden'
+                                isHovered || isColSelected ? 'z-50 overflow-visible' : 'z-35 overflow-hidden'
                               }`}
                               style={{
                                 left: `${cRect.left - effectiveRect.left}px`,
                                 width: `${cRect.width}px`,
-                                height: '26px',
+                                height: '28px',
                               }}
                               onMouseEnter={() => !isAnyPopoverOpen && setHoveredColIndex(cIdx)}
                               onMouseLeave={() => setHoveredColIndex(null)}
                             >
                               <div
-                                className={`flex items-center gap-0.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-t-md shadow-xs px-1 py-0.5 text-[10px] text-slate-700 dark:text-slate-200 transition-all ${
-                                  isHovered ? 'ring-2 ring-blue-400 shadow-md scale-105 z-50' : 'max-w-full'
+                                onClick={(e) => handleSelectColumnForEditing(e)}
+                                className={`flex items-center gap-0.5 bg-white dark:bg-slate-800 border rounded-t-md shadow-xs px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-200 transition-all pointer-events-auto cursor-pointer ${
+                                  isHovered || isColSelected
+                                    ? 'border-blue-500 ring-2 ring-blue-400 shadow-md scale-105 z-50 bg-blue-50/90 dark:bg-slate-800'
+                                    : 'border-slate-300 dark:border-slate-600 max-w-full'
                                 }`}
                               >
-                                <span className="font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-0.5 shrink-0 px-0.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleSelectColumnForEditing(e)}
+                                  title={`Select Column ${cIdx + 1} to edit`}
+                                  className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 flex items-center gap-0.5 shrink-0 px-1 py-0.5 rounded hover:bg-blue-100/70 dark:hover:bg-blue-900/50 cursor-pointer pointer-events-auto transition-colors"
+                                >
                                   <ArrowDown className="h-3 w-3 shrink-0" />
                                   <span>{cIdx + 1}</span>
-                                </span>
+                                </button>
                                 {/* Column Delete Button - Always accessible! */}
                                 <button
                                   type="button"
@@ -18106,7 +18183,7 @@ export function RichDocumentEditor({
                                     handleDeleteColumnAtIndex(cIdx);
                                   }}
                                   title={`Delete Column ${cIdx + 1}`}
-                                  className="p-0.5 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-500 hover:text-red-700 transition-colors cursor-pointer shrink-0"
+                                  className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-500 hover:text-red-700 transition-colors cursor-pointer shrink-0 pointer-events-auto"
                                 >
                                   <Trash2 className="h-3 w-3 shrink-0" />
                                 </button>
@@ -18132,7 +18209,7 @@ export function RichDocumentEditor({
                                     showEditorToast(`Column ${cIdx + 1} vertical align: ${nextV}`, true);
                                   }}
                                   title={`Vertical Align Column ${cIdx + 1} (Top / Middle / Bottom)`}
-                                  className="p-0.5 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0"
+                                  className="p-1 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0 pointer-events-auto"
                                 >
                                   <AlignStartVertical className="h-3 w-3 shrink-0" />
                                 </button>
@@ -18144,7 +18221,7 @@ export function RichDocumentEditor({
                                     handleAddColumnAtIndex(cIdx, 'right');
                                   }}
                                   title="Add Column to the Right"
-                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1 py-0.2 rounded font-bold cursor-pointer shrink-0 text-xs"
+                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1.5 py-0.5 rounded font-bold cursor-pointer shrink-0 text-xs pointer-events-auto"
                                 >
                                   +
                                 </button>
@@ -18157,7 +18234,7 @@ export function RichDocumentEditor({
                                       handleMergeColumnAtIndex(cIdx);
                                     }}
                                     title={`Merge Column ${cIdx + 1} with Column ${cIdx + 2}`}
-                                    className="p-0.5 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0"
+                                    className="p-1 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0 pointer-events-auto"
                                   >
                                     <FoldHorizontal className="h-3 w-3 shrink-0" />
                                   </button>
@@ -18171,7 +18248,7 @@ export function RichDocumentEditor({
                                       handleUnmergeColumnAtIndex(cIdx);
                                     }}
                                     title={`Unmerge Column ${cIdx + 1}`}
-                                    className="p-0.5 rounded text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer shrink-0"
+                                    className="p-1 rounded text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer shrink-0 pointer-events-auto"
                                   >
                                     <Split className="h-3 w-3 shrink-0" />
                                   </button>
@@ -18183,14 +18260,14 @@ export function RichDocumentEditor({
                       </div>
 
                       {/* Left Row Hover Arrows */}
-                      <div className={`absolute z-35 ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`} style={{ top: `${effectiveRect.top}px`, left: `${effectiveRect.left - 72}px`, width: '70px', height: `${effectiveRect.height}px` }}>
+                      <div className="absolute z-40 pointer-events-none" style={{ top: `${effectiveRect.top}px`, left: `${effectiveRect.left - 72}px`, width: '70px', height: `${effectiveRect.height}px` }}>
                         {directRows.map((r, rIdx) => {
                           const rRect = getRelativeRect(r);
                           if (!rRect) return null;
                           return (
                             <div
                               key={`row-arrow-${rIdx}`}
-                              className="absolute right-0 flex items-center justify-end pr-1 transition-all"
+                              className="absolute right-0 flex items-center justify-end pr-1 transition-all pointer-events-auto"
                               style={{ top: `${rRect.top - effectiveRect.top}px`, height: `${rRect.height}px`, width: '70px' }}
                               onMouseEnter={() => !isAnyPopoverOpen && setHoveredRowIndex(rIdx)}
                               onMouseLeave={() => setHoveredRowIndex(null)}
@@ -18200,14 +18277,44 @@ export function RichDocumentEditor({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleDeleteRowAtIndex(rIdx);
+                                    const targetCell = r.cells[0];
+                                    if (targetCell) {
+                                      setActiveTableEl(tableEl);
+                                      setActiveTableCellEl(targetCell);
+                                      activeTableCellRef.current = targetCell;
+                                      setActiveBlockEl(tableEl);
+                                      setActiveBlockType('table');
+                                      setHoveredRowIndex(rIdx);
+                                      try {
+                                        const sel = window.getSelection();
+                                        const range = document.createRange();
+                                        range.selectNodeContents(targetCell);
+                                        range.collapse(false);
+                                        sel?.removeAllRanges();
+                                        sel?.addRange(range);
+                                        savedSelectionRef.current = range.cloneRange();
+                                        targetCell.focus?.();
+                                      } catch {}
+                                      syncDomContent();
+                                      showEditorToast(`Row ${rIdx + 1} selected for editing`, true);
+                                    }
                                   }}
-                                  title={`Delete Row ${rIdx + 1}`}
-                                  className="flex items-center gap-1 hover:text-red-600 dark:hover:text-red-400 font-semibold cursor-pointer px-1 py-0.2 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                  title={`Select Row ${rIdx + 1} to edit`}
+                                  className="flex items-center gap-0.5 hover:text-blue-600 dark:hover:text-blue-400 font-semibold cursor-pointer px-1 py-0.5 rounded hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors pointer-events-auto shrink-0"
                                 >
                                   <ArrowRight className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                                   <span>{rIdx + 1}</span>
-                                  <Trash2 className="h-3 w-3 text-red-500 hover:text-red-700" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteRowAtIndex(rIdx);
+                                  }}
+                                  title={`Delete Row ${rIdx + 1}`}
+                                  className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-500 hover:text-red-700 transition-colors cursor-pointer shrink-0 pointer-events-auto"
+                                >
+                                  <Trash2 className="h-3 w-3 shrink-0" />
                                 </button>
                                 <button
                                   type="button"
@@ -18216,7 +18323,7 @@ export function RichDocumentEditor({
                                     handleAddRowAtIndex(rIdx, 'below');
                                   }}
                                   title="Add Row Below"
-                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1 py-0.2 rounded font-bold cursor-pointer"
+                                  className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1 py-0.5 rounded font-bold cursor-pointer shrink-0 pointer-events-auto"
                                 >
                                   +
                                 </button>
@@ -18241,9 +18348,9 @@ export function RichDocumentEditor({
                             }`}
                             style={{
                               left: `${handleX - 8}px`,
-                              top: `${effectiveRect.top - 24}px`,
+                              top: `${effectiveRect.top}px`,
                               width: '16px',
-                              height: `${effectiveRect.height + 24}px`,
+                              height: `${effectiveRect.height}px`,
                             }}
                             title={isLastCol ? 'Drag to resize table width' : `Drag to resize between Column ${cIdx + 1} and Column ${cIdx + 2}`}
                             onPointerDown={(e) => handleTableColResizeStart(e, tableEl, cIdx)}
@@ -18256,17 +18363,6 @@ export function RichDocumentEditor({
                                   : 'bg-transparent group-hover:bg-blue-500 group-active:bg-blue-600'
                               }`}
                             />
-
-                            {/* Top Floating Expand Badge with MoveHorizontal (<->) icon */}
-                            <div
-                              className={`absolute -top-3 left-1/2 -translate-x-1/2 h-5.5 px-1.5 rounded-md bg-blue-600 text-white shadow-md border border-white dark:border-slate-800 transition-all flex items-center justify-center gap-0.5 pointer-events-none z-35 ${
-                                isResizingThis
-                                  ? 'opacity-100 scale-105 ring-2 ring-blue-300'
-                                  : 'opacity-0 group-hover:opacity-100 group-active:opacity-100 scale-90 group-hover:scale-100'
-                              }`}
-                            >
-                              <MoveHorizontal className="h-3 w-3 text-white stroke-[2.5]" />
-                            </div>
 
                             {/* Center Floating Expand Badge along the vertical table border */}
                             <div
@@ -18296,9 +18392,9 @@ export function RichDocumentEditor({
                             }`}
                             style={{
                               left: `${effectiveRect.left - 24}px`,
-                              top: `${effectiveRect.top + handleY - 8}px`,
+                              top: `${effectiveRect.top + handleY - 5}px`,
                               width: `${effectiveRect.width + 24}px`,
-                              height: '16px',
+                              height: '10px',
                             }}
                             title={`Drag to resize Row ${rIdx + 1} & Column height`}
                             onPointerDown={(e) => handleTableRowResizeStart(e, tableEl, rIdx)}

@@ -56,6 +56,23 @@
 48. [Full-Row Image Placement Option, Unconstrained Sizing & Dynamic Resizing](#48-full-row-image-placement-option-unconstrained-sizing--dynamic-resizing)
 49. [Button Component Prompt-on-Drop Workflow & Advanced Customization Engine](#49-button-component-prompt-on-drop-workflow--advanced-customization-engine)
 50. [Image Properties Dialog, Table Hover Control Persistence & Selection Cleanup](#50-image-properties-dialog-table-hover-control-persistence--selection-cleanup)
+51. [Invoice Custom Fields, Terms and Bank Details Multi-Tenancy & Preview Engine](#51-invoice-custom-fields-terms-and-bank-details-multi-tenancy--preview-engine)
+52. [Dynamic Module Custom Record Creation with Image Attachments](#52-dynamic-module-custom-record-creation-with-image-attachments)
+53. [Document Template Studio Architecture: WYSIWYG Engine, Thermal Print & Merge Token Pipeline](#53-document-template-studio-architecture-wysiwyg-engine-thermal-print--merge-token-pipeline)
+54. [Multi-Standard Barcode & QR Code Engine](#54-multi-standard-barcode--qr-code-engine)
+55. [Template Custom Field Alignment & Dynamic Schema Synchronization](#55-template-custom-field-alignment--dynamic-schema-synchronization)
+56. [PDF Generation Pipeline & High-Fidelity Rendering Architecture](#56-pdf-generation-pipeline--high-fidelity-rendering-architecture)
+57. [Dynamic Field Rendering & Template Binding](#57-dynamic-field-rendering--template-binding)
+58. [Universal Empty-State UI & Action Standardization](#58-universal-empty-state-ui--action-standardization)
+59. [Universal Table Delete Functionality Across Canvas Scenarios](#59-universal-table-delete-functionality-across-canvas-scenarios)
+60. [Nested Tables & Line Items in Table Cells, Vanishing Table Prevention, and Flexible Column Drop Placeholders](#60-nested-tables--line-items-in-table-cells-vanishing-table-prevention-and-flexible-column-drop-placeholders)
+61. [Template Studio Workflow Stabilization: Elimination of Repeated Create Modal Popups](#61-template-studio-workflow-stabilization-elimination-of-repeated-create-modal-popups-during-gallery-and-designer-navigation)
+62. ["Set a Table" Configuration Modal UI Fix: Removal of Broken Inline Actions](#62-set-a-table-configuration-modal-ui-fix-removal-of-broken-inline-rowcolumn-actions)
+63. [Configurable Line Item Margins with Dedicated "Set Margin 0" Action](#63-configurable-line-item-margins-with-dedicated-set-margin-0-action-across-modal-floating-toolbar-and-sidebar)
+64. [Elimination of Table Cell Padding Barrier & Component-Level Default Margin (4px) for 100% Flush Fit](#64-elimination-of-table-cell-padding-barrier--component-level-default-margin-4px-for-100-flush-fit)
+65. [Document Template Builder & Visual Canvas Studio — Table Drop Targeting, Default Column Cards, Actual Content Preview, Button Resize Isolation & Nested Table Controls](#65-document-template-builder--visual-canvas-studio--table-drop-targeting-default-column-cards-actual-content-preview-button-resize-isolation--nested-table-controls)
+66. [Document Template Builder — Image+Text Paste Shielding, Robust ColSpan-Aware Column Deletion, Parent Table / Child Line Items Separation & Row Height Persistence](#66-document-template-builder--imagetext-paste-shielding-robust-colspan-aware-column-deletion-parent-table--child-line-items-separation--row-height-persistence)
+67. [Table Column Header Pill Hit-Testing, Click-to-Edit Focus, and Overlay Stacking Deconfliction](#67-table-column-header-pill-hit-testing-click-to-edit-focus-and-overlay-stacking-deconfliction)
 
 ---
 
@@ -5297,5 +5314,55 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 - **Verification**:
   - Unit tests in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (21/21 passed) and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) (11/11 passed).
   - Production build `npm run build` (`tsc -b && vite build`) passed in 3.06s with 0 errors.
+
+### 67. Table Column Header Pill Hit-Testing, Click-to-Edit Focus, and Overlay Stacking Deconfliction (2026-11-21)
+- **Problem Context & User Pain Points**:
+  - The user reported: *"Its not clickable properly. if i hover at the down edge we were able to edit. Otherwise its not happening"* along with screenshots showing the table column header pill (`[ ↓ 3  🗑  |▤  + ]`) above column 3 and the red `Delete Table` button.
+  - Clicks and hovers in the upper ~20px of the 26px pill were completely unresponsive. Only hovering/clicking at the very bottom edge of the pill (where the cursor crossed into the table cell) allowed editing.
+  - Furthermore, clicking the column indicator `[ ↓ 3 ]` did not focus the column cell for editing because it was rendered as a passive `<span>` without a click handler.
+  - Accidental row deletions could occur because the row number `-> 1` and trash icon in the left row controls were combined in a single delete button.
+- **Root Cause Analysis**:
+  1. *Floating Delete Table Container Overlap*: The wrapper div for the Floating Delete Table action was positioned at `top: effectiveRect.top - 32px` spanning `width: effectiveRect.width` with `z-40` and `pointer-events-auto`. Because its inner button was translated with `-translate-y-full`, the wrapper div's DOM box model occupied 24px of height from `top - 32px` down to `top - 8px` across the entire width of the table. The column header pills (at `top - 28px` to `top - 2px`, `z-35`) were physically covered by this invisible `z-40` rectangle for the top 20px of their area. Only the bottom 6px ("down edge") escaped the collision zone.
+  2. *Passive Column Header Element*: `↓ {cIdx + 1}` was rendered as a non-interactive `<span className="font-semibold text-blue-600 ...">` rather than an actionable button.
+  3. *Fragile Hover State*: The pill expansion and active styling depended solely on `hoveredColIndex === cIdx`. As soon as a user clicked into the cell or moved the cursor slightly away, `hoveredColIndex` became `null`, collapsing the pill into `overflow-hidden`.
+  4. *Column Splitter Interference*: The column resize handles (`col-resize-${cIdx}`) started at `top: effectiveRect.top - 24px`, extending above the table and overlapping the right edge of adjacent column header pills.
+- **Architectural & Implementation Fixes ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+  1. **Zero-Interference Floating Action Bar Container**:
+     - Set the Floating Delete Table container to `pointer-events-none`. Only the inner `<button>` itself retains `pointer-events-auto`, allowing all mouse and hover events across the table's upper area to pass cleanly through to the column controls.
+  2. **Elevated Stacking Hierarchy (`z-45`) & Click-to-Edit Focus**:
+     - Elevated the Top Column Hover Controls wrapper to `z-45` with `pointer-events-none`.
+     - Replaced the passive column number `<span>` with an interactive `<button>` that executes `handleSelectColumnForEditing(cIdx)`.
+     - When clicked, `handleSelectColumnForEditing`:
+       - Resolves the logical cell in column `cIdx` using `getTableRowLogicalCells`.
+       - Sets `activeTableEl`, `activeTableCellEl`, `activeBlockEl`, and `activeBlockType('table')`.
+       - Places the selection caret directly inside the cell via `range.selectNodeContents(targetCell)` and `targetCell.focus?.()`.
+       - Shows visual feedback toast: `Column {cIdx + 1} selected for editing`.
+     - Added click delegation to the pill container so clicking anywhere on the pill body focuses the column cell, while button actions (`🗑`, `|▤`, `+`, merge, unmerge) call `e.stopPropagation()` to execute their dedicated operations.
+  3. **Selection Persistence via `isColSelected`**:
+     - Added `isColSelected` computation:
+       ```tsx
+       const isColSelected = Boolean(
+         activeTableCellEl &&
+         tableEl.contains(activeTableCellEl) &&
+         (() => {
+           const parentRow = activeTableCellEl.parentElement as HTMLTableRowElement | null;
+           if (!parentRow) return false;
+           const logicalCells = getTableRowLogicalCells(parentRow);
+           const match = logicalCells.find((entry) => entry.cell === activeTableCellEl);
+           return match ? (cIdx >= match.startCol && cIdx <= match.endCol) : (activeTableCellEl.cellIndex === cIdx);
+         })()
+       );
+       const isHovered = !isAnyPopoverOpen && (hoveredColIndex === cIdx || isColSelected);
+       ```
+     - Keeps the column header pill visible, highlighted (`ring-2 ring-blue-400 bg-blue-50/90`), and interactive whenever a cell in that column is actively selected for editing.
+  4. **Table-Confined Column Resize Splitters**:
+     - Adjusted column resize handles to start at `top: effectiveRect.top` and `height: effectiveRect.height`, completely eliminating upward protrusion into the column pill zone.
+  5. **Row Selection & Row Deletion Separation**:
+     - Separated the left row hover arrow controls into distinct `Select Row {rIdx + 1}` (`ArrowRight`) and `Delete Row {rIdx + 1}` (`Trash2`) buttons, eliminating accidental row deletions when clicking the row number.
+- **Verification**:
+  - Created unit tests in [tests/table_column_pill_clickability.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_column_pill_clickability.test.ts) (6/6 passed).
+  - All existing table tests in [tests/component_toolbars_grouping.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/component_toolbars_grouping.test.ts), [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts), and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) passed (52/52 passed).
+  - Production build `npm run build` (`tsc -b && vite build`) passed with zero errors.
+
 
 
