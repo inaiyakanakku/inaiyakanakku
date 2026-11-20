@@ -354,6 +354,7 @@ export function TemplateBuilderView({
   const [insertHtmlModalOpen, setInsertHtmlModalOpen] = useState(false);
   const [rawHtmlInput, setRawHtmlInput] = useState('');
   const [pdfPreviewModalOpen, setPdfPreviewModalOpen] = useState(false);
+  const [previewViewMode, setPreviewViewMode] = useState<'actual' | 'sample'>('actual');
 
   // Custom Modules
   const [customModules, setCustomModules] = useState<Array<{ id: string; api_name: string; label_singular: string; label_plural: string }>>([]);
@@ -1756,11 +1757,37 @@ export function TemplateBuilderView({
         <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
           <div className="bg-card border border-border rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between p-4 border-b border-border bg-muted/40">
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-primary" />
-                <span className="font-bold text-sm text-foreground">
-                  {editorData.name || selectedTemplate?.name || 'Document'} - Preview
-                </span>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-primary" />
+                  <span className="font-bold text-sm text-foreground">
+                    {editorData.name || selectedTemplate?.name || 'Document'} - Preview
+                  </span>
+                </div>
+                <div className="inline-flex items-center bg-background/80 dark:bg-slate-800/80 p-0.5 rounded-lg border border-border text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewViewMode('actual')}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer ${
+                      previewViewMode === 'actual'
+                        ? 'bg-primary text-primary-foreground shadow-2xs font-semibold'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Actual Template Content
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewViewMode('sample')}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-all cursor-pointer ${
+                      previewViewMode === 'sample'
+                        ? 'bg-primary text-primary-foreground shadow-2xs font-semibold'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Sample Data Preview
+                  </button>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <Button
@@ -1781,7 +1808,10 @@ export function TemplateBuilderView({
             </div>
             <div className="flex-1 overflow-auto p-4 flex justify-center bg-muted/20">
               {(() => {
-                const rawHtml = previewHtml || editorData.content_html || selectedTemplate?.content_html || '<p>No content</p>';
+                const actualContent = editorData.content_html || selectedTemplate?.content_html || '';
+                const rawHtml = previewViewMode === 'actual'
+                  ? (actualContent || previewHtml || '<p>No content</p>')
+                  : (previewHtml || actualContent || '<p>No content</p>');
                 const rawCss = editorData.content_css || selectedTemplate?.content_css || '';
 
                 const marginMatch = rawCss.match(/--document-margin:\s*([^;}]+)/i) || rawCss.match(/@page\s*\{[^}]*?margin:\s*([^;}]+)/i);

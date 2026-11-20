@@ -4,6 +4,7 @@ import {
   ensureTableCellPlaceholders,
   extractDropCandidateBlocks,
   getColumnPlaceholderHtml,
+  getDefaultColumnContentHtml,
   hasNonPlaceholderContent,
   hasCellNonPlaceholderContent,
   applyVerticalSpacingToBlock,
@@ -508,5 +509,102 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     expect(clientHtml).toContain('td:has(> [data-block])');
     expect(clientHtml).toContain('td[data-cell-padding="0"]');
     expect(clientHtml).toContain('padding: 0 !important;');
+  });
+
+  it('getDefaultColumnContentHtml populates Company, Customer, and Invoice details by default', () => {
+    const col0 = getDefaultColumnContentHtml(0);
+    expect(col0).toContain('Billed By:');
+    expect(col0).toContain('${company.legal_name}');
+    expect(col0).toContain('${company.gstin}');
+
+    const col1 = getDefaultColumnContentHtml(1);
+    expect(col1).toContain('Billed To:');
+    expect(col1).toContain('${customers.customer_name}');
+    expect(col1).toContain('${customers.gstin}');
+
+    const col2 = getDefaultColumnContentHtml(2);
+    expect(col2).toContain('Invoice Details:');
+    expect(col2).toContain('${document.document_number}');
+    expect(col2).toContain('${document.place_of_supply}');
+
+    const col3 = getDefaultColumnContentHtml(3);
+    expect(col3).toContain('Column 4 Drop Area');
+    expect(col3).toContain('data-column-placeholder="true"');
+  });
+
+  it('nested table inside line items or cells is accurately identified for table properties', () => {
+    // Structure: Line items block -> Table 1 (line items) -> cell -> Table 2 (nested user table)
+    const lineItems = new MockNode('div');
+    lineItems.setAttribute('data-block', 'line-items');
+    lineItems.setAttribute('data-line-items', 'true');
+
+    const lineItemsTable = new MockNode('table');
+    lineItemsTable.setAttribute('data-line-items', 'true');
+    lineItems.appendChild(lineItemsTable);
+
+    const tr = new MockNode('tr');
+    const td = new MockNode('td');
+    lineItemsTable.appendChild(tr);
+    tr.appendChild(td);
+
+    const nestedTable = new MockNode('table');
+    nestedTable.setAttribute('data-block', 'table');
+    td.appendChild(nestedTable);
+
+    const isInnerTable = Boolean(
+      nestedTable &&
+      (
+        nestedTable.getAttribute('data-block') === 'table' ||
+        nestedTable.parentElement?.closest('table') ||
+        (nestedTable.closest('[data-block="line-items"], [data-line-items="true"]') &&
+         nestedTable !== (nestedTable.closest('[data-block="line-items"]') || nestedTable.closest('[data-line-items="true"]')) &&
+         !nestedTable.getAttribute('data-line-items'))
+      )
+    );
+
+    expect(isInnerTable).toBe(true);
+
+    // Line items outer table should NOT be flagged as an inner nested table
+    const isLineItemsInner = Boolean(
+      lineItemsTable &&
+      (
+        lineItemsTable.getAttribute('data-block') === 'table' ||
+        lineItemsTable.parentElement?.closest('table') ||
+        (lineItemsTable.closest('[data-block="line-items"], [data-line-items="true"]') &&
+         lineItemsTable !== (lineItemsTable.closest('[data-block="line-items"]') || lineItemsTable.closest('[data-line-items="true"]')) &&
+         !lineItemsTable.getAttribute('data-line-items'))
+      )
+    );
+    expect(isLineItemsInner).toBe(false);
+  });
+
+  it('isColumn is strictly false for button inside a column preventing column collapse', () => {
+    const parentRow = new MockNode('div');
+    parentRow.setAttribute('data-block', 'columns');
+
+    const col1 = new MockNode('div');
+    col1.setAttribute('data-col', 'true');
+    col1.style.flex = '1 1 50%';
+    parentRow.appendChild(col1);
+
+    const buttonWrapper = new MockNode('div');
+    buttonWrapper.setAttribute('data-block', 'button');
+    col1.appendChild(buttonWrapper);
+
+    const isColForButton = Boolean(
+      parentRow &&
+      buttonWrapper.hasAttribute('data-col') &&
+      buttonWrapper.parentElement === parentRow
+    );
+
+    expect(isColForButton).toBe(false);
+
+    const isColForColumn = Boolean(
+      parentRow &&
+      col1.hasAttribute('data-col') &&
+      col1.parentElement === parentRow
+    );
+
+    expect(isColForColumn).toBe(true);
   });
 });

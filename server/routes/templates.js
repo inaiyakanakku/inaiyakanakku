@@ -1140,8 +1140,8 @@ export function createTemplatesRouter(db, authenticate) {
         ...sampleData,
         ...payloadData,
         company: {
-          ...(sampleData.company || {}),
           ...baseCompanyCtx,
+          ...(sampleData.company || {}),
           ...(payloadData.company || {}),
         },
         current_user: {

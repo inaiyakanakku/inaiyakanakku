@@ -914,6 +914,26 @@ export function getColumnPlaceholderHtml(colNum?: number, label?: string): strin
   return `<div data-column-placeholder="true" contenteditable="false" style="display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 22px 14px; border: 1.5px dashed #cbd5e1; border-radius: 8px; background-color: #f8fafc; color: #64748b; text-align: center; cursor: pointer; user-select: none; min-height: 80px; box-sizing: border-box; transition: all 0.2s ease;"><div style="width: 26px; height: 26px; border-radius: 50%; background-color: #eff6ff; border: 1.5px solid #3b82f6; display: flex; align-items: center; justify-content: center; color: #2563eb; font-size: 15px; font-weight: bold; margin-bottom: 5px; line-height: 1;">+</div><div style="font-size: 12px; font-weight: 600; color: #334155;">${title}</div><div style="font-size: 10px; color: #94a3b8; margin-top: 2px;">Drop image, text, or click to edit</div></div>`;
 }
 
+/**
+ * Generates default rich content for layout columns:
+ * Col 1: Billed By / Company Information
+ * Col 2: Billed To / Customer Information
+ * Col 3: Invoice & Supply details
+ * Col 4+: Clean column drop placeholder
+ */
+export function getDefaultColumnContentHtml(colIdx: number): string {
+  if (colIdx === 0) {
+    return '<h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed By:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${company.legal_name}<br/>${company.address_line1}, ${company.city}<br/>GSTIN: ${company.gstin}</p>';
+  }
+  if (colIdx === 1) {
+    return '<h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Billed To:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">${customers.customer_name}<br/>${customers.address}<br/>GSTIN: ${customers.gstin}</p>';
+  }
+  if (colIdx === 2) {
+    return '<h4 style="margin: 0 0 4px 0; font-size: 13px; color: #0f172a; font-weight: 700; word-break: break-word;">Invoice Details:</h4><p style="margin: 0; font-size: 12px; color: #334155; line-height: 1.5; word-break: break-word;">Invoice #: ${document.document_number}<br/>Date: ${document.document_date}<br/>Place of Supply: ${document.place_of_supply}</p>';
+  }
+  return getColumnPlaceholderHtml(colIdx + 1);
+}
+
 export interface HistorySnapshot {
   html: string;
   css: string;
@@ -6024,14 +6044,14 @@ export function RichDocumentEditor({
     const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
 
-    const allRows = Array.from(table.querySelectorAll('tr'));
+    const allRows = Array.from(table.rows);
     if (allRows.length <= 1) {
       deleteActiveTable(table);
       return;
     }
 
     let targetTr = activeTableCellEl?.closest('tr');
-    if (!targetTr) {
+    if (!targetTr || targetTr.closest('table') !== table) {
       targetTr = allRows[allRows.length - 1];
     }
 
@@ -6049,8 +6069,8 @@ export function RichDocumentEditor({
     const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
 
-    const targetIndex = activeTableCellEl ? activeTableCellEl.cellIndex : -1;
-    const allRows = Array.from(table.querySelectorAll('tr'));
+    const targetIndex = activeTableCellEl && activeTableCellEl.closest('table') === table ? activeTableCellEl.cellIndex : -1;
+    const allRows = Array.from(table.rows);
     if (allRows.length === 0) return;
 
     allRows.forEach((tr) => {
@@ -6093,7 +6113,7 @@ export function RichDocumentEditor({
     const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
 
-    const allRows = Array.from(table.querySelectorAll('tr'));
+    const allRows = Array.from(table.rows);
     if (allRows.length === 0) return;
 
     const firstRowCells = Array.from(allRows[0].children);
@@ -6102,7 +6122,7 @@ export function RichDocumentEditor({
       return;
     }
 
-    const targetIndex = activeTableCellEl ? activeTableCellEl.cellIndex : (firstRowCells.length - 1);
+    const targetIndex = activeTableCellEl && activeTableCellEl.closest('table') === table ? activeTableCellEl.cellIndex : (firstRowCells.length - 1);
 
     allRows.forEach((tr) => {
       const cells = Array.from(tr.children);
@@ -6714,6 +6734,9 @@ export function RichDocumentEditor({
         const targetCell = (targetEl.tagName === 'TD' || targetEl.tagName === 'TH')
           ? (targetEl as HTMLTableCellElement)
           : (targetEl.closest('td, th') as HTMLTableCellElement | null);
+        const targetCol = targetEl.getAttribute('data-column-placeholder') === 'true'
+          ? ((targetEl.closest('[data-col="true"]') as HTMLElement | null) || targetEl.parentElement)
+          : (targetEl.hasAttribute('data-col') ? targetEl : (targetEl.closest('[data-col="true"]') as HTMLElement | null));
 
         if (targetCell && editableRef.current?.contains(targetCell)) {
           if (!hasCellNonPlaceholderContent(targetCell)) {
@@ -6729,6 +6752,23 @@ export function RichDocumentEditor({
           const afterP = document.createElement('p');
           afterP.innerHTML = '<br/>';
           newEl.after(afterP);
+        } else if (targetCol && editableRef.current?.contains(targetCol)) {
+          const colPlaceholder = targetCol.querySelector('[data-column-placeholder="true"]') ||
+            (targetEl.getAttribute('data-column-placeholder') === 'true' ? targetEl : null);
+
+          if (colPlaceholder) {
+            colPlaceholder.replaceWith(newEl);
+          } else if (dropInfo.position === 'inside' || targetEl === targetCol) {
+            targetCol.appendChild(newEl);
+          } else if (targetCol.contains(targetEl) && targetEl !== targetCol) {
+            if (dropInfo.position === 'before') {
+              targetEl.before(newEl);
+            } else {
+              targetEl.after(newEl);
+            }
+          } else {
+            targetCol.appendChild(newEl);
+          }
         } else {
           // If target is empty paragraph, replace it directly
           const isEmptyPara = targetEl.tagName === 'P' && (targetEl.innerHTML === '<br>' || targetEl.innerHTML === '' || targetEl.textContent?.trim() === '');
@@ -7596,7 +7636,7 @@ export function RichDocumentEditor({
 
       const colsHtml = widths
         .map((w, idx) => {
-          return `<div data-col="true" style="flex: 1 1 ${w}; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(idx + 1)}</div>`;
+          return `<div data-col="true" style="flex: 1 1 ${w}; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getDefaultColumnContentHtml(idx)}</div>`;
         })
         .join('');
 
@@ -9058,7 +9098,11 @@ export function RichDocumentEditor({
     let lastDeltaY = 0;
 
     const parentRow = getActiveRowContainer(activeBlockEl);
-    const isColumn = parentRow && (activeBlockEl.parentElement === parentRow || activeBlockEl.hasAttribute('data-col'));
+    const isColumn = Boolean(
+      parentRow &&
+      activeBlockEl.hasAttribute('data-col') &&
+      activeBlockEl.parentElement === parentRow
+    );
     const containerWidth = parentRow && isColumn
       ? parentRow.clientWidth
       : (activeBlockEl.parentElement?.clientWidth || paperRef.current.clientWidth - (documentPaddingPx * 2));
@@ -9199,6 +9243,20 @@ export function RichDocumentEditor({
             }
             normalizeTableColumnWidths(tableTarget);
             setTableOverlayRect(getRelativeRect(tableTarget));
+          } else if (blockType === 'button' || activeBlockType === 'button') {
+            // Button inside or outside a column: keep container width fluid at 100% so it never shrinks columns!
+            // Instead, resize the inner anchor or button element directly, clamping to container bounds
+            activeBlockEl.style.width = '100%';
+            activeBlockEl.style.maxWidth = '100%';
+            activeBlockEl.style.boxSizing = 'border-box';
+            const btnEl = (activeBlockEl.querySelector('a, button') as HTMLElement | null) || activeButtonEl;
+            if (btnEl) {
+              const clampedBtnWidth = Math.min(containerWidth, newWidth);
+              btnEl.style.display = 'inline-block';
+              btnEl.style.width = `${clampedBtnWidth}px`;
+              btnEl.style.maxWidth = '100%';
+              btnEl.style.boxSizing = 'border-box';
+            }
           } else if (blockType === 'image' || blockType === 'image-placeholder') {
             activeBlockEl.style.width = `${newWidth}px`;
             activeBlockEl.style.maxWidth = '100%';
@@ -9347,7 +9405,11 @@ export function RichDocumentEditor({
   const handleSetBlockWidth = (widthStr: string) => {
     if (!activeBlockEl) return;
     const parentRow = getActiveRowContainer(activeBlockEl);
-    const isColumn = parentRow && (activeBlockEl.parentElement === parentRow || activeBlockEl.hasAttribute('data-col'));
+    const isColumn = Boolean(
+      parentRow &&
+      activeBlockEl.hasAttribute('data-col') &&
+      activeBlockEl.parentElement === parentRow
+    );
 
     if (isColumn && parentRow) {
       activeBlockEl.style.flex = `0 0 ${widthStr}`;
@@ -11703,10 +11765,26 @@ export function RichDocumentEditor({
       setActiveButtonEl(null);
     }
 
-    // 3.8 Check if clicked inside a Line Items component (table or without-table list)
-    const lineItemComponent = (target.closest('[data-line-items="true"], [data-block="line-items"]') as HTMLElement | null)
+    // 3.8 Check if clicked inside a nested table (e.g. custom table embedded inside a line item cell or other table cell)
+    const clickedTable = target.closest('table');
+    const isInnerTable = Boolean(
+      clickedTable &&
+      (
+        clickedTable.getAttribute('data-block') === 'table' ||
+        clickedTable.parentElement?.closest('table') ||
+        (clickedTable.closest('[data-block="line-items"], [data-line-items="true"]') &&
+         clickedTable !== (clickedTable.closest('[data-block="line-items"]') || clickedTable.closest('[data-line-items="true"]')) &&
+         !clickedTable.getAttribute('data-line-items') &&
+         !clickedTable.querySelector('[data-line-items-cards="true"]'))
+      )
+    );
+
+    // 3.9 Check if clicked inside a Line Items component (table or without-table list)
+    const lineItemComponent = !isInnerTable ? (
+      (target.closest('[data-line-items="true"], [data-block="line-items"]') as HTMLElement | null)
       || (target.closest('table')?.getAttribute('data-line-items') === 'true' ? target.closest('table') : null)
-      || (target.closest('table')?.innerHTML.includes('lines.') ? target.closest('table') : null);
+      || (target.closest('table')?.innerHTML.includes('lines.') ? target.closest('table') : null)
+    ) : null;
 
     if (lineItemComponent && editableRef.current?.contains(lineItemComponent)) {
       // Resolve to the outermost line items wrapper so it is selected as a single unified component!
@@ -13046,7 +13124,7 @@ export function RichDocumentEditor({
       case 'BUTTON':
         return '<div data-block="button" style="text-align: center; margin: 20px 0;"><a href="https://example.com" style="display: inline-block; background-color: #2563eb; color: #ffffff; padding: 10px 24px; border-radius: 6px; font-size: 13px; font-weight: 600; text-decoration: none; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">Pay Invoice / View Online →</a></div>';
       case 'COLUMNS':
-        return `<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(1)}</div><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getColumnPlaceholderHtml(2)}</div></div>`;
+        return `<div data-block="columns" style="display: flex; gap: 20px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;"><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getDefaultColumnContentHtml(0)}</div><div data-col="true" style="flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getDefaultColumnContentHtml(1)}</div></div>`;
       case 'TABLE':
         return `<table data-block="table" style="width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0; font-size: 12px; border: 1px solid #cbd5e1;"><thead><tr style="background-color: #f1f5f9; color: #0f172a;"><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;"><p><br/></p></th><th style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;"><p><br/></p></th><th style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; text-align: left; font-weight: 600;"><p><br/></p></th></tr></thead><tbody><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;"><p><br/></p></td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;"><p><br/></p></td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;"><p><br/></p></td></tr><tr><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;"><p><br/></p></td><td style="width: 33.33%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;"><p><br/></p></td><td style="width: 33.34%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #e2e8f0;"><p><br/></p></td></tr></tbody></table>`;
       case 'LINE_ITEMS':
@@ -13183,11 +13261,39 @@ export function RichDocumentEditor({
     // 1. Try to find the candidate block directly under the mouse cursor
     const hitEl = document.elementFromPoint(mouseX, mouseY) as HTMLElement | null;
     if (hitEl && editableRef.current.contains(hitEl)) {
+      const hitTable = (['TABLE'].includes(hitEl.tagName) ? hitEl : hitEl.closest('table')) as HTMLTableElement | null;
       const hitCell = ['TD', 'TH'].includes(hitEl.tagName)
         ? (hitEl as HTMLTableCellElement)
         : (hitEl.closest('td, th') as HTMLTableCellElement | null);
 
-      if (hitCell && editableRef.current.contains(hitCell) && !hitCell.closest('[data-block="line-items"], [data-line-items="true"]')) {
+      if (hitTable && editableRef.current.contains(hitTable) && !hitTable.closest('[data-block="line-items"], [data-line-items="true"]')) {
+        const tableRect = hitTable.getBoundingClientRect();
+        // Outer perimeter check: if cursor is near table's outer perimeter (within outer 15% / 60px of left/right edges or 16px of top/bottom edges),
+        // target the entire TABLE element so user can place side-by-side (left/right) or above/below!
+        const sideThreshold = Math.min(tableRect.width * 0.15, 60);
+        const isNearTableLeft = mouseX <= tableRect.left + sideThreshold;
+        const isNearTableRight = mouseX >= tableRect.right - sideThreshold;
+        const isNearTableTop = mouseY <= tableRect.top + 16;
+        const isNearTableBottom = mouseY >= tableRect.bottom - 16;
+
+        if (isNearTableLeft || isNearTableRight || isNearTableTop || isNearTableBottom) {
+          targetBlock = hitTable;
+        } else if (hitCell && editableRef.current.contains(hitCell)) {
+          if (!hasCellNonPlaceholderContent(hitCell)) {
+            targetBlock = hitCell;
+          } else {
+            for (let i = blocks.length - 1; i >= 0; i--) {
+              if (blocks[i].contains(hitEl) && blocks[i] !== hitTable) {
+                targetBlock = blocks[i];
+                break;
+              }
+            }
+            if (!targetBlock) targetBlock = hitCell;
+          }
+        } else {
+          targetBlock = hitTable;
+        }
+      } else if (hitCell && editableRef.current.contains(hitCell) && !hitCell.closest('[data-block="line-items"], [data-line-items="true"]')) {
         if (!hasCellNonPlaceholderContent(hitCell)) {
           targetBlock = hitCell;
         } else {
@@ -13214,6 +13320,8 @@ export function RichDocumentEditor({
     if (!targetBlock) {
       let closestDist = Infinity;
       for (const block of blocks) {
+        // Skip table cells in margin distance check so it prefers top-level blocks or the table itself
+        if (['TD', 'TH'].includes(block.tagName)) continue;
         const rect = block.getBoundingClientRect();
         const midY = rect.top + rect.height / 2;
         const dist = Math.abs(mouseY - midY);
@@ -13236,7 +13344,7 @@ export function RichDocumentEditor({
         : (targetBlock.closest('td, th') as HTMLTableCellElement | null);
 
       const isInsideCol = !!targetCol;
-      const isInsideCell = !!targetCell;
+      const isInsideCell = !!targetCell && targetBlock.tagName !== 'TABLE';
 
       if (isInsideCell && targetCell && !hasCellNonPlaceholderContent(targetCell)) {
         targetBlock = targetCell;
@@ -13264,7 +13372,7 @@ export function RichDocumentEditor({
       ) {
         pos = 'inside';
       } else if (!isInsideCol && !isInsideCell && !isFullRowOnly && !isTargetBlockEmpty) {
-        const sideThreshold = Math.min(width * 0.12, 50);
+        const sideThreshold = Math.min(width * 0.15, 60);
         if (relX <= sideThreshold) {
           pos = 'left';
         } else if (relX >= width - sideThreshold) {
@@ -18940,47 +19048,75 @@ export function RichDocumentEditor({
                           )}
 
                           {/* Group 3: Component Settings Gear */}
-                          <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
-                                const isLineItems = activeBlockType === 'line-items' || !!(
-                                  (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
-                                  (tableTarget && (tableTarget.getAttribute('data-line-items') === 'true' || (tableTarget.innerHTML || '').includes('lines.')))
-                                );
-                                if (isLineItems) {
-                                  openLineItemSettingsForElement(activeBlockEl || tableTarget);
-                                } else if (activeBlockType === 'table') {
-                                  const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
+                          <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
+                            {/* If Table is active (standalone or inside line-items) */}
+                            {(activeBlockType === 'table' || !!(activeTableEl || activeBlockEl?.tagName === 'TABLE' || activeBlockEl?.closest('table'))) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const t = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
                                   if (t) openTableSettingsForElement(t);
                                   else {
                                     setTableModalMode('insert');
                                     setTableModalOpen(true);
                                   }
-                                } else if (activeBlockType === 'button') {
-                                  const btn = activeButtonEl || activeBlockEl.querySelector('a') || (activeBlockEl.tagName === 'A' ? activeBlockEl as HTMLElement : null);
-                                  if (btn) openButtonSettingsForElement(btn);
-                                  else setButtonModalOpen(true);
-                                } else if (activeBlockType === 'image' || activeBlockType === 'image-placeholder') {
-                                  const img = selectedImageEl || activeBlockEl.querySelector('img') || (activeBlockEl.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
-                                  if (img) openImageSettingsForElement(img);
-                                  else openImageModalForInsert(resolveImagePlaceholderTarget(activeBlockEl) || activeBlockEl);
-                                } else if (activeBlockType === 'spacer') {
-                                  setSpacerModalOpen(true);
-                                } else if (activeBlockType === 'columns') {
-                                  openColumnsModalForEdit(activeBlockEl);
-                                } else if (activeBlockType === 'text' || activeBlockType === 'p' || /^h[1-6]$/i.test(activeBlockType)) {
-                                  openTextSettingsForElement(activeBlockEl);
-                                } else {
-                                  openTextSettingsForElement(activeBlockEl);
-                                }
-                              }}
-                              title="Component Settings"
-                              className="h-5.5 w-5.5 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer transition-colors"
-                            >
-                              <Settings className="h-3 w-3" />
-                            </button>
+                                }}
+                                title="Table Properties (Rows, Columns & Dimensions)"
+                                className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors"
+                              >
+                                <Table className="h-3 w-3" />
+                                <span>Table</span>
+                              </button>
+                            )}
+
+                            {/* If Line Items is active or element is inside line items */}
+                            {(activeBlockType === 'line-items' || !!(
+                              (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
+                              (activeBlockEl?.closest('[data-block="line-items"], [data-line-items="true"]'))
+                            )) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const lineItemTarget = (activeBlockEl?.closest('[data-block="line-items"], [data-line-items="true"]') as HTMLElement | null) || activeBlockEl;
+                                  openLineItemSettingsForElement(lineItemTarget);
+                                }}
+                                title="Line Items Customizer (Columns, GST & Totals)"
+                                className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-teal-600 dark:text-teal-400 flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors"
+                              >
+                                <Receipt className="h-3 w-3" />
+                                <span>Line Items</span>
+                              </button>
+                            )}
+
+                            {/* Standard Settings button for other components (Button, Image, Spacer, Columns, Text) */}
+                            {activeBlockType !== 'table' && activeBlockType !== 'line-items' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (activeBlockType === 'button') {
+                                    const btn = activeButtonEl || activeBlockEl.querySelector('a') || (activeBlockEl.tagName === 'A' ? activeBlockEl as HTMLElement : null);
+                                    if (btn) openButtonSettingsForElement(btn);
+                                    else setButtonModalOpen(true);
+                                  } else if (activeBlockType === 'image' || activeBlockType === 'image-placeholder') {
+                                    const img = selectedImageEl || activeBlockEl.querySelector('img') || (activeBlockEl.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
+                                    if (img) openImageSettingsForElement(img);
+                                    else openImageModalForInsert(resolveImagePlaceholderTarget(activeBlockEl) || activeBlockEl);
+                                  } else if (activeBlockType === 'spacer') {
+                                    setSpacerModalOpen(true);
+                                  } else if (activeBlockType === 'columns') {
+                                    openColumnsModalForEdit(activeBlockEl);
+                                  } else if (activeBlockType === 'text' || activeBlockType === 'p' || /^h[1-6]$/i.test(activeBlockType)) {
+                                    openTextSettingsForElement(activeBlockEl);
+                                  } else {
+                                    openTextSettingsForElement(activeBlockEl);
+                                  }
+                                }}
+                                title="Component Settings"
+                                className="h-5.5 w-5.5 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <Settings className="h-3 w-3" />
+                              </button>
+                            )}
                           </div>
 
                           {/* Group 4: Single Option: Alignment & Spacing Menu */}

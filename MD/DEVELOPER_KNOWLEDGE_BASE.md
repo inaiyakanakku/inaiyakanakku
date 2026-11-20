@@ -5233,4 +5233,39 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
     - `prepareHtmlForPdf` and `prepareHtmlForClientPdfCapture` contain zero-padding stylesheet rules.
   - Verified production build `npm run build` (`tsc -b && vite build`) passed in 3.00s with zero errors.
 
+### 65. Document Template Builder & Visual Canvas Studio — Table Drop Targeting, Default Column Cards, Actual Content Preview, Button Resize Isolation & Nested Table Controls (2026-11-20)
+- **Problem Context & User Pain Points**:
+  1. *Drop targeting next to tables*: When dragging components near a table, drop detection snapped exclusively to table cells (`<td>`), making it impossible to place components side-by-side beside the table or directly above/below the table.
+  2. *Missing default Company & Customer info when dropping Columns*: Dropping a 2-column layout generated empty placeholders (`Column 1 Drop Area`, `Column 2 Drop Area`) rather than pre-populating standard Company (Billed By) and Customer (Billed To) information cards.
+  3. *Template Preview fidelity*: Template Preview in the builder was overridden by the organization's database sample profile data instead of displaying the actual authored template content as designed in the editor.
+  4. *Button resize in column shrinking entire columns*: Resizing a button inside a column caused the flex container and sibling columns to collapse or shrink because the button container modified flex properties intended only for column wrappers.
+  5. *Nested table inside line items cannot be selected or configured*: Clicking an inner table inside a line item or table cell was intercepted by the outer line-items component, locking the user out of Table Settings and row/column management.
+- **Architectural & Implementation Details**:
+  1. **Table Perimeter Drop Targeting & Side-by-Side Flex Insertion ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In `handleCanvasDragOver`: Added an outer perimeter calculation on tables (outer 15% / 60px of left/right edges or 16px of top/bottom edges). When the cursor is in the perimeter or in margins beside a table, `targetBlock` is set to the `table` itself with `isInsideCell = false`.
+     - In Step 2 (margin proximity): Skips `TD`/`TH` so the table block is preferred when hovering near its horizontal edges.
+     - Sets `pos = 'left'` or `pos = 'right'` with vertical placement indicator (`⬅ Place Next To` / `Place Next To ➡`), calling `insertSideBySide(table, newElement, position)` on drop to create fluid side-by-side columns.
+  2. **Restored Default Company & Customer Cards for Columns ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `getDefaultColumnContentHtml(colIdx: number)`:
+       - Col 1 (index 0): Company Information card (`${company.legal_name}`, address, GSTIN).
+       - Col 2 (index 1): Billed To Customer card (`${customers.customer_name}`, address, GSTIN).
+       - Col 3 (index 2): Invoice Details card (`${document.document_number}`, date, place of supply).
+       - Col 4+: Clean column drop placeholder.
+     - Wired `getDefaultColumnContentHtml` into `getSnippetForComponent('COLUMNS')` and `handleSaveColumnsModal`.
+  3. **Dual-Mode Template Preview: Actual Template Content vs Sample Data ([TemplateBuilderView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) & [server/routes/templates.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js))**:
+     - In `TemplateBuilderView.tsx`: Added `previewViewMode` state (`'actual' | 'sample'`, default `'actual'`) and segmented toggle in the preview modal header.
+     - By default, renders `editorData.content_html` with `editorData.content_css` directly, reflecting exact visual authoring fidelity.
+     - In `server/routes/templates.js`: Adjusted context merge precedence so `sampleData.company` is preserved over `baseCompanyCtx`.
+  4. **Button Resize Isolation & Column Flex Shielding ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Strictly defined `isColumn` in `handleStartBlockResize` and `handleSetBlockWidth` as `Boolean(parentRow && activeBlockEl.hasAttribute('data-col') && activeBlockEl.parentElement === parentRow)`. Inner components inside columns evaluate `isColumn = false`.
+     - When resizing a button (`blockType === 'button' || activeBlockType === 'button'`), resizes the inner `<a>` or `<button>` element directly (`clampedBtnWidth = Math.min(containerWidth, newWidth)`), leaving `activeBlockEl.style.width = '100%'` and parent column flex untouched.
+     - In `handleSaveButtonModal`: Detects `targetCol` and inserts the button inside the column container rather than as a stray sibling in the row.
+  5. **Inner Nested Table Selection & Multi-Toolbar Controls ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In `onCanvasClick`: Added detection for inner nested tables (`data-block="table"` or table inside a cell). Bypasses outer line-item capture and selects the inner table as `activeBlockType = 'table'`, `activeBlockEl = clickedTable`, `activeTableEl = clickedTable`, and `activeTableCellEl = cell`.
+     - In the floating action bar: Surfaced distinct **"Table"** (`openTableSettingsForElement`) and **"Line Items"** (`openLineItemSettingsForElement`) action buttons whenever a table inside a line item is selected.
+     - Updated `handleDeleteTableRow`, `handleAddTableColumn`, and `handleDeleteTableColumn` to operate strictly on `Array.from(table.rows)` so inner nested tables do not corrupt parent table row and column indices.
+- **Verification**:
+  - Unit tests in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (16/16 passed).
+  - Production build `npm run build` (`tsc -b && vite build`) passed in 2.89s with 0 errors.
+
 
