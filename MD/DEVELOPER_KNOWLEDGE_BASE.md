@@ -5364,5 +5364,69 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - All existing table tests in [tests/component_toolbars_grouping.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/component_toolbars_grouping.test.ts), [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts), and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) passed (52/52 passed).
   - Production build `npm run build` (`tsc -b && vite build`) passed with zero errors.
 
+### 68. Table Settings Modal Viewport Height & Scroll Architecture, Quickbar Separation, and Cell Padding Zeroing (2026-11-21)
+- **Problem Context & User Pain Points**:
+  - The user reported:
+    1. *"Table settings are coming more than full page, which leads hided the save buttons, make it within available height and add scroll."*
+    2. *"move border settings inside the actual settings remove from quick toobar."*
+    3. *"Need separate qick toolbar for Line item, when i click on line item, When i click on table the table settings alone should come in quick toolbar. Now both are coming in sinlge quickbar with lot of options"*
+    4. Chrome DevTools screenshot showing `<td style="padding: 8px 10px; ...">` with 8px 10px green padding overlay around a nested line items table, preventing nested tables from fitting 100% flush.
+    5. Close-up screenshot of the table column header pill (`[ ↓ 3  🗑  |▤  + ]`) where hovering only worked at the bottom edge.
+- **Root Cause Analysis**:
+  1. *Unbounded Modal Height*: The "Set a Table" / Table Properties modal (`tableModalOpen`) rendered all 8 configuration sections inside an unconstrained `<form className="... p-6 space-y-5 ...">` without `max-h` or `overflow-y-auto`. Total content height exceeded 950px, pushing the Cancel and Save footer buttons off-screen on laptops and standard viewports.
+  2. *Toolbar Clutter & Non-Exclusive Type Detection*: In the floating action bar (`data-block-toolbar="true"`), `isLineItems` checked `(tableTarget && (tableTarget.innerHTML || '').includes('lines.'))`. Consequently, any table enclosing `${lines...}` or near line items evaluated `isLineItems = true` AND `isTable = true`. Group 2 displayed Height, Border, Merge, Drop Slot, Table Properties, and Line Item Margin all at once, while Group 3 rendered duplicate Table and Line Items buttons.
+  3. *Border Settings in Quickbar*: The floating quick toolbar contained a 64-item border and corner radius menu, adding unnecessary horizontal sprawl when the modal already provided full border controls.
+  4. *TD 8px 10px Padding on Nested Components*: Chrome DevTools revealed that cells containing nested tables or line items retained `padding: 8px 10px;` inline styling because CSS `:has` selectors were restricted to direct child `> [data-block]`, and DOM sanitization did not universally zero cell padding on cells containing nested tables.
+  5. *Column Header Pill Hit-Testing*: The column pill container lacked `pointer-events-auto` on the empty space of its 28px box, inheriting `pointer-events-none` from its parent. Mouse events only fired when touching the inner pill, creating a "bottom edge only" hover zone. Furthermore, scaling with `scale-105` expanded downwards into the cell.
+- **Architectural & Implementation Fixes ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+  1. **Table Settings Modal Viewport Height & Scrollable Structure**:
+     - Constrained the modal form to `max-h-[85vh] sm:max-h-[88vh] flex flex-col overflow-hidden`.
+     - Fixed Header: `<div className="flex items-center justify-between border-b border-border px-6 py-4 shrink-0 bg-card">`.
+     - Scrollable Body: `<div className="p-6 space-y-5 overflow-y-auto flex-1 min-h-0">` housing all rows/columns, width/align, height, header styles, colors, zebra striping, borders, and cell padding.
+     - Pinned Footer: `<div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-border bg-card/95 backdrop-blur-xs shrink-0">` keeping **Cancel** and **Save / Insert** 100% visible on all viewports.
+  2. **Clean Separation of Quick Toolbars**:
+     - Enforced clean mutual exclusivity:
+       ```tsx
+       const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
+       const isLineItems = activeBlockType === 'line-items' || (
+         activeBlockType !== 'table' && !!(
+           (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]')))
+         )
+       );
+       const isTable = activeBlockType === 'table' || (
+         !isLineItems && (activeBlockEl?.tagName === 'TABLE' || !!tableTarget)
+       );
+       ```
+     - **Table Active (`isTable`)**: Quickbar shows badge `Table`, and Group 2 contains strictly **Table Properties**, **Height** dropdown, **Merge** dropdown, and **Drop Slot** button. No line-items settings or line-item margin menus appear.
+     - **Line Items Active (`isLineItems`)**: Quickbar shows badge `Line Items`, and Group 2 contains strictly **Line Items** customizer button and **Line Item Margin** dropdown (with 1-click Set Margin 0 and Cell Padding 0 Flush 100%). No table height, merge, or table properties appear.
+     - **Group 3 Settings Gear**: Rendered only for other components (`!isTable && !isLineItems`), eliminating duplicate Table and Line Items buttons.
+  3. **Relocation of Border Settings & Enhanced Color Swatches**:
+     - Removed `data-toolbar-dropdown="table-border"` from the quickbar completely.
+     - Integrated quick color swatches (`#cbd5e1`, `#94a3b8`, `#64748b`, `#334155`, `#0f172a`, `#2563eb`) inside the Table Settings Modal alongside outer/horizontal/vertical line toggles, thickness presets, line styles, and corner radius presets.
+  4. **Universal 0px Cell Padding for Nested Components & 100% Flush Fit**:
+     - Updated CSS in `RichDocumentEditor.tsx`:
+       ```css
+       [data-canvas-paper] td:has(table),
+       [data-canvas-paper] th:has(table),
+       [data-canvas-paper] td:has(> [data-block]),
+       [data-canvas-paper] th:has(> [data-block]),
+       [data-canvas-paper] td:has([data-block]),
+       [data-canvas-paper] th:has([data-block]),
+       [data-canvas-paper] td:has([data-line-items]),
+       [data-canvas-paper] th:has([data-line-items]),
+       [data-canvas-paper] td[data-cell-padding="0"],
+       [data-canvas-paper] th[data-cell-padding="0"] {
+         padding: 0 !important;
+       }
+       ```
+     - Updated DOM sanitizers (`separateEmbeddedTables` and `sanitizeEmptyCells`) to detect any `td`/`th` containing a nested `table`, `[data-block]`, `[data-line-items]`, or `lines.` and automatically enforce `cell.style.padding = '0px'` and `data-cell-padding="0"`.
+  5. **Column Header Pill Hit-Testing & Upward Transform**:
+     - Applied `pointer-events-auto`, `items-end`, and `pb-0.5` to `col-arrow-${cIdx}`, making the entire 28px region above the column responsive to hover and clicks.
+     - Added `style={{ transformOrigin: 'bottom center' }}` so hover expansion scales upwards rather than downwards into the cell content.
+- **Verification**:
+  - Unit tests in [tests/component_toolbars_grouping.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/component_toolbars_grouping.test.ts) (17/17 passed), [tests/table_column_pill_clickability.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_column_pill_clickability.test.ts) (6/6 passed), [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (21/21 passed), and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) (11/11 passed) — total 55/55 passed.
+  - Production build `npm run build` (`tsc -b && vite build`) passed in 2.68s with 0 errors.
+
+
 
 

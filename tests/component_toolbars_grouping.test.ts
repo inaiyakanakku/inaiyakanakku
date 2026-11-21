@@ -147,4 +147,47 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     // 4. Popover state coordination
     expect(editorCode).toContain('const [tableMergeMenuOpen, setTableMergeMenuOpen] = useState(false);');
   });
+
+  it('keeps Table Settings modal within available viewport height (max-h-[85vh]) with scrollable body and fixed footer', () => {
+    // Form container must enforce maximum viewport height and flex-column layout
+    expect(editorCode).toContain('max-h-[85vh] sm:max-h-[88vh] flex flex-col animate-in zoom-in-95 duration-150 text-foreground overflow-hidden');
+
+    // Modal body is independently scrollable so all rows/cols, height, colors, and border options fit
+    expect(editorCode).toContain('p-6 space-y-5 overflow-y-auto flex-1 min-h-0');
+
+    // Save and Cancel footer buttons are pinned to the bottom (shrink-0) and never hidden
+    expect(editorCode).toContain('flex items-center justify-end gap-2 px-6 py-3.5 border-t border-border bg-card/95 backdrop-blur-xs shrink-0');
+    expect(editorCode).toContain('{tableModalMode === \'edit\' ? \'Save Changes\' : \'Insert Table\'}');
+  });
+
+  it('separates Quick Toolbar cleanly between Table and Line Items, removing border options from floating toolbar', () => {
+    // 1. Mutually exclusive detection
+    expect(editorCode).toContain('const isLineItems = activeBlockType === \'line-items\' || (');
+    expect(editorCode).toContain('const isTable = activeBlockType === \'table\' || (');
+    expect(editorCode).toContain('!isLineItems && (activeBlockEl?.tagName === \'TABLE\' || !!tableTarget)');
+
+    // 2. Dedicated Table Group 2: Table Properties, Height, Merge, Drop Slot
+    expect(editorCode).toContain('{/* Group 2: Table Contextual Tools (Dedicated to Table Only) */}');
+    expect(editorCode).toContain('<span>Table Properties</span>');
+
+    // 3. Dedicated Line Items Group 2: Line Items customizer, Line Item Margin
+    expect(editorCode).toContain('{/* Group 2: Line Items Contextual Tools (Dedicated to Line Items Only) */}');
+    expect(editorCode).toContain('openLineItemSettingsForElement(lineItemTarget)');
+    expect(editorCode).toContain('data-toolbar-dropdown="line-item-margin"');
+
+    // 4. Border settings dropdown removed from quickbar (moved inside Table Settings modal)
+    expect(editorCode).not.toContain('data-toolbar-dropdown="table-border"');
+
+    // 5. Group 3 Settings Gear shown only for other components (!isTable && !isLineItems)
+    expect(editorCode).toContain('{/* Group 3: Component Settings Gear (Only for other components like Button, Image, Spacer, Columns, Text) */}');
+    expect(editorCode).toContain('{!isTable && !isLineItems && (');
+  });
+
+  it('provides reliable pointer hit-testing and bottom-aligned transform for column header pills', () => {
+    // Column header container uses pointer-events-auto and items-end
+    expect(editorCode).toContain('absolute flex items-end justify-center pb-0.5 transition-all pointer-events-auto');
+
+    // Pill scales from bottom center so it does not bleed into the cell below
+    expect(editorCode).toContain("style={{ transformOrigin: 'bottom center' }}");
+  });
 });

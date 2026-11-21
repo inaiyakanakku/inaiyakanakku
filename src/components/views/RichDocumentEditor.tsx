@@ -2358,6 +2358,27 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
     }
   }
 
+  // Ensure any table cell containing line-items, nested tables, or block components has zero cell padding so components can fit 100%
+  const nestedCells = Array.from(root.querySelectorAll('td, th')).filter((cell) => {
+    return (
+      cell.querySelector('table') !== null ||
+      cell.querySelector('[data-block="line-items"]') !== null ||
+      cell.querySelector('[data-line-items="true"]') !== null ||
+      cell.querySelector('[data-block]') !== null ||
+      (cell.innerHTML || '').includes('lines.')
+    );
+  }) as HTMLElement[];
+  nestedCells.forEach((parentCell) => {
+    if (parentCell.getAttribute('data-cell-padding') !== '0' || parentCell.style.padding !== '0px') {
+      parentCell.style.padding = '0px';
+      if (typeof parentCell.style?.setProperty === 'function') {
+        parentCell.style.setProperty('padding', '0px', 'important');
+      }
+      parentCell.setAttribute('data-cell-padding', '0');
+      modified = true;
+    }
+  });
+
   const tables = Array.from(root.querySelectorAll('table'));
 
   for (const table of tables) {
@@ -2480,22 +2501,6 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
     if (!c.querySelector('p')) {
       c.innerHTML = '<p><br/></p>';
       modified = true;
-    }
-  });
-
-  // Ensure table cells containing line-items or block components have zero cell padding so components can fit 100%
-  const lineItemBlocks = Array.from(root.querySelectorAll('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement[];
-  lineItemBlocks.forEach((li) => {
-    const parentCell = li.closest('td, th') as HTMLElement | null;
-    if (parentCell) {
-      if (parentCell.getAttribute('data-cell-padding') !== '0' || parentCell.style.padding !== '0px') {
-        parentCell.style.padding = '0px';
-        if (typeof parentCell.style?.setProperty === 'function') {
-          parentCell.style.setProperty('padding', '0px', 'important');
-        }
-        parentCell.setAttribute('data-cell-padding', '0');
-        modified = true;
-      }
     }
   });
 
@@ -3624,13 +3629,15 @@ export function RichDocumentEditor({
   overflow: hidden !important;
   vertical-align: top;
 }
-/* Zero-padding for table cells holding components or zero-margin blocks (Flush 100% Fit) */
+/* Zero-padding for table cells holding components, nested tables, or zero-margin blocks (Flush 100% Fit) */
+[data-canvas-paper] td:has(table),
+[data-canvas-paper] th:has(table),
 [data-canvas-paper] td:has(> [data-block]),
 [data-canvas-paper] th:has(> [data-block]),
-[data-canvas-paper] td:has([data-block="line-items"]),
-[data-canvas-paper] th:has([data-block="line-items"]),
-[data-canvas-paper] td:has([data-block="table"]),
-[data-canvas-paper] th:has([data-block="table"]),
+[data-canvas-paper] td:has([data-block]),
+[data-canvas-paper] th:has([data-block]),
+[data-canvas-paper] td:has([data-line-items]),
+[data-canvas-paper] th:has([data-line-items]),
 [data-canvas-paper] td[data-cell-padding="0"],
 [data-canvas-paper] th[data-cell-padding="0"],
 [data-canvas-paper] td[style*="padding: 0"],
@@ -7819,7 +7826,6 @@ export function RichDocumentEditor({
       if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
       if (!target.closest('[data-toolbar-dropdown="block-spacing-align"]')) setBlockSpacingOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-height"]')) setTableHeightMenuOpen(false);
-      if (!target.closest('[data-toolbar-dropdown="table-border"]')) setTableBorderMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-merge"]')) setTableMergeMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="line-item-margin"]')) setLineItemMarginMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="image-spacing-align"]')) setFloatingImageAlignOpen(false);
@@ -18147,7 +18153,7 @@ export function RichDocumentEditor({
                           return (
                             <div
                               key={`col-arrow-${cIdx}`}
-                              className={`absolute flex items-center justify-center transition-all ${
+                              className={`absolute flex items-end justify-center pb-0.5 transition-all pointer-events-auto ${
                                 isHovered || isColSelected ? 'z-50 overflow-visible' : 'z-35 overflow-hidden'
                               }`}
                               style={{
@@ -18160,6 +18166,7 @@ export function RichDocumentEditor({
                             >
                               <div
                                 onClick={(e) => handleSelectColumnForEditing(e)}
+                                style={{ transformOrigin: 'bottom center' }}
                                 className={`flex items-center gap-0.5 bg-white dark:bg-slate-800 border rounded-t-md shadow-xs px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-200 transition-all pointer-events-auto cursor-pointer ${
                                   isHovered || isColSelected
                                     ? 'border-blue-500 ring-2 ring-blue-400 shadow-md scale-105 z-50 bg-blue-50/90 dark:bg-slate-800'
@@ -18458,11 +18465,15 @@ export function RichDocumentEditor({
                       const barLeft = targetPaperLeft - (blockOverlayRect.left - 2);
 
                       const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
-                      const isLineItems = activeBlockType === 'line-items' || !!(
-                        (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
-                        (tableTarget && (tableTarget.getAttribute('data-line-items') === 'true' || (tableTarget.innerHTML || '').includes('lines.')))
+                      const isLineItems = activeBlockType === 'line-items' || (
+                        activeBlockType !== 'table' && !!(
+                          (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]')))
+                        )
                       );
-                      const isTableComponent = activeBlockType === 'table' || isLineItems || !!tableTarget || activeBlockEl?.tagName === 'TABLE' || !!activeBlockEl?.closest('table');
+                      const isTable = activeBlockType === 'table' || (
+                        !isLineItems && (activeBlockEl?.tagName === 'TABLE' || !!tableTarget)
+                      );
+                      const isTableComponent = isTable || isLineItems;
 
                       // For table components, toolbar comes at the bottom side as column customization option is at the top
                       const barTop = isTableComponent
@@ -18518,23 +18529,31 @@ export function RichDocumentEditor({
                               <span>Move</span>
                             </div>
 
-                            {(() => {
-                              const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
-                              const isLineItems = activeBlockType === 'line-items' || !!(
-                                (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
-                                (tableTarget && (tableTarget.getAttribute('data-line-items') === 'true' || (tableTarget.innerHTML || '').includes('lines.')))
-                              );
-                              return (
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
-                                  {isLineItems ? 'Line Items' : (activeBlockType === 'table' ? 'Table' : /^h[1-6]$/i.test(activeBlockType) ? activeBlockType.toUpperCase() : activeBlockType)}
-                                </span>
-                              );
-                            })()}
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
+                              {isLineItems ? 'Line Items' : (isTable ? 'Table' : /^h[1-6]$/i.test(activeBlockType) ? activeBlockType.toUpperCase() : activeBlockType)}
+                            </span>
                           </div>
 
-                          {/* Group 2: Contextual Tools (Specific to Component Type) */}
-                          {(activeBlockType === 'table' || isTableComponent) && (
+                          {/* Group 2: Table Contextual Tools (Dedicated to Table Only) */}
+                          {isTable && (
                             <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const t = tableTarget || activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
+                                  if (t) openTableSettingsForElement(t);
+                                  else {
+                                    setTableModalMode('insert');
+                                    setTableModalOpen(true);
+                                  }
+                                }}
+                                title="Table Properties (Rows, Columns, Borders, Colors, Padding)"
+                                className="h-5.5 px-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors shadow-2xs"
+                              >
+                                <Table className="h-3 w-3" />
+                                <span>Table Properties</span>
+                              </button>
+
                               <div className="relative shrink-0" data-toolbar-dropdown="table-height">
                                 <button
                                   type="button"
@@ -18744,158 +18763,6 @@ export function RichDocumentEditor({
                                 })()}
                               </div>
 
-                              <div className="relative shrink-0" data-toolbar-dropdown="table-border">
-                                <button
-                                  type="button"
-                                  onClick={handleOpenTableBorderMenu}
-                                  title="Table Border & Radius Options Menu"
-                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1 text-[10px] font-semibold cursor-pointer transition-colors border ${
-                                    tableBorderMenuOpen
-                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                                      : 'border-transparent hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400'
-                                  }`}
-                                >
-                                  <Square className={tableBorderMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-blue-600 dark:text-blue-400"} />
-                                  <span>Border</span>
-                                  <ChevronDown className="h-2 w-2 opacity-60" />
-                                </button>
-
-                                {tableBorderMenuOpen && (
-                                  <div
-                                    className="absolute top-full left-0 mt-1.5 w-64 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
-                                    onClick={(e) => e.stopPropagation()}
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onMouseMove={(e) => e.stopPropagation()}
-                                    onMouseEnter={(e) => {
-                                      e.stopPropagation();
-                                      setHoveredColIndex(null);
-                                      setHoveredRowIndex(null);
-                                      setHoveredTableEl(null);
-                                    }}
-                                  >
-                                    {/* Header */}
-                                    <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
-                                      <span>Table Border &amp; Radius</span>
-                                      <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono font-bold">
-                                        {tableBorderWidth}px &bull; {tableBorderRadius}px rad
-                                      </span>
-                                    </div>
-
-                                    {/* Line Toggles */}
-                                    <div className="flex flex-wrap items-center gap-2.5 text-[10.5px]">
-                                      <label className="flex items-center gap-1 cursor-pointer">
-                                        <input
-                                          type="checkbox"
-                                          checked={tableShowOuterBorder}
-                                          onChange={(e) => handleQuickUpdateTableBorder({ outerBorder: e.target.checked })}
-                                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
-                                        />
-                                        <span>Outer</span>
-                                      </label>
-                                      <label className="flex items-center gap-1 cursor-pointer">
-                                        <input
-                                          type="checkbox"
-                                          checked={tableShowHorizontalBorder}
-                                          onChange={(e) => handleQuickUpdateTableBorder({ horizontal: e.target.checked })}
-                                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
-                                        />
-                                        <span>Rows</span>
-                                      </label>
-                                      <label className="flex items-center gap-1 cursor-pointer">
-                                        <input
-                                          type="checkbox"
-                                          checked={tableShowVerticalBorder}
-                                          onChange={(e) => handleQuickUpdateTableBorder({ vertical: e.target.checked })}
-                                          className="rounded border-input text-blue-600 focus:ring-blue-500 h-3.5 w-3.5 cursor-pointer"
-                                        />
-                                        <span>Cols</span>
-                                      </label>
-                                    </div>
-
-                                    {/* Border Width / Thickness */}
-                                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700">
-                                      <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
-                                        Border Thickness
-                                      </div>
-                                      <div className="grid grid-cols-4 gap-1">
-                                        {[1, 1.5, 2, 3].map((w) => (
-                                          <button
-                                            key={w}
-                                            type="button"
-                                            onClick={() => handleQuickUpdateTableBorder({ width: w })}
-                                            className={`py-1 text-center rounded border text-[10px] cursor-pointer transition-colors ${
-                                              tableBorderWidth === w
-                                                ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
-                                                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                                            }`}
-                                          >
-                                            {w}px
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-
-                                    {/* Corner Radius ("radios") */}
-                                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700">
-                                      <div className="flex items-center justify-between text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
-                                        <span>Corner Radius (Radios)</span>
-                                        <span className="text-blue-600 font-mono font-semibold">{tableBorderRadius}px</span>
-                                      </div>
-                                      <div className="grid grid-cols-4 gap-1">
-                                        {[
-                                          { r: 0, l: '0px' },
-                                          { r: 4, l: '4px' },
-                                          { r: 8, l: '8px' },
-                                          { r: 12, l: '12px' },
-                                        ].map((item) => (
-                                          <button
-                                            key={item.r}
-                                            type="button"
-                                            onClick={() => handleQuickUpdateTableBorder({ radius: item.r })}
-                                            className={`py-1 text-center rounded border text-[10px] cursor-pointer transition-colors ${
-                                              tableBorderRadius === item.r
-                                                ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
-                                                : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                                            }`}
-                                          >
-                                            {item.l}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    </div>
-
-                                    {/* Border Color */}
-                                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700">
-                                      <div className="flex items-center justify-between text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
-                                        <span>Border Color</span>
-                                        <span className="font-mono text-[9.5px] text-slate-500">{tableBorderColor}</span>
-                                      </div>
-                                      <div className="flex items-center gap-1.5">
-                                        {['#cbd5e1', '#94a3b8', '#64748b', '#334155', '#0f172a', '#2563eb'].map((clr) => (
-                                          <button
-                                            key={clr}
-                                            type="button"
-                                            onClick={() => handleQuickUpdateTableBorder({ color: clr })}
-                                            className={`w-4.5 h-4.5 rounded-full border cursor-pointer transition-transform ${
-                                              tableBorderColor.toLowerCase() === clr.toLowerCase()
-                                                ? 'ring-2 ring-blue-500 scale-110 border-white'
-                                                : 'border-slate-300'
-                                            }`}
-                                            style={{ backgroundColor: clr }}
-                                          />
-                                        ))}
-                                        <input
-                                          type="color"
-                                          value={tableBorderColor}
-                                          onChange={(e) => handleQuickUpdateTableBorder({ color: e.target.value })}
-                                          className="w-5 h-5 rounded border border-border cursor-pointer p-0.5 bg-background ml-auto"
-                                        />
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-
                               <div className="relative shrink-0" data-toolbar-dropdown="table-merge">
                                 <button
                                   type="button"
@@ -19008,21 +18875,26 @@ export function RichDocumentEditor({
                                   <span>Drop Slot</span>
                                 </button>
                               )}
+                            </div>
+                          )}
 
+                          {/* Group 2: Line Items Contextual Tools (Dedicated to Line Items Only) */}
+                          {isLineItems && (
+                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const t = activeTableEl || (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement | null));
-                                  if (t) openTableSettingsForElement(t);
-                                  else setSidebarView('table');
+                                  const lineItemTarget = (activeBlockEl?.closest('[data-block="line-items"], [data-line-items="true"]') as HTMLElement | null) || activeBlockEl;
+                                  openLineItemSettingsForElement(lineItemTarget);
                                 }}
-                                title="Table Properties"
-                                className="h-5.5 w-5.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer transition-colors"
+                                title="Line Items Customizer (Columns, GST & Totals)"
+                                className="h-5.5 px-2 rounded-md bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors shadow-2xs"
                               >
-                                <Table className="h-3 w-3" />
+                                <Receipt className="h-3 w-3" />
+                                <span>Line Items</span>
                               </button>
 
-                              {/* Line Item / Table Margin Configurable Menu (with Option to set Margin 0) */}
+                              {/* Line Item Margin Configurable Menu (with Option to set Margin 0) */}
                               <div className="relative shrink-0" data-toolbar-dropdown="line-item-margin">
                                 <button
                                   type="button"
@@ -19303,49 +19175,9 @@ export function RichDocumentEditor({
                             </div>
                           )}
 
-                          {/* Group 3: Component Settings Gear */}
-                          <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
-                            {/* If Table is active (standalone or inside line-items) */}
-                            {(activeBlockType === 'table' || !!(activeTableEl || activeBlockEl?.tagName === 'TABLE' || activeBlockEl?.closest('table'))) && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const t = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
-                                  if (t) openTableSettingsForElement(t);
-                                  else {
-                                    setTableModalMode('insert');
-                                    setTableModalOpen(true);
-                                  }
-                                }}
-                                title="Table Properties (Rows, Columns & Dimensions)"
-                                className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors"
-                              >
-                                <Table className="h-3 w-3" />
-                                <span>Table</span>
-                              </button>
-                            )}
-
-                            {/* If Line Items is active or element is inside line items */}
-                            {(activeBlockType === 'line-items' || !!(
-                              (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]'))) ||
-                              (activeBlockEl?.closest('[data-block="line-items"], [data-line-items="true"]'))
-                            )) && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const lineItemTarget = (activeBlockEl?.closest('[data-block="line-items"], [data-line-items="true"]') as HTMLElement | null) || activeBlockEl;
-                                  openLineItemSettingsForElement(lineItemTarget);
-                                }}
-                                title="Line Items Customizer (Columns, GST & Totals)"
-                                className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-teal-600 dark:text-teal-400 flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors"
-                              >
-                                <Receipt className="h-3 w-3" />
-                                <span>Line Items</span>
-                              </button>
-                            )}
-
-                            {/* Standard Settings button for other components (Button, Image, Spacer, Columns, Text) */}
-                            {activeBlockType !== 'table' && activeBlockType !== 'line-items' && (
+                          {/* Group 3: Component Settings Gear (Only for other components like Button, Image, Spacer, Columns, Text) */}
+                          {!isTable && !isLineItems && (
+                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -19361,8 +19193,6 @@ export function RichDocumentEditor({
                                     setSpacerModalOpen(true);
                                   } else if (activeBlockType === 'columns') {
                                     openColumnsModalForEdit(activeBlockEl);
-                                  } else if (activeBlockType === 'text' || activeBlockType === 'p' || /^h[1-6]$/i.test(activeBlockType)) {
-                                    openTextSettingsForElement(activeBlockEl);
                                   } else {
                                     openTextSettingsForElement(activeBlockEl);
                                   }
@@ -19372,8 +19202,8 @@ export function RichDocumentEditor({
                               >
                                 <Settings className="h-3 w-3" />
                               </button>
-                            )}
-                          </div>
+                            </div>
+                          )}
 
                           {/* Group 4: Single Option: Alignment & Spacing Menu */}
                           {(() => {
@@ -19895,13 +19725,13 @@ export function RichDocumentEditor({
         <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <form
             onSubmit={handleSaveTableSettings}
-            className="bg-card border border-border rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-5 animate-in zoom-in-95 duration-150 text-foreground"
+            className="bg-card border border-border rounded-2xl shadow-2xl max-w-lg w-full max-h-[85vh] sm:max-h-[88vh] flex flex-col animate-in zoom-in-95 duration-150 text-foreground overflow-hidden"
           >
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-border pb-3">
+            <div className="flex items-center justify-between border-b border-border px-6 py-4 shrink-0 bg-card">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                 <Table className="h-5 w-5 text-blue-600" />
-                Set a Table
+                {tableModalMode === 'edit' ? 'Table Properties & Settings' : 'Set a Table'}
               </h3>
               <button
                 type="button"
@@ -19912,8 +19742,10 @@ export function RichDocumentEditor({
               </button>
             </div>
 
-            {/* Rows & Columns */}
-            <div className="grid grid-cols-2 gap-4">
+            {/* Modal Body: Scrollable */}
+            <div className="p-6 space-y-5 overflow-y-auto flex-1 min-h-0">
+              {/* Rows & Columns */}
+              <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-muted-foreground">Rows</label>
                 <Input
@@ -20233,14 +20065,30 @@ export function RichDocumentEditor({
                       type="color"
                       value={tableBorderColor}
                       onChange={(e) => setTableBorderColor(e.target.value)}
-                      className="h-7 w-7 rounded border border-border cursor-pointer p-0.5 bg-background"
+                      className="h-7 w-7 rounded border border-border cursor-pointer p-0.5 bg-background shrink-0"
                     />
                     <Input
                       type="text"
                       value={tableBorderColor}
                       onChange={(e) => setTableBorderColor(e.target.value)}
-                      className="h-7 text-xs font-mono w-24"
+                      className="h-7 text-xs font-mono w-24 shrink-0"
                     />
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-1">
+                    {['#cbd5e1', '#94a3b8', '#64748b', '#334155', '#0f172a', '#2563eb'].map((clr) => (
+                      <button
+                        key={clr}
+                        type="button"
+                        onClick={() => setTableBorderColor(clr)}
+                        className={`w-4 h-4 rounded-full border cursor-pointer transition-transform ${
+                          tableBorderColor.toLowerCase() === clr.toLowerCase()
+                            ? 'ring-2 ring-blue-500 scale-110 border-white'
+                            : 'border-slate-300'
+                        }`}
+                        style={{ backgroundColor: clr }}
+                        title={`Select ${clr}`}
+                      />
+                    ))}
                   </div>
                 </div>
 
@@ -20318,24 +20166,25 @@ export function RichDocumentEditor({
                 ))}
               </div>
             </div>
+            </div>
 
-            {/* Footer Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
+            {/* Fixed Modal Footer - Always visible & pinned */}
+            <div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-border bg-card/95 backdrop-blur-xs shrink-0">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setTableModalOpen(false)}
-                className="h-8 text-xs"
+                className="h-8 text-xs cursor-pointer"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 size="sm"
-                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4"
+                className="h-8 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 cursor-pointer"
               >
-                {tableModalMode === 'edit' ? 'Save' : 'Insert'}
+                {tableModalMode === 'edit' ? 'Save Changes' : 'Insert Table'}
               </Button>
             </div>
           </form>
