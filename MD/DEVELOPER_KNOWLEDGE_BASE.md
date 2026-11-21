@@ -5503,3 +5503,26 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
 
 
 
+
+
+## 114. Align & Spacing Popover Simplification & Streamlining (Removal of Redundant Info, Default & Custom Inputs)
+
+### Overview
+Addresses user feedback regarding the `Align & Spacing` popover menu in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+- Removed redundant text descriptions (e.g. `Alignment Left`, `Target: BOTH`, `Top: 16px · Bot: 16px`) where the selected state is already communicated visually by the active buttons.
+- Streamlined vertical spacing controls by removing cluttered `[-4px Reduce]` and `[+4px Expand]` buttons.
+- Added clean `Default` (`8px (Default)` and `0px (None)`) presets and a direct `Custom Spacing (px)` numeric input with a `Set` button (and Enter key support).
+- Applied consistently across the Block Overlay Toolbar, Image Overlay Toolbar, and Top Formatting Toolbar.
+
+### Architectural & Implementation Details
+1. **Redundant Label Elimination**:
+   - In `data-toolbar-dropdown="block-spacing-align"` and `data-toolbar-dropdown="image-spacing-align"`, removed `<span className="text-[10px] text-blue-600 ...">{isCenter ? 'Center' : ...}</span>` from the `ALIGNMENT` header. The Left / Center / Right segmented buttons already highlight the active state in blue.
+   - Removed repeated `Target: BOTH` and `Top: ... · Bot: ...` subtitle rows. The `[Bottom] [Top] [Both]` segmented control and selected preset badge already clearly indicate the active side and dimension.
+2. **Simplified Vertical Spacing Presets & Custom Input**:
+   - Replaced increment/decrement step buttons with:
+     - Presets: `0px (None)`, `4px`, `8px (Default)`, `12px`, `16px`, `24px`, `36px`.
+     - Custom numeric input: `customBlockSpacingInput` state with `Set` button and Enter key handler, applying the exact value to `bottom`, `top`, or `both`.
+3. **Synchronized Across Toolbars**:
+   - Unified the popover behavior across `blockSpacingOpen`, `floatingImageAlignOpen`, and `toolbarSpacingDropdownOpen`.
+4. **Reliable Column Header Tab Hit-Testing**:
+   - Preserved `style={{ transformOrigin: 'bottom center', minWidth: 'max-content' }}` on column header tabs to ensure smooth scaling and prevent hover overlap issues.

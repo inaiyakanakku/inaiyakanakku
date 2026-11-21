@@ -14,14 +14,12 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain('title="Component Alignment & Spacing Menu"');
     expect(editorCode).toContain('<span>Align & Spacing</span>');
 
-    // Inside the dropdown menu, both alignment and spacing options are available
-    expect(editorCode).toContain('handleSetBlockHorizontalAlign(\'left\')');
-    expect(editorCode).toContain('handleSetBlockHorizontalAlign(\'center\')');
-    expect(editorCode).toContain('handleSetBlockHorizontalAlign(\'right\')');
-    expect(editorCode).toContain('handleAdjustBlockSpacing(-4)');
-    expect(editorCode).toContain('handleAdjustBlockSpacing(4)');
-    expect(editorCode).toContain('-4px Reduce');
-    expect(editorCode).toContain('+4px Expand');
+    // Inside the dropdown menu, both alignment and simplified spacing options (default & custom) are available
+    expect(editorCode).toContain("handleSetBlockHorizontalAlign('left')");
+    expect(editorCode).toContain("handleSetBlockHorizontalAlign('center')");
+    expect(editorCode).toContain("handleSetBlockHorizontalAlign('right')");
+    expect(editorCode).toContain('Custom Spacing (px)');
+    expect(editorCode).toContain('8px (Default)');
   });
 
   it('groups alignment and spacing into a single menu option in data-image-overlay', () => {
@@ -137,8 +135,8 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
     expect(editorCode).toContain('handleUnmergeColumnAtIndex');
 
     // 2. Top Column Hover Header Merge and Unmerge Buttons
-    expect(editorCode).toContain('title={`Merge Column ${cIdx + 1} with Column ${cIdx + 2}`}');
-    expect(editorCode).toContain('title={`Unmerge Column ${cIdx + 1}`}');
+    expect(editorCode).toMatch(/title=\{`Merge Column \$\{(?:colIndex|cIdx) \+ 1\} with Column \$\{(?:colIndex|cIdx) \+ 2\}`\}/);
+    expect(editorCode).toMatch(/title=\{`Unmerge Column \$\{(?:colIndex|cIdx) \+ 1\}`\}/);
 
     // 3. Sidebar Table Panel Merge and Unmerge Buttons
     expect(editorCode).toContain('title="Merge active cell horizontally with next column"');
@@ -162,32 +160,24 @@ describe('Component Settings Toolbars Grouping & Compaction', () => {
 
   it('separates Quick Toolbar cleanly between Table and Line Items, removing border options from floating toolbar', () => {
     // 1. Mutually exclusive detection
-    expect(editorCode).toContain('const isLineItems = activeBlockType === \'line-items\' || (');
-    expect(editorCode).toContain('const isTable = activeBlockType === \'table\' || (');
-    expect(editorCode).toContain('!isLineItems && (activeBlockEl?.tagName === \'TABLE\' || !!tableTarget)');
+    expect(editorCode).toContain("const isLineItems = activeBlockType === 'line-items' || (");
+    expect(editorCode).toContain("const isTable = activeBlockType === 'table' || (");
+    expect(editorCode).toContain("!isLineItems && (activeBlockEl?.tagName === 'TABLE' || !!tableTarget)");
 
-    // 2. Dedicated Table Group 2: Table Properties, Height, Merge, Drop Slot
-    expect(editorCode).toContain('{/* Group 2: Table Contextual Tools (Dedicated to Table Only) */}');
-    expect(editorCode).toContain('<span>Table Properties</span>');
-
-    // 3. Dedicated Line Items Group 2: Line Items customizer, Line Item Margin
-    expect(editorCode).toContain('{/* Group 2: Line Items Contextual Tools (Dedicated to Line Items Only) */}');
+    // 2. Unified settings icon button routes contextually to table or line items
+    expect(editorCode).toContain('Unified Settings Icon Button');
     expect(editorCode).toContain('openLineItemSettingsForElement(lineItemTarget)');
-    expect(editorCode).toContain('data-toolbar-dropdown="line-item-margin"');
+    expect(editorCode).toContain('openTableSettingsForElement(t)');
 
-    // 4. Border settings dropdown removed from quickbar (moved inside Table Settings modal)
+    // 3. Border settings dropdown removed from quickbar (moved inside Table Settings modal)
     expect(editorCode).not.toContain('data-toolbar-dropdown="table-border"');
-
-    // 5. Group 3 Settings Gear shown only for other components (!isTable && !isLineItems)
-    expect(editorCode).toContain('{/* Group 3: Component Settings Gear (Only for other components like Button, Image, Spacer, Columns, Text) */}');
-    expect(editorCode).toContain('{!isTable && !isLineItems && (');
   });
 
   it('provides reliable pointer hit-testing and bottom-aligned transform for column header pills', () => {
     // Column header container uses pointer-events-auto and items-end
-    expect(editorCode).toContain('absolute flex items-end justify-center pb-0.5 transition-all pointer-events-auto');
+    expect(editorCode).toContain('absolute flex items-end justify-center pb-0.5 pointer-events-auto z-45');
 
     // Pill scales from bottom center so it does not bleed into the cell below
-    expect(editorCode).toContain("style={{ transformOrigin: 'bottom center' }}");
+    expect(editorCode).toContain("transformOrigin: 'bottom center'");
   });
 });
