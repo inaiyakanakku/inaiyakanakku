@@ -5427,6 +5427,38 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Unit tests in [tests/component_toolbars_grouping.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/component_toolbars_grouping.test.ts) (17/17 passed), [tests/table_column_pill_clickability.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_column_pill_clickability.test.ts) (6/6 passed), [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (21/21 passed), and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) (11/11 passed) — total 55/55 passed.
   - Production build `npm run build` (`tsc -b && vite build`) passed in 2.68s with 0 errors.
 
+### 69. Custom Records CSV Export, Import Engine & Sample Template Generator (2026-11-21)
+- **Requirement & Overview**:
+  - Extended Custom Records (`#/custom-records`) with full RFC-4180 compliant CSV export, drag-and-drop / file-upload CSV import, live previewing, and sample template downloading.
+- **Architectural Implementation**:
+  1. **Utilities (`src/lib/utils.ts`)**:
+     - Upgraded `exportToCSV`: Supports union of keys and custom headers with `{ key, label }` objects or string keys.
+     - Implemented `parseCSV`: Robust RFC-4180 compliant client-side CSV parser that handles quoted cells with commas, double-quote escaping (`""`), newlines, and UTF-8 BOM stripping.
+  2. **Backend API (`server/routes/customRecords.js`)**:
+     - `parseCsvToRows(csvText)`: Server-side RFC-4180 parser matching client-side semantics.
+     - `validateRecordData`: Upgraded field matching to resolve column headers by `field.api_name`, `field.label`, or normalized slug / case-insensitive variant. Fixed `BOOLEAN` parsing for string `"false"` / `"true"` / `"0"` / `"1"`. Picklist options support matching by label as well as value.
+     - `POST /api/v1/modules/:moduleApiName/import-jobs`: Accepts `csv` string or parsed `rows` array. Supports `dryRun: true` and live insertion with sequential auto-number allocation (`REC-0001`).
+     - `GET /api/v1/modules/:moduleApiName/export`: Supports `?format=csv` returning `text/csv; charset=utf-8` with attachment headers and module field columns; retains default JSON format.
+     - `GET /api/v1/modules/:moduleApiName/template`: Generates a ready-to-use sample CSV template populated with all active module field headers and typed sample values.
+     - Guarded routes against subpath collisions (`export`, `template`, `import-jobs`) over `:recordId` parameters.
+  3. **Frontend UI (`src/components/views/CustomRecordsView.tsx`)**:
+     - **Export Records Dropdown**: Replaced static JSON export with a dropdown menu offering:
+       - **Export as CSV**: Direct spreadsheet export with field headers.
+       - **Export as JSON**: Structured JSON backup.
+     - **Batch Import Engine Modal**:
+       - Added format tabs: **CSV Spreadsheet (.csv)** vs **JSON Array (.json)**.
+       - In CSV mode:
+         - **Download Sample CSV Template** button.
+         - Drag-and-drop / file picker zone for `.csv` files.
+         - Raw CSV text area with live row detection.
+         - **Interactive Preview Table**: Displays first 3 parsed rows with dynamic column headers.
+       - Preserved schema constraint dry-run validation toggle and per-row error summary.
+- **Verification**:
+  - Dedicated unit tests in [tests/custom_records_csv_export_import.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/custom_records_csv_export_import.test.ts) (8/8 passed).
+  - Phase 5 tests in [tests/phase5.test.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/phase5.test.js) (9/9 passed).
+  - Production build `npm run build` compiled cleanly in 2.75s with zero errors.
+
+
 
 
 

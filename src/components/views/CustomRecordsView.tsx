@@ -25,13 +25,16 @@ import {
   Settings,
   Edit,
   Trash2,
+  FileSpreadsheet,
+  ChevronDown,
+  FileText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
-import { exportToCSV, cn } from '@/lib/utils';
+import { exportToCSV, parseCSV, cn } from '@/lib/utils';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
@@ -223,12 +226,16 @@ export function CustomRecordsView({
     notifySuccess(`Exported ${selected.length} records to CSV.`);
   };
 
-  // Import Modal
+  // Import Modal & Export
   const [showImportModal, setShowImportModal] = useState(false);
+  const [importFormat, setImportFormat] = useState<'csv' | 'json'>('csv');
+  const [importCsvText, setImportCsvText] = useState('');
   const [importJson, setImportJson] = useState('');
+  const [parsedRows, setParsedRows] = useState<Record<string, any>[]>([]);
   const [isDryRun, setIsDryRun] = useState(true);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<any>(null);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
 
   // 1. Load active custom modules
   const loadModules = async () => {
@@ -565,10 +572,46 @@ export function CustomRecordsView({
     }
   };
 
-  // Export records
-  const handleExport = async () => {
+  // Export records as CSV
+  const handleExportCSV = async () => {
     try {
-      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/export`, {
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/export?format=csv`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${selectedModuleApi}_export_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        notifySuccess(`Exported records as CSV.`);
+      } else {
+        // Client-side fallback
+        const rows = records.map((r) => {
+          const row: Record<string, any> = {
+            'Record Number': r.record_number || r.id,
+            Status: r.status,
+            'Created At': r.created_at,
+          };
+          fields.forEach((f) => {
+            row[f.label || f.api_name] = r.data[f.api_name] ?? '';
+          });
+          return row;
+        });
+        exportToCSV(`${selectedModuleApi}_records.csv`, rows);
+        notifySuccess(`Exported ${records.length} records to CSV.`);
+      }
+    } catch (e: any) {
+      notifyError('CSV export failed');
+    }
+  };
+
+  // Export records as JSON
+  const handleExportJSON = async () => {
+    try {
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/export?format=json`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -579,9 +622,65 @@ export function CustomRecordsView({
       a.download = `${selectedModuleApi}_export_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
+      notifySuccess(`Exported records as JSON.`);
     } catch (e: any) {
-      setErrorMessage('Export failed');
+      notifyError('JSON export failed');
     }
+  };
+
+  // Download sample CSV template
+  const handleDownloadSampleTemplate = async () => {
+    try {
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/template`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${selectedModuleApi}_sample_template.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        notifySuccess('Sample CSV template downloaded.');
+      } else {
+        // Fallback: client-side template generator
+        const sampleRow: Record<string, any> = {};
+        fields.forEach((f) => {
+          sampleRow[f.label || f.api_name] = f.field_type === 'NUMBER' ? 100 : `Sample ${f.label}`;
+        });
+        exportToCSV(`${selectedModuleApi}_sample_template.csv`, [sampleRow]);
+        notifySuccess('Sample CSV template downloaded.');
+      }
+    } catch {
+      notifyError('Failed to download CSV template');
+    }
+  };
+
+  // CSV text change & parse
+  const handleCsvTextChange = (text: string) => {
+    setImportCsvText(text);
+    setImportResult(null);
+    try {
+      const rows = parseCSV(text);
+      setParsedRows(rows);
+    } catch {
+      setParsedRows([]);
+    }
+  };
+
+  // CSV file picker
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target?.result as string;
+      if (text) {
+        handleCsvTextChange(text);
+      }
+    };
+    reader.readAsText(file);
   };
 
   // Run Batch Import
@@ -590,15 +689,21 @@ export function CustomRecordsView({
     setImportResult(null);
     setErrorMessage(null);
     try {
-      let parsedRows = [];
-      try {
-        parsedRows = JSON.parse(importJson);
-      } catch (e) {
-        throw new Error('Invalid JSON format. Please provide an array of JSON objects.');
-      }
-
-      if (!Array.isArray(parsedRows)) {
-        throw new Error('Import data must be a JSON array of objects.');
+      let rowsToSend: any[] = [];
+      if (importFormat === 'csv') {
+        if (!parsedRows || parsedRows.length === 0) {
+          throw new Error('Please upload a valid CSV file or paste CSV content with at least one data row.');
+        }
+        rowsToSend = parsedRows;
+      } else {
+        try {
+          rowsToSend = JSON.parse(importJson);
+        } catch (e) {
+          throw new Error('Invalid JSON format. Please provide an array of JSON objects.');
+        }
+        if (!Array.isArray(rowsToSend)) {
+          throw new Error('Import data must be a JSON array of objects.');
+        }
       }
 
       const res = await fetch(`/api/v1/modules/${selectedModuleApi}/import-jobs`, {
@@ -607,17 +712,21 @@ export function CustomRecordsView({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ rows: parsedRows, dryRun: isDryRun }),
+        body: JSON.stringify({ rows: rowsToSend, dryRun: isDryRun }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Import failed');
 
       setImportResult(data.data);
       if (!isDryRun && data.data.importedRows > 0) {
+        notifySuccess(`Successfully imported ${data.data.importedRows} records!`);
         loadModuleData();
+      } else if (isDryRun) {
+        notifySuccess(`Validation complete: ${data.data.importedRows} valid, ${data.data.failedRows} failed.`);
       }
     } catch (err: any) {
       setErrorMessage(err.message);
+      notifyError(err.message);
     } finally {
       setImporting(false);
     }
@@ -851,22 +960,70 @@ export function CustomRecordsView({
             Document Settings
           </Button>
 
-          <Button variant="outline" size="sm" onClick={handleExport} className="gap-1.5 text-xs">
-            <Download className="h-3.5 w-3.5" />
-            Export Data
-          </Button>
+          {/* Export Records Dropdown */}
+          <div className="relative inline-block text-left">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsExportMenuOpen((prev) => !prev)}
+              className="gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
+            >
+              <Download className="h-3.5 w-3.5 text-slate-500" />
+              Export Records
+              <ChevronDown className="h-3 w-3 opacity-60 ml-0.5" />
+            </Button>
+            {isExportMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setIsExportMenuOpen(false)}
+                />
+                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-card border border-border shadow-xl z-50 py-1.5 animate-in fade-in zoom-in-95">
+                  <button
+                    onClick={() => {
+                      setIsExportMenuOpen(false);
+                      handleExportCSV();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors text-left"
+                  >
+                    <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <div>
+                      <span className="font-semibold block">Export as CSV</span>
+                      <span className="text-[10px] text-muted-foreground">Spreadsheet format (.csv)</span>
+                    </div>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsExportMenuOpen(false);
+                      handleExportJSON();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors text-left"
+                  >
+                    <Download className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <div>
+                      <span className="font-semibold block">Export as JSON</span>
+                      <span className="text-[10px] text-muted-foreground">Schema backup (.json)</span>
+                    </div>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
 
           <Button
             variant="outline"
             size="sm"
             onClick={() => {
-              setImportJson('[\n  {\n    "serial_number": "MACHINE-100",\n    "equipment_type": "ROASTER",\n    "purchase_cost": 125000\n  }\n]');
+              setImportFormat('csv');
+              setImportCsvText('');
+              setParsedRows([]);
               setImportResult(null);
+              setErrorMessage(null);
               setShowImportModal(true);
             }}
-            className="gap-1.5 text-xs"
+            className="gap-1.5 text-xs font-semibold bg-white dark:bg-card border-slate-200 dark:border-border text-slate-700 dark:text-foreground hover:bg-slate-50 dark:hover:bg-muted shadow-2xs"
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Upload className="h-3.5 w-3.5 text-slate-500" />
             Import Records
           </Button>
 
@@ -1232,32 +1389,190 @@ export function CustomRecordsView({
         </div>
       )}
 
-      {/* MODAL: BATCH IMPORT ENGINE */}
+      {/* MODAL: BATCH IMPORT ENGINE (CSV & JSON) */}
       {showImportModal && (
         <div className="fixed inset-0 freeze-screen-backdrop z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-5 animate-in zoom-in-95 max-h-[90vh] overflow-y-auto">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-2xl shadow-2xl p-6 space-y-5 animate-in zoom-in-95 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <Upload className="h-5 w-5 text-primary" />
-                <h3 className="text-lg font-bold text-foreground">Import Records</h3>
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
+                  <Upload className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-foreground">Import Records</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Batch import records for <span className="font-semibold text-foreground">{activeModule?.label_plural || 'this module'}</span>
+                  </p>
+                </div>
               </div>
-              <button onClick={() => setShowImportModal(false)} className="text-muted-foreground hover:text-foreground">
+              <button
+                onClick={() => setShowImportModal(false)}
+                className="text-muted-foreground hover:text-foreground p-1 rounded-lg hover:bg-muted transition-colors"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">Paste JSON Rows Array</label>
-                <textarea
-                  rows={8}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-mono text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
-                  value={importJson}
-                  onChange={(e) => setImportJson(e.target.value)}
-                />
-              </div>
+            {/* Format Selector Tabs */}
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+              <button
+                type="button"
+                onClick={() => setImportFormat('csv')}
+                className={cn(
+                  'flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                  importFormat === 'csv'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
+                )}
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                CSV Spreadsheet (.csv)
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportFormat('json')}
+                className={cn(
+                  'flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                  importFormat === 'json'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted'
+                )}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                JSON Array (.json)
+              </button>
+            </div>
 
-              <label className="flex items-center gap-2 cursor-pointer p-3 rounded-xl bg-muted/40 border border-border/50">
+            <div className="space-y-4">
+              {importFormat === 'csv' ? (
+                <>
+                  {/* Template download banner */}
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-muted/40 border border-border/50 text-xs">
+                    <div className="flex items-center gap-2 text-muted-foreground">
+                      <FileSpreadsheet className="h-4 w-4 text-emerald-500 shrink-0" />
+                      <span>Need the column structure for {activeModule?.label_singular}?</span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadSampleTemplate}
+                      className="gap-1.5 text-xs h-7 font-semibold"
+                    >
+                      <Download className="h-3 w-3" />
+                      Download Sample CSV
+                    </Button>
+                  </div>
+
+                  {/* File Upload Drop Zone */}
+                  <div className="border-2 border-dashed border-border rounded-xl p-4 text-center hover:border-primary/50 transition-colors bg-muted/10">
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      id="csv-file-input"
+                      className="hidden"
+                      onChange={handleFileUpload}
+                    />
+                    <label htmlFor="csv-file-input" className="cursor-pointer block space-y-1">
+                      <Upload className="h-6 w-6 text-primary mx-auto mb-1 opacity-80" />
+                      <span className="text-xs font-semibold text-foreground block">
+                        Click to upload CSV file or drag and drop
+                      </span>
+                      <span className="text-[11px] text-muted-foreground block">
+                        Accepts standard comma-separated (.csv) files
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* CSV Raw Text Area */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-foreground">Or Paste CSV Text</label>
+                      {parsedRows.length > 0 && (
+                        <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          ✓ {parsedRows.length} data rows detected
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      rows={5}
+                      placeholder={
+                        fields.length > 0
+                          ? `${fields.map((f) => f.label || f.api_name).join(',')}\n${fields.map((f) => (f.field_type === 'NUMBER' ? '100' : 'Sample Value')).join(',')}`
+                          : 'header1,header2,header3\nval1,val2,val3'
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-border bg-background font-mono text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
+                      value={importCsvText}
+                      onChange={(e) => handleCsvTextChange(e.target.value)}
+                    />
+                  </div>
+
+                  {/* Parsed CSV Preview Table */}
+                  {parsedRows.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <span className="font-semibold text-foreground">Preview (First 3 rows)</span>
+                        <span>Showing {Math.min(3, parsedRows.length)} of {parsedRows.length} rows</span>
+                      </div>
+                      <div className="rounded-xl border border-border overflow-x-auto max-h-40">
+                        <table className="w-full text-[11px] text-left border-collapse">
+                          <thead className="bg-muted text-muted-foreground uppercase text-[10px] font-semibold sticky top-0">
+                            <tr>
+                              <th className="px-2.5 py-1.5 border-b border-border">#</th>
+                              {Object.keys(parsedRows[0] || {}).map((col) => (
+                                <th key={col} className="px-2.5 py-1.5 border-b border-border whitespace-nowrap">
+                                  {col}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {parsedRows.slice(0, 3).map((row, idx) => (
+                              <tr key={idx} className="hover:bg-muted/30">
+                                <td className="px-2.5 py-1.5 text-muted-foreground font-mono">{idx + 1}</td>
+                                {Object.keys(parsedRows[0] || {}).map((col) => (
+                                  <td key={col} className="px-2.5 py-1.5 text-foreground whitespace-nowrap max-w-[160px] truncate">
+                                    {String(row[col] ?? '')}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                /* JSON Format View */
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-foreground">Paste JSON Rows Array</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sample: Record<string, any> = {};
+                        fields.forEach((f) => {
+                          sample[f.api_name] = f.field_type === 'NUMBER' ? 100 : `Sample ${f.label}`;
+                        });
+                        setImportJson(JSON.stringify([sample], null, 2));
+                      }}
+                      className="text-[11px] text-primary hover:underline"
+                    >
+                      Fill sample JSON
+                    </button>
+                  </div>
+                  <textarea
+                    rows={8}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-mono text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary"
+                    value={importJson}
+                    onChange={(e) => setImportJson(e.target.value)}
+                    placeholder={'[\n  {\n    "field_api": "value"\n  }\n]'}
+                  />
+                </div>
+              )}
+
+              {/* Dry-run validation toggle */}
+              <label className="flex items-center gap-2.5 cursor-pointer p-3 rounded-xl bg-muted/40 border border-border/50 select-none">
                 <input
                   type="checkbox"
                   checked={isDryRun}
@@ -1270,6 +1585,7 @@ export function CustomRecordsView({
                 </div>
               </label>
 
+              {/* Import Results Box */}
               {importResult && (
                 <div className={`p-4 rounded-xl border space-y-2 text-xs animate-in fade-in ${
                   importResult.failedRows === 0 ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-amber-500/10 border-amber-500/30'
@@ -1293,9 +1609,22 @@ export function CustomRecordsView({
                 </div>
               )}
 
+              {/* Footer Actions */}
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-border">
-                <Button onClick={handleRunImport} disabled={importing || !importJson.trim()} className="bg-primary text-primary-foreground font-semibold">
-                  {importing ? 'Processing...' : isDryRun ? 'Validate Rows (Dry Run)' : 'Execute Import'}
+                <Button
+                  onClick={handleRunImport}
+                  disabled={
+                    importing ||
+                    (importFormat === 'csv' && parsedRows.length === 0) ||
+                    (importFormat === 'json' && !importJson.trim())
+                  }
+                  className="bg-primary text-primary-foreground font-semibold"
+                >
+                  {importing
+                    ? 'Processing...'
+                    : isDryRun
+                    ? 'Validate Rows (Dry Run)'
+                    : `Execute Import (${importFormat === 'csv' ? parsedRows.length : 'Rows'})`}
                 </Button>
                 <Button variant="outline" onClick={() => setShowImportModal(false)}>
                   Close

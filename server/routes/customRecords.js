@@ -3,6 +3,67 @@ import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 
+/**
+ * Parse an RFC-4180 compliant CSV string into an array of row objects.
+ */
+export function parseCsvToRows(csvText) {
+  if (!csvText || typeof csvText !== 'string' || !csvText.trim()) return [];
+  const cleanText = csvText.replace(/^\uFEFF/, '').trim();
+  const rows = [];
+  let currentRow = [];
+  let currentField = '';
+  let insideQuotes = false;
+
+  for (let i = 0; i < cleanText.length; i++) {
+    const char = cleanText[i];
+    const nextChar = cleanText[i + 1];
+
+    if (char === '"') {
+      if (insideQuotes && nextChar === '"') {
+        currentField += '"';
+        i++; // skip escaped quote
+      } else {
+        insideQuotes = !insideQuotes;
+      }
+    } else if (char === ',' && !insideQuotes) {
+      currentRow.push(currentField.trim());
+      currentField = '';
+    } else if ((char === '\r' || char === '\n') && !insideQuotes) {
+      if (char === '\r' && nextChar === '\n') i++;
+      currentRow.push(currentField.trim());
+      if (currentRow.some((f) => f.length > 0)) {
+        rows.push(currentRow);
+      }
+      currentRow = [];
+      currentField = '';
+    } else {
+      currentField += char;
+    }
+  }
+
+  if (currentField.length > 0 || currentRow.length > 0) {
+    currentRow.push(currentField.trim());
+    if (currentRow.some((f) => f.length > 0)) {
+      rows.push(currentRow);
+    }
+  }
+
+  if (rows.length < 2) return [];
+
+  const headers = rows[0].map((h) => h.trim());
+  const dataRows = rows.slice(1);
+
+  return dataRows.map((row) => {
+    const obj = {};
+    headers.forEach((header, idx) => {
+      if (header) {
+        obj[header] = row[idx] !== undefined ? row[idx] : '';
+      }
+    });
+    return obj;
+  });
+}
+
 export function createCustomRecordsRouter(db, authenticate) {
   const router = express.Router({ mergeParams: true });
 
@@ -41,8 +102,22 @@ export function createCustomRecordsRouter(db, authenticate) {
     const errors = [];
     const sanitizedData = {};
 
+    function extractValue(field) {
+      if (!data || typeof data !== 'object') return undefined;
+      if (data[field.api_name] !== undefined) return data[field.api_name];
+      if (data[field.label] !== undefined) return data[field.label];
+      // Case-insensitive / slug-normalized matching
+      const targetApi = String(field.api_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const targetLabel = String(field.label || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const matchKey = Object.keys(data).find((k) => {
+        const cleanK = String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return cleanK === targetApi || cleanK === targetLabel;
+      });
+      return matchKey ? data[matchKey] : undefined;
+    }
+
     for (const field of fields) {
-      const val = data[field.api_name];
+      const val = extractValue(field);
 
       // 1. Required Check
       if (field.is_required && (val === undefined || val === null || val === '')) {
@@ -91,22 +166,36 @@ export function createCustomRecordsRouter(db, authenticate) {
           sanitizedData[field.api_name] = Math.round(num * 100) / 100;
         }
       } else if (field.field_type === 'BOOLEAN') {
-        sanitizedData[field.api_name] = Boolean(val);
+        if (typeof val === 'string') {
+          const lower = val.trim().toLowerCase();
+          sanitizedData[field.api_name] = lower === 'true' || lower === '1' || lower === 'yes' || lower === 'y';
+        } else {
+          sanitizedData[field.api_name] = Boolean(val);
+        }
       } else if (field.field_type === 'DATE') {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(val))) {
+        const dateStr = String(val).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
           errors.push({ field: field.api_name, message: `'${field.label}' must be in YYYY-MM-DD format.` });
         } else {
-          sanitizedData[field.api_name] = String(val);
+          sanitizedData[field.api_name] = dateStr;
         }
       } else if (field.field_type === 'PICKLIST') {
-        const validValues = field.options.map((o) => o.value);
-        if (validValues.length > 0 && !validValues.includes(String(val))) {
-          errors.push({
-            field: field.api_name,
-            message: `Value '${val}' is not valid for '${field.label}'. Expected one of: ${validValues.join(', ')}.`
-          });
+        const strVal = String(val).trim();
+        const validValues = (field.options || []).map((o) => o.value);
+        if (validValues.length > 0 && !validValues.includes(strVal)) {
+          const matchedByLabel = (field.options || []).find(
+            (o) => o.label && o.label.toLowerCase() === strVal.toLowerCase()
+          );
+          if (matchedByLabel) {
+            sanitizedData[field.api_name] = matchedByLabel.value;
+          } else {
+            errors.push({
+              field: field.api_name,
+              message: `Value '${val}' is not valid for '${field.label}'. Expected one of: ${validValues.join(', ')}.`
+            });
+          }
         } else {
-          sanitizedData[field.api_name] = String(val);
+          sanitizedData[field.api_name] = strVal;
         }
       } else if (field.field_type === 'LOOKUP') {
         const targetModule = field.lookup_target_module;
@@ -496,14 +585,34 @@ export function createCustomRecordsRouter(db, authenticate) {
   router.get('/:moduleApiName', authenticate, handleListRecords);
   router.post('/:moduleApiName', authenticate, handleCreateRecord);
   router.post('/:moduleApiName/create', authenticate, handleCreateRecord);
-  router.get('/:moduleApiName/:recordId', authenticate, handleGetRecord);
+  router.get('/:moduleApiName/:recordId', authenticate, (req, res, next) => {
+    if (['export', 'template', 'import-jobs', 'records', 'create'].includes(req.params.recordId)) {
+      return next();
+    }
+    return handleGetRecord(req, res, next);
+  });
   router.get('/:moduleApiName/:recordId/edit', authenticate, handleGetRecord);
-  router.patch('/:moduleApiName/:recordId', authenticate, handleUpdateRecord);
-  router.put('/:moduleApiName/:recordId', authenticate, handleUpdateRecord);
+  router.patch('/:moduleApiName/:recordId', authenticate, (req, res, next) => {
+    if (['export', 'template', 'import-jobs', 'records'].includes(req.params.recordId)) {
+      return next();
+    }
+    return handleUpdateRecord(req, res, next);
+  });
+  router.put('/:moduleApiName/:recordId', authenticate, (req, res, next) => {
+    if (['export', 'template', 'import-jobs', 'records'].includes(req.params.recordId)) {
+      return next();
+    }
+    return handleUpdateRecord(req, res, next);
+  });
   router.post('/:moduleApiName/:recordId/edit', authenticate, handleUpdateRecord);
   router.patch('/:moduleApiName/:recordId/edit', authenticate, handleUpdateRecord);
   router.put('/:moduleApiName/:recordId/edit', authenticate, handleUpdateRecord);
-  router.delete('/:moduleApiName/:recordId', authenticate, handleArchive);
+  router.delete('/:moduleApiName/:recordId', authenticate, (req, res, next) => {
+    if (['export', 'template', 'import-jobs', 'records'].includes(req.params.recordId)) {
+      return next();
+    }
+    return handleArchive(req, res, next);
+  });
   router.delete('/:moduleApiName/:recordId/delete', authenticate, handleArchive);
   router.post('/:moduleApiName/:recordId/delete', authenticate, handleArchive);
 
@@ -555,11 +664,15 @@ export function createCustomRecordsRouter(db, authenticate) {
   // 8. POST /api/v1/modules/:moduleApiName/import-jobs (Batch Import Engine)
   router.post('/:moduleApiName/import-jobs', authenticate, requirePermission('modules:manage'), async (req, res) => {
     const { moduleApiName } = req.params;
-    const { rows = [], dryRun = false } = req.body || {};
+    let { rows = [], csv, dryRun = false } = req.body || {};
     const companyId = req.company.id;
 
+    if (typeof csv === 'string' && csv.trim()) {
+      rows = parseCsvToRows(csv);
+    }
+
     if (!Array.isArray(rows) || rows.length === 0) {
-      return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'rows array must not be empty.' } });
+      return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'No valid rows found in import data (provide rows array or csv string).' } });
     }
 
     try {
@@ -651,14 +764,17 @@ export function createCustomRecordsRouter(db, authenticate) {
     }
   });
 
-  // 9. GET /api/v1/modules/:moduleApiName/export (JSON Data Export)
+  // 9. GET /api/v1/modules/:moduleApiName/export (JSON or CSV Data Export)
   router.get('/:moduleApiName/export', authenticate, async (req, res) => {
     const { moduleApiName } = req.params;
+    const format = String(req.query.format || 'json').toLowerCase();
     const companyId = req.company.id;
 
     try {
       const module = await resolveModule(companyId, moduleApiName);
       if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
+      const fields = await fetchModuleFields(module.id);
 
       const recordsRes = await db.query(
         `SELECT cr.id, cr.record_number, cr.data, cr.status, cr.created_at, cr.updated_at
@@ -667,6 +783,37 @@ export function createCustomRecordsRouter(db, authenticate) {
          ORDER BY cr.created_at ASC;`,
         [module.id, companyId]
       );
+
+      if (format === 'csv') {
+        const headers = ['Record Number', 'Status', ...fields.map((f) => f.label || f.api_name), 'Created At', 'Updated At'];
+        const escapeVal = (val) => {
+          if (val === null || val === undefined) return '""';
+          const str = typeof val === 'object' ? JSON.stringify(val) : String(val);
+          return `"${str.replace(/"/g, '""')}"`;
+        };
+
+        const csvLines = [
+          headers.map((h) => `"${String(h).replace(/"/g, '""')}"`).join(','),
+          ...recordsRes.rows.map((row) => {
+            const rowData = row.data || {};
+            const lineValues = [
+              escapeVal(row.record_number || row.id),
+              escapeVal(row.status),
+              ...fields.map((f) => escapeVal(rowData[f.api_name] !== undefined ? rowData[f.api_name] : '')),
+              escapeVal(row.created_at),
+              escapeVal(row.updated_at)
+            ];
+            return lineValues.join(',');
+          })
+        ];
+
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${module.api_name}_export_${new Date().toISOString().slice(0, 10)}.csv"`
+        );
+        return res.status(200).send(csvLines.join('\r\n'));
+      }
 
       return res.status(200).json({
         exportMeta: {
@@ -679,6 +826,47 @@ export function createCustomRecordsRouter(db, authenticate) {
       });
     } catch (err) {
       return res.status(500).json({ error: { code: 'EXPORT_ERROR' } });
+    }
+  });
+
+  // 10. GET /api/v1/modules/:moduleApiName/template (Sample CSV Template)
+  router.get('/:moduleApiName/template', authenticate, async (req, res) => {
+    const { moduleApiName } = req.params;
+    const companyId = req.company.id;
+
+    try {
+      const module = await resolveModule(companyId, moduleApiName);
+      if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+
+      const fields = await fetchModuleFields(module.id);
+      const headers = fields.map((f) => f.label || f.api_name);
+
+      const sampleValues = fields.map((f) => {
+        if (f.field_type === 'NUMBER') return '100';
+        if (f.field_type === 'DECIMAL' || f.field_type === 'CURRENCY') return '99.50';
+        if (f.field_type === 'BOOLEAN') return 'true';
+        if (f.field_type === 'DATE') return '2026-01-15';
+        if (f.field_type === 'EMAIL') return 'sample@example.com';
+        if (f.field_type === 'PHONE') return '+1234567890';
+        if (f.field_type === 'URL') return 'https://example.com';
+        if (f.field_type === 'PICKLIST' && f.options && f.options.length > 0) return f.options[0].value;
+        return `Sample ${f.label}`;
+      });
+
+      const escapeVal = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+      const csvLines = [
+        headers.map(escapeVal).join(','),
+        sampleValues.map(escapeVal).join(',')
+      ];
+
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${module.api_name}_sample_template.csv"`
+      );
+      return res.status(200).send(csvLines.join('\r\n'));
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'TEMPLATE_ERROR' } });
     }
   });
 
