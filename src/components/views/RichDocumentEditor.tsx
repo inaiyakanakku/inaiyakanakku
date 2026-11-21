@@ -3966,6 +3966,8 @@ export function RichDocumentEditor({
   const [imageDisplay, setImageDisplay] = useState<'block' | 'inline'>('block');
   const [imageRadius, setImageRadius] = useState<'none' | 'rounded' | 'circle' | 'card'>('none');
   const [imageBorder, setImageBorder] = useState<'none' | 'thin' | 'shadow'>('none');
+  const [imageMarginTop, setImageMarginTop] = useState<number>(0);
+  const [imageMarginBottom, setImageMarginBottom] = useState<number>(0);
   const [isCroppingManual, setIsCroppingManual] = useState(false);
   const [cropBox, setCropBox] = useState<{ x: number; y: number; width: number; height: number }>({ x: 0, y: 0, width: 100, height: 100 });
   const cropWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -14452,6 +14454,8 @@ export function RichDocumentEditor({
     setImageBorderStyle('solid');
     setImageOpacity(100);
     setImageCrop('original');
+    setImageMarginTop(0);
+    setImageMarginBottom(0);
     setIsCroppingManual(false);
     setCropBox({ x: 0, y: 0, width: 100, height: 100 });
     setImageModalOpen(true);
@@ -14467,6 +14471,11 @@ export function RichDocumentEditor({
     setImageAlt(img.alt || 'Document Image');
 
     const parentBlock = (img.closest('[data-block="image"]') as HTMLElement) || img.parentElement;
+    const mt = parseInt(parentBlock?.style.marginTop || parentBlock?.getAttribute('data-margin-top') || img.style.marginTop || img.getAttribute('data-margin-top') || '0', 10);
+    const mb = parseInt(parentBlock?.style.marginBottom || parentBlock?.getAttribute('data-margin-bottom') || img.style.marginBottom || img.getAttribute('data-margin-bottom') || '0', 10);
+    setImageMarginTop(isNaN(mt) ? 0 : mt);
+    setImageMarginBottom(isNaN(mb) ? 0 : mb);
+
     const insideAnyColumn = !!findEnclosingColumnContainer(img, editableRef.current);
     const isFull = !insideAnyColumn && img.style.width === '100%' && (!parentBlock || parentBlock.style.width === '100%' || parentBlock.offsetWidth > 450);
     setImagePlacementMode(isFull ? 'full' : 'standard');
@@ -14869,7 +14878,9 @@ export function RichDocumentEditor({
         }
         img.src = finalSrc;
         img.alt = imageAlt || 'Table Cell Image';
-        img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
+        img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: ${imageMarginTop}px auto ${imageMarginBottom}px auto; box-sizing: border-box; cursor: pointer;`;
+        img.setAttribute('data-margin-top', String(imageMarginTop));
+        img.setAttribute('data-margin-bottom', String(imageMarginBottom));
         setImageOverlayRect(getRelativeRect(img));
         syncDomContent();
         setImageModalOpen(false);
@@ -14911,6 +14922,16 @@ export function RichDocumentEditor({
         img.style.opacity = opacityVal;
         img.style.aspectRatio = aspectRatioCss;
         img.style.objectFit = objectFitCss;
+        img.style.marginTop = `${imageMarginTop}px`;
+        img.style.marginBottom = `${imageMarginBottom}px`;
+        img.setAttribute('data-margin-top', String(imageMarginTop));
+        img.setAttribute('data-margin-bottom', String(imageMarginBottom));
+        if (standaloneBlock) {
+          standaloneBlock.style.marginTop = `${imageMarginTop}px`;
+          standaloneBlock.style.marginBottom = `${imageMarginBottom}px`;
+          standaloneBlock.setAttribute('data-margin-top', String(imageMarginTop));
+          standaloneBlock.setAttribute('data-margin-bottom', String(imageMarginBottom));
+        }
 
         setImageOverlayRect(getRelativeRect(img));
         setBlockOverlayRect(getRelativeRect(standaloneBlock));
@@ -14938,6 +14959,10 @@ export function RichDocumentEditor({
       img.style.objectFit = objectFitCss;
       img.style.display = 'block';
       img.style.alignSelf = flexVal;
+      img.style.marginTop = `${imageMarginTop}px`;
+      img.style.marginBottom = `${imageMarginBottom}px`;
+      img.setAttribute('data-margin-top', String(imageMarginTop));
+      img.setAttribute('data-margin-bottom', String(imageMarginBottom));
       if (imageAlignment === 'center') {
         img.style.marginLeft = 'auto';
         img.style.marginRight = 'auto';
@@ -14955,6 +14980,10 @@ export function RichDocumentEditor({
         parentBlock.style.display = 'block';
         parentBlock.style.maxWidth = '100%';
         parentBlock.style.alignSelf = flexVal;
+        parentBlock.style.marginTop = `${imageMarginTop}px`;
+        parentBlock.style.marginBottom = `${imageMarginBottom}px`;
+        parentBlock.setAttribute('data-margin-top', String(imageMarginTop));
+        parentBlock.setAttribute('data-margin-bottom', String(imageMarginBottom));
         if (imageAlignment === 'center') {
           parentBlock.style.marginLeft = 'auto';
           parentBlock.style.marginRight = 'auto';
@@ -14996,7 +15025,9 @@ export function RichDocumentEditor({
         const img = document.createElement('img');
         img.src = finalSrc;
         img.alt = imageAlt || 'Table Cell Image';
-        img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: 0 auto; box-sizing: border-box; cursor: pointer;`;
+        img.style.cssText = `max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: ${radiusCss}; border: ${borderCss}; opacity: ${opacityVal}; aspect-ratio: ${aspectRatioCss}; object-fit: contain; display: block; margin: ${imageMarginTop}px auto ${imageMarginBottom}px auto; box-sizing: border-box; cursor: pointer;`;
+        img.setAttribute('data-margin-top', String(imageMarginTop));
+        img.setAttribute('data-margin-bottom', String(imageMarginBottom));
 
         cell.innerHTML = '';
         cell.appendChild(img);
@@ -15021,7 +15052,11 @@ export function RichDocumentEditor({
       imgBlock.setAttribute('contenteditable', 'false');
       const flexVal = imageAlignment === 'center' ? 'center' : imageAlignment === 'right' ? 'flex-end' : 'flex-start';
       imgBlock.style.textAlign = isInsideImageText ? 'left' : imageAlignment;
-      imgBlock.style.margin = (isInsideImageText || cell) ? '0' : (isFull ? '14px 0' : '10px 0');
+      imgBlock.style.margin = (isInsideImageText || cell) ? `${imageMarginTop}px 0 ${imageMarginBottom}px 0` : (isFull ? `${imageMarginTop}px 0 ${imageMarginBottom}px 0` : `${imageMarginTop}px 0 ${imageMarginBottom}px 0`);
+      imgBlock.style.marginTop = `${imageMarginTop}px`;
+      imgBlock.style.marginBottom = `${imageMarginBottom}px`;
+      imgBlock.setAttribute('data-margin-top', String(imageMarginTop));
+      imgBlock.setAttribute('data-margin-bottom', String(imageMarginBottom));
       imgBlock.style.width = '100%';
       imgBlock.style.maxWidth = '100%';
       imgBlock.style.minWidth = '0px';
@@ -23886,6 +23921,92 @@ export function RichDocumentEditor({
                 onChange={(e) => setImageOpacity(parseInt(e.target.value, 10))}
                 className="w-full accent-emerald-600 cursor-pointer h-2 bg-slate-200 dark:bg-slate-700 rounded-lg"
               />
+            </div>
+
+            {/* Image Margins & Vertical Spacing */}
+            <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                  Image Margins &amp; Vertical Spacing
+                </label>
+                <span className={`text-xs font-mono font-semibold ${imageMarginTop === 0 && imageMarginBottom === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600'}`}>
+                  {imageMarginTop === 0 && imageMarginBottom === 0 ? '0px (Flush)' : `Top: ${imageMarginTop}px · Bottom: ${imageMarginBottom}px`}
+                </span>
+              </div>
+              <p className="text-[10.5px] text-muted-foreground">
+                Adjust top and bottom spacing around the image. Set to 0px to fit flush against adjacent elements or table cells.
+              </p>
+              {/* Quick Presets */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] text-muted-foreground font-medium mr-1">Presets:</span>
+                {[
+                  { label: '0px (Flush)', val: 0 },
+                  { label: '4px', val: 4 },
+                  { label: '8px (Default)', val: 8 },
+                  { label: '16px', val: 16 },
+                  { label: '24px', val: 24 },
+                ].map((p) => {
+                  const isSel = imageMarginTop === p.val && imageMarginBottom === p.val;
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setImageMarginTop(p.val);
+                        setImageMarginBottom(p.val);
+                      }}
+                      className={`px-2 py-0.5 text-xs rounded-lg border transition-colors cursor-pointer ${
+                        isSel
+                          ? 'bg-emerald-600 text-white border-emerald-600 font-semibold shadow-2xs'
+                          : 'border-border hover:bg-muted text-foreground bg-background'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Granular Top & Bottom Margin Inputs */}
+              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-border/50">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] text-muted-foreground font-medium">Top Margin (px)</label>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={imageMarginTop}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value, 10);
+                        setImageMarginTop(!isNaN(v) && v >= 0 ? v : 0);
+                      }}
+                      className="h-8 text-xs font-mono w-full"
+                      placeholder="0"
+                    />
+                    <span className="text-xs text-muted-foreground font-mono">px</span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] text-muted-foreground font-medium">Bottom Margin (px)</label>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={imageMarginBottom}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value, 10);
+                        setImageMarginBottom(!isNaN(v) && v >= 0 ? v : 0);
+                      }}
+                      className="h-8 text-xs font-mono w-full"
+                      placeholder="0"
+                    />
+                    <span className="text-xs text-muted-foreground font-mono">px</span>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Alt text */}

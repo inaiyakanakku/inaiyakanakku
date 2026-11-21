@@ -5551,3 +5551,18 @@ Resolves user-reported issue where dragging and dropping components (e.g., Image
   1. **Direct Cell Hit-Testing**: When mouse coordinates are over a table cell (`hitCell`), `handleCanvasDragOver` targets `hitCell` directly (or a child element within the cell) rather than `effectiveTable`. Only when the cursor is at the extreme outer perimeter (within 14px of the table's left/right border) does it target side-by-side table placement.
   2. **Cell Drop Priority**: In `handleCanvasDrop`, `targetCell` is evaluated with priority. If `targetCell` is present, components (including `COLUMNS`, `BUTTON`, `IMAGE`, `TEXT`, `IMAGE+TEXT`) are placed inside `targetCell`, replacing empty placeholders or appending/inserting cleanly.
   3. **Canvas Reorder Support**: In `handleCanvasDrop`, moving existing canvas elements into a table column now cleanly targets `targetCell` without being ejected outside the table.
+
+
+## 117. Image Margins & Vertical Spacing Controls in Image Properties
+
+### Overview
+Addresses user feedback where vertical margin controls were not available in the Image Properties modal in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+- **Feature Additions**:
+  1. Added dedicated **Image Margins & Vertical Spacing** card inside the Image Properties Modal (`imageModalOpen`).
+  2. Offers quick presets: `0px (Flush)`, `4px`, `8px (Default)`, `16px`, and `24px`.
+  3. Provides granular Top Margin (px) and Bottom Margin (px) numeric inputs (`imageMarginTop`, `imageMarginBottom`).
+  4. Fully synchronizes and extracts initial margins in `openImageSettingsForElement` from `parentBlock` or `img` inline styles and attributes (`data-margin-top`, `data-margin-bottom`).
+  5. In `handleSaveImageModal`, applies top and bottom margins across all placement modes:
+     - Inside table cells (`margin: ${imageMarginTop}px auto ${imageMarginBottom}px auto`)
+     - Standalone Full Row blocks (`marginTop`, `marginBottom`)
+     - Standard image wrapper blocks (`data-block="image"`) and inner `img` elements.

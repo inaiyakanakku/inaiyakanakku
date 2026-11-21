@@ -307,5 +307,27 @@ describe('Column Image Upload & Paste Preservation', () => {
     expect(src).toContain('if (copiedImg && copiedBodyText.length === 0)');
     expect(src).toContain('clearTimeout(debounceTimerRef.current)');
   });
+
+  it('provides Image Margins & Vertical Spacing controls inside Image Properties Modal', () => {
+    const src = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/views/RichDocumentEditor.tsx'),
+      'utf8'
+    );
+
+    // States and handlers for image margins
+    expect(src).toContain('const [imageMarginTop, setImageMarginTop] = useState<number>(0);');
+    expect(src).toContain('const [imageMarginBottom, setImageMarginBottom] = useState<number>(0);');
+    expect(src).toContain('setImageMarginTop');
+    expect(src).toContain('setImageMarginBottom');
+
+    // UI card in Image Properties Modal
+    expect(src).toContain('Image Margins &amp; Vertical Spacing');
+    expect(src).toContain('Top Margin (px)');
+    expect(src).toContain('Bottom Margin (px)');
+
+    // Persistence to data attributes and styles
+    expect(src).toContain("img.setAttribute('data-margin-top', String(imageMarginTop));");
+    expect(src).toContain("img.setAttribute('data-margin-bottom', String(imageMarginBottom));");
+  });
 });
 
