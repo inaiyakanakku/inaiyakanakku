@@ -5566,3 +5566,46 @@ Addresses user feedback where vertical margin controls were not available in the
      - Inside table cells (`margin: ${imageMarginTop}px auto ${imageMarginBottom}px auto`)
      - Standalone Full Row blocks (`marginTop`, `marginBottom`)
      - Standard image wrapper blocks (`data-block="image"`) and inner `img` elements.
+
+
+## 118. Merge Field Listing Keyboard Navigation & Auto-Scrolling Architecture
+
+### Overview
+Resolves user-reported issue where the down arrow key (`ArrowDown`) was not working inside the merge field listing / autocomplete popover (`#inline-hash-mention-popup`) in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+
+### Root Causes
+1. **`selectedIndex` Clobbering on KeyUp**:
+   - `checkInlineHashMention()` unconditionally set `selectedIndex: 0` whenever it executed.
+   - When the user pressed `ArrowDown`, `handleKeyDown` successfully updated `selectedIndex` to `1`. However, immediately upon releasing the key, `handleKeyUp` ran `checkInlineHashMention()`, which immediately wiped `selectedIndex` back to `0`. Consequently, pressing Down Arrow appeared completely non-functional as the highlighted selection could never advance.
+2. **Focus Disconnect on Toolbar/Hint Activation**:
+   - When users opened the merge field listing via the toolbar `#` button (`triggerHashMention`) or "More" hint link, focus remained on the clicked button or `document.body` rather than `editableRef.current`. Because `handleKeyDown` was only attached to `<div ref={editableRef} ...>`, keyboard events were not captured.
+3. **Missing Auto-Scroll**:
+   - The token items list has a fixed maximum height (`max-h-[260px] overflow-y-auto`). When navigating beyond visible items (past ~6 items), the list did not auto-scroll the newly highlighted item into view, hiding the selection below the fold.
+
+### Architectural Solution & Implementation
+1. **Preserve `selectedIndex` When Query Filter Is Unchanged**:
+   - In `checkInlineHashMention()`, compared `query.toLowerCase()` against `prev.query`. If the query text did not change (e.g. arrow keys, cursor movements), `prev.selectedIndex` is preserved instead of being reset to 0. It only resets to 0 when the query filter text actually changes (e.g. typing `#in` -> `#inv`).
+2. **Bypass Navigation Keys in `handleKeyUp`**:
+   - In `handleKeyUp`, added an early exit guard: when `inlineMention.active` is true and the released key is `ArrowDown`, `ArrowUp`, `Enter`, `Tab`, `Escape`, `Home`, or `End`, it bypasses `checkInlineHashMention()`, preventing any selection clobbering.
+3. **Universal Window Keydown Listener with Capture Phase**:
+   - Added a `useEffect` on `window` listening for `keydown` with `capture: true` while `inlineMention.active` is true.
+   - Reliably captures `ArrowDown`, `ArrowUp`, `Enter`, `Tab`, `Escape`, `Home`, and `End` regardless of whether keyboard focus is currently in the editable canvas, the toolbar button, or within the popup itself.
+   - Calls `e.preventDefault()` and `e.stopPropagation()`, ensuring contenteditable caret movement or newline insertions are cleanly prevented while navigating the list.
+   - Closes the module selection dropdown first if open on `Escape`.
+4. **Auto-Scroll Selected Item Into View**:
+   - Assigned `ref={isSelected ? selectedMentionItemRef : undefined}` to the active item in the list.
+   - Added a `useEffect` triggered on `[inlineMention.active, inlineMention.selectedIndex]` that executes `selectedMentionItemRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })`.
+   - Added `onMouseEnter` to list items so mouse hover and keyboard selection remain in complete sync.
+5. **Caret-Aware Positioning for Toolbar Button**:
+   - Updated `triggerHashMention()` to inspect the current range position in `window.getSelection()`. If a caret is active inside `editableRef.current`, the popup positions neatly under the cursor instead of at a fixed coordinate.
+
+### Verification
+- Added comprehensive unit test suite in `tests/merge_field_keyboard_navigation.test.ts` (7/7 tests passing):
+  - `ArrowDown` circular wrapping navigation.
+  - `ArrowUp` circular wrapping navigation.
+  - `Home` and `End` shortcuts.
+  - Query persistence in `checkInlineHashMention` (retaining `selectedIndex` across non-query keystrokes).
+  - Navigation key guard in `handleKeyUp`.
+  - Auto-scroll `scrollIntoView` invocation.
+  - In-bounds token selection on `Enter` / `Tab`.
+- Verified production build (`npm run build`) succeeded with zero TypeScript or Vite errors.

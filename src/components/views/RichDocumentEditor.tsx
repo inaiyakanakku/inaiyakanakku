@@ -4696,6 +4696,7 @@ export function RichDocumentEditor({
   });
 
   const [isMentionModuleOpen, setIsMentionModuleOpen] = useState(false);
+  const selectedMentionItemRef = useRef<HTMLDivElement | null>(null);
 
   // Compile token modules with server mergeGroups
   const allTokenModules = useMemo<TokenModuleGroup[]>(() => {
@@ -10244,18 +10245,22 @@ export function RichDocumentEditor({
           isAbove = true;
         }
 
-        setInlineMention((prev) => ({
-          active: true,
-          x: posX,
-          y: posY,
-          isAbove,
-          query: query.toLowerCase(),
-          selectedModule: prev.selectedModule || (currentMod ? currentMod.id : 'all_context'),
-          selectedIndex: 0,
-          hashNode: node,
-          hashOffset: lastHash,
-          caretOffset: offset,
-        }));
+        setInlineMention((prev) => {
+          const lowerQuery = query.toLowerCase();
+          const queryChanged = prev.query !== lowerQuery;
+          return {
+            active: true,
+            x: posX,
+            y: posY,
+            isAbove,
+            query: lowerQuery,
+            selectedModule: prev.selectedModule || (currentMod ? currentMod.id : 'all_context'),
+            selectedIndex: queryChanged ? 0 : prev.selectedIndex,
+            hashNode: node,
+            hashOffset: lastHash,
+            caretOffset: offset,
+          };
+        });
         return;
       }
     }
@@ -10414,6 +10419,89 @@ export function RichDocumentEditor({
       caretOffset: -1,
     });
   };
+
+  // Global keyboard navigation for inline mention dropdown (ArrowDown, ArrowUp, Enter, Tab, Escape, Home, End)
+  useEffect(() => {
+    if (!inlineMention.active) return;
+
+    const handleMentionWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isMentionModuleOpen) {
+          setIsMentionModuleOpen(false);
+        } else {
+          setInlineMention((prev) => ({ ...prev, active: false }));
+        }
+        return;
+      }
+
+      const totalItems = displayedTokens.length;
+      if (totalItems === 0) return;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        setInlineMention((prev) => ({
+          ...prev,
+          selectedIndex: totalItems > 0 ? (prev.selectedIndex + 1) % totalItems : 0,
+        }));
+        return;
+      }
+
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        setInlineMention((prev) => ({
+          ...prev,
+          selectedIndex: totalItems > 0 ? (prev.selectedIndex - 1 + totalItems) % totalItems : 0,
+        }));
+        return;
+      }
+
+      if (e.key === 'Home') {
+        e.preventDefault();
+        e.stopPropagation();
+        setInlineMention((prev) => ({ ...prev, selectedIndex: 0 }));
+        return;
+      }
+
+      if (e.key === 'End') {
+        e.preventDefault();
+        e.stopPropagation();
+        setInlineMention((prev) => ({ ...prev, selectedIndex: Math.max(0, totalItems - 1) }));
+        return;
+      }
+
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        const safeIdx = Math.max(0, Math.min(inlineMention.selectedIndex, totalItems - 1));
+        const chosen = displayedTokens[safeIdx] || displayedTokens[0];
+        if (chosen) {
+          handleInsertInlineToken(chosen.token);
+        }
+        return;
+      }
+    };
+
+    window.addEventListener('keydown', handleMentionWindowKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', handleMentionWindowKeyDown, true);
+    };
+  }, [inlineMention.active, inlineMention.selectedIndex, displayedTokens, isMentionModuleOpen, handleInsertInlineToken]);
+
+  // Auto-scroll selected token item into view inside the dropdown
+  useEffect(() => {
+    if (inlineMention.active && selectedMentionItemRef.current) {
+      if (typeof selectedMentionItemRef.current.scrollIntoView === 'function') {
+        selectedMentionItemRef.current.scrollIntoView({
+          block: 'nearest',
+          behavior: 'smooth',
+        });
+      }
+    }
+  }, [inlineMention.active, inlineMention.selectedIndex]);
 
   // Keyboard navigation inside inline mention, shortcuts, and image backspace deletion
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -10700,7 +10788,12 @@ export function RichDocumentEditor({
     if (inlineMention.active) {
       if (e.key === 'Escape') {
         e.preventDefault();
-        setInlineMention((prev) => ({ ...prev, active: false }));
+        e.stopPropagation();
+        if (isMentionModuleOpen) {
+          setIsMentionModuleOpen(false);
+        } else {
+          setInlineMention((prev) => ({ ...prev, active: false }));
+        }
         return;
       }
 
@@ -10708,6 +10801,7 @@ export function RichDocumentEditor({
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
+        e.stopPropagation();
         setInlineMention((prev) => ({
           ...prev,
           selectedIndex: totalItems > 0 ? (prev.selectedIndex + 1) % totalItems : 0,
@@ -10716,15 +10810,30 @@ export function RichDocumentEditor({
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
+        e.stopPropagation();
         setInlineMention((prev) => ({
           ...prev,
           selectedIndex: totalItems > 0 ? (prev.selectedIndex - 1 + totalItems) % totalItems : 0,
         }));
         return;
       }
+      if (e.key === 'Home') {
+        e.preventDefault();
+        e.stopPropagation();
+        setInlineMention((prev) => ({ ...prev, selectedIndex: 0 }));
+        return;
+      }
+      if (e.key === 'End') {
+        e.preventDefault();
+        e.stopPropagation();
+        setInlineMention((prev) => ({ ...prev, selectedIndex: Math.max(0, totalItems - 1) }));
+        return;
+      }
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
-        const chosen = displayedTokens[inlineMention.selectedIndex] || displayedTokens[0];
+        e.stopPropagation();
+        const safeIdx = Math.max(0, Math.min(inlineMention.selectedIndex, totalItems - 1));
+        const chosen = displayedTokens[safeIdx] || displayedTokens[0];
         if (chosen) {
           handleInsertInlineToken(chosen.token);
         }
@@ -10746,6 +10855,10 @@ export function RichDocumentEditor({
 
   const handleKeyUp = (e: React.KeyboardEvent<HTMLDivElement>) => {
     saveSelection();
+    if (inlineMention.active && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape' || e.key === 'Home' || e.key === 'End')) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Backspace' || e.key === 'Delete' || isDeletingRef.current) {
       isDeletingRef.current = false;
       setInlineMention((prev) => (prev.active ? { ...prev, active: false } : prev));
@@ -14405,10 +14518,27 @@ export function RichDocumentEditor({
   };
 
   const triggerHashMention = () => {
+    saveSelection();
+    let posX = 240;
+    let posY = 200;
+    let isAbove = false;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && editableRef.current?.contains(sel.anchorNode)) {
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0 || rect.top > 0) {
+        posX = Math.max(16, Math.min(window.innerWidth - 300, rect.left - 24));
+        posY = rect.bottom + 10;
+        if (posY + 340 > window.innerHeight) {
+          posY = Math.max(16, rect.top - 340);
+          isAbove = true;
+        }
+      }
+    }
     setInlineMention({
       active: true,
-      x: 240,
-      y: 200,
+      x: posX,
+      y: posY,
+      isAbove,
       query: '',
       selectedModule: 'company',
       selectedIndex: 0,
@@ -19856,6 +19986,10 @@ export function RichDocumentEditor({
                 return (
                   <div
                     key={t.token}
+                    ref={isSelected ? selectedMentionItemRef : undefined}
+                    data-mention-token={t.token}
+                    data-selected={isSelected ? 'true' : 'false'}
+                    onMouseEnter={() => setInlineMention((prev) => ({ ...prev, selectedIndex: idx }))}
                     onClick={() => handleInsertInlineToken(t.token)}
                     className={`px-3 py-2 rounded-lg cursor-pointer flex items-center justify-between transition-colors ${
                       isSelected
