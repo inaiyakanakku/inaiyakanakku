@@ -5538,3 +5538,16 @@ Addresses user feedback where deleting a table was not working reliably, removin
   - Automatically identifies parent wrappers (`[data-block="line-items"]`, `[data-block="table"]`, etc.) and removes the full container so ghost wrappers are never left behind.
   - Gracefully sanitizes parent cells (`td, th`) when a nested table inside a cell is deleted, inserting `<p><br/></p>` so the cell does not collapse or become uneditable.
   - Ensures clicking column tabs (`↓ [number]`) or row numbers properly synchronizes `blockOverlayRect` and `tableOverlayRect` so the quick toolbar is always visible and interactive.
+
+
+## 116. Drag and Drop Inside Table Columns & Clean Cell Placement
+
+### Overview
+Resolves user-reported issue where dragging and dropping components (e.g., Image, Text, Button, Columns, or moving existing blocks) inside a table column/cell was failing:
+- **Root Cause**:
+  1. Over-aggressive side/top/bottom table boundary threshold checks (20% or 80px) in `handleCanvasDragOver` caused almost every cell in a table (especially left/right columns or top/bottom rows) to mistakenly redirect `targetBlock` to the outer table container (`effectiveTable`) rather than `hitCell`.
+  2. In `handleCanvasDrop` and `handleSaveColumns`, major layout grids (e.g. `COLUMNS`, `TABLE`) contained early return branches that forced placement before or after the outer table even when the cursor was directly over a table cell (`td, th`).
+- **Implementation & Architecture**:
+  1. **Direct Cell Hit-Testing**: When mouse coordinates are over a table cell (`hitCell`), `handleCanvasDragOver` targets `hitCell` directly (or a child element within the cell) rather than `effectiveTable`. Only when the cursor is at the extreme outer perimeter (within 14px of the table's left/right border) does it target side-by-side table placement.
+  2. **Cell Drop Priority**: In `handleCanvasDrop`, `targetCell` is evaluated with priority. If `targetCell` is present, components (including `COLUMNS`, `BUTTON`, `IMAGE`, `TEXT`, `IMAGE+TEXT`) are placed inside `targetCell`, replacing empty placeholders or appending/inserting cleanly.
+  3. **Canvas Reorder Support**: In `handleCanvasDrop`, moving existing canvas elements into a table column now cleanly targets `targetCell` without being ejected outside the table.

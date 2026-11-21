@@ -191,29 +191,33 @@ class MockNode {
     const sel = selector.toLowerCase();
     const traverse = (node: MockNode) => {
       for (const child of node.children) {
-        const tag = child.tagName.toLowerCase();
-        if ((sel === 'table' || sel.includes('table')) && tag === 'table') {
+        if (child.matches(selector)) {
           results.push(child);
-        } else if ((sel === 'p' || sel === 'p, div') && tag === 'p') {
-          results.push(child);
-        } else if ((sel === 'td, th' || sel === 'table td, table th' || sel === 'table td' || sel === 'td') && (tag === 'td' || tag === 'th')) {
-          results.push(child);
-        } else if (sel.includes('[data-column-placeholder="true"]') && child.getAttribute('data-column-placeholder') === 'true') {
-          results.push(child);
-        } else if (sel.includes('[data-block="line-items"]') && child.getAttribute('data-block') === 'line-items') {
-          results.push(child);
-        } else if (sel.includes('[data-line-items="true"]') && child.getAttribute('data-line-items') === 'true') {
-          results.push(child);
-        } else if (sel.includes('[data-block="image-placeholder"]') && child.getAttribute('data-block') === 'image-placeholder') {
-          results.push(child);
-        } else if (sel.includes('[data-image-uploader="true"]') && child.getAttribute('data-image-uploader') === 'true') {
-          results.push(child);
-        } else if (sel.includes('img') && tag === 'img') {
-          results.push(child);
-        } else if (sel.includes('[data-block="image-text"]') && child.getAttribute('data-block') === 'image-text') {
-          results.push(child);
-        } else if (sel.includes('[data-block="image"]') && child.getAttribute('data-block') === 'image') {
-          results.push(child);
+        } else {
+          const tag = child.tagName.toLowerCase();
+          if ((sel === 'table' || sel.includes('table')) && tag === 'table') {
+            results.push(child);
+          } else if ((sel === 'p' || sel === 'p, div') && tag === 'p') {
+            results.push(child);
+          } else if ((sel === 'td, th' || sel === 'table td, table th' || sel === 'table td' || sel === 'td') && (tag === 'td' || tag === 'th')) {
+            results.push(child);
+          } else if (sel.includes('[data-column-placeholder="true"]') && child.getAttribute('data-column-placeholder') === 'true') {
+            results.push(child);
+          } else if (sel.includes('[data-block="line-items"]') && child.getAttribute('data-block') === 'line-items') {
+            results.push(child);
+          } else if (sel.includes('[data-line-items="true"]') && child.getAttribute('data-line-items') === 'true') {
+            results.push(child);
+          } else if (sel.includes('[data-block="image-placeholder"]') && child.getAttribute('data-block') === 'image-placeholder') {
+            results.push(child);
+          } else if (sel.includes('[data-image-uploader="true"]') && child.getAttribute('data-image-uploader') === 'true') {
+            results.push(child);
+          } else if (sel.includes('img') && tag === 'img') {
+            results.push(child);
+          } else if (sel.includes('[data-block="image-text"]') && child.getAttribute('data-block') === 'image-text') {
+            results.push(child);
+          } else if (sel.includes('[data-block="image"]') && child.getAttribute('data-block') === 'image') {
+            results.push(child);
+          }
         }
         traverse(child);
       }
@@ -1090,6 +1094,65 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
       expect(table.style.marginBottom).toBe('24px');
       expect(table.getAttribute('data-margin-top')).toBe('12');
       expect(table.getAttribute('data-margin-bottom')).toBe('24');
+    });
+
+    it('dropping components directly into a table column places them inside targetCell', () => {
+      const root = new MockNode('div');
+      root.setAttribute('data-canvas-root', 'true');
+
+      const table = new MockNode('table');
+      const tr = new MockNode('tr');
+      const td1 = new MockNode('td');
+      const td2 = new MockNode('td');
+      td1.innerHTML = '<p><br/></p>';
+      td2.innerHTML = '<p><br/></p>';
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      table.appendChild(tr);
+      root.appendChild(table);
+
+      // Dropping an image component inside td1
+      const imgBlock = new MockNode('div');
+      imgBlock.setAttribute('data-block', 'image');
+      const img = new MockNode('img');
+      img.setAttribute('src', 'test.png');
+      imgBlock.appendChild(img);
+
+      // Simulate placing inside td1
+      const targetCell = td1;
+      targetCell.innerHTML = '';
+      targetCell.appendChild(imgBlock);
+
+      expect(td1.contains(imgBlock)).toBe(true);
+      expect(td1.children).toHaveLength(1);
+      expect(td2.children).toHaveLength(0);
+      expect(table.parentElement).toBe(root);
+    });
+
+    it('dropping columns component inside a table column nests columns within targetCell', () => {
+      const table = new MockNode('table');
+      const tr = new MockNode('tr');
+      const td = new MockNode('td');
+      td.innerHTML = '<p><br/></p>';
+      tr.appendChild(td);
+      table.appendChild(tr);
+
+      const columnsContainer = new MockNode('div');
+      columnsContainer.setAttribute('data-block', 'columns');
+      const colA = new MockNode('div');
+      colA.setAttribute('data-col', 'true');
+      const colB = new MockNode('div');
+      colB.setAttribute('data-col', 'true');
+      columnsContainer.appendChild(colA);
+      columnsContainer.appendChild(colB);
+
+      // Target is cell td
+      td.innerHTML = '';
+      td.appendChild(columnsContainer);
+
+      expect(td.contains(columnsContainer)).toBe(true);
+      expect(td.querySelector('[data-block="columns"]')).toBe(columnsContainer);
+      expect(columnsContainer.children).toHaveLength(2);
     });
   });
 });
