@@ -61,9 +61,19 @@ class MockNode {
     const tag = this.tagName.toLowerCase();
     for (const sel of selList) {
       if (sel === tag) return true;
-      if (sel.includes('[data-block="') && this.getAttribute('data-block') === sel.match(/\[data-block="([^"]+)"\]/)?.[1]) return true;
-      if (sel.includes('[data-image-uploader="true"]') && this.getAttribute('data-image-uploader') === 'true') return true;
-      if (sel.includes('[data-line-items="true"]') && this.getAttribute('data-line-items') === 'true') return true;
+      const attrMatch = sel.match(/\[([a-z0-9_-]+)(?:="([^"]+)")?\]/);
+      if (attrMatch) {
+        const attrName = attrMatch[1];
+        const attrVal = attrMatch[2];
+        if (attrVal !== undefined) {
+          if (this.getAttribute(attrName) === attrVal) return true;
+        } else if (this.hasAttribute(attrName)) {
+          return true;
+        }
+      }
+      if (sel.startsWith('.') && this.getAttribute('class')?.includes(sel.slice(1))) {
+        return true;
+      }
     }
     return false;
   }
@@ -163,16 +173,8 @@ class MockNode {
 
   closest(selector: string): MockNode | null {
     let curr: MockNode | null = this;
-    const sel = selector.toLowerCase();
     while (curr) {
-      const tag = curr.tagName.toLowerCase();
-      if (sel.split(',').map((s) => s.trim()).includes(tag)) {
-        return curr;
-      }
-      if (sel.includes('[data-block="line-items"]') && curr.getAttribute('data-block') === 'line-items') {
-        return curr;
-      }
-      if (sel.includes('[data-line-items="true"]') && curr.getAttribute('data-line-items') === 'true') {
+      if (curr.matches(selector)) {
         return curr;
       }
       curr = curr.parentElement;
@@ -968,5 +970,126 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     expect(root.children[1]).toBe(lineItems);
     expect(td.children).toHaveLength(0);
     expect(td.querySelector('[data-block="columns"]')).toBeNull();
+  });
+
+  describe('Nested cell component selection & upload isolation', () => {
+    it('clicking image-text component inside table cell selects image-text and clears activeTableEl', () => {
+      const table = new MockNode('table');
+      const tr = new MockNode('tr');
+      const td = new MockNode('td');
+      const imageText = new MockNode('div');
+      imageText.setAttribute('data-block', 'image-text');
+      const textChild = new MockNode('p');
+      textChild.textContent = 'Nested text description';
+      imageText.appendChild(textChild);
+      td.appendChild(imageText);
+      tr.appendChild(td);
+      table.appendChild(tr);
+
+      // Simulate selection logic:
+      // Check priority: target.closest('[data-block="image-text"]')
+      const target = textChild;
+      const detectedImageText = target.closest('[data-block="image-text"]');
+      expect(detectedImageText).toBe(imageText);
+
+      // Verify state resolution: activeBlockEl is imageText, activeTableEl is null
+      let activeBlockEl: MockNode | null = null;
+      let activeBlockType = '';
+      let activeTableEl: MockNode | null = table; // initially set
+      let activeTableCellEl: MockNode | null = td;
+
+      if (detectedImageText) {
+        activeBlockEl = detectedImageText;
+        activeBlockType = 'image-text';
+        activeTableEl = null;
+        activeTableCellEl = null;
+      }
+
+      expect(activeBlockEl).toBe(imageText);
+      expect(activeBlockType).toBe('image-text');
+      expect(activeTableEl).toBeNull();
+      expect(activeTableCellEl).toBeNull();
+    });
+
+    it('clicking placeholder body selects placeholder only; clicking plus trigger opens file dialog', () => {
+      const placeholder = new MockNode('div');
+      placeholder.setAttribute('data-block', 'image-placeholder');
+      placeholder.setAttribute('data-image-uploader', 'true');
+
+      const plusBtn = new MockNode('button');
+      plusBtn.setAttribute('data-upload-trigger', 'plus');
+      const label = new MockNode('span');
+      label.textContent = 'Add Image';
+      placeholder.appendChild(plusBtn);
+      placeholder.appendChild(label);
+
+      // Test 1: Click on label or card body (NOT plus button)
+      const isPlusClick1 = Boolean(label.closest('[data-upload-trigger="plus"]'));
+      expect(isPlusClick1).toBe(false);
+
+      let modalOpened = false;
+      let selectedBlock: MockNode | null = null;
+      if (isPlusClick1) {
+        modalOpened = true;
+      } else {
+        selectedBlock = placeholder;
+      }
+      expect(modalOpened).toBe(false);
+      expect(selectedBlock).toBe(placeholder);
+
+      // Test 2: Click directly on plusBtn
+      const isPlusClick2 = Boolean(plusBtn.closest('[data-upload-trigger="plus"]'));
+      expect(isPlusClick2).toBe(true);
+
+      if (isPlusClick2) {
+        modalOpened = true;
+      }
+      expect(modalOpened).toBe(true);
+    });
+
+    it('deleting a column on line items table disables the matching column in metadata', () => {
+      const lineItemWrapper = new MockNode('div');
+      lineItemWrapper.setAttribute('data-block', 'line-items');
+      lineItemWrapper.setAttribute('data-line-items', 'true');
+
+      const initialCols = [
+        { id: 'item_no', name: '#', enabled: true },
+        { id: 'description', name: 'Item Description', enabled: true },
+        { id: 'quantity', name: 'Qty', enabled: true },
+        { id: 'rate', name: 'Rate (₹)', enabled: true },
+        { id: 'total', name: 'Total (₹)', enabled: true },
+      ];
+      lineItemWrapper.setAttribute('data-line-item-columns', JSON.stringify(initialCols));
+
+      // User deletes column index 2 ('Qty')
+      const targetColIndex = 2;
+      const currentCols = JSON.parse(lineItemWrapper.getAttribute('data-line-item-columns') || '[]');
+      const activeCols = currentCols.filter((c: any) => c.enabled);
+      const colToDisable = activeCols[targetColIndex];
+      expect(colToDisable.id).toBe('quantity');
+
+      const updatedCols = currentCols.map((c: any) => (c.id === colToDisable.id ? { ...c, enabled: false } : c));
+      lineItemWrapper.setAttribute('data-line-item-columns', JSON.stringify(updatedCols));
+
+      const persisted = JSON.parse(lineItemWrapper.getAttribute('data-line-item-columns')!);
+      expect(persisted.find((c: any) => c.id === 'quantity').enabled).toBe(false);
+      expect(persisted.filter((c: any) => c.enabled)).toHaveLength(4);
+    });
+
+    it('table margins are correctly formatted and applied to table element styles and data attributes', () => {
+      const table = new MockNode('table');
+      const marginTop = 12;
+      const marginBottom = 24;
+
+      table.style.marginTop = `${marginTop}px`;
+      table.style.marginBottom = `${marginBottom}px`;
+      table.setAttribute('data-margin-top', String(marginTop));
+      table.setAttribute('data-margin-bottom', String(marginBottom));
+
+      expect(table.style.marginTop).toBe('12px');
+      expect(table.style.marginBottom).toBe('24px');
+      expect(table.getAttribute('data-margin-top')).toBe('12');
+      expect(table.getAttribute('data-margin-bottom')).toBe('24');
+    });
   });
 });

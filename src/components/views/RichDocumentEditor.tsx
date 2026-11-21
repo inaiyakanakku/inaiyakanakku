@@ -3937,6 +3937,8 @@ export function RichDocumentEditor({
   const [activeResizingColIndex, setActiveResizingColIndex] = useState<number | null>(null);
   const [activeResizingRowIndex, setActiveResizingRowIndex] = useState<number | null>(null);
   const [tableRowHeight, setTableRowHeight] = useState<number | ''>(40);
+  const [tableMarginTop, setTableMarginTop] = useState<number>(0);
+  const [tableMarginBottom, setTableMarginBottom] = useState<number>(0);
 
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [imageModalMode, setImageModalMode] = useState<'insert' | 'edit'>('insert');
@@ -5575,6 +5577,19 @@ export function RichDocumentEditor({
       return;
     }
 
+    // If deleting column from a line-items table, keep metadata and columns config synchronized
+    const lineItemWrapper = (table.closest('[data-block="line-items"], [data-line-items="true"]') || (table.getAttribute('data-line-items') === 'true' ? table : null)) as HTMLElement | null;
+    if (lineItemWrapper) {
+      const currentCols = [...lineItemsColumns];
+      const activeCols = currentCols.filter((c) => c.enabled);
+      if (activeCols[targetLogicalCol]) {
+        const colToDisable = activeCols[targetLogicalCol];
+        const updatedCols = currentCols.map((c) => (c.id === colToDisable.id ? { ...c, enabled: false } : c));
+        setLineItemsColumns(updatedCols);
+        lineItemWrapper.setAttribute('data-line-item-columns', JSON.stringify(updatedCols));
+      }
+    }
+
     // Re-normalize remaining column percentages so sum strictly totals 100% without leaving unallocated dead space
     normalizeTableColumnWidths(table);
 
@@ -5589,8 +5604,13 @@ export function RichDocumentEditor({
     setTableOverlayRect(freshRect);
     setActiveTableEl(table);
     setHoveredTableEl(table);
-    setActiveBlockEl(table);
-    setActiveBlockType('table');
+    if (lineItemWrapper) {
+      setActiveBlockEl(lineItemWrapper);
+      setActiveBlockType('line-items');
+    } else {
+      setActiveBlockEl(table);
+      setActiveBlockType('table');
+    }
     showEditorToast(`Column ${colIndex + 1} deleted!`, true);
   };
 
@@ -6533,6 +6553,10 @@ export function RichDocumentEditor({
     const margin = tableEl.style.margin || '';
     const ml = tableEl.style.marginLeft || '';
     const mr = tableEl.style.marginRight || '';
+    const mt = parseInt(tableEl.style.marginTop || tableEl.getAttribute('data-margin-top') || '0', 10);
+    const mb = parseInt(tableEl.style.marginBottom || tableEl.getAttribute('data-margin-bottom') || '0', 10);
+    setTableMarginTop(isNaN(mt) ? 0 : mt);
+    setTableMarginBottom(isNaN(mb) ? 0 : mb);
     const alignAttr = tableEl.getAttribute('align');
     const alignSelf = tableEl.style.alignSelf || '';
     if ((ml === 'auto' && mr === 'auto') || alignAttr === 'center' || alignSelf === 'center' || (margin.includes('auto') && !margin.includes('0 14px') && !margin.includes('14px 0 14px auto') && mr !== '0' && mr !== '0px')) {
@@ -11894,24 +11918,55 @@ export function RichDocumentEditor({
       return;
     }
 
+    // 0.05 Check if clicked inside an image+text block (even if embedded inside a table cell)
+    const imageTextBlock = target.closest('[data-block="image-text"]') as HTMLElement | null;
+    if (imageTextBlock && editableRef.current?.contains(imageTextBlock)) {
+      const isPlus = Boolean(target.closest('[data-upload-trigger="plus"], .uploader-plus-circle'));
+      if (isPlus) {
+        const uploader = resolveImagePlaceholderTarget(target) || (imageTextBlock.querySelector('[data-image-uploader="true"]') as HTMLElement | null) || imageTextBlock;
+        activePlaceholderRef.current = uploader;
+        openImageModalForInsert(uploader);
+      } else {
+        setActiveBlockEl(imageTextBlock);
+        setActiveBlockType('image-text');
+        setActiveButtonEl(null);
+        setActiveSpacerEl(null);
+        setActiveTableEl(null);
+        setActiveTableCellEl(null);
+        activeTableCellRef.current = null;
+        setSelectedImageEl(null);
+        setImageOverlayRect(null);
+        updateElementSelectionAttrs(null, null, imageTextBlock);
+        const freshRect = getRelativeRect(imageTextBlock);
+        setBlockOverlayRect(freshRect);
+      }
+      saveSelection();
+      return;
+    }
+
     // 0.1 Check if clicked an image placeholder or upload trigger
     const targetPlaceholder = resolveImagePlaceholderTarget(target);
     if (targetPlaceholder && editableRef.current?.contains(targetPlaceholder)) {
       activePlaceholderRef.current = targetPlaceholder;
-      setActiveBlockEl(targetPlaceholder);
-      setActiveBlockType('image-placeholder');
-      setActiveButtonEl(null);
-      setActiveSpacerEl(null);
-      const inCell = targetPlaceholder.closest('td, th') as HTMLTableCellElement | null;
-      const inTable = inCell?.closest('table') as HTMLTableElement | null;
-      setActiveTableEl(inTable || null);
-      setActiveTableCellEl(inCell || null);
-      activeTableCellRef.current = inCell || null;
-      setSelectedImageEl(null);
-      updateElementSelectionAttrs(null, null, targetPlaceholder);
-
-      // Open image modal properties popup (same modal that currently opens)
-      openImageModalForInsert(targetPlaceholder);
+      const isPlus = Boolean(target.closest('[data-upload-trigger="plus"], .uploader-plus-circle'));
+      if (isPlus) {
+        // Only clicking the explicit (+) circle button opens the native file upload picker dialog
+        openImageModalForInsert(targetPlaceholder);
+      } else {
+        // Clicking placeholder card body/background selects the component only - never opens upload dialog
+        setActiveBlockEl(targetPlaceholder);
+        setActiveBlockType('image-placeholder');
+        setActiveButtonEl(null);
+        setActiveSpacerEl(null);
+        setActiveTableEl(null);
+        setActiveTableCellEl(null);
+        activeTableCellRef.current = null;
+        setSelectedImageEl(null);
+        setImageOverlayRect(null);
+        updateElementSelectionAttrs(null, null, targetPlaceholder);
+        const freshRect = getRelativeRect(targetPlaceholder);
+        setBlockOverlayRect(freshRect);
+      }
       saveSelection();
       return;
     }
@@ -11922,16 +11977,17 @@ export function RichDocumentEditor({
     if (img && editableRef.current?.contains(img)) {
       setSelectedImageEl(img);
       const imgBlock = (img.closest('[data-block="image-text"], [data-block="image"]') as HTMLElement) || img;
-      const imgCell = img.closest('td, th') as HTMLTableCellElement | null;
-      const imgTable = imgCell?.closest('table') as HTMLTableElement | null;
+      const isImageText = Boolean(img.closest('[data-block="image-text"]'));
       setActiveBlockEl(imgBlock);
-      setActiveBlockType('image');
-      setActiveTableEl(imgTable || null);
-      setActiveTableCellEl(imgCell || null);
-      activeTableCellRef.current = imgCell || null;
+      setActiveBlockType(isImageText ? 'image-text' : 'image');
+      setActiveTableEl(null);
+      setActiveTableCellEl(null);
+      activeTableCellRef.current = null;
       setActiveButtonEl(null);
       setActiveSpacerEl(null);
       updateElementSelectionAttrs(null, null, imgBlock);
+      const freshRect = getRelativeRect(imgBlock);
+      setBlockOverlayRect(freshRect);
       saveSelection();
       // Record a safe fallback range right next to the image when browser selection is empty or on canvas root
       try {
@@ -13073,9 +13129,9 @@ export function RichDocumentEditor({
     const rows = Math.max(1, Math.min(50, Number(tableRows) || 3));
     const widthStr = `${Number(tableWidthValue) || 100}${tableWidthUnit === 'Percentage' ? '%' : 'px'}`;
 
-    let marginStyle = 'margin: 0 auto;';
-    if (tableAlign === 'Left') marginStyle = 'margin: 0 auto 0 0;';
-    else if (tableAlign === 'Right') marginStyle = 'margin: 0 0 0 auto;';
+    let marginStyle = `margin: ${tableMarginTop}px auto ${tableMarginBottom}px auto;`;
+    if (tableAlign === 'Left') marginStyle = `margin: ${tableMarginTop}px auto ${tableMarginBottom}px 0;`;
+    else if (tableAlign === 'Right') marginStyle = `margin: ${tableMarginTop}px 0 ${tableMarginBottom}px auto;`;
 
     const bWidthStr = `${tableBorderWidth}px`;
     const hBorder = tableShowHorizontalBorder ? `${bWidthStr} ${tableBorderLineStyle} ${tableBorderColor}` : 'none';
@@ -13121,6 +13177,11 @@ export function RichDocumentEditor({
         table.style.borderSpacing = '0';
         table.style.overflow = 'visible';
       }
+
+      table.style.marginTop = `${tableMarginTop}px`;
+      table.style.marginBottom = `${tableMarginBottom}px`;
+      table.setAttribute('data-margin-top', String(tableMarginTop));
+      table.setAttribute('data-margin-bottom', String(tableMarginBottom));
 
       if (tableAlign === 'Left') {
         table.style.marginLeft = '0';
@@ -13275,7 +13336,7 @@ export function RichDocumentEditor({
     const isZeroPad = effectivePad === '0px' || effectivePad === '0';
     const cellPadAttr = isZeroPad ? ' data-cell-padding="0"' : '';
     const cellPadCss = `padding: ${effectivePad};`;
-    let tableHtml = `<table data-block="table"${cellPadAttr} data-outer-border="${tableShowOuterBorder}" data-border-width="${tableBorderWidth}" data-border-line-style="${tableBorderLineStyle}" data-border-radius="${tableBorderRadius}" data-h-lines="${tableShowHorizontalBorder}" data-v-lines="${tableShowVerticalBorder}" style="width: ${widthStr}; table-layout: fixed; ${collapseCss} ${radiusCss} border: ${outerBorderCss}; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
+    let tableHtml = `<table data-block="table"${cellPadAttr} data-outer-border="${tableShowOuterBorder}" data-border-width="${tableBorderWidth}" data-border-line-style="${tableBorderLineStyle}" data-border-radius="${tableBorderRadius}" data-h-lines="${tableShowHorizontalBorder}" data-v-lines="${tableShowVerticalBorder}" data-margin-top="${tableMarginTop}" data-margin-bottom="${tableMarginBottom}" style="width: ${widthStr}; table-layout: fixed; ${collapseCss} ${radiusCss} border: ${outerBorderCss}; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
 
     if (needHeaderRow) {
       tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
@@ -18275,7 +18336,13 @@ export function RichDocumentEditor({
                   if (!currentTableRect) return null;
                   const directRows = Array.from(tableEl.rows);
                   if (directRows.length === 0) return null;
-                  const firstRowCells = Array.from(directRows[0].cells);
+                  const maxLogicalCols = Math.max(
+                    1,
+                    ...directRows.map((r) => Array.from(r.cells).reduce((acc, c) => acc + Math.max(1, c.colSpan || 1), 0))
+                  );
+                  const refRow = directRows.find((r) => Array.from(r.cells).length === maxLogicalCols) || directRows[0];
+                  const refLogicalCells = getTableRowLogicalCells(refRow);
+                  const firstRowCells = Array.from(refRow.cells);
                   const effectiveRect = currentTableRect;
 
                   const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen || lineItemMarginMenuOpen;
@@ -18319,7 +18386,9 @@ export function RichDocumentEditor({
                           width: `${effectiveRect.width}px`,
                         }}
                       >
-                        {firstRowCells.map((cell, cIdx) => {
+                        {refLogicalCells.map((entry) => {
+                          const cell = entry.cell;
+                          const colIndex = entry.startCol;
                           const cRect = getRelativeRect(cell);
                           if (!cRect) return null;
                           const isColSelected = Boolean(
@@ -18329,11 +18398,11 @@ export function RichDocumentEditor({
                               const parentRow = activeTableCellEl.parentElement as HTMLTableRowElement | null;
                               if (!parentRow) return false;
                               const logicalCells = getTableRowLogicalCells(parentRow);
-                              const match = logicalCells.find((entry) => entry.cell === activeTableCellEl);
-                              return match ? (cIdx >= match.startCol && cIdx <= match.endCol) : (activeTableCellEl.cellIndex === cIdx);
+                              const match = logicalCells.find((e) => e.cell === activeTableCellEl);
+                              return match ? (colIndex >= match.startCol && colIndex <= match.endCol) : (activeTableCellEl.cellIndex === colIndex);
                             })()
                           );
-                          const isHovered = !isAnyPopoverOpen && (hoveredColIndex === cIdx || isColSelected);
+                          const isHovered = !isAnyPopoverOpen && (hoveredColIndex === colIndex || isColSelected);
 
                           const handleSelectColumnForEditing = (e?: React.MouseEvent) => {
                             if (e) e.stopPropagation();
@@ -18342,18 +18411,18 @@ export function RichDocumentEditor({
                               const parentRow = activeTableCellEl.parentElement as HTMLTableRowElement | null;
                               if (parentRow) {
                                 const logicalCells = getTableRowLogicalCells(parentRow);
-                                const match = logicalCells.find((entry) => entry.cell === activeTableCellEl);
-                                if (match && cIdx >= match.startCol && cIdx <= match.endCol) {
+                                const match = logicalCells.find((e) => e.cell === activeTableCellEl);
+                                if (match && colIndex >= match.startCol && colIndex <= match.endCol) {
                                   targetCell = activeTableCellEl;
                                 }
                               }
                             }
                             if (!targetCell) {
-                              targetCell = (firstRowCells[cIdx] as HTMLTableCellElement) || null;
+                              targetCell = cell;
                               if (!targetCell) {
                                 for (const r of directRows) {
                                   const logicalCells = getTableRowLogicalCells(r);
-                                  const match = logicalCells.find((entry) => cIdx >= entry.startCol && cIdx <= entry.endCol);
+                                  const match = logicalCells.find((e) => colIndex >= e.startCol && colIndex <= e.endCol);
                                   if (match) {
                                     targetCell = match.cell;
                                     break;
@@ -18367,7 +18436,7 @@ export function RichDocumentEditor({
                               activeTableCellRef.current = targetCell;
                               setActiveBlockEl(tableEl);
                               setActiveBlockType('table');
-                              setHoveredColIndex(cIdx);
+                              setHoveredColIndex(colIndex);
                               try {
                                 const sel = window.getSelection();
                                 const range = document.createRange();
@@ -18379,55 +18448,53 @@ export function RichDocumentEditor({
                                 targetCell.focus?.();
                               } catch {}
                               syncDomContent();
-                              showEditorToast(`Column ${cIdx + 1} selected for editing`, true);
+                              showEditorToast(`Column ${colIndex + 1} selected for editing`, true);
                             }
                           };
 
                           return (
                             <div
-                              key={`col-arrow-${cIdx}`}
-                              className={`absolute flex items-end justify-center pb-0.5 transition-all pointer-events-auto ${
-                                isHovered || isColSelected ? 'z-50 overflow-visible' : 'z-35 overflow-hidden'
-                              }`}
+                              key={`col-arrow-${colIndex}`}
+                              className="absolute flex items-end justify-center pb-0.5 pointer-events-auto z-45"
                               style={{
                                 left: `${cRect.left - effectiveRect.left}px`,
                                 width: `${cRect.width}px`,
                                 height: '28px',
                               }}
-                              onMouseEnter={() => !isAnyPopoverOpen && setHoveredColIndex(cIdx)}
-                              onMouseLeave={() => setHoveredColIndex(null)}
                             >
                               <div
+                                onMouseEnter={() => !isAnyPopoverOpen && setHoveredColIndex(colIndex)}
+                                onMouseLeave={() => setHoveredColIndex(null)}
                                 onClick={(e) => handleSelectColumnForEditing(e)}
-                                style={{ transformOrigin: 'bottom center' }}
-                                className={`flex items-center gap-0.5 bg-white dark:bg-slate-800 border rounded-t-md shadow-xs px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-200 transition-all pointer-events-auto cursor-pointer ${
+                                className={`flex items-center gap-0.5 bg-white dark:bg-slate-800 border rounded-t-md shadow-xs px-1.5 py-0.5 text-[10px] text-slate-700 dark:text-slate-200 transition-colors pointer-events-auto cursor-pointer ${
                                   isHovered || isColSelected
-                                    ? 'border-blue-500 ring-2 ring-blue-400 shadow-md scale-105 z-50 bg-blue-50/90 dark:bg-slate-800'
-                                    : 'border-slate-300 dark:border-slate-600 max-w-full'
+                                    ? 'border-blue-500 ring-2 ring-blue-400 shadow-md z-50 bg-blue-50/90 dark:bg-slate-800'
+                                    : 'border-slate-300 dark:border-slate-600'
                                 }`}
+                                style={{ minWidth: 'max-content' }}
                               >
                                 <button
                                   type="button"
                                   onClick={(e) => handleSelectColumnForEditing(e)}
-                                  title={`Select Column ${cIdx + 1} to edit`}
+                                  title={`Select Column ${colIndex + 1} to edit`}
                                   className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 flex items-center gap-0.5 shrink-0 px-1 py-0.5 rounded hover:bg-blue-100/70 dark:hover:bg-blue-900/50 cursor-pointer pointer-events-auto transition-colors"
                                 >
                                   <ArrowDown className="h-3 w-3 shrink-0" />
-                                  <span>{cIdx + 1}</span>
+                                  <span>{colIndex + 1}</span>
                                 </button>
                                 {/* Column Delete Button - Always accessible! */}
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleDeleteColumnAtIndex(cIdx, tableEl);
+                                    handleDeleteColumnAtIndex(colIndex, tableEl);
                                   }}
-                                  title={`Delete Column ${cIdx + 1}`}
+                                  title={`Delete Column ${colIndex + 1}`}
                                   className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-500 hover:text-red-700 transition-colors cursor-pointer shrink-0 pointer-events-auto"
                                 >
                                   <Trash2 className="h-3 w-3 shrink-0" />
                                 </button>
-                                {/* Column Vertical Align Toggle - Always accessible! */}
+                                {/* Column Vertical Align Toggle */}
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -18435,9 +18502,11 @@ export function RichDocumentEditor({
                                     const curV = cell.style.verticalAlign;
                                     const nextV = curV === 'top' ? 'middle' : curV === 'middle' ? 'bottom' : 'top';
                                     Array.from(directRows).forEach((row) => {
-                                      if (row.cells[cIdx]) {
-                                        row.cells[cIdx].style.verticalAlign = nextV;
-                                        row.cells[cIdx].querySelectorAll('img, p, div').forEach((child) => {
+                                      const logicalCells = getTableRowLogicalCells(row);
+                                      const match = logicalCells.find((e) => colIndex >= e.startCol && colIndex <= e.endCol);
+                                      if (match) {
+                                        match.cell.style.verticalAlign = nextV;
+                                        match.cell.querySelectorAll('img, p, div').forEach((child) => {
                                           if (child instanceof HTMLElement) {
                                             child.style.verticalAlign = nextV;
                                             if (nextV === 'top') child.style.marginTop = '0';
@@ -18446,9 +18515,9 @@ export function RichDocumentEditor({
                                       }
                                     });
                                     syncDomContent();
-                                    showEditorToast(`Column ${cIdx + 1} vertical align: ${nextV}`, true);
+                                    showEditorToast(`Column ${colIndex + 1} vertical align: ${nextV}`, true);
                                   }}
-                                  title={`Vertical Align Column ${cIdx + 1} (Top / Middle / Bottom)`}
+                                  title={`Vertical Align Column ${colIndex + 1} (Top / Middle / Bottom)`}
                                   className="p-1 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0 pointer-events-auto"
                                 >
                                   <AlignStartVertical className="h-3 w-3 shrink-0" />
@@ -18458,7 +18527,7 @@ export function RichDocumentEditor({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleAddColumnAtIndex(cIdx, 'right', tableEl);
+                                    handleAddColumnAtIndex(colIndex, 'right', tableEl);
                                   }}
                                   title="Add Column to the Right"
                                   className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1.5 py-0.5 rounded font-bold cursor-pointer shrink-0 text-xs pointer-events-auto"
@@ -18466,14 +18535,14 @@ export function RichDocumentEditor({
                                   +
                                 </button>
                                 {/* Merge Column with Next Column */}
-                                {cIdx < firstRowCells.length - 1 && (
+                                {colIndex < maxLogicalCols - 1 && (
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleMergeColumnAtIndex(cIdx, tableEl);
+                                      handleMergeColumnAtIndex(colIndex, tableEl);
                                     }}
-                                    title={`Merge Column ${cIdx + 1} with Column ${cIdx + 2}`}
+                                    title={`Merge Column ${colIndex + 1} with Column ${colIndex + 2}`}
                                     className="p-1 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0 pointer-events-auto"
                                   >
                                     <FoldHorizontal className="h-3 w-3 shrink-0" />
@@ -18485,9 +18554,9 @@ export function RichDocumentEditor({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleUnmergeColumnAtIndex(cIdx, tableEl);
+                                      handleUnmergeColumnAtIndex(colIndex, tableEl);
                                     }}
-                                    title={`Unmerge Column ${cIdx + 1}`}
+                                    title={`Unmerge Column ${colIndex + 1}`}
                                     className="p-1 rounded text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer shrink-0 pointer-events-auto"
                                   >
                                     <Split className="h-3 w-3 shrink-0" />
@@ -18767,26 +18836,47 @@ export function RichDocumentEditor({
                             </span>
                           </div>
 
-                          {/* Group 2: Table Contextual Tools (Dedicated to Table Only) */}
-                          {isTable && (
-                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
+                          {/* Unified Settings Icon Button (Replaces 'Table Properties', 'Line Items', etc. text buttons) */}
+                          <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isLineItems) {
+                                  const lineItemTarget = (activeBlockEl?.closest('[data-block="line-items"], [data-line-items="true"]') as HTMLElement | null) || activeBlockEl;
+                                  openLineItemSettingsForElement(lineItemTarget);
+                                } else if (isTable) {
                                   const t = tableTarget || activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
                                   if (t) openTableSettingsForElement(t);
                                   else {
                                     setTableModalMode('insert');
                                     setTableModalOpen(true);
                                   }
-                                }}
-                                title="Table Properties (Rows, Columns, Borders, Colors, Padding)"
-                                className="h-5.5 px-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors shadow-2xs"
-                              >
-                                <Table className="h-3 w-3" />
-                                <span>Table Properties</span>
-                              </button>
+                                } else if (activeBlockType === 'columns') {
+                                  openColumnsModalForEdit(activeBlockEl);
+                                } else if (activeBlockType === 'button') {
+                                  const btn = activeButtonEl || activeBlockEl?.querySelector('a') || (activeBlockEl?.tagName === 'A' ? activeBlockEl as HTMLElement : null);
+                                  if (btn) openButtonSettingsForElement(btn);
+                                  else setButtonModalOpen(true);
+                                } else if (activeBlockType === 'image' || activeBlockType === 'image-placeholder') {
+                                  const img = selectedImageEl || activeBlockEl?.querySelector('img') || (activeBlockEl?.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
+                                  if (img) openImageSettingsForElement(img);
+                                  else openImageModalForInsert(resolveImagePlaceholderTarget(activeBlockEl) || activeBlockEl);
+                                } else if (activeBlockType === 'spacer') {
+                                  setSpacerModalOpen(true);
+                                } else {
+                                  openTextSettingsForElement(activeBlockEl);
+                                }
+                              }}
+                              title={isLineItems ? "Line Items Settings" : isTable ? "Table Settings" : `${activeBlockType.toUpperCase()} Settings`}
+                              className="h-5.5 w-5.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer transition-colors"
+                            >
+                              <Settings className="h-3 w-3" />
+                            </button>
+                          </div>
 
+                          {/* Group 2: Table Contextual Tools (Dedicated to Table Only) */}
+                          {isTable && (
+                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
                               <div className="relative shrink-0" data-toolbar-dropdown="table-height">
                                 <button
                                   type="button"
@@ -19111,208 +19201,6 @@ export function RichDocumentEditor({
                             </div>
                           )}
 
-                          {/* Group 2: Line Items Contextual Tools (Dedicated to Line Items Only) */}
-                          {isLineItems && (
-                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const lineItemTarget = (activeBlockEl?.closest('[data-block="line-items"], [data-line-items="true"]') as HTMLElement | null) || activeBlockEl;
-                                  openLineItemSettingsForElement(lineItemTarget);
-                                }}
-                                title="Line Items Customizer (Columns, GST & Totals)"
-                                className="h-5.5 px-2 rounded-md bg-teal-600 hover:bg-teal-700 text-white flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors shadow-2xs"
-                              >
-                                <Receipt className="h-3 w-3" />
-                                <span>Line Items</span>
-                              </button>
-
-                              {/* Line Item Margin Configurable Menu (with Option to set Margin 0) */}
-                              <div className="relative shrink-0" data-toolbar-dropdown="line-item-margin">
-                                <button
-                                  type="button"
-                                  onClick={() => setLineItemMarginMenuOpen(!lineItemMarginMenuOpen)}
-                                  title="Configure Line Item Margin (Option to set Margin 0)"
-                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
-                                    lineItemMarginMenuOpen
-                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                                      : (getActiveBlockSpacing().top === 0 && getActiveBlockSpacing().bottom === 0)
-                                      ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold'
-                                      : 'border-transparent hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400'
-                                  }`}
-                                >
-                                  <FoldVertical className={lineItemMarginMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-blue-600 dark:text-blue-400"} />
-                                  <span>Margin: {getActiveBlockSpacing().top === 0 && getActiveBlockSpacing().bottom === 0 ? '0' : `${getActiveBlockSpacing().top}/${getActiveBlockSpacing().bottom}px`}</span>
-                                  <ChevronDown className="h-2 w-2 opacity-60" />
-                                </button>
-
-                                {lineItemMarginMenuOpen && (() => {
-                                  const curSpacing = getActiveBlockSpacing();
-                                  const isZero = curSpacing.top === 0 && curSpacing.bottom === 0;
-                                  const parentCell = activeBlockEl?.closest('td, th') as HTMLElement | null;
-
-                                  return (
-                                    <div
-                                      className="absolute top-full left-0 mt-1.5 w-60 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
-                                      onClick={(e) => e.stopPropagation()}
-                                      onPointerDown={(e) => e.stopPropagation()}
-                                      onMouseMove={(e) => e.stopPropagation()}
-                                      onMouseEnter={(e) => {
-                                        e.stopPropagation();
-                                        setHoveredColIndex(null);
-                                        setHoveredRowIndex(null);
-                                        setHoveredTableEl(null);
-                                      }}
-                                    >
-                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
-                                        <span>Line Item Margin</span>
-                                        <span className={`text-[10px] font-mono font-bold ${isZero ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'}`}>
-                                          {isZero ? 'Margin 0' : `T:${curSpacing.top}px · B:${curSpacing.bottom}px`}
-                                        </span>
-                                      </div>
-
-                                      {/* 1-Click Action: Set Margin 0 */}
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          handleSetBlockSpacing(0, 0);
-                                          setLineItemsSpaceBefore(0);
-                                          setLineItemsSpaceAfter(0);
-                                          setLineItemMarginMenuOpen(false);
-                                        }}
-                                        className={`w-full py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-bold border cursor-pointer transition-colors ${
-                                          isZero
-                                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                                            : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                                        }`}
-                                        title="Instantly set margin to 0 for flush fit inside table cell or canvas"
-                                      >
-                                        <span>✓ Set Margin 0 (None)</span>
-                                      </button>
-
-                                      {/* If inside table cell: Zero Parent Cell Padding (Flush 100%) */}
-                                      {parentCell && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            parentCell.style.padding = '0px';
-                                            if (typeof parentCell.style?.setProperty === 'function') {
-                                              parentCell.style.setProperty('padding', '0px', 'important');
-                                            }
-                                            parentCell.setAttribute('data-cell-padding', '0');
-                                            handleSetBlockSpacing(0, 0);
-                                            setLineItemsSpaceBefore(0);
-                                            setLineItemsSpaceAfter(0);
-                                            setLineItemMarginMenuOpen(false);
-                                            showEditorToast('Cell padding & margin set to 0 (Flush 100%)!', true);
-                                          }}
-                                          className="w-full py-1.5 px-2 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-bold border border-emerald-400 bg-emerald-100/70 hover:bg-emerald-200/80 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-200 cursor-pointer transition-colors shadow-2xs"
-                                          title="Strip parent table cell padding to 0 and set margin to 0 so component fits 100% flush against cell borders"
-                                        >
-                                          <Maximize2 className="h-3 w-3 shrink-0" />
-                                          <span>✓ Cell Padding 0 (Flush 100%)</span>
-                                        </button>
-                                      )}
-
-                                      {/* Quick Presets */}
-                                      <div>
-                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
-                                          Margin Presets
-                                        </div>
-                                        <div className="grid grid-cols-3 gap-1">
-                                          {[
-                                            { label: '0px (Zero)', val: 0 },
-                                            { label: '4px (Def)', val: 4 },
-                                            { label: '6px', val: 6 },
-                                            { label: '8px', val: 8 },
-                                            { label: '12px', val: 12 },
-                                            { label: '16px', val: 16 },
-                                          ].map((p) => {
-                                            const active = curSpacing.top === p.val && curSpacing.bottom === p.val;
-                                            return (
-                                              <button
-                                                key={p.label}
-                                                type="button"
-                                                onClick={() => {
-                                                  handleSetBlockSpacing(p.val, p.val);
-                                                  setLineItemsSpaceBefore(p.val);
-                                                  setLineItemsSpaceAfter(p.val);
-                                                  setLineItemMarginMenuOpen(false);
-                                                }}
-                                                className={`py-1 px-1 rounded-lg text-center text-[10.5px] font-medium border cursor-pointer transition-colors ${
-                                                  active
-                                                    ? 'bg-blue-600 text-white border-blue-600 font-bold shadow-2xs'
-                                                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/80'
-                                                }`}
-                                              >
-                                                {p.label}
-                                              </button>
-                                            );
-                                          })}
-                                        </div>
-                                      </div>
-
-                                      {/* Granular Adjustments (Target Top / Bottom) */}
-                                      <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700 space-y-1.5">
-                                        <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
-                                          <span>Granular Adjust</span>
-                                          <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
-                                            <button
-                                              type="button"
-                                              onClick={() => setSpacingTargetSide('both')}
-                                              className={`px-1 py-0.5 rounded text-[9px] font-semibold cursor-pointer ${
-                                                spacingTargetSide === 'both' ? 'bg-white dark:bg-slate-700 text-blue-600' : 'text-slate-500'
-                                              }`}
-                                            >
-                                              Both
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => setSpacingTargetSide('top')}
-                                              className={`px-1 py-0.5 rounded text-[9px] font-semibold cursor-pointer ${
-                                                spacingTargetSide === 'top' ? 'bg-white dark:bg-slate-700 text-blue-600' : 'text-slate-500'
-                                              }`}
-                                            >
-                                              Top
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => setSpacingTargetSide('bottom')}
-                                              className={`px-1 py-0.5 rounded text-[9px] font-semibold cursor-pointer ${
-                                                spacingTargetSide === 'bottom' ? 'bg-white dark:bg-slate-700 text-blue-600' : 'text-slate-500'
-                                              }`}
-                                            >
-                                              Bottom
-                                            </button>
-                                          </div>
-                                        </div>
-
-                                        <div className="grid grid-cols-2 gap-1">
-                                          <button
-                                            type="button"
-                                            onClick={() => handleAdjustBlockSpacing(-4)}
-                                            className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                          >
-                                            <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
-                                            <span>-4px Reduce</span>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleAdjustBlockSpacing(4)}
-                                            className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                          >
-                                            <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
-                                            <span>+4px Expand</span>
-                                          </button>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  );
-                                })()}
-                              </div>
-                            </div>
-                          )}
-
                           {activeBlockType === 'columns' && (
                             <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 shrink-0">
                               <button
@@ -19408,37 +19296,7 @@ export function RichDocumentEditor({
                             </div>
                           )}
 
-                          {/* Group 3: Component Settings Gear (Only for other components like Button, Image, Spacer, Columns, Text) */}
-                          {!isTable && !isLineItems && (
-                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (activeBlockType === 'button') {
-                                    const btn = activeButtonEl || activeBlockEl.querySelector('a') || (activeBlockEl.tagName === 'A' ? activeBlockEl as HTMLElement : null);
-                                    if (btn) openButtonSettingsForElement(btn);
-                                    else setButtonModalOpen(true);
-                                  } else if (activeBlockType === 'image' || activeBlockType === 'image-placeholder') {
-                                    const img = selectedImageEl || activeBlockEl.querySelector('img') || (activeBlockEl.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
-                                    if (img) openImageSettingsForElement(img);
-                                    else openImageModalForInsert(resolveImagePlaceholderTarget(activeBlockEl) || activeBlockEl);
-                                  } else if (activeBlockType === 'spacer') {
-                                    setSpacerModalOpen(true);
-                                  } else if (activeBlockType === 'columns') {
-                                    openColumnsModalForEdit(activeBlockEl);
-                                  } else {
-                                    openTextSettingsForElement(activeBlockEl);
-                                  }
-                                }}
-                                title="Component Settings"
-                                className="h-5.5 w-5.5 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer transition-colors"
-                              >
-                                <Settings className="h-3 w-3" />
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Group 4: Single Option: Alignment & Spacing Menu */}
+                          {/* Horizontal Alignment (Left, Center, Right) */}
                           {(() => {
                             const curBlock = (activeBlockEl?.closest('[data-block="text"]') as HTMLElement) || activeBlockEl;
                             const curAttr = curBlock?.getAttribute('data-block-align');
@@ -19448,224 +19306,39 @@ export function RichDocumentEditor({
                             const isCenter = curAttr === 'center' || (curMl === 'auto' && curMr === 'auto') || curAs === 'center';
                             const isRight = curAttr === 'right' || (curMl === 'auto' && (curMr === '0' || curMr === '0px')) || curAs === 'flex-end';
                             const isLeft = !isCenter && !isRight;
-                            const iconClass = blockSpacingOpen ? "h-3 w-3 text-white" : "h-3 w-3 text-blue-600 dark:text-blue-400";
 
                             return (
-                              <div className="relative shrink-0" data-toolbar-dropdown="block-spacing-align">
+                              <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => setBlockSpacingOpen(!blockSpacingOpen)}
-                                  title="Component Alignment & Spacing Menu"
-                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
-                                    blockSpacingOpen
-                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                                      : 'border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                  onClick={() => handleSetBlockHorizontalAlign('left')}
+                                  title="Align Left"
+                                  className={`h-5.5 w-5.5 rounded flex items-center justify-center cursor-pointer transition-colors ${
+                                    isLeft ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-2xs font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                                   }`}
                                 >
-                                  {isCenter ? (
-                                    <AlignCenter className={iconClass} />
-                                  ) : isRight ? (
-                                    <AlignRight className={iconClass} />
-                                  ) : (
-                                    <AlignLeft className={iconClass} />
-                                  )}
-                                  <span>Align & Spacing</span>
-                                  <ChevronDown className="h-2.5 w-2.5 opacity-60" />
+                                  <AlignLeft className="h-3 w-3" />
                                 </button>
-
-                                {blockSpacingOpen && (
-                                  <div
-                                    className="absolute top-full right-0 mt-1.5 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none"
-                                    onClick={(e) => e.stopPropagation()}
-                                    onPointerDown={(e) => e.stopPropagation()}
-                                    onMouseMove={(e) => e.stopPropagation()}
-                                    onMouseEnter={(e) => {
-                                      e.stopPropagation();
-                                      setHoveredColIndex(null);
-                                      setHoveredRowIndex(null);
-                                      setHoveredTableEl(null);
-                                    }}
-                                  >
-                                    {/* Section 1: Horizontal Alignment */}
-                                    <div>
-                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
-                                        <span>Alignment</span>
-                                        <span className="text-[9px] text-blue-600 dark:text-blue-400 font-medium capitalize">
-                                          {isCenter ? 'Center' : isRight ? 'Right' : 'Left'}
-                                        </span>
-                                      </div>
-                                      <div className="grid grid-cols-3 gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleSetBlockHorizontalAlign('left')}
-                                          className={`py-1 px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] font-medium border cursor-pointer transition-colors ${
-                                            isLeft
-                                              ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300 font-bold'
-                                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                                          }`}
-                                        >
-                                          <AlignLeft className="h-3.5 w-3.5" />
-                                          <span>Left</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleSetBlockHorizontalAlign('center')}
-                                          className={`py-1 px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] font-medium border cursor-pointer transition-colors ${
-                                            isCenter
-                                              ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300 font-bold'
-                                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                                          }`}
-                                        >
-                                          <AlignCenter className="h-3.5 w-3.5" />
-                                          <span>Center</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleSetBlockHorizontalAlign('right')}
-                                          className={`py-1 px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] font-medium border cursor-pointer transition-colors ${
-                                            isRight
-                                              ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950 dark:border-blue-700 dark:text-blue-300 font-bold'
-                                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-                                          }`}
-                                        >
-                                          <AlignRight className="h-3.5 w-3.5" />
-                                          <span>Right</span>
-                                        </button>
-                                      </div>
-                                    </div>
-
-                                    {/* Section 2: Vertical Spacing */}
-                                    <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
-                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400 mb-1.5">
-                                        <span>Vertical Spacing</span>
-                                        {/* Target Side Selector Pill: Bottom (Default) | Top | Both */}
-                                        <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
-                                          <button
-                                            type="button"
-                                            onClick={() => setSpacingTargetSide('bottom')}
-                                            title="Apply vertical spacing to Bottom only (Recommended)"
-                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
-                                              spacingTargetSide === 'bottom'
-                                                ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
-                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                                            }`}
-                                          >
-                                            Bottom
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => setSpacingTargetSide('top')}
-                                            title="Apply vertical spacing to Top only"
-                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
-                                              spacingTargetSide === 'top'
-                                                ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
-                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                                            }`}
-                                          >
-                                            Top
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => setSpacingTargetSide('both')}
-                                            title="Apply vertical spacing to both Top and Bottom"
-                                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
-                                              spacingTargetSide === 'both'
-                                                ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs'
-                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                                            }`}
-                                          >
-                                            Both
-                                          </button>
-                                        </div>
-                                      </div>
-
-                                      {/* Current Spacing Value Indicator */}
-                                      {(() => {
-                                        const curSpacing = getActiveBlockSpacing();
-                                        return (
-                                          <div className="flex items-center justify-between text-[9px] text-slate-400 dark:text-slate-500 mb-1.5 px-0.5">
-                                            <span>
-                                              Target: <strong className="text-blue-600 dark:text-blue-400 uppercase">{spacingTargetSide}</strong>
-                                            </span>
-                                            <span>
-                                              {spacingTargetSide === 'bottom'
-                                                ? `Current: ${curSpacing.bottom}px`
-                                                : spacingTargetSide === 'top'
-                                                ? `Current: ${curSpacing.top}px`
-                                                : `Top: ${curSpacing.top}px · Bot: ${curSpacing.bottom}px`}
-                                            </span>
-                                          </div>
-                                        );
-                                      })()}
-
-                                      {/* Quick Nudge Steppers */}
-                                      <div className="grid grid-cols-2 gap-1 mb-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleAdjustBlockSpacing(-4)}
-                                          className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                          title={`Reduce ${spacingTargetSide} vertical margin by 4px`}
-                                        >
-                                          <FoldVertical className="h-2.5 w-2.5 text-blue-600" />
-                                          <span>-4px Reduce</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleAdjustBlockSpacing(4)}
-                                          className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
-                                          title={`Increase ${spacingTargetSide} vertical margin by 4px`}
-                                        >
-                                          <FoldVertical className="h-2.5 w-2.5 text-blue-600 rotate-180" />
-                                          <span>+4px Expand</span>
-                                        </button>
-                                      </div>
-
-                                      {/* Spacing Presets */}
-                                      <div className="grid grid-cols-3 gap-1">
-                                        {[
-                                          { label: '0px (None)', val: 0 },
-                                          { label: '4px', val: 4 },
-                                          { label: '8px', val: 8 },
-                                          { label: '16px', val: 16 },
-                                          { label: '24px', val: 24 },
-                                          { label: '36px', val: 36 },
-                                        ].map((s) => {
-                                          const curSpacing = getActiveBlockSpacing();
-                                          const isCurrent =
-                                            spacingTargetSide === 'bottom'
-                                              ? curSpacing.bottom === s.val
-                                              : spacingTargetSide === 'top'
-                                              ? curSpacing.top === s.val
-                                              : curSpacing.top === s.val && curSpacing.bottom === s.val;
-
-                                          return (
-                                            <button
-                                              key={s.label}
-                                              type="button"
-                                              onClick={() => {
-                                                if (spacingTargetSide === 'bottom') {
-                                                  handleSetBlockSpacing(null, s.val);
-                                                } else if (spacingTargetSide === 'top') {
-                                                  handleSetBlockSpacing(s.val, null);
-                                                } else {
-                                                  handleSetBlockSpacing(s.val, s.val);
-                                                }
-                                                setBlockSpacingOpen(false);
-                                              }}
-                                              className={`py-1 px-1 rounded text-center border text-[10.5px] cursor-pointer transition-colors ${
-                                                isCurrent
-                                                  ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold dark:bg-blue-950 dark:border-blue-600 dark:text-blue-300'
-                                                  : 'border-slate-100 dark:border-slate-700 hover:bg-blue-50/60 hover:text-blue-600 dark:hover:bg-blue-950/50 text-slate-700 dark:text-slate-200'
-                                              }`}
-                                            >
-                                              {s.label}
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetBlockHorizontalAlign('center')}
+                                  title="Align Center"
+                                  className={`h-5.5 w-5.5 rounded flex items-center justify-center cursor-pointer transition-colors ${
+                                    isCenter ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-2xs font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                  }`}
+                                >
+                                  <AlignCenter className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetBlockHorizontalAlign('right')}
+                                  title="Align Right"
+                                  className={`h-5.5 w-5.5 rounded flex items-center justify-center cursor-pointer transition-colors ${
+                                    isRight ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-2xs font-bold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                  }`}
+                                >
+                                  <AlignRight className="h-3 w-3" />
+                                </button>
                               </div>
                             );
                           })()}
@@ -20397,6 +20070,92 @@ export function RichDocumentEditor({
                     {item.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Table Margins & Vertical Spacing */}
+            <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                  Table Margins &amp; Vertical Spacing
+                </label>
+                <span className={`text-xs font-mono font-semibold ${tableMarginTop === 0 && tableMarginBottom === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600'}`}>
+                  {tableMarginTop === 0 && tableMarginBottom === 0 ? '0px (Flush)' : `Top: ${tableMarginTop}px · Bottom: ${tableMarginBottom}px`}
+                </span>
+              </div>
+              <p className="text-[10.5px] text-muted-foreground">
+                Adjust top and bottom spacing around the table. Set to 0px to fit flush against adjacent elements.
+              </p>
+              {/* Quick Presets */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] text-muted-foreground font-medium mr-1">Presets:</span>
+                {[
+                  { label: '0px (Flush)', val: 0 },
+                  { label: '4px', val: 4 },
+                  { label: '8px (Default)', val: 8 },
+                  { label: '16px', val: 16 },
+                  { label: '24px', val: 24 },
+                ].map((p) => {
+                  const isSel = tableMarginTop === p.val && tableMarginBottom === p.val;
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setTableMarginTop(p.val);
+                        setTableMarginBottom(p.val);
+                      }}
+                      className={`px-2 py-0.5 text-xs rounded-lg border transition-colors cursor-pointer ${
+                        isSel
+                          ? 'bg-blue-600 text-white border-blue-600 font-semibold shadow-2xs'
+                          : 'border-border hover:bg-muted text-foreground bg-background'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Granular Top & Bottom Margin Inputs */}
+              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-border/50">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] text-muted-foreground font-medium">Top Margin (px)</label>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={tableMarginTop}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value, 10);
+                        setTableMarginTop(!isNaN(v) && v >= 0 ? v : 0);
+                      }}
+                      className="h-8 text-xs font-mono w-full"
+                      placeholder="0"
+                    />
+                    <span className="text-xs text-muted-foreground font-mono">px</span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] text-muted-foreground font-medium">Bottom Margin (px)</label>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={tableMarginBottom}
+                      onChange={(e) => {
+                        const v = parseInt(e.target.value, 10);
+                        setTableMarginBottom(!isNaN(v) && v >= 0 ? v : 0);
+                      }}
+                      className="h-8 text-xs font-mono w-full"
+                      placeholder="0"
+                    />
+                    <span className="text-xs text-muted-foreground font-mono">px</span>
+                  </div>
+                </div>
               </div>
             </div>
             </div>

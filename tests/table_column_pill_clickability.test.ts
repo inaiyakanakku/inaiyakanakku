@@ -25,8 +25,8 @@ describe('Table Column Header Pill Clickability & Overlay Hit-Testing', () => {
     // Verifies isColSelected is computed via getTableRowLogicalCells
     expect(editorCode).toContain('const isColSelected = Boolean(');
     expect(editorCode).toContain('getTableRowLogicalCells(parentRow)');
-    expect(editorCode).toContain('cIdx >= match.startCol && cIdx <= match.endCol');
-    expect(editorCode).toContain('const isHovered = !isAnyPopoverOpen && (hoveredColIndex === cIdx || isColSelected);');
+    expect(editorCode).toMatch(/(?:colIndex|cIdx) >= match\.startCol && (?:colIndex|cIdx) <= match\.endCol/);
+    expect(editorCode).toMatch(/const isHovered = !isAnyPopoverOpen && \(hoveredColIndex === (?:colIndex|cIdx) \|\| isColSelected\);/);
   });
 
   it('provides interactive handleSelectColumnForEditing to focus column cells directly from pill clicks', () => {
@@ -36,7 +36,7 @@ describe('Table Column Header Pill Clickability & Overlay Hit-Testing', () => {
     expect(editorCode).toContain('activeTableCellRef.current = targetCell');
     expect(editorCode).toContain('range.selectNodeContents(targetCell)');
     expect(editorCode).toContain('targetCell.focus?.()');
-    expect(editorCode).toContain('title={`Select Column ${cIdx + 1} to edit`}');
+    expect(editorCode).toMatch(/title=\{`Select Column \$\{(?:colIndex|cIdx) \+ 1\} to edit`\}/);
   });
 
   it('separates row number selection button from row delete button to prevent accidental row deletions', () => {
