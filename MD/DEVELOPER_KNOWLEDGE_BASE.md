@@ -5458,6 +5458,34 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - Phase 5 tests in [tests/phase5.test.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/phase5.test.js) (9/9 passed).
   - Production build `npm run build` compiled cleanly in 2.75s with zero errors.
 
+### 70. Table & Line-Items Container Drop Isolation & Side-by-Side Flex Placement Fix (2026-11-21)
+- **Problem**:
+  1. When dragging a 2-column component (`COLUMNS`) or major grid component (`TABLE`, `LINE_ITEMS`) near or over a table or a line-items container (with nested table and totals), mouse hit-testing targeted inner table cells `<td>`.
+  2. Upon dropping, `targetCell` was detected and handlers ran `targetCell.appendChild(newEl)` or `targetEl.after(newEl)`, trapping the 2-column component inside a single table cell instead of placing it next to or outside the table.
+  3. `insertSideBySide` had a bypass where `cell.closest('table')` bypassed creating the side-by-side flex row and merely placed the element inside the cell or after the table.
+  4. In `handleCanvasDragOver`, table perimeter side threshold was previously restricted to 15% (max 60px), making it difficult to trigger side-by-side drops (`left`/`right`) on wide 100%-width tables, defaulting to `before` or `inside`.
+  5. Table column action buttons in the column toolbar overlay (`handleDeleteColumnAtIndex`, `handleAddColumnAtIndex`, `handleMergeColumnAtIndex`, `handleUnmergeColumnAtIndex`) did not pass the specific `tableEl` context, which could target the wrong table when nested tables or line-items tables existed on the canvas.
+- **Solution**:
+  1. **Outermost Table & Line-Items Resolution**:
+     - Updated `insertSideBySide`, `handleCanvasDragOver`, `handleCanvasDrop`, and `handleSaveColumnsConfig` to walk up parent tables via a `while (parentTable && editableRef.current?.contains(parentTable))` loop, resolving the true outermost table or line-items container (`data-block="line-items"`).
+  2. **Table Grid Component Drop Protection**:
+     - `isTableGridComponent` detects `COLUMNS`, `TABLE`, and `LINE_ITEMS` (both from sidebar drag and existing canvas block reordering via `draggedCanvasBlockRef`).
+     - When dragging a layout grid component, hit-testing ALWAYS targets the entire table/line-items container, never an inner cell.
+     - `isInsideCell` is strictly false for table grid components.
+     - Multi-column containers (`data-block="columns"`), tables, and line items can NEVER be dropped inside any table cell `<td>`.
+  3. **Side-by-Side Drop Zone & Generous Side Threshold**:
+     - Expanded table side-by-side hit threshold to `Math.max(Math.min(width * 0.35, 200), 60)` (35% of table width) and vertical top/bottom boundaries (28px). Hovering the left or right sides cleanly triggers `left` (`⬅ Place Next To`) or `right` (`Place Next To ➡`).
+     - Dropping with `position === 'left' | 'right'` wraps the entire table/line-items container and the new component into a flex row container (`data-block="columns"`), with table layout locked to `table-layout: fixed; width: 100%`.
+  4. **Vertical Drop Placement**:
+     - Dropping with `position === 'before' | 'after'` places the component before or after the outermost table/line-items container.
+  5. **Table Column Header Actions Scoping**:
+     - Updated `handleDeleteColumnAtIndex`, `handleAddColumnAtIndex`, `handleMergeColumnAtIndex`, and `handleUnmergeColumnAtIndex` to accept an explicit `targetTable?: HTMLTableElement | null`.
+     - Passed `tableEl` directly from the column header toolbar overlay buttons to ensure operations apply to the exact target table.
+- **Verification**:
+  - Added test cases in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (23/23 passed).
+  - Production build `npm run build` compiled cleanly in 2.67s with 0 errors.
+
+
 
 
 

@@ -5244,18 +5244,39 @@ export function RichDocumentEditor({
 
   // Helper to insert an element side-by-side with target element in a flex row
   const insertSideBySide = (targetEl: HTMLElement, newEl: HTMLElement, side: 'left' | 'right') => {
-    // If target is inside a table cell, NEVER create sub-columns inside the cell, and NEVER nest tables inside cells!
+    // If target is inside a table, cell, or line-items: resolve to the outermost table or line-items container
+    // so we place the new element side-by-side with the entire table/line-items, NEVER trapped inside a cell!
+    const tableEl = targetEl.closest('table') || (targetEl.tagName === 'TABLE' ? (targetEl as HTMLTableElement) : null);
+    if (tableEl && editableRef.current?.contains(tableEl)) {
+      let outermostTable: HTMLElement = tableEl;
+      let parentTable = outermostTable.parentElement?.closest('table');
+      while (parentTable && editableRef.current?.contains(parentTable)) {
+        outermostTable = parentTable;
+        parentTable = outermostTable.parentElement?.closest('table');
+      }
+      const lineItems = (outermostTable.closest('[data-block="line-items"], [data-line-items="true"]') ||
+        targetEl.closest('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement | null;
+      targetEl = lineItems || outermostTable;
+    }
+
+    // If target is still inside a table cell (e.g. standalone sub-cell), never create sub-columns inside cell
     const cell = targetEl.closest('td, th');
     if (cell && editableRef.current?.contains(cell)) {
-      const isTableOrGrid = newEl.tagName === 'TABLE' || !!newEl.querySelector('table');
-      if (isTableOrGrid) {
-        const outerTable = cell.closest('table');
-        if (outerTable && outerTable.parentNode) {
+      let outerTable: HTMLElement = (cell.closest('table') || cell) as HTMLElement;
+      let parentTable = outerTable.parentElement?.closest('table');
+      while (parentTable && editableRef.current?.contains(parentTable)) {
+        outerTable = parentTable as HTMLElement;
+        parentTable = outerTable.parentElement?.closest('table');
+      }
+      if (outerTable && outerTable.parentNode) {
+        if (side === 'left') {
+          outerTable.before(newEl);
+        } else {
           outerTable.after(newEl);
-          syncDomContent();
-          showEditorToast('Table placed after existing table', true);
-          return;
         }
+        syncDomContent();
+        showEditorToast('Placed next to table', true);
+        return;
       }
       if (side === 'left') {
         targetEl.before(newEl);
@@ -5389,6 +5410,22 @@ export function RichDocumentEditor({
       targetEl.style.boxSizing = 'border-box';
       newEl.style.boxSizing = 'border-box';
 
+      // Ensure any tables inside columns have fixed layout and 100% width so they don't shrink or overflow
+      const targetTables = targetEl.tagName === 'TABLE' ? [targetEl] : Array.from(targetEl.querySelectorAll('table'));
+      for (const t of targetTables) {
+        (t as HTMLElement).style.width = '100%';
+        (t as HTMLElement).style.maxWidth = '100%';
+        (t as HTMLElement).style.tableLayout = 'fixed';
+        (t as HTMLElement).style.boxSizing = 'border-box';
+      }
+      const newTables = newEl.tagName === 'TABLE' ? [newEl] : Array.from(newEl.querySelectorAll('table'));
+      for (const t of newTables) {
+        (t as HTMLElement).style.width = '100%';
+        (t as HTMLElement).style.maxWidth = '100%';
+        (t as HTMLElement).style.tableLayout = 'fixed';
+        (t as HTMLElement).style.boxSizing = 'border-box';
+      }
+
       targetEl.parentNode?.insertBefore(row, targetEl);
 
       if (side === 'left') {
@@ -5494,8 +5531,8 @@ export function RichDocumentEditor({
     }
   };
 
-  const handleDeleteColumnAtIndex = (colIndex: number) => {
-    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
+  const handleDeleteColumnAtIndex = (colIndex: number, targetTable?: HTMLTableElement | null) => {
+    const table = targetTable || activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
     if (!table) return;
 
     const directRows = Array.from(table.rows);
@@ -5600,8 +5637,8 @@ export function RichDocumentEditor({
     showEditorToast('Row added!', true);
   };
 
-  const handleAddColumnAtIndex = (colIndex: number, position: 'left' | 'right') => {
-    const table = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
+  const handleAddColumnAtIndex = (colIndex: number, position: 'left' | 'right', targetTable?: HTMLTableElement | null) => {
+    const table = targetTable || activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
     if (!table) return;
 
     const directRows = Array.from(table.rows);
@@ -6214,7 +6251,7 @@ export function RichDocumentEditor({
       }
     }
 
-    handleDeleteColumnAtIndex(targetLogicalCol);
+    handleDeleteColumnAtIndex(targetLogicalCol, table);
   };
 
   // Merge active cell horizontally with its adjacent next cell in the same row
@@ -6276,8 +6313,9 @@ export function RichDocumentEditor({
   };
 
   // Merge an entire column with its adjacent next column across all rows in the table
-  const handleMergeColumnAtIndex = (colIndex: number) => {
+  const handleMergeColumnAtIndex = (colIndex: number, targetTable?: HTMLTableElement | null) => {
     const table =
+      targetTable ||
       activeTableEl ||
       (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) ||
       (activeTableCellEl?.closest('table') as HTMLTableElement | null) ||
@@ -6400,8 +6438,9 @@ export function RichDocumentEditor({
   };
 
   // Unmerge / split an entire column across all rows in the table
-  const handleUnmergeColumnAtIndex = (colIndex: number) => {
+  const handleUnmergeColumnAtIndex = (colIndex: number, targetTable?: HTMLTableElement | null) => {
     const table =
+      targetTable ||
       activeTableEl ||
       (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) ||
       (activeTableCellEl?.closest('table') as HTMLTableElement | null) ||
@@ -6801,7 +6840,9 @@ export function RichDocumentEditor({
           ? ((targetEl.closest('[data-col="true"]') as HTMLElement | null) || targetEl.parentElement)
           : (targetEl.hasAttribute('data-col') ? targetEl : (targetEl.closest('[data-col="true"]') as HTMLElement | null));
 
-        if (targetCell && editableRef.current?.contains(targetCell)) {
+        if (dropInfo.position === 'left' || dropInfo.position === 'right') {
+          insertSideBySide(targetEl, newEl, dropInfo.position);
+        } else if (targetCell && editableRef.current?.contains(targetCell)) {
           if (!hasCellNonPlaceholderContent(targetCell)) {
             targetCell.innerHTML = '';
             targetCell.appendChild(newEl);
@@ -7710,32 +7751,52 @@ export function RichDocumentEditor({
         const temp = document.createElement('div');
         temp.innerHTML = columnsContainerHtml;
         const newEl = temp.firstElementChild as HTMLElement;
-        const targetCell = (targetEl.tagName === 'TD' || targetEl.tagName === 'TH')
-          ? (targetEl as HTMLTableCellElement)
-          : (targetEl.closest('td, th') as HTMLTableCellElement | null);
 
-        if (targetCell && editableRef.current?.contains(targetCell)) {
-          if (!hasCellNonPlaceholderContent(targetCell)) {
-            targetCell.innerHTML = '';
-            targetCell.appendChild(newEl);
+        // Resolve table or line-items container if target is a table or inside a table/cell
+        let tableTarget = targetEl.closest('table') || (targetEl.tagName === 'TABLE' ? (targetEl as HTMLTableElement) : null);
+        let outermostTable: HTMLElement | null = tableTarget;
+        let parentTable = outermostTable?.parentElement?.closest('table');
+        while (parentTable && editableRef.current?.contains(parentTable)) {
+          outermostTable = parentTable;
+          parentTable = outermostTable.parentElement?.closest('table');
+        }
+        const lineItemsContainer = (outermostTable?.closest('[data-block="line-items"], [data-line-items="true"]') ||
+          targetEl.closest('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement | null;
+        const effectiveTable = lineItemsContainer || outermostTable;
+
+        const targetCol = targetEl.getAttribute('data-column-placeholder') === 'true'
+          ? ((targetEl.closest('[data-col="true"]') as HTMLElement | null) || targetEl.parentElement)
+          : (targetEl.hasAttribute('data-col') ? targetEl : (targetEl.closest('[data-col="true"]') as HTMLElement | null));
+
+        if (position === 'left' || position === 'right') {
+          // Explicit side-by-side drop requested: NEVER place inside a cell!
+          const sideTarget = effectiveTable || targetEl;
+          insertSideBySide(sideTarget, newEl, position);
+        } else if (effectiveTable) {
+          // Target is a table or inside a table: place OUTSIDE the table, NEVER inside a cell!
+          if (position === 'before') {
+            effectiveTable.before(newEl);
+          } else {
+            effectiveTable.after(newEl);
+          }
+        } else if (targetCol && editableRef.current?.contains(targetCol)) {
+          const colPlaceholder = targetCol.querySelector('[data-column-placeholder="true"]') ||
+            (targetEl.getAttribute('data-column-placeholder') === 'true' ? targetEl : null);
+          if (colPlaceholder) {
+            colPlaceholder.replaceWith(newEl);
           } else if (position === 'before') {
             targetEl.before(newEl);
           } else if (position === 'after') {
             targetEl.after(newEl);
           } else {
-            targetCell.appendChild(newEl);
+            targetCol.appendChild(newEl);
           }
-          const afterP = document.createElement('p');
-          afterP.innerHTML = '<br/>';
-          newEl.after(afterP);
-        } else if (position === 'before') {
-          targetEl.before(newEl);
-        } else if (position === 'after') {
-          targetEl.after(newEl);
-        } else if (position === 'left' || position === 'right') {
-          insertSideBySide(targetEl, newEl, position);
         } else {
-          targetEl.appendChild(newEl);
+          if (position === 'before') {
+            targetEl.before(newEl);
+          } else {
+            targetEl.after(newEl);
+          }
         }
         pendingColumnDropRef.current = null;
         setActiveBlockEl(newEl);
@@ -9836,6 +9897,32 @@ export function RichDocumentEditor({
         divWrap.innerHTML = htmlSnippet.trim();
         const firstChild = divWrap.firstElementChild as HTMLElement;
         if (firstChild) {
+          const isMajorGrid = firstChild.tagName === 'TABLE' ||
+            firstChild.getAttribute('data-block') === 'columns' ||
+            firstChild.getAttribute('data-block') === 'line-items' ||
+            firstChild.getAttribute('data-line-items') === 'true';
+
+          if (isMajorGrid) {
+            let outerTable: HTMLElement = targetCell.closest('table') || targetCell;
+            let parentTable = outerTable.parentElement?.closest('table');
+            while (parentTable && editableRef.current?.contains(parentTable)) {
+              outerTable = parentTable;
+              parentTable = outerTable.parentElement?.closest('table');
+            }
+            const lineItems = (outerTable.closest('[data-block="line-items"], [data-line-items="true"]') ||
+              targetCell.closest('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement | null;
+            const effectiveTable = lineItems || outerTable;
+
+            if (effectiveTable && effectiveTable.parentNode) {
+              effectiveTable.after(firstChild);
+              syncDomContent();
+              setActiveBlockEl(firstChild);
+              setActiveBlockType(firstChild.getAttribute('data-block') || 'block');
+              showEditorToast('Placed next to table', true);
+              return;
+            }
+          }
+
           firstChild.style.width = '100%';
           firstChild.style.maxWidth = '100%';
           firstChild.style.boxSizing = 'border-box';
@@ -13426,40 +13513,66 @@ export function RichDocumentEditor({
 
     // 1. Try to find the candidate block directly under the mouse cursor
     const hitEl = document.elementFromPoint(mouseX, mouseY) as HTMLElement | null;
+    const droppedCanvasEl = draggedCanvasBlockRef.current;
+    const isCanvasMajorGrid = !!droppedCanvasEl && (
+      droppedCanvasEl.tagName === 'TABLE' ||
+      droppedCanvasEl.getAttribute('data-block') === 'columns' ||
+      droppedCanvasEl.getAttribute('data-block') === 'line-items' ||
+      droppedCanvasEl.getAttribute('data-line-items') === 'true'
+    );
+    const isTableGridComponent = draggedComponent === 'TABLE' ||
+      draggedComponent === 'LINE_ITEMS' ||
+      draggedComponent === 'COLUMNS' ||
+      isCanvasMajorGrid;
+
     if (hitEl && editableRef.current.contains(hitEl)) {
       const hitTable = (['TABLE'].includes(hitEl.tagName) ? hitEl : hitEl.closest('table')) as HTMLTableElement | null;
       const hitCell = ['TD', 'TH'].includes(hitEl.tagName)
         ? (hitEl as HTMLTableCellElement)
         : (hitEl.closest('td, th') as HTMLTableCellElement | null);
 
-      if (hitTable && editableRef.current.contains(hitTable) && !hitTable.closest('[data-block="line-items"], [data-line-items="true"]')) {
-        const tableRect = hitTable.getBoundingClientRect();
-        // Outer perimeter check: if cursor is near table's outer perimeter (within outer 15% / 60px of left/right edges or 16px of top/bottom edges),
-        // target the entire TABLE element so user can place side-by-side (left/right) or above/below!
-        const sideThreshold = Math.min(tableRect.width * 0.15, 60);
-        const isNearTableLeft = mouseX <= tableRect.left + sideThreshold;
-        const isNearTableRight = mouseX >= tableRect.right - sideThreshold;
-        const isNearTableTop = mouseY <= tableRect.top + 16;
-        const isNearTableBottom = mouseY >= tableRect.bottom - 16;
+      let outermostTable: HTMLElement | null = hitTable;
+      let parentTable = outermostTable?.parentElement?.closest('table');
+      while (parentTable && editableRef.current.contains(parentTable)) {
+        outermostTable = parentTable;
+        parentTable = outermostTable.parentElement?.closest('table');
+      }
+      const lineItemsContainer = (outermostTable?.closest('[data-block="line-items"], [data-line-items="true"]') ||
+        hitEl.closest('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement | null;
+      const effectiveTable = lineItemsContainer || outermostTable;
 
-        if (isNearTableLeft || isNearTableRight || isNearTableTop || isNearTableBottom) {
-          targetBlock = hitTable;
-        } else if (hitCell && editableRef.current.contains(hitCell)) {
-          if (!hasCellNonPlaceholderContent(hitCell)) {
-            targetBlock = hitCell;
-          } else {
-            for (let i = blocks.length - 1; i >= 0; i--) {
-              if (blocks[i].contains(hitEl) && blocks[i] !== hitTable) {
-                targetBlock = blocks[i];
-                break;
-              }
-            }
-            if (!targetBlock) targetBlock = hitCell;
-          }
+      if (effectiveTable && editableRef.current.contains(effectiveTable)) {
+        const tableRect = effectiveTable.getBoundingClientRect();
+        // If user is dragging a layout/grid container (COLUMNS, TABLE, LINE_ITEMS),
+        // it must ALWAYS target the entire table / line items container so it can be dropped next to or above/below it!
+        if (isTableGridComponent) {
+          targetBlock = effectiveTable;
         } else {
-          targetBlock = hitTable;
+          const sideThreshold = Math.min(tableRect.width * 0.20, 80);
+          const isNearTableLeft = mouseX <= tableRect.left + sideThreshold;
+          const isNearTableRight = mouseX >= tableRect.right - sideThreshold;
+          const isNearTableTop = mouseY <= tableRect.top + 24;
+          const isNearTableBottom = mouseY >= tableRect.bottom - 24;
+
+          if (isNearTableLeft || isNearTableRight || isNearTableTop || isNearTableBottom) {
+            targetBlock = effectiveTable;
+          } else if (hitCell && editableRef.current.contains(hitCell)) {
+            if (!hasCellNonPlaceholderContent(hitCell)) {
+              targetBlock = hitCell;
+            } else {
+              for (let i = blocks.length - 1; i >= 0; i--) {
+                if (blocks[i].contains(hitEl) && blocks[i] !== effectiveTable && !blocks[i].contains(effectiveTable)) {
+                  targetBlock = blocks[i];
+                  break;
+                }
+              }
+              if (!targetBlock) targetBlock = hitCell;
+            }
+          } else {
+            targetBlock = effectiveTable;
+          }
         }
-      } else if (hitCell && editableRef.current.contains(hitCell) && !hitCell.closest('[data-block="line-items"], [data-line-items="true"]')) {
+      } else if (hitCell && editableRef.current.contains(hitCell)) {
         if (!hasCellNonPlaceholderContent(hitCell)) {
           targetBlock = hitCell;
         } else {
@@ -13496,11 +13609,23 @@ export function RichDocumentEditor({
           targetBlock = block;
         }
       }
+      if (targetBlock) {
+        const table = targetBlock.closest('table') || (targetBlock.tagName === 'TABLE' ? (targetBlock as HTMLTableElement) : null);
+        if (table) {
+          let outermostTable: HTMLElement = table;
+          let parentTable = outermostTable.parentElement?.closest('table');
+          while (parentTable && editableRef.current?.contains(parentTable)) {
+            outermostTable = parentTable;
+            parentTable = outermostTable.parentElement?.closest('table');
+          }
+          const lineItems = (outermostTable.closest('[data-block="line-items"], [data-line-items="true"]') ||
+            targetBlock.closest('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement | null;
+          targetBlock = lineItems || outermostTable;
+        }
+      }
     }
 
     if (targetBlock) {
-      const isTableGridComponent = draggedComponent === 'TABLE' || draggedComponent === 'LINE_ITEMS' || draggedComponent === 'COLUMNS';
-
       // Check if target is inside a layout column or table cell
       const targetCol = targetBlock.hasAttribute('data-col')
         ? targetBlock
@@ -13509,10 +13634,14 @@ export function RichDocumentEditor({
         ? (targetBlock as HTMLTableCellElement)
         : (targetBlock.closest('td, th') as HTMLTableCellElement | null);
 
-      const isInsideCol = !!targetCol;
-      const isInsideCell = !!targetCell && targetBlock.tagName !== 'TABLE';
+      const isTargetTableOrLineItems = targetBlock.tagName === 'TABLE' ||
+        targetBlock.getAttribute('data-block') === 'line-items' ||
+        targetBlock.getAttribute('data-line-items') === 'true';
 
-      if (isInsideCell && targetCell && !hasCellNonPlaceholderContent(targetCell)) {
+      const isInsideCol = !!targetCol && !isTargetTableOrLineItems;
+      const isInsideCell = !!targetCell && !isTargetTableOrLineItems && targetBlock !== targetCell && !isTableGridComponent;
+
+      if (isInsideCell && targetCell && !hasCellNonPlaceholderContent(targetCell) && !isTableGridComponent) {
         targetBlock = targetCell;
       }
 
@@ -13532,14 +13661,26 @@ export function RichDocumentEditor({
         !targetBlock.querySelector('img, table, svg, button, input, iframe, a'));
 
       if (
-        targetBlock.getAttribute('data-column-placeholder') === 'true' ||
-        (isInsideCol && targetBlock === targetCol && isTargetBlockEmpty) ||
-        (isInsideCell && targetBlock === targetCell && (!hasCellNonPlaceholderContent(targetCell) || isTargetBlockEmpty))
+        !isTableGridComponent && (
+          targetBlock.getAttribute('data-column-placeholder') === 'true' ||
+          (isInsideCol && targetBlock === targetCol && isTargetBlockEmpty) ||
+          (isInsideCell && targetBlock === targetCell && (!hasCellNonPlaceholderContent(targetCell) || isTargetBlockEmpty))
+        )
       ) {
         pos = 'inside';
       } else if (!isInsideCol && !isInsideCell && !isFullRowOnly && !isTargetBlockEmpty) {
-        const sideThreshold = Math.min(width * 0.15, 60);
-        if (relX <= sideThreshold) {
+        const sideThreshold = isTargetTableOrLineItems
+          ? Math.max(Math.min(width * 0.35, 200), 60)
+          : Math.min(width * 0.15, 60);
+
+        const isNearTop = isTargetTableOrLineItems && relY <= 28;
+        const isNearBottom = isTargetTableOrLineItems && relY >= height - 28;
+
+        if (isNearTop) {
+          pos = 'before';
+        } else if (isNearBottom) {
+          pos = 'after';
+        } else if (relX <= sideThreshold) {
           pos = 'left';
         } else if (relX >= width - sideThreshold) {
           pos = 'right';
@@ -13598,6 +13739,57 @@ export function RichDocumentEditor({
         !droppedCanvasEl.contains(dropTargetInfo.targetEl)
       ) {
         const target = dropTargetInfo.targetEl;
+        const isDroppedMajorGrid = droppedCanvasEl.tagName === 'TABLE' ||
+          droppedCanvasEl.getAttribute('data-block') === 'columns' ||
+          droppedCanvasEl.getAttribute('data-block') === 'line-items' ||
+          droppedCanvasEl.getAttribute('data-line-items') === 'true';
+
+        // Resolve table or line-items container
+        const tableTarget = target.closest('table') || (target.tagName === 'TABLE' ? (target as HTMLTableElement) : null);
+        let outermostTable: HTMLElement | null = tableTarget;
+        let parentTable = outermostTable?.parentElement?.closest('table');
+        while (parentTable && editableRef.current?.contains(parentTable)) {
+          outermostTable = parentTable;
+          parentTable = outermostTable.parentElement?.closest('table');
+        }
+        const lineItemsContainer = (outermostTable?.closest('[data-block="line-items"], [data-line-items="true"]') ||
+          target.closest('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement | null;
+        const effectiveTable = lineItemsContainer || outermostTable;
+
+        if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
+          const reorderTarget = effectiveTable || target;
+          insertSideBySide(reorderTarget, droppedCanvasEl, dropTargetInfo.position);
+          syncDomContent();
+          showEditorToast('Component reordered side-by-side!', true);
+          setBlockOverlayRect(null);
+          setActiveBlockEl(null);
+          setActiveButtonEl(null);
+          setSelectedImageEl(null);
+          setDropTargetInfo(null);
+          setDraggedComponent(null);
+          draggedCanvasBlockRef.current = null;
+          return;
+        }
+
+        if (isDroppedMajorGrid && (effectiveTable || target.closest('td, th'))) {
+          const reorderTarget = effectiveTable || target.closest('table') || target;
+          if (dropTargetInfo.position === 'before') {
+            reorderTarget.before(droppedCanvasEl);
+          } else {
+            reorderTarget.after(droppedCanvasEl);
+          }
+          syncDomContent();
+          showEditorToast('Component reordered next to table!', true);
+          setBlockOverlayRect(null);
+          setActiveBlockEl(null);
+          setActiveButtonEl(null);
+          setSelectedImageEl(null);
+          setDropTargetInfo(null);
+          setDraggedComponent(null);
+          draggedCanvasBlockRef.current = null;
+          return;
+        }
+
         const targetCell = ['TD', 'TH'].includes(target.tagName)
           ? (target as HTMLTableCellElement)
           : (target.closest('td, th') as HTMLTableCellElement | null);
@@ -13626,10 +13818,8 @@ export function RichDocumentEditor({
           if (reorderTarget !== droppedCanvasEl && !droppedCanvasEl.contains(reorderTarget)) {
             if (dropTargetInfo.position === 'before') {
               reorderTarget.before(droppedCanvasEl);
-            } else if (dropTargetInfo.position === 'after') {
+            } else {
               reorderTarget.after(droppedCanvasEl);
-            } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
-              insertSideBySide(reorderTarget, droppedCanvasEl, dropTargetInfo.position);
             }
           }
         }
@@ -13872,6 +14062,57 @@ export function RichDocumentEditor({
 
     if (dropTargetInfo && dropTargetInfo.targetEl && dropTargetInfo.targetEl.parentNode) {
       let target = dropTargetInfo.targetEl;
+      const isMajorGrid = compType === 'TABLE' ||
+        compType === 'LINE_ITEMS' ||
+        compType === 'COLUMNS' ||
+        newElement.tagName === 'TABLE' ||
+        newElement.getAttribute('data-block') === 'columns' ||
+        newElement.getAttribute('data-block') === 'line-items' ||
+        newElement.getAttribute('data-line-items') === 'true';
+
+      // Resolve table or line-items container
+      const tableTarget = target.closest('table') || (target.tagName === 'TABLE' ? (target as HTMLTableElement) : null);
+      let outermostTable: HTMLElement | null = tableTarget;
+      let parentTable = outermostTable?.parentElement?.closest('table');
+      while (parentTable && editableRef.current?.contains(parentTable)) {
+        outermostTable = parentTable;
+        parentTable = outermostTable.parentElement?.closest('table');
+      }
+      const lineItemsContainer = (outermostTable?.closest('[data-block="line-items"], [data-line-items="true"]') ||
+        target.closest('[data-block="line-items"], [data-line-items="true"]')) as HTMLElement | null;
+      const effectiveTable = lineItemsContainer || outermostTable;
+
+      if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
+        const sideTarget = effectiveTable || target;
+        insertSideBySide(sideTarget, newElement, dropTargetInfo.position);
+        syncDomContent();
+        setActiveBlockEl(newElement);
+        setActiveBlockType(newElement.getAttribute('data-block') || compType.toLowerCase());
+        updateElementSelectionAttrs(null, null, newElement);
+        setBlockOverlayRect(getRelativeRect(newElement));
+        setDropTargetInfo(null);
+        setDraggedComponent(null);
+        showEditorToast(`Placed ${compType.toLowerCase()} side-by-side!`, true);
+        return;
+      }
+
+      if (isMajorGrid && effectiveTable) {
+        if (dropTargetInfo.position === 'before') {
+          effectiveTable.before(newElement);
+        } else {
+          effectiveTable.after(newElement);
+        }
+        syncDomContent();
+        setActiveBlockEl(newElement);
+        setActiveBlockType(newElement.getAttribute('data-block') || compType.toLowerCase());
+        updateElementSelectionAttrs(null, null, newElement);
+        setBlockOverlayRect(getRelativeRect(newElement));
+        setDropTargetInfo(null);
+        setDraggedComponent(null);
+        showEditorToast(`Placed ${compType.toLowerCase()} next to table!`, true);
+        return;
+      }
+
       const targetCell = (target.tagName === 'TD' || target.tagName === 'TH')
         ? (target as HTMLTableCellElement)
         : (target.closest('td, th') as HTMLTableCellElement | null);
@@ -14025,11 +14266,7 @@ export function RichDocumentEditor({
       while (
         target.parentElement &&
         target.parentElement !== editableRef.current &&
-        !target.parentElement.hasAttribute('data-canvas-root') &&
-        !(
-          (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') &&
-          (target.getAttribute('data-block') === 'columns' || target.hasAttribute('data-col'))
-        )
+        !target.parentElement.hasAttribute('data-canvas-root')
       ) {
         target = target.parentElement;
       }
@@ -14040,20 +14277,16 @@ export function RichDocumentEditor({
         !target.querySelector('img, table, svg, button, input, iframe, a');
 
       // Guarantee 100% full-width on root drops
-      if (dropTargetInfo.position !== 'left' && dropTargetInfo.position !== 'right') {
-        newElement.style.width = '100%';
-        newElement.style.maxWidth = '100%';
-        newElement.style.boxSizing = 'border-box';
-      }
+      newElement.style.width = '100%';
+      newElement.style.maxWidth = '100%';
+      newElement.style.boxSizing = 'border-box';
 
       if (isTargetEmpty) {
         target.replaceWith(newElement);
       } else if (dropTargetInfo.position === 'before') {
         target.before(newElement);
-      } else if (dropTargetInfo.position === 'after') {
+      } else {
         target.after(newElement);
-      } else if (dropTargetInfo.position === 'left' || dropTargetInfo.position === 'right') {
-        insertSideBySide(target, newElement, dropTargetInfo.position);
       }
 
       setActiveBlockEl(newElement);
@@ -18187,7 +18420,7 @@ export function RichDocumentEditor({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleDeleteColumnAtIndex(cIdx);
+                                    handleDeleteColumnAtIndex(cIdx, tableEl);
                                   }}
                                   title={`Delete Column ${cIdx + 1}`}
                                   className="p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-red-500 hover:text-red-700 transition-colors cursor-pointer shrink-0 pointer-events-auto"
@@ -18225,7 +18458,7 @@ export function RichDocumentEditor({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleAddColumnAtIndex(cIdx, 'right');
+                                    handleAddColumnAtIndex(cIdx, 'right', tableEl);
                                   }}
                                   title="Add Column to the Right"
                                   className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 px-1.5 py-0.5 rounded font-bold cursor-pointer shrink-0 text-xs pointer-events-auto"
@@ -18238,7 +18471,7 @@ export function RichDocumentEditor({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleMergeColumnAtIndex(cIdx);
+                                      handleMergeColumnAtIndex(cIdx, tableEl);
                                     }}
                                     title={`Merge Column ${cIdx + 1} with Column ${cIdx + 2}`}
                                     className="p-1 rounded text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer shrink-0 pointer-events-auto"
@@ -18252,7 +18485,7 @@ export function RichDocumentEditor({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleUnmergeColumnAtIndex(cIdx);
+                                      handleUnmergeColumnAtIndex(cIdx, tableEl);
                                     }}
                                     title={`Unmerge Column ${cIdx + 1}`}
                                     className="p-1 rounded text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/40 cursor-pointer shrink-0 pointer-events-auto"

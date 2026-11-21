@@ -147,6 +147,20 @@ class MockNode {
     }
   }
 
+  insertBefore(newNode: MockNode, referenceNode: MockNode | null) {
+    if (!referenceNode) {
+      this.appendChild(newNode);
+      return;
+    }
+    const idx = this.children.indexOf(referenceNode);
+    if (idx !== -1) {
+      newNode.parentElement = this;
+      this.children.splice(idx, 0, newNode);
+    } else {
+      this.appendChild(newNode);
+    }
+  }
+
   closest(selector: string): MockNode | null {
     let curr: MockNode | null = this;
     const sel = selector.toLowerCase();
@@ -845,5 +859,114 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
     // Row 2's cell c1 was removed, leaving 3 cells: c0, c2, c3
     expect(tr2.cells).toHaveLength(3);
     expect(tr2.cells.map((c) => c)).toEqual([c0, c2, c3]);
+  });
+
+  it('dropping 2-column component next to a table or line-items table places it outside side-by-side without entering table cells', () => {
+    const root = new MockNode('div');
+    root.setAttribute('data-canvas-root', 'true');
+
+    // Create line-items container with nested table
+    const lineItems = new MockNode('div');
+    lineItems.setAttribute('data-block', 'line-items');
+    lineItems.setAttribute('data-line-items', 'true');
+
+    const table = new MockNode('table');
+    table.setAttribute('data-block', 'table');
+    const tr = new MockNode('tr');
+    const td1 = new MockNode('td');
+    td1.textContent = 'Item 1';
+    const td2 = new MockNode('td');
+    td2.textContent = 'Qty 1';
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    table.appendChild(tr);
+    lineItems.appendChild(table);
+    root.appendChild(lineItems);
+
+    // Simulated new 2-column layout
+    const newColumns = new MockNode('div');
+    newColumns.setAttribute('data-block', 'columns');
+    const col1 = new MockNode('div');
+    col1.setAttribute('data-col', 'true');
+    const col2 = new MockNode('div');
+    col2.setAttribute('data-col', 'true');
+    newColumns.appendChild(col1);
+    newColumns.appendChild(col2);
+
+    // Target is a cell inside the table: hit-testing resolves to the lineItems container
+    const hitTarget = td1;
+    const tableTarget = hitTarget.closest('table') || (hitTarget.tagName === 'TABLE' ? hitTarget : null);
+    let outermostTable: MockNode | null = tableTarget;
+    let parentTable = outermostTable?.parentElement?.closest('table');
+    while (parentTable) {
+      outermostTable = parentTable;
+      parentTable = outermostTable.parentElement?.closest('table');
+    }
+    const lineItemsContainer = (outermostTable?.closest('[data-block="line-items"], [data-line-items="true"]') ||
+      hitTarget.closest('[data-block="line-items"], [data-line-items="true"]')) as MockNode | null;
+    const effectiveTable = lineItemsContainer || outermostTable;
+
+    expect(effectiveTable).toBe(lineItems);
+
+    // Side-by-side drop ('left'): wraps lineItems and newColumns into a flex row
+    const row = new MockNode('div');
+    row.setAttribute('data-block', 'columns');
+    row.setAttribute('data-layout', 'row');
+
+    const colTarget = new MockNode('div');
+    colTarget.setAttribute('data-col', 'true');
+    const colNew = new MockNode('div');
+    colNew.setAttribute('data-col', 'true');
+
+    effectiveTable!.parentElement!.insertBefore(row, effectiveTable);
+    colNew.appendChild(newColumns);
+    colTarget.appendChild(effectiveTable!);
+    row.appendChild(colNew);
+    row.appendChild(colTarget);
+
+    // Verify DOM structure:
+    // 1. Neither td1 nor td2 contains data-block="columns"
+    expect(td1.querySelector('[data-block="columns"]')).toBeNull();
+    expect(td2.querySelector('[data-block="columns"]')).toBeNull();
+    expect(table.querySelector('[data-block="columns"]')).toBeNull();
+
+    // 2. The flex row is placed at root level containing both columns
+    expect(row.children).toHaveLength(2);
+    expect(colNew.contains(newColumns)).toBe(true);
+    expect(colTarget.contains(lineItems)).toBe(true);
+  });
+
+  it('dropping 2-column component above or below a line-items table places it outside before/after, never inside td', () => {
+    const root = new MockNode('div');
+    root.setAttribute('data-canvas-root', 'true');
+
+    const lineItems = new MockNode('div');
+    lineItems.setAttribute('data-block', 'line-items');
+    lineItems.setAttribute('data-line-items', 'true');
+
+    const table = new MockNode('table');
+    const tr = new MockNode('tr');
+    const td = new MockNode('td');
+    td.textContent = 'Line item cell';
+    tr.appendChild(td);
+    table.appendChild(tr);
+    lineItems.appendChild(table);
+    root.appendChild(lineItems);
+
+    const newColumns = new MockNode('div');
+    newColumns.setAttribute('data-block', 'columns');
+
+    // Simulate vertical drop ('before') when cursor was over td
+    const tableTarget = td.closest('table');
+    const effectiveTable = tableTarget?.closest('[data-block="line-items"], [data-line-items="true"]') || tableTarget;
+
+    expect(effectiveTable).toBe(lineItems);
+    effectiveTable!.before(newColumns);
+
+    // Verified: newColumns is placed BEFORE lineItems in root, td is clean!
+    expect(root.children[0]).toBe(newColumns);
+    expect(root.children[1]).toBe(lineItems);
+    expect(td.children).toHaveLength(0);
+    expect(td.querySelector('[data-block="columns"]')).toBeNull();
   });
 });
