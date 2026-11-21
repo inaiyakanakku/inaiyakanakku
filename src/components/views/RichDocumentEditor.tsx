@@ -5459,10 +5459,14 @@ export function RichDocumentEditor({
 
   // Delete active table or specific table target cleanly (including nested tables inside cells)
   const deleteActiveTable = (targetTbl?: HTMLTableElement | null) => {
-    const table = targetTbl || activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
+    const table = targetTbl || activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null) || (activeTableCellEl?.closest('table') as HTMLTableElement | null) || hoveredTableEl;
     if (table && editableRef.current?.contains(table)) {
+      // Find any dedicated container wrapper (e.g. data-block="line-items", data-block="table", etc.)
+      const wrapper = table.closest('[data-block="line-items"], [data-block="table"], [data-component="line-items"], [data-component="table"]') as HTMLElement | null;
       const parentCell = table.closest('td, th') as HTMLTableCellElement | null;
-      table.remove();
+      const elToRemove = (wrapper && editableRef.current?.contains(wrapper) && (!parentCell || !wrapper.contains(parentCell))) ? wrapper : table;
+
+      elToRemove.remove();
       if (parentCell && !hasCellNonPlaceholderContent(parentCell)) {
         parentCell.innerHTML = '<p><br/></p>';
       } else if (editableRef.current && !editableRef.current.textContent?.trim() && editableRef.current.children.length === 0) {
@@ -5474,19 +5478,23 @@ export function RichDocumentEditor({
       setActiveBlockEl(null);
       setBlockOverlayRect(null);
       setTableOverlayRect(null);
+      setHoveredColIndex(null);
+      setHoveredRowIndex(null);
+      setHoveredTableEl(null);
+      updateElementSelectionAttrs(null, null, null);
       syncDomContent();
       showEditorToast('Table deleted!', true);
     }
   };
 
-  // Delete active block or column
+  // Delete active block, table, or column
   const handleDeleteActiveBlock = () => {
-    if (!activeBlockEl) return;
-    if (activeBlockEl.tagName === 'TABLE' || activeBlockEl.closest('table')) {
-      const tbl = activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl.closest('table') as HTMLTableElement);
-      deleteActiveTable(tbl);
+    const tableTarget = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    if (tableTarget && (activeBlockType === 'table' || activeBlockType === 'line-items' || activeBlockEl?.tagName === 'TABLE' || activeBlockEl?.querySelector('table') || !activeBlockEl)) {
+      deleteActiveTable(tableTarget);
       return;
     }
+    if (!activeBlockEl) return;
     const parentCell = activeBlockEl.closest('td, th') as HTMLTableCellElement | null;
     activeBlockEl.remove();
     if (parentCell && !hasCellNonPlaceholderContent(parentCell)) {
@@ -5500,6 +5508,9 @@ export function RichDocumentEditor({
     setSelectedImageEl(null);
     setBlockOverlayRect(null);
     setTableOverlayRect(null);
+    setHoveredColIndex(null);
+    setHoveredRowIndex(null);
+    setHoveredTableEl(null);
     updateElementSelectionAttrs(null, null, null);
     syncDomContent();
     showEditorToast('Component deleted!', true);
@@ -18385,31 +18396,6 @@ export function RichDocumentEditor({
                       data-table-toolbar="true"
                       className={`z-30 ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}
                     >
-                      {/* Floating Delete Table Action */}
-                      <div
-                        className="absolute z-40 flex items-center justify-end pointer-events-none"
-                        style={{
-                          top: `${effectiveRect.top - 32}px`,
-                          left: `${effectiveRect.left}px`,
-                          width: `${effectiveRect.width}px`,
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteActiveTable(tableEl);
-                          }}
-                          title="Delete this table"
-                          className={`h-6 px-2 rounded-md bg-red-500 hover:bg-red-600 active:bg-red-700 text-white shadow-md flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors shrink-0 -translate-y-full ${
-                            isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'
-                          }`}
-                        >
-                          <Trash2 className="h-3 w-3 shrink-0" />
-                          <span>Delete Table</span>
-                        </button>
-                      </div>
-
                       {/* Top Column Hover Controls */}
                       <div
                         className="absolute z-45 flex pointer-events-none"
@@ -18470,6 +18456,9 @@ export function RichDocumentEditor({
                               setActiveBlockEl(tableEl);
                               setActiveBlockType('table');
                               setHoveredColIndex(colIndex);
+                              const freshRect = getRelativeRect(tableEl);
+                              setBlockOverlayRect(freshRect);
+                              setTableOverlayRect(freshRect);
                               try {
                                 const sel = window.getSelection();
                                 const range = document.createRange();
@@ -18627,6 +18616,9 @@ export function RichDocumentEditor({
                                       setActiveBlockEl(tableEl);
                                       setActiveBlockType('table');
                                       setHoveredRowIndex(rIdx);
+                                      const freshRect = getRelativeRect(tableEl);
+                                      setBlockOverlayRect(freshRect);
+                                      setTableOverlayRect(freshRect);
                                       try {
                                         const sel = window.getSelection();
                                         const range = document.createRange();

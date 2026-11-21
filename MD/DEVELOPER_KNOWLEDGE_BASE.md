@@ -5526,3 +5526,15 @@ Addresses user feedback regarding the `Align & Spacing` popover menu in [src/com
    - Unified the popover behavior across `blockSpacingOpen`, `floatingImageAlignOpen`, and `toolbarSpacingDropdownOpen`.
 4. **Reliable Column Header Tab Hit-Testing**:
    - Preserved `style={{ transformOrigin: 'bottom center', minWidth: 'max-content' }}` on column header tabs to ensure smooth scaling and prevent hover overlap issues.
+
+
+## 115. Table Deletion Optimization & Redundant Floating Button Removal
+
+### Overview
+Addresses user feedback where deleting a table was not working reliably, removing the redundant floating `Delete Table` text button and unifying table deletion through the standard quick toolbar delete icon:
+- **Removed Floating Delete Table Text Button**: Removed the top-right floating red button (`<span>Delete Table</span>`), which overlapped and obstructed the column tabs and hover controls.
+- **Unified Deletion Through Quick Toolbar**: The standard `Trash2` icon in Group 6 of `data-block-toolbar` now reliably handles deleting tables, nested tables, and line items.
+- **Enhanced `deleteActiveTable` & `handleDeleteActiveBlock`**:
+  - Automatically identifies parent wrappers (`[data-block="line-items"]`, `[data-block="table"]`, etc.) and removes the full container so ghost wrappers are never left behind.
+  - Gracefully sanitizes parent cells (`td, th`) when a nested table inside a cell is deleted, inserting `<p><br/></p>` so the cell does not collapse or become uneditable.
+  - Ensures clicking column tabs (`↓ [number]`) or row numbers properly synchronizes `blockOverlayRect` and `tableOverlayRect` so the quick toolbar is always visible and interactive.

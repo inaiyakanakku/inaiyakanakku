@@ -8,12 +8,13 @@ describe('Table Column Header Pill Clickability & Overlay Hit-Testing', () => {
     'utf-8'
   );
 
-  it('ensures Floating Delete Table container uses pointer-events-none so it does not block column pills', () => {
-    // Delete table container must be pointer-events-none across its full width
-    expect(editorCode).toContain('Floating Delete Table Action');
-    expect(editorCode).toMatch(/<div\s+className="absolute z-40 flex items-center justify-end pointer-events-none"/);
-    // The inner delete button must remain pointer-events-auto
-    expect(editorCode).toContain("isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'");
+  it('removes floating Delete Table text button and delegates table deletion cleanly to quick toolbar', () => {
+    // The redundant floating "Delete Table" text button is removed so it does not clash with column pills
+    expect(editorCode).not.toContain('<span>Delete Table</span>');
+    expect(editorCode).not.toContain('Floating Delete Table Action');
+    // Quick toolbar provides delete action for tables
+    expect(editorCode).toContain('handleDeleteActiveBlock');
+    expect(editorCode).toContain('deleteActiveTable(tableTarget)');
   });
 
   it('elevates top column controls to z-45 with pointer-events-none container', () => {
