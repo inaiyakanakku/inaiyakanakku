@@ -5609,3 +5609,38 @@ Resolves user-reported issue where the down arrow key (`ArrowDown`) was not work
   - Auto-scroll `scrollIntoView` invocation.
   - In-bounds token selection on `Enter` / `Tab`.
 - Verified production build (`npm run build`) succeeded with zero TypeScript or Vite errors.
+
+
+## 119. Drop Slot Toolbar Removal, Image Resize Quick Toolbar Integration & Nested Cell Text Selection
+
+### Overview
+Addresses user feedback on three editor interactions in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Drop Slot Option Removal**: Removed the "Drop Slot" button from the table quick toolbar.
+2. **Image Resize Option Integration**: Added an explicit **Resize** dropdown option with presets (Full Row 100%, 75%, 50%, 25%, 1:1 Square, Custom px) to the image block quick toolbar, and ensured `imageOverlayRect` is immediately calculated and set upon clicking any image so interactive corner drag handles ("Dots to Expand") always display reliably.
+3. **Nested Cell Text Selection Priority**: Fixed an issue where clicking a text component dropped inside a table column erroneously selected the parent table instead of the text component, blocking text settings and formatting.
+
+### Root Causes & Architectural Solutions
+1. **Drop Slot Removal**:
+   - The `<button title="Add Drop Area Placeholder to Cell"><span>Drop Slot</span></button>` in Group 5 of `data-block-toolbar` was redundant and removed completely to streamline the table toolbar.
+2. **Image Resize Option**:
+   - *Issue*: Previously, clicking an image only showed `Full Row` and `Crop` in `data-block-toolbar`, while the size options were buried in a floating bar that often failed to render if `imageOverlayRect` had not asynchronously updated.
+   - *Fix*:
+     - Immediately set `setImageOverlayRect(getRelativeRect(img))` in `handleCanvasClick` on image selection.
+     - Added a dedicated `Resize` dropdown button with `Scaling` icon in the quick toolbar for images. The dropdown offers:
+       - `Full Row (100% Width)`
+       - Presets: `25%`, `50%`, `75%`, `100%`
+       - `1:1 Square`
+       - `Custom Width (px)` numeric input with a `Set` button
+       - `Custom...` button to open the full Image Properties modal.
+     - Handled click-outside dismissal in `handleOutsideClick` and protected the toolbar from closing `selectedImageEl`.
+3. **Nested Cell Text Component Selection**:
+   - *Issue*: In `handleCanvasClick`, Step 4 (`target.closest('table')`) checked for tables *before* checking for text components, and Step 5 explicitly had `!textHeading.closest('td, th')`. Thus, clicking *any* text component (`[data-block="text"]`, headings, etc.) inside a table column immediately matched Step 4, selecting the entire table (`setActiveBlockEl(table); setActiveBlockType('table')`) and preventing text settings from ever opening.
+   - *Fix*:
+     - Added Step 3.95 before the table check: when a click occurs within a table cell (`td, th`), it inspects whether the target is an explicitly dropped component (`[data-block="text"]`, `[data-block="heading"]`, `[data-block="title"]`, `[data-block="columns"]`) or an inner heading/paragraph with text content.
+     - If so, it selects the nested component directly (`setActiveBlockEl(targetNestedComponent); setActiveBlockType('text'); setActiveTableEl(null);`), displays the text toolbar above the cell, and allows clicking Settings to open `openTextSettingsForElement`.
+     - Clicking table borders, cell background padding, or column/row tabs continues to select the table as intended.
+
+### Verification
+- Unit test suite added in `tests/nested_text_and_image_resize_toolbar.test.ts` (6/6 tests passing).
+- Verified all 8 editor & template test suites (96/96 tests passing).
+- Verified production build (`npm run build`) succeeded with zero errors.
