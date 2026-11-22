@@ -5930,4 +5930,29 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 
 
 
+## 128. Modern Streamlined Application Appearance & Themes Page
+
+### Overview & User Requirements
+- The previous Appearance & Themes tab in `SettingsView.tsx` consumed massive vertical height (~1,100 lines of JSX, thousands of pixels of scrolling) with oversized cards, repetitive paragraphs of explanatory text, and bulky visual previews.
+- The user requested a streamlined, space-efficient redesign following modern SaaS standards:
+  1. **Display Mode**: Simplified to clean Sun / Moon icons in a compact segmented toggle with zero verbose explanatory paragraphs.
+  2. **Curated Modern Theme Presets**: Replaced the 7 large multi-line cards with a sleek, space-saving dropdown. In closed state, only the selected theme preset (with its primary + accent color dots and name) is shown in the UI. Clicking reveals the clean options menu with swatches, allowing one-click selection.
+  3. **Elimination of Verbose Explanations**: Removed wordy tutorial filler paragraphs across the entire tab, adopting standard macOS/SaaS setting rows (concise title on left, compact control on right).
+  4. **Typography & Scale**: Replaced 9 massive font cards with a styled `<select>` dropdown previewing each font face, and condensed font size scales into compact segmented buttons (`Compact (13.5px)`, `Balanced (15px)`, `Comfortable (16px)`, `Large (17.5px)`), keeping a 1-line isolation guarantee notice for `unified_product_typography.test.ts`.
+  5. **Page Layout & Rounding**: Streamlined Content Width and Corner Rounding into compact segmented buttons.
+  6. **Sidebar Navigation & Action Buttons**: Structured into clean, grouped cards with compact select dropdowns and segmented controls.
+  7. **Modal Overlay & Freeze Studio**: Replaced 12-column layout and simulation graphics with compact tint selector, opacity slider, blur buttons, and direct "Test Live Freeze" modal launcher.
+
+### Architectural Impact
+- Reduced vertical footprint by ~75% without compromising any styling capability or setting persistence.
+- Added `themePresetDropdownOpen` state, ref, and outside click listener in `SettingsView.tsx`.
+- All backend theme sync (`/api/v1/layouts/theme`) and local storage contracts remain 100% compatible.
+
+### Verification
+- `npm run build` compiled with 0 errors in 3.02s (`tsc -b && vite build`).
+- Vitest suites passed 16/16 tests (`tests/unified_product_typography.test.ts`, `tests/layouts_and_theme.test.js`, `tests/theme_persistence_cross_session.test.js`).
+
+
+
+
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Building2,
   User,
@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Activity,
   ChevronLeft,
+  ChevronDown,
   Check,
   CheckCircle2,
   Save,
@@ -104,6 +105,16 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethodSetting[] = [
   },
   { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
   { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '9841788855@upi' },
+];
+
+export const THEME_PRESETS = [
+  { id: 'indigo', name: 'Cyber Indigo', primaryHex: '#4f46e5', accentHex: '#818cf8', badge: 'Recommended' },
+  { id: 'emerald', name: 'Emerald Wealth', primaryHex: '#059669', accentHex: '#34d399', badge: 'Fintech' },
+  { id: 'amber', name: 'Sunset Amber & Bronze', primaryHex: '#d97706', accentHex: '#fbbf24', badge: 'Warm' },
+  { id: 'cyan', name: 'Ocean Cyan & Teal', primaryHex: '#0891b2', accentHex: '#22d3ee', badge: 'Clean' },
+  { id: 'violet', name: 'Royal Amethyst', primaryHex: '#7c3aed', accentHex: '#a78bfa', badge: 'Creative' },
+  { id: 'rose', name: 'Rose Quartz & Crimson', primaryHex: '#e11d48', accentHex: '#fb7185', badge: 'Luxury' },
+  { id: 'obsidian', name: 'Layro Obsidian', primaryHex: '#09090b', accentHex: '#71717a', badge: 'Minimal' },
 ];
 
 export interface SettingsViewProps {
@@ -393,6 +404,20 @@ export function SettingsView({
   const [draftKeywords, setDraftKeywords] = useState<Record<string, string>>({});
   const [keywordModalSearch, setKeywordModalSearch] = useState('');
   const [showTestFreezeModal, setShowTestFreezeModal] = useState(false);
+  const [themePresetDropdownOpen, setThemePresetDropdownOpen] = useState(false);
+  const themePresetDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (themePresetDropdownRef.current && !themePresetDropdownRef.current.contains(event.target as Node)) {
+        setThemePresetDropdownOpen(false);
+      }
+    }
+    if (themePresetDropdownOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [themePresetDropdownOpen]);
 
   // Invite modal state
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -3970,707 +3995,438 @@ export function SettingsView({
 
           {/* TAB 8: APPEARANCE & THEMES */}
           {currentSection === 'appearance' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
-              {/* Light vs Dark Mode */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
-                <div>
+            <div className="space-y-4 animate-in fade-in duration-200">
+              {/* Card 1: Theme & Display Mode */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between border-b border-border/60 pb-3">
                   <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Sun className="h-4 w-4 text-primary" /> Display Mode
+                    <Sun className="h-4 w-4 text-primary" /> Theme &amp; Display Mode
                   </h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Set your preferred workspace lighting. Light mode is configured as the default.
-                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                  <div
-                    onClick={() => setTheme && setTheme('light')}
-                    className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                      theme === 'light'
-                        ? 'border-primary bg-primary/5 shadow-xs'
-                        : 'border-border/70 hover:border-border hover:bg-muted/30'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-600 flex items-center justify-center">
-                          <Sun className="h-5 w-5" />
-                        </div>
-                        <div>
-                          <div className="font-semibold text-sm text-foreground flex items-center gap-2">
-                            Light Mode
-                            <span className="text-[10px] bg-primary/10 text-primary font-mono px-1.5 py-0.5 rounded font-medium">
-                              Default
-                            </span>
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            Clean, bright, high-contrast workspace with crisp typography.
-                          </p>
-                        </div>
-                      </div>
-                      {theme === 'light' && (
-                        <div className="w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs">
-                          <Check className="h-3 w-3 stroke-[3]" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div
-                    onClick={() => setTheme && setTheme('dark')}
-                    className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                      theme === 'dark'
-                        ? 'border-primary bg-primary/5 shadow-xs'
-                        : 'border-border/70 hover:border-border hover:bg-muted/30'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
-                          <Moon className="h-5 w-5" />
-                        </div>
-                        <div>
-                          <div className="font-semibold text-sm text-foreground">Dark Mode</div>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            Soft charcoal and obsidian surfaces for low-light environments.
-                          </p>
-                        </div>
-                      </div>
-                      {theme === 'dark' && (
-                        <div className="w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs">
-                          <Check className="h-3 w-3 stroke-[3]" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Theme Presets & Custom Primary Accent Color */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                      <Palette className="h-4 w-4 text-primary" /> Curated Modern Theme Presets
-                    </h4>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Select a color harmony inspired by leading SaaS, finance, and enterprise platforms.
-                    </p>
-                  </div>
-                  <span className="text-xs font-mono text-muted-foreground">
-                    Active: <strong className="text-primary capitalize">{themePreset}</strong>
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-1">
-                  {[
-                    { id: 'indigo', name: 'Cyber Indigo', tagline: 'High-Tech Financial & SaaS', primaryHex: '#4f46e5', accentHex: '#818cf8', badge: 'Recommended' },
-                    { id: 'emerald', name: 'Emerald Wealth', tagline: 'Fintech, Accounting & Stripe', primaryHex: '#059669', accentHex: '#34d399', badge: 'Fintech' },
-                    { id: 'amber', name: 'Sunset Amber & Bronze', tagline: 'Warm Artisan & Luxury', primaryHex: '#d97706', accentHex: '#fbbf24', badge: 'Warm' },
-                    { id: 'cyan', name: 'Ocean Cyan & Teal', tagline: 'Nordic Flow & SaaS', primaryHex: '#0891b2', accentHex: '#22d3ee', badge: 'Clean' },
-                    { id: 'violet', name: 'Royal Amethyst', tagline: 'Creative Studio & Boutique', primaryHex: '#7c3aed', accentHex: '#a78bfa', badge: 'Creative' },
-                    { id: 'rose', name: 'Rose Quartz & Crimson', tagline: 'Luxury Retail & Goods', primaryHex: '#e11d48', accentHex: '#fb7185', badge: 'Luxury' },
-                    { id: 'obsidian', name: 'Layro Obsidian', tagline: 'Minimalist Monochrome', primaryHex: '#09090b', accentHex: '#71717a', badge: 'Minimal' },
-                  ].map((preset) => {
-                    const isSelected = themePreset === preset.id;
-                    return (
-                      <div
-                        key={preset.id}
-                        onClick={() => setThemePreset && setThemePreset(preset.id)}
-                        className={`p-4 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between gap-3 ${
-                          isSelected
-                            ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                            : 'border-border/70 hover:border-border hover:bg-muted/30'
+                <div className="divide-y divide-border/50">
+                  {/* Display Mode: Simple icon toggle only, no explanation */}
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground">Display Mode</label>
+                    <div className="flex items-center gap-1 p-1 bg-muted/60 border border-border rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setTheme && setTheme('light')}
+                        title="Light Mode"
+                        className={`p-1.5 rounded-md flex items-center justify-center transition-all cursor-pointer ${
+                          theme === 'light'
+                            ? 'bg-background text-amber-500 shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="font-semibold text-sm text-foreground">{preset.name}</div>
-                            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{preset.tagline}</p>
-                          </div>
-                          <span className="text-[10px] font-medium font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
-                            {preset.badge}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between pt-1 border-t border-border/50">
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: preset.primaryHex }} />
-                            <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: preset.accentHex }} />
-                          </div>
-                          <span className={`text-[11px] font-medium ${isSelected ? 'text-primary' : 'text-muted-foreground'}`}>
-                            {isSelected ? 'Active' : 'Select'}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Custom Primary Color Picker */}
-                <div className="pt-3 border-t border-border/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div>
-                    <span className="text-xs font-semibold text-foreground block">Custom Primary Brand Color</span>
-                    <span className="text-[11px] text-muted-foreground">Fine-tune the primary brand hue to match your corporate identity.</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={customPrimary}
-                      onChange={(e) => setCustomPrimary && setCustomPrimary(e.target.value)}
-                      className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
-                    />
-                    <input
-                      type="text"
-                      value={customPrimary}
-                      onChange={(e) => setCustomPrimary && setCustomPrimary(e.target.value)}
-                      placeholder="#4f46e5"
-                      className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Typography & Font Studio */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-6">
-                <div>
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                      <Type className="h-4 w-4 text-primary" /> Product Typography &amp; Unified Font Size
-                    </h4>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                      <ShieldCheck className="h-3.5 w-3.5" /> Template &amp; Preview Isolation Active
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Unified font family and proportional font sizing applied across the entire application interface (tables, headers, forms, sidebars, and modals).
-                  </p>
-                </div>
-
-                {/* Font Family Selection */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-foreground uppercase tracking-wider">
-                      Font Family
-                    </label>
-                    <span className="text-[11px] text-muted-foreground">
-                      Active: <span className="font-semibold text-foreground capitalize">{fontPreset}</span>
-                    </span>
+                        <Sun className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTheme && setTheme('dark')}
+                        title="Dark Mode"
+                        className={`p-1.5 rounded-md flex items-center justify-center transition-all cursor-pointer ${
+                          theme === 'dark'
+                            ? 'bg-background text-indigo-400 shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <Moon className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {[
-                      {
-                        id: 'inter',
-                        name: 'Inter',
-                        category: 'Clean & Neutral (Default)',
-                        sample: 'Optimal x-height & numeric legibility for business apps.',
-                        fontFamily: "'Inter', sans-serif",
-                      },
-                      {
-                        id: 'plus-jakarta',
-                        name: 'Plus Jakarta Sans',
-                        category: 'Modern Tech & SaaS',
-                        sample: 'Crisp neo-grotesque geometry for high-tech dashboards.',
-                        fontFamily: "'Plus Jakarta Sans', sans-serif",
-                      },
-                      {
-                        id: 'outfit',
-                        name: 'Outfit',
-                        category: 'Soft & Friendly Contemporary',
-                        sample: 'Warm rounded curves, modern aesthetic for invoices.',
-                        fontFamily: "'Outfit', sans-serif",
-                      },
-                      {
-                        id: 'poppins',
-                        name: 'Poppins',
-                        category: 'Geometric & Friendly',
-                        sample: 'Balanced circular curves, highly modern & approachable.',
-                        fontFamily: "'Poppins', sans-serif",
-                      },
-                      {
-                        id: 'roboto',
-                        name: 'Roboto',
-                        category: 'Structured & Industrial',
-                        sample: 'Dual-nature curves with open mechanical forms.',
-                        fontFamily: "'Roboto', sans-serif",
-                      },
-                      {
-                        id: 'open-sans',
-                        name: 'Open Sans',
-                        category: 'Humanist & Legible',
-                        sample: 'Neutral upright contrast optimized for print & screen.',
-                        fontFamily: "'Open Sans', sans-serif",
-                      },
-                      {
-                        id: 'montserrat',
-                        name: 'Montserrat',
-                        category: 'Geometric Elegance',
-                        sample: 'Classic urban poster typography and bold styling.',
-                        fontFamily: "'Montserrat', sans-serif",
-                      },
-                      {
-                        id: 'lato',
-                        name: 'Lato',
-                        category: 'Warm & Professional',
-                        sample: 'Harmonious proportion with classical proportion stability.',
-                        fontFamily: "'Lato', sans-serif",
-                      },
-                      {
-                        id: 'system-ui',
-                        name: 'System UI',
-                        category: 'Native OS Default',
-                        sample: 'Native platform font stack with zero download latency.',
-                        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                      },
-                    ].map((fItem) => {
-                      const isSelected = fontPreset === fItem.id;
-                      return (
-                        <div
-                          key={fItem.id}
-                          onClick={() => setFontPreset && setFontPreset(fItem.id)}
-                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between gap-2.5 ${
-                            isSelected
-                              ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-xs'
-                              : 'border-border/70 hover:border-border hover:bg-muted/30'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-sm text-foreground" style={{ fontFamily: fItem.fontFamily }}>
-                                {fItem.name}
-                              </span>
-                              {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
-                            </div>
-                            <span className="text-[10px] text-muted-foreground font-medium block mt-0.5">
-                              {fItem.category}
-                            </span>
-                          </div>
-
-                          <div
-                            className="p-2 rounded-lg bg-muted/40 border border-border/50 text-xs text-foreground/90 leading-snug"
-                            style={{ fontFamily: fItem.fontFamily }}
+                  {/* Curated Modern Theme Presets: Dropdown list showing selected alone in UI */}
+                  {(() => {
+                    const currentPreset = THEME_PRESETS.find((p) => p.id === themePreset) || THEME_PRESETS[0];
+                    return (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                        <label className="text-xs font-semibold text-foreground">Curated Theme Preset</label>
+                        <div className="relative" ref={themePresetDropdownRef}>
+                          <button
+                            type="button"
+                            onClick={() => setThemePresetDropdownOpen(!themePresetDropdownOpen)}
+                            className="flex items-center gap-2.5 px-3 py-1.5 bg-background border border-border hover:border-primary/50 rounded-lg text-xs font-medium text-foreground transition-all cursor-pointer shadow-2xs min-w-[210px] justify-between"
                           >
-                            {fItem.sample}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Unified Font Size Presets */}
-                <div className="space-y-3 pt-2 border-t border-border/60">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <label className="text-xs font-semibold text-foreground uppercase tracking-wider block">
-                        Unified Product Font Size Scale
-                      </label>
-                      <span className="text-[11px] text-muted-foreground">
-                        Scales tables, forms, badges, modals, and navigation consistently across the product.
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-muted-foreground capitalize">
-                      Active: <span className="font-semibold text-foreground">{fontSizePreset}</span>
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {[
-                      {
-                        id: 'compact',
-                        name: 'Compact',
-                        baseSize: '13.5px Base',
-                        description: 'Higher information density. Best for large data tables & heavy billing workflows.',
-                        sampleText: '13.5px text sample',
-                      },
-                      {
-                        id: 'normal',
-                        name: 'Balanced (Default)',
-                        baseSize: '15px Base',
-                        description: 'Recommended standard scale for balanced legibility and interface elegance.',
-                        sampleText: '15px text sample',
-                      },
-                      {
-                        id: 'comfortable',
-                        name: 'Comfortable',
-                        baseSize: '16px Base',
-                        description: 'Relaxed reading scale with slightly larger text for everyday comfort.',
-                        sampleText: '16px text sample',
-                      },
-                      {
-                        id: 'large',
-                        name: 'Spacious & Large',
-                        baseSize: '17.5px Base',
-                        description: 'Maximized readability and accessibility for high-resolution displays.',
-                        sampleText: '17.5px text sample',
-                      },
-                    ].map((sItem) => {
-                      const isSelected = fontSizePreset === sItem.id;
-                      return (
-                        <div
-                          key={sItem.id}
-                          onClick={() => setFontSizePreset && setFontSizePreset(sItem.id)}
-                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between gap-2.5 ${
-                            isSelected
-                              ? 'border-primary ring-2 ring-primary/30 bg-primary/5 shadow-xs'
-                              : 'border-border/70 hover:border-border hover:bg-muted/30'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-sm text-foreground">
-                                {sItem.name}
-                              </span>
-                              {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
+                            <div className="flex items-center gap-2">
+                              <div className="flex items-center -space-x-1">
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                  style={{ backgroundColor: currentPreset.primaryHex }}
+                                />
+                                <span
+                                  className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                  style={{ backgroundColor: currentPreset.accentHex }}
+                                />
+                              </div>
+                              <span>{currentPreset.name}</span>
                             </div>
-                            <span className="text-[10px] text-primary font-semibold block mt-0.5">
-                              {sItem.baseSize}
-                            </span>
-                          </div>
+                            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          </button>
 
-                          <p className="text-xs text-muted-foreground leading-snug">
-                            {sItem.description}
-                          </p>
-
-                          <div className="p-2 rounded bg-muted/40 border border-border/50 text-foreground font-medium text-xs">
-                            {sItem.sampleText}
-                          </div>
+                          {themePresetDropdownOpen && (
+                            <div className="absolute right-0 top-full mt-1.5 z-50 w-64 bg-card border border-border rounded-xl shadow-lg p-1.5 space-y-1 animate-in fade-in duration-100">
+                              {THEME_PRESETS.map((preset) => {
+                                const isSelected = themePreset === preset.id;
+                                return (
+                                  <button
+                                    key={preset.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setThemePreset && setThemePreset(preset.id);
+                                      setThemePresetDropdownOpen(false);
+                                    }}
+                                    className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors text-left cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-primary/10 text-primary font-semibold'
+                                        : 'hover:bg-muted text-foreground'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2.5">
+                                      <div className="flex items-center -space-x-1">
+                                        <span
+                                          className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                          style={{ backgroundColor: preset.primaryHex }}
+                                        />
+                                        <span
+                                          className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                          style={{ backgroundColor: preset.accentHex }}
+                                        />
+                                      </div>
+                                      <span>{preset.name}</span>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-mono">
+                                        {preset.badge}
+                                      </span>
+                                      {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Template & Document Isolation Notice */}
-                <div className="rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/60 dark:bg-blue-950/20 p-4 flex items-start gap-3">
-                  <ShieldCheck className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h5 className="text-xs font-semibold text-blue-900 dark:text-blue-300">
-                      Document Template &amp; Print Preview Fidelity Guarantee
-                    </h5>
-                    <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
-                      Custom document designs created in the <strong>Template Editor</strong>, thermal receipts, and <strong>Invoice Previews / PDF outputs</strong> strictly adhere to their own selected document styles and remain completely unaffected by global product font adjustments.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Page Layout & Content Width */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
-                <div>
-                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Maximize2 className="h-4 w-4 text-primary" /> Page Layout &amp; Content Width
-                  </h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Configure whether settings pages, invoices, forms, and module records expand across the available screen width or stay centered.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                  <div
-                    onClick={() => setContentWidthMode && setContentWidthMode('full')}
-                    className={`p-4 rounded-xl border text-left cursor-pointer transition-all space-y-3 ${
-                      contentWidthMode === 'full'
-                        ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                        : 'border-border/70 hover:border-border hover:bg-muted/30'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-foreground">Expanded (Full Available Width)</span>
-                        <Badge tone="primary" size="sm">Recommended</Badge>
-                      </div>
-                      {contentWidthMode === 'full' && <Check className="h-4 w-4 text-primary" />}
-                    </div>
-
-                    {/* Visual Preview */}
-                    <div className="h-12 bg-muted/40 rounded-lg p-2 flex flex-col justify-between border border-border/50">
-                      <div className="h-2 bg-primary/50 rounded w-full" />
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <div className="h-3 bg-primary/25 rounded" />
-                        <div className="h-3 bg-primary/25 rounded" />
-                        <div className="h-3 bg-primary/25 rounded" />
-                      </div>
-                    </div>
-
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
-                      Expands settings, invoices, and module content across the full available screen width. Optimal for widescreen monitors, multi-column forms, and dense data tables.
-                    </p>
-                  </div>
-
-                  <div
-                    onClick={() => setContentWidthMode && setContentWidthMode('contained')}
-                    className={`p-4 rounded-xl border text-left cursor-pointer transition-all space-y-3 ${
-                      contentWidthMode === 'contained'
-                        ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                        : 'border-border/70 hover:border-border hover:bg-muted/30'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-xs text-foreground">Contained (Centered Boxed)</span>
-                      {contentWidthMode === 'contained' && <Check className="h-4 w-4 text-primary" />}
-                    </div>
-
-                    {/* Visual Preview */}
-                    <div className="h-12 bg-muted/40 rounded-lg p-2 flex flex-col justify-between items-center border border-border/50">
-                      <div className="h-2 bg-muted-foreground/40 rounded w-7/12" />
-                      <div className="grid grid-cols-3 gap-1.5 w-7/12">
-                        <div className="h-3 bg-muted-foreground/25 rounded" />
-                        <div className="h-3 bg-muted-foreground/25 rounded" />
-                        <div className="h-3 bg-muted-foreground/25 rounded" />
-                      </div>
-                    </div>
-
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
-                      Constrains content to a standard centered container with margins on both sides. Traditional boxed layout for compact reading.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Corner Rounding / Border Radius (Size) */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
-                <div>
-                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Maximize2 className="h-4 w-4 text-primary" /> Corner Rounding &amp; Radius Size
-                  </h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Configure the corner curvature of buttons, cards, dialogs, inputs, and tables across the product.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                  {[
-                    { id: 'sm', name: 'Compact', radiusVal: '4px', desc: 'Sharp, technical engineering density' },
-                    { id: 'md', name: 'Balanced', radiusVal: '7px', desc: 'Clean standard software UI' },
-                    { id: 'lg', name: 'Modern (Default)', radiusVal: '10px', desc: 'Smooth, friendly contemporary curvature' },
-                    { id: 'xl', name: 'Spacious', radiusVal: '14px', desc: 'Generous soft pill curves' },
-                  ].map((rItem) => {
-                    const isSelected = radiusPreset === rItem.id;
-                    return (
-                      <div
-                        key={rItem.id}
-                        onClick={() => setRadiusPreset && setRadiusPreset(rItem.id)}
-                        className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all space-y-2.5 ${
-                          isSelected
-                            ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                            : 'border-border/70 hover:border-border hover:bg-muted/30'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-xs text-foreground">{rItem.name}</span>
-                          <span className="text-[10px] font-mono text-muted-foreground">{rItem.radiusVal}</span>
-                        </div>
-
-                        {/* Interactive Radius Visual Component Box */}
-                        <div
-                          className="h-10 bg-primary/10 border-2 border-primary/30 flex items-center justify-center text-[10px] font-bold text-primary transition-all"
-                          style={{
-                            borderRadius:
-                              rItem.id === 'sm' ? '4px' : rItem.id === 'md' ? '7px' : rItem.id === 'lg' ? '10px' : '14px',
-                          }}
-                        >
-                          Radius Preview
-                        </div>
-
-                        <p className="text-[10.5px] text-muted-foreground leading-tight">{rItem.desc}</p>
                       </div>
                     );
-                  })}
+                  })()}
+
+                  {/* Custom Primary Color */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground">Custom Brand Color</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={customPrimary}
+                        onChange={(e) => setCustomPrimary && setCustomPrimary(e.target.value)}
+                        className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
+                      />
+                      <input
+                        type="text"
+                        value={customPrimary}
+                        onChange={(e) => setCustomPrimary && setCustomPrimary(e.target.value)}
+                        placeholder="#4f46e5"
+                        className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* Left Panel (Sidebar) Selection View & Size Controls */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
-                  <div>
-                    <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                      <Columns className="h-4 w-4 text-primary" /> Left Navigation Panel Customization
-                    </h4>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Tailor the left panel selection view, surface appearance, layout density, and navigation pills.
-                    </p>
+              {/* Card 2: Typography & Scaling */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between border-b border-border/60 pb-3">
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Type className="h-4 w-4 text-primary" /> Product Typography &amp; Scale
+                  </h4>
+                </div>
+
+                <div className="divide-y divide-border/50">
+                  {/* Font Family */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground">Font Family</label>
+                    <select
+                      value={fontPreset}
+                      onChange={(e) => setFontPreset && setFontPreset(e.target.value)}
+                      className="h-8 px-3 text-xs bg-background border border-border rounded-lg text-foreground focus:ring-1 focus:ring-primary cursor-pointer min-w-[210px]"
+                    >
+                      {[
+                        { id: 'inter', name: 'Inter (Default)', fontFamily: "'Inter', sans-serif" },
+                        { id: 'plus-jakarta', name: 'Plus Jakarta Sans', fontFamily: "'Plus Jakarta Sans', sans-serif" },
+                        { id: 'outfit', name: 'Outfit', fontFamily: "'Outfit', sans-serif" },
+                        { id: 'poppins', name: 'Poppins', fontFamily: "'Poppins', sans-serif" },
+                        { id: 'roboto', name: 'Roboto', fontFamily: "'Roboto', sans-serif" },
+                        { id: 'open-sans', name: 'Open Sans', fontFamily: "'Open Sans', sans-serif" },
+                        { id: 'montserrat', name: 'Montserrat', fontFamily: "'Montserrat', sans-serif" },
+                        { id: 'lato', name: 'Lato', fontFamily: "'Lato', sans-serif" },
+                        { id: 'system-ui', name: 'System UI', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" },
+                      ].map((fItem) => (
+                        <option key={fItem.id} value={fItem.id} style={{ fontFamily: fItem.fontFamily }}>
+                          {fItem.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
+                  {/* Font Size Scale */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground">Font Size Scale</label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { id: 'compact', name: 'Compact', baseSize: '13.5px' },
+                        { id: 'normal', name: 'Balanced', baseSize: '15px' },
+                        { id: 'comfortable', name: 'Comfortable', baseSize: '16px' },
+                        { id: 'large', name: 'Large', baseSize: '17.5px' },
+                      ].map((sItem) => {
+                        const isSelected = fontSizePreset === sItem.id;
+                        return (
+                          <button
+                            key={sItem.id}
+                            type="button"
+                            onClick={() => setFontSizePreset && setFontSizePreset(sItem.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                            }`}
+                          >
+                            <span>{sItem.name}</span>
+                            <span className="text-[10px] opacity-75 ml-1">({sItem.baseSize})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Isolation Guarantee (compact single line notice) */}
+                  <div className="flex items-center gap-2 pt-2.5 text-[11px] text-muted-foreground">
+                    <ShieldCheck className="h-4 w-4 text-emerald-500 shrink-0" />
+                    <span>Template &amp; Preview Isolation Active: Document Template &amp; Print Preview Fidelity Guarantee</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 3: Layout & Rounding */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between border-b border-border/60 pb-3">
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Layout className="h-4 w-4 text-primary" /> Page Layout &amp; Corner Rounding
+                  </h4>
+                </div>
+
+                <div className="divide-y divide-border/50">
+                  {/* Content Width */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground">Content Width</label>
+                    <div className="flex items-center gap-1.5">
+                      {[
+                        { id: 'full', label: 'Expanded (Full Width)' },
+                        { id: 'contained', label: 'Contained (Boxed)' },
+                      ].map((wMode) => {
+                        const isSelected = contentWidthMode === wMode.id;
+                        return (
+                          <button
+                            key={wMode.id}
+                            type="button"
+                            onClick={() => setContentWidthMode && setContentWidthMode(wMode.id as any)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                            }`}
+                          >
+                            {wMode.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Corner Rounding */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground">Corner Rounding</label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { id: 'sm', name: 'Compact', radiusVal: '4px' },
+                        { id: 'md', name: 'Balanced', radiusVal: '7px' },
+                        { id: 'lg', name: 'Modern', radiusVal: '10px' },
+                        { id: 'xl', name: 'Spacious', radiusVal: '14px' },
+                      ].map((rItem) => {
+                        const isSelected = radiusPreset === rItem.id;
+                        return (
+                          <button
+                            key={rItem.id}
+                            type="button"
+                            onClick={() => setRadiusPreset && setRadiusPreset(rItem.id)}
+                            className={`px-3 py-1.5 text-xs font-medium border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                            }`}
+                            style={{
+                              borderRadius:
+                                rItem.id === 'sm' ? '4px' : rItem.id === 'md' ? '7px' : rItem.id === 'lg' ? '10px' : '14px',
+                            }}
+                          >
+                            <span>{rItem.name}</span>
+                            <span className="text-[10px] opacity-75 ml-1">({rItem.radiusVal})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 4: Left Navigation Panel */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between border-b border-border/60 pb-3">
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <Columns className="h-4 w-4 text-primary" /> Left Navigation Panel
+                  </h4>
                   {setShowSidebarCustomizer && (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => setShowSidebarCustomizer(true)}
-                      className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/10 cursor-pointer"
+                      className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/10 cursor-pointer h-7"
                     >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>Open Live Panel Studio</span>
+                      <Sparkles className="h-3 w-3" />
+                      <span>Live Panel Studio</span>
                     </Button>
                   )}
                 </div>
 
-                {/* Left Panel Surface Selection View */}
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-foreground block">Panel Surface Appearance View</label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {[
-                      { id: 'lyte-canvas', name: 'Clean Canvas', desc: 'Matches main workspace background' },
-                      { id: 'lyte-brand', name: 'Brand Tint', desc: 'Soft primary colored tint' },
-                      { id: 'lyte-tint', name: 'Subtle Muted', desc: 'Delicate neutral contrast' },
-                      { id: 'dark', name: 'Dark Obsidian', desc: 'High-contrast dark panel' },
-                    ].map((sStyle) => {
-                      const isSelected = sidebarStyle === sStyle.id;
-                      return (
-                        <div
-                          key={sStyle.id}
-                          onClick={() => setSidebarStyle && setSidebarStyle(sStyle.id)}
-                          className={`p-3 rounded-lg border text-left cursor-pointer transition-all ${
-                            isSelected
-                              ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-2xs'
-                              : 'border-border/70 hover:border-border hover:bg-muted/30'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-foreground">{sStyle.name}</span>
-                            {isSelected && <Check className="h-3 w-3 text-primary" />}
-                          </div>
-                          <p className="text-[10px] text-muted-foreground mt-1 line-clamp-1">{sStyle.desc}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Left Panel Size / Width Density */}
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-foreground block">Panel Width &amp; Size Density</label>
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {[
-                      { id: 'compact', name: 'Compact (220px)', desc: 'High density, maximizes center workspace' },
-                      { id: 'balanced', name: 'Balanced (256px)', desc: 'Optimal icon and label readability (Default)' },
-                      { id: 'spacious', name: 'Spacious (288px)', desc: 'Generous layout with relaxed breathing room' },
-                    ].map((wItem) => {
-                      const isSelected = sidebarWidthPreset === wItem.id;
-                      return (
-                        <div
-                          key={wItem.id}
-                          onClick={() => setSidebarWidthPreset && setSidebarWidthPreset(wItem.id as any)}
-                          className={`p-3 rounded-lg border text-left cursor-pointer transition-all ${
-                            isSelected
-                              ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-2xs'
-                              : 'border-border/70 hover:border-border hover:bg-muted/30'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-foreground">{wItem.name}</span>
-                            {isSelected && <Check className="h-3 w-3 text-primary" />}
-                          </div>
-                          <p className="text-[10.5px] text-muted-foreground mt-1">{wItem.desc}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Active Navigation Pill & Hover Highlight Controls */}
-                <div className="grid sm:grid-cols-2 gap-4 pt-1">
-                  {/* Active Item Pill Style */}
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-foreground block">Active Module Highlight Style</label>
-                    <div className="grid grid-cols-2 gap-2">
+                <div className="divide-y divide-border/50">
+                  {/* Panel Surface */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground">Panel Surface</label>
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {[
-                        { id: 'left-curve-gradient', name: 'Left Curve Highlight in Gradient Mode' },
-                        { id: 'gradient-curved-bar', name: 'Theme Gradient Bar with Curved edge bar' },
-                        { id: 'gradient-glow', name: 'Theme Gradient Bar (Default)' },
-                        { id: 'border-bar', name: 'Left Bar (Curved Edge)' },
-                        { id: 'soft-pill', name: 'Soft Rounded Pill' },
-                        { id: 'outline', name: 'Subtle Bordered' },
-                        { id: 'bold-glow', name: 'Bold Brand Glow' },
-                        { id: 'minimal-bar', name: 'Minimal Left Bar' },
-                      ].map((aStyle) => {
-                        const isSelected = sidebarActiveStyle === aStyle.id;
+                        { id: 'lyte-canvas', name: 'Clean Canvas' },
+                        { id: 'lyte-brand', name: 'Brand Tint' },
+                        { id: 'lyte-tint', name: 'Subtle Muted' },
+                        { id: 'dark', name: 'Dark Obsidian' },
+                      ].map((sStyle) => {
+                        const isSelected = sidebarStyle === sStyle.id;
                         return (
                           <button
-                            key={aStyle.id}
+                            key={sStyle.id}
                             type="button"
-                            onClick={() => {
-                              setSidebarActiveStyle && setSidebarActiveStyle(aStyle.id);
-                              setSidebarHoverStyle && setSidebarHoverStyle(aStyle.id);
-                            }}
-                            className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
+                            onClick={() => setSidebarStyle && setSidebarStyle(sStyle.id)}
+                            className={`px-2.5 py-1 text-xs rounded-lg border transition-all cursor-pointer ${
                               isSelected
-                                ? 'border-primary ring-1 ring-primary bg-primary/5'
-                                : 'border-border/70 hover:border-border hover:bg-muted/30'
+                                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
                             }`}
                           >
-                            <span className="text-xs font-medium text-foreground">{aStyle.name}</span>
-                            {isSelected && <Check className="h-3 w-3 text-primary" />}
+                            {sStyle.name}
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {/* Left Panel & Settings Hover Style */}
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-foreground block">Module &amp; Settings Hover Style</label>
-                    <div className="grid grid-cols-2 gap-2">
+                  {/* Panel Width */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground">Panel Width</label>
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {[
-                        { id: 'left-curve-gradient', name: 'Left Curve Highlight in Gradient Mode' },
-                        { id: 'gradient-curved-bar', name: 'Theme Gradient Bar with Curved edge bar' },
-                        { id: 'theme', name: 'Theme Matched (Default)' },
-                        { id: 'subtle', name: 'Subtle Neutral' },
-                        { id: 'bordered', name: 'Left Accent Line' },
-                        { id: 'glow', name: 'Soft Glow' },
-                      ].map((hStyle) => {
-                        const isSelected = sidebarHoverStyle === hStyle.id;
+                        { id: 'compact', name: 'Compact (220px)' },
+                        { id: 'balanced', name: 'Balanced (256px)' },
+                        { id: 'spacious', name: 'Spacious (288px)' },
+                      ].map((wItem) => {
+                        const isSelected = sidebarWidthPreset === wItem.id;
                         return (
                           <button
-                            key={hStyle.id}
+                            key={wItem.id}
                             type="button"
-                            onClick={() => setSidebarHoverStyle && setSidebarHoverStyle(hStyle.id)}
-                            className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
+                            onClick={() => setSidebarWidthPreset && setSidebarWidthPreset(wItem.id as any)}
+                            className={`px-2.5 py-1 text-xs rounded-lg border transition-all cursor-pointer ${
                               isSelected
-                                ? 'border-primary ring-1 ring-primary bg-primary/5'
-                                : 'border-border/70 hover:border-border hover:bg-muted/30'
+                                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
                             }`}
                           >
-                            <span className="text-xs font-medium text-foreground">{hStyle.name}</span>
-                            {isSelected && <Check className="h-3 w-3 text-primary" />}
+                            {wItem.name}
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {/* Icon Presentation Style */}
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-foreground block">Sidebar Icons Presentation</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { id: 'themed', name: 'Themed Colors' },
-                        { id: 'monochrome', name: 'Monochrome' },
-                        { id: 'subtle', name: 'Subtle Muted' },
-                      ].map((iStyle) => {
-                        const isSelected = sidebarIconStyle === iStyle.id;
-                        return (
-                          <button
-                            key={iStyle.id}
-                            type="button"
-                            onClick={() => setSidebarIconStyle && setSidebarIconStyle(iStyle.id)}
-                            className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
-                              isSelected
-                                ? 'border-primary ring-1 ring-primary bg-primary/5'
-                                : 'border-border/70 hover:border-border hover:bg-muted/30'
-                            }`}
-                          >
-                            <span className="text-xs font-medium text-foreground">{iStyle.name}</span>
-                            {isSelected && <Check className="h-3 w-3 text-primary" />}
-                          </button>
-                        );
-                      })}
+                  {/* Active & Hover Highlight */}
+                  <div className="grid sm:grid-cols-2 gap-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-foreground">Active Highlight</label>
+                      <select
+                        value={sidebarActiveStyle}
+                        onChange={(e) => {
+                          setSidebarActiveStyle && setSidebarActiveStyle(e.target.value);
+                          setSidebarHoverStyle && setSidebarHoverStyle(e.target.value);
+                        }}
+                        className="h-8 px-2 text-xs bg-background border border-border rounded-lg text-foreground cursor-pointer max-w-[170px]"
+                      >
+                        <option value="left-curve-gradient">Left Curve Highlight</option>
+                        <option value="gradient-curved-bar">Gradient Curved Bar</option>
+                        <option value="gradient-glow">Theme Gradient Bar</option>
+                        <option value="border-bar">Left Bar (Curved Edge)</option>
+                        <option value="soft-pill">Soft Rounded Pill</option>
+                        <option value="outline">Subtle Bordered</option>
+                        <option value="bold-glow">Bold Brand Glow</option>
+                        <option value="minimal-bar">Minimal Left Bar</option>
+                      </select>
                     </div>
 
-                    {/* Show Section Group Headers Toggle */}
-                    <div className="pt-2 flex items-center justify-between">
-                      <span className="text-xs text-muted-foreground font-medium">Show group section headers in panel</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-foreground">Hover Highlight</label>
+                      <select
+                        value={sidebarHoverStyle}
+                        onChange={(e) => setSidebarHoverStyle && setSidebarHoverStyle(e.target.value)}
+                        className="h-8 px-2 text-xs bg-background border border-border rounded-lg text-foreground cursor-pointer max-w-[170px]"
+                      >
+                        <option value="left-curve-gradient">Left Curve Highlight</option>
+                        <option value="gradient-curved-bar">Gradient Curved Bar</option>
+                        <option value="theme">Theme Matched</option>
+                        <option value="subtle">Subtle Neutral</option>
+                        <option value="bordered">Left Accent Line</option>
+                        <option value="glow">Soft Glow</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Icons Presentation & Section Headers */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-semibold text-foreground">Icons Presentation</label>
+                      <div className="flex items-center gap-1">
+                        {[
+                          { id: 'themed', name: 'Themed' },
+                          { id: 'monochrome', name: 'Monochrome' },
+                          { id: 'subtle', name: 'Subtle' },
+                        ].map((iStyle) => {
+                          const isSelected = sidebarIconStyle === iStyle.id;
+                          return (
+                            <button
+                              key={iStyle.id}
+                              type="button"
+                              onClick={() => setSidebarIconStyle && setSidebarIconStyle(iStyle.id)}
+                              className={`px-2 py-0.5 text-xs rounded border transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                                  : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                              }`}
+                            >
+                              {iStyle.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground">Show section headers</span>
                       <button
                         type="button"
                         onClick={() => setSidebarShowGroupLabels && setSidebarShowGroupLabels(!sidebarShowGroupLabels)}
@@ -4689,172 +4445,89 @@ export function SettingsView({
                 </div>
               </div>
 
-              {/* Button Cohesion Studio */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-4">
-                <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <SlidersHorizontal className="h-4 w-4 text-primary" /> Action Buttons Cohesion
-                </h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-1">
-                  <div className="space-y-3">
-                    <label className="text-xs font-semibold text-foreground block">Save Action Theme</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {SAVE_BUTTON_PRESETS.map((preset) => {
-                        const isSelected = saveButtonTheme === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => setSaveButtonTheme && setSaveButtonTheme(preset.id)}
-                            className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
-                              isSelected
-                                ? 'border-primary ring-1 ring-primary bg-primary/5'
-                                : 'border-border/70 hover:border-border hover:bg-muted/30'
-                            }`}
-                          >
-                            <span className="text-xs font-medium text-foreground">{preset.name}</span>
-                            {isSelected && <Check className="h-3 w-3 text-primary" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <label className="text-xs font-semibold text-foreground block">Cancel Action Theme</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {CANCEL_BUTTON_PRESETS.map((preset) => {
-                        const isSelected = cancelButtonTheme === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => setCancelButtonTheme && setCancelButtonTheme(preset.id)}
-                            className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all cursor-pointer ${
-                              isSelected
-                                ? 'border-primary ring-1 ring-primary bg-primary/5'
-                                : 'border-border/70 hover:border-border hover:bg-muted/30'
-                            }`}
-                          >
-                            <span className="text-xs font-medium text-foreground">{preset.name}</span>
-                            {isSelected && <Check className="h-3 w-3 text-primary" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
-              {/* Freeze Screen & Modal Overlay Studio */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs p-5 sm:p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
-                  <div>
-                    <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                      <Layers className="h-4 w-4 text-primary" /> Freeze Screen &amp; Modal Overlay Studio
-                    </h4>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Customize the screen freeze backdrop tint, transparency, and blur displayed behind all modals, dialogs, drawers, and popups.
-                    </p>
-                  </div>
-
+              {/* Card 5: Action Buttons & Modal Overlays */}
+              <div className="bg-card border border-border rounded-xl shadow-2xs p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between border-b border-border/60 pb-3">
+                  <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-primary" /> Action Buttons &amp; Modal Overlays
+                  </h4>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     onClick={() => setShowTestFreezeModal(true)}
-                    className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/10 cursor-pointer"
+                    className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/10 cursor-pointer h-7"
                   >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>Test Live Freeze Screen</span>
+                    <Eye className="h-3 w-3" />
+                    <span>Test Live Freeze</span>
                   </Button>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-1">
-                  {/* Left Column: Controls (7 cols) */}
-                  <div className="lg:col-span-7 space-y-5">
-                    {/* 1. Backdrop Tint Color */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-foreground block">Overlay Backdrop Tint Color</label>
-                        <span className="text-[11px] font-mono text-muted-foreground capitalize">
-                          {freezeScreenPreset === 'custom' ? freezeScreenCustom : freezeScreenPreset}
-                        </span>
-                      </div>
+                <div className="divide-y divide-border/50">
+                  {/* Button Themes */}
+                  <div className="grid sm:grid-cols-2 gap-4 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-foreground">Save Action Theme</label>
+                      <select
+                        value={saveButtonTheme}
+                        onChange={(e) => setSaveButtonTheme && setSaveButtonTheme(e.target.value)}
+                        className="h-8 px-2 text-xs bg-background border border-border rounded-lg text-foreground cursor-pointer min-w-[140px]"
+                      >
+                        {SAVE_BUTTON_PRESETS.map((preset) => (
+                          <option key={preset.id} value={preset.id}>{preset.name}</option>
+                        ))}
+                      </select>
+                    </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                        {FREEZE_COLOR_PRESETS.map((preset) => {
-                          const isSelected = freezeScreenPreset === preset.id;
-                          return (
-                            <button
-                              key={preset.id}
-                              type="button"
-                              onClick={() => setFreezeScreenPreset && setFreezeScreenPreset(preset.id)}
-                              className={`p-3 rounded-xl border text-left flex flex-col justify-between gap-2 transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-2xs'
-                                  : 'border-border/70 hover:border-border hover:bg-muted/30'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between w-full">
-                                <div className="flex items-center gap-2">
-                                  <span
-                                    className="w-4 h-4 rounded-full border border-black/20 shrink-0 shadow-2xs"
-                                    style={{
-                                      backgroundColor: preset.hex.startsWith('var(') ? 'var(--primary)' : preset.hex,
-                                    }}
-                                  />
-                                  <span className="text-xs font-medium text-foreground">{preset.name}</span>
-                                </div>
-                                {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
-                              </div>
-                              <p className="text-[10px] text-muted-foreground line-clamp-1">{preset.desc}</p>
-                            </button>
-                          );
-                        })}
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-foreground">Cancel Action Theme</label>
+                      <select
+                        value={cancelButtonTheme}
+                        onChange={(e) => setCancelButtonTheme && setCancelButtonTheme(e.target.value)}
+                        className="h-8 px-2 text-xs bg-background border border-border rounded-lg text-foreground cursor-pointer min-w-[140px]"
+                      >
+                        {CANCEL_BUTTON_PRESETS.map((preset) => (
+                          <option key={preset.id} value={preset.id}>{preset.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
 
-                      {/* Custom Hex Color Picker if Custom selected */}
-                      {freezeScreenPreset === 'custom' && (
-                        <div className="pt-2 p-3 bg-muted/30 border border-border/60 rounded-xl flex items-center justify-between gap-3 animate-in fade-in duration-150">
-                          <div>
-                            <span className="text-xs font-semibold text-foreground block">Custom Backdrop Hex</span>
-                            <span className="text-[11px] text-muted-foreground">Select any brand or corporate shade</span>
-                          </div>
-                          <div className="flex items-center gap-2">
+                  {/* Modal Overlay Controls */}
+                  <div className="py-2.5 space-y-3">
+                    <div className="grid sm:grid-cols-3 gap-3">
+                      {/* Tint */}
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-muted-foreground block font-medium">Overlay Tint</span>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={freezeScreenPreset}
+                            onChange={(e) => setFreezeScreenPreset && setFreezeScreenPreset(e.target.value)}
+                            className="h-8 px-2 text-xs bg-background border border-border rounded-lg text-foreground cursor-pointer flex-1"
+                          >
+                            {FREEZE_COLOR_PRESETS.map((preset) => (
+                              <option key={preset.id} value={preset.id}>{preset.name}</option>
+                            ))}
+                          </select>
+                          {freezeScreenPreset === 'custom' && (
                             <input
                               type="color"
                               value={freezeScreenCustom}
                               onChange={(e) => setFreezeScreenCustom && setFreezeScreenCustom(e.target.value)}
-                              className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
+                              className="h-8 w-8 p-0 border border-border rounded-md cursor-pointer bg-transparent"
                             />
-                            <input
-                              type="text"
-                              value={freezeScreenCustom}
-                              onChange={(e) => setFreezeScreenCustom && setFreezeScreenCustom(e.target.value)}
-                              placeholder="#000000"
-                              className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
-                            />
-                          </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-
-                    {/* 2. Transparency & Opacity Slider */}
-                    <div className="space-y-2.5 pt-2 border-t border-border/50">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <label className="text-xs font-semibold text-foreground block">
-                            Backdrop Opacity &amp; Transparency
-                          </label>
-                          <span className="text-[11px] text-muted-foreground">
-                            Controls how see-through the underlying application remains while frozen
-                          </span>
-                        </div>
-                        <span className="text-xs font-bold font-mono px-2 py-0.5 rounded bg-primary/10 text-primary shrink-0">
-                          {Math.round(freezeScreenOpacity * 100)}% Opacity ({Math.round((1 - freezeScreenOpacity) * 100)}% Transparent)
-                        </span>
                       </div>
 
-                      <div className="space-y-2 pt-1">
+                      {/* Opacity */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] text-muted-foreground font-medium">Opacity</span>
+                          <span className="text-[10px] font-mono font-semibold text-primary">
+                            {Math.round(freezeScreenOpacity * 100)}%
+                          </span>
+                        </div>
                         <input
                           type="range"
                           min="0.10"
@@ -4864,175 +4537,32 @@ export function SettingsView({
                           onChange={(e) => setFreezeScreenOpacity && setFreezeScreenOpacity(parseFloat(e.target.value))}
                           className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
                         />
-                        <div className="flex justify-between text-[10px] text-muted-foreground font-mono px-0.5">
-                          <span>10% (High Transparency)</span>
-                          <span>50% (Balanced)</span>
-                          <span>95% (High Opacity)</span>
+                      </div>
+
+                      {/* Blur */}
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-muted-foreground block font-medium">Glass Blur</span>
+                        <div className="flex items-center gap-1">
+                          {FREEZE_BLUR_PRESETS.map((blurItem) => {
+                            const isSelected = freezeScreenBlur === blurItem.id;
+                            return (
+                              <button
+                                key={blurItem.id}
+                                type="button"
+                                onClick={() => setFreezeScreenBlur && setFreezeScreenBlur(blurItem.id)}
+                                className={`flex-1 py-1 text-[11px] rounded border text-center transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-primary text-primary-foreground border-primary shadow-2xs font-medium'
+                                    : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                                }`}
+                              >
+                                {blurItem.name}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
-
-                      {/* Quick Presets Pills */}
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {[
-                          { label: '20% Subtle', val: 0.20 },
-                          { label: '40% Balanced (Default)', val: 0.40 },
-                          { label: '65% Focused', val: 0.65 },
-                          { label: '85% Deep Freeze', val: 0.85 },
-                        ].map((preset) => (
-                          <button
-                            key={preset.val}
-                            type="button"
-                            onClick={() => setFreezeScreenOpacity && setFreezeScreenOpacity(preset.val)}
-                            className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition-all cursor-pointer ${
-                              Math.abs(freezeScreenOpacity - preset.val) < 0.02
-                                ? 'bg-primary text-primary-foreground border-primary'
-                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
                     </div>
-
-                    {/* 3. Backdrop Blur Intensity */}
-                    <div className="space-y-2.5 pt-2 border-t border-border/50">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-foreground block">
-                          Frosted Glass Blur Intensity
-                        </label>
-                        <span className="text-[11px] font-mono text-muted-foreground">
-                          {FREEZE_BLUR_PRESETS.find((b) => b.id === freezeScreenBlur)?.value || '4px'}
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                        {FREEZE_BLUR_PRESETS.map((blurItem) => {
-                          const isSelected = freezeScreenBlur === blurItem.id;
-                          return (
-                            <button
-                              key={blurItem.id}
-                              type="button"
-                              onClick={() => setFreezeScreenBlur && setFreezeScreenBlur(blurItem.id)}
-                              className={`p-2.5 rounded-lg border text-center transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'border-primary ring-1 ring-primary bg-primary/5 text-primary font-semibold'
-                                  : 'border-border/70 hover:border-border hover:bg-muted/30 text-foreground'
-                              }`}
-                            >
-                              <span className="text-xs block">{blurItem.name}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Column: Live Interactive Preview (5 cols) */}
-                  <div className="lg:col-span-5 flex flex-col space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-foreground">Real-Time Simulation Preview</span>
-                      <span className="text-[11px] text-muted-foreground font-mono">Live Backdrop Canvas</span>
-                    </div>
-
-                    {/* Mock Surface with underlying fake content + overlay + centered modal */}
-                    <div className="relative rounded-2xl border border-border overflow-hidden h-[340px] flex flex-col justify-between select-none shadow-inner bg-card">
-                      {/* Underlying Content (representing tables, cards, and invoice lists) */}
-                      <div className="absolute inset-0 p-4 space-y-3 pointer-events-none">
-                        <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                          <div className="h-4 w-28 bg-foreground/15 rounded-md" />
-                          <div className="h-6 w-16 bg-primary/20 rounded-md" />
-                        </div>
-                        <div className="grid grid-cols-3 gap-2">
-                          <div className="h-10 bg-muted/60 rounded-lg p-2 space-y-1">
-                            <div className="h-2 w-12 bg-foreground/20 rounded" />
-                            <div className="h-3 w-16 bg-foreground/30 rounded" />
-                          </div>
-                          <div className="h-10 bg-muted/60 rounded-lg p-2 space-y-1">
-                            <div className="h-2 w-12 bg-foreground/20 rounded" />
-                            <div className="h-3 w-16 bg-foreground/30 rounded" />
-                          </div>
-                          <div className="h-10 bg-muted/60 rounded-lg p-2 space-y-1">
-                            <div className="h-2 w-12 bg-foreground/20 rounded" />
-                            <div className="h-3 w-16 bg-foreground/30 rounded" />
-                          </div>
-                        </div>
-                        <div className="space-y-1.5 pt-1">
-                          <div className="h-6 bg-muted/40 rounded flex items-center px-2 gap-2">
-                            <div className="h-2 w-16 bg-foreground/20 rounded" />
-                            <div className="h-2 w-24 bg-foreground/10 rounded" />
-                            <div className="h-2 w-8 bg-emerald-500/30 rounded ml-auto" />
-                          </div>
-                          <div className="h-6 bg-muted/40 rounded flex items-center px-2 gap-2">
-                            <div className="h-2 w-20 bg-foreground/20 rounded" />
-                            <div className="h-2 w-20 bg-foreground/10 rounded" />
-                            <div className="h-2 w-8 bg-amber-500/30 rounded ml-auto" />
-                          </div>
-                          <div className="h-6 bg-muted/40 rounded flex items-center px-2 gap-2">
-                            <div className="h-2 w-14 bg-foreground/20 rounded" />
-                            <div className="h-2 w-28 bg-foreground/10 rounded" />
-                            <div className="h-2 w-8 bg-primary/30 rounded ml-auto" />
-                          </div>
-                          <div className="h-6 bg-muted/40 rounded flex items-center px-2 gap-2">
-                            <div className="h-2 w-18 bg-foreground/20 rounded" />
-                            <div className="h-2 w-16 bg-foreground/10 rounded" />
-                            <div className="h-2 w-8 bg-emerald-500/30 rounded ml-auto" />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Live Freeze Screen Overlay Layer */}
-                      {(() => {
-                        const activeHex = freezeScreenPreset === 'custom'
-                          ? freezeScreenCustom
-                          : (FREEZE_COLOR_PRESETS.find((p) => p.id === freezeScreenPreset)?.hex || '#000000');
-                        const previewBg = hexToRgba(activeHex, freezeScreenOpacity);
-                        const blurVal = FREEZE_BLUR_PRESETS.find((b) => b.id === freezeScreenBlur)?.value || '4px';
-
-                        return (
-                          <div
-                            className="absolute inset-0 flex items-center justify-center p-4 transition-all duration-200"
-                            style={{
-                              backgroundColor: previewBg,
-                              backdropFilter: `blur(${blurVal})`,
-                              WebkitBackdropFilter: `blur(${blurVal})`,
-                            }}
-                          >
-                            {/* Floating Mock Modal Card */}
-                            <div className="w-full max-w-[270px] bg-card border border-border rounded-xl shadow-2xl p-3.5 space-y-2.5 animate-in zoom-in-95 duration-150">
-                              <div className="flex items-center justify-between border-b border-border/50 pb-2">
-                                <div className="flex items-center gap-1.5">
-                                  <div className="w-5 h-5 rounded-md bg-primary/10 text-primary flex items-center justify-center">
-                                    <Layers className="h-3 w-3" />
-                                  </div>
-                                  <span className="font-bold text-xs text-foreground">Modal Dialog</span>
-                                </div>
-                                <span className="text-[9px] font-mono font-medium px-1.5 py-0.5 rounded bg-primary/10 text-primary">
-                                  Freeze Active
-                                </span>
-                              </div>
-
-                              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                Backstage content is frozen with your selected {Math.round(freezeScreenOpacity * 100)}% opacity and blur.
-                              </p>
-
-                              <div className="flex justify-end gap-1.5 pt-1 border-t border-border/40">
-                                <span className="text-[10px] px-2 py-1 rounded bg-muted text-muted-foreground font-medium">
-                                  Cancel
-                                </span>
-                                <span className="text-[10px] px-2 py-1 rounded bg-primary text-primary-foreground font-medium">
-                                  Confirm
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-
-                    <p className="text-[11px] text-muted-foreground text-center">
-                      Live preview updates instantly as you tweak color, opacity, and blur settings.
-                    </p>
                   </div>
                 </div>
               </div>
