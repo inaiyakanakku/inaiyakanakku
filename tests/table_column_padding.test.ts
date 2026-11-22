@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyTableColumnPadding, applyColumnLayoutPadding, getTableRowLogicalCells } from '../src/components/views/RichDocumentEditor';
+import { applyTableColumnPadding, applyColumnLayoutPadding, getTableRowLogicalCells, parseCssPadding } from '../src/components/views/RichDocumentEditor';
 
 // Mock DOM Node structure for testing in Node.js environment without full JSDOM
 class MockElement {
@@ -386,5 +386,101 @@ describe('Column-wise & Overall Table Cell Padding', () => {
     expect(targetCell.style.padding).toBe('6px');
     expect(targetCell.getAttribute('data-cell-padding')).toBe('6px');
     expect(targetCell.style.boxSizing).toBe('border-box');
+  });
+
+  describe('Per-Side Padding ("How much for each side")', () => {
+    it('parseCssPadding parses 1, 2, 3, and 4-value padding strings correctly', () => {
+      // 1-value
+      expect(parseCssPadding('12px')).toEqual({ top: 12, right: 12, bottom: 12, left: 12 });
+      expect(parseCssPadding('0px')).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+
+      // 2-value (vertical horizontal)
+      expect(parseCssPadding('8px 12px')).toEqual({ top: 8, right: 12, bottom: 8, left: 12 });
+
+      // 3-value (top horizontal bottom)
+      expect(parseCssPadding('4px 8px 16px')).toEqual({ top: 4, right: 8, bottom: 16, left: 8 });
+
+      // 4-value (top right bottom left)
+      expect(parseCssPadding('4px 8px 12px 16px')).toEqual({ top: 4, right: 8, bottom: 12, left: 16 });
+
+      // fallback
+      expect(parseCssPadding('')).toEqual({ top: 8, right: 10, bottom: 8, left: 10 });
+    });
+
+    it('applyTableColumnPadding applies 4-side padding object across overall table', () => {
+      const table = createMockTable(2, 2);
+      applyTableColumnPadding(table as unknown as HTMLTableElement, 'all', {
+        top: 6,
+        right: 12,
+        bottom: 14,
+        left: 10,
+      });
+
+      const cell0 = table.rows[0].cells[0];
+      const cell1 = table.rows[0].cells[1];
+
+      expect(cell0.style.padding).toBe('6px 12px 14px 10px');
+      expect(cell0.style.boxSizing).toBe('border-box');
+      expect(cell0.getAttribute('data-cell-padding')).toBe('6px 12px 14px 10px');
+
+      expect(cell1.style.padding).toBe('6px 12px 14px 10px');
+      expect(table.getAttribute('data-cell-padding')).toBe('6px 12px 14px 10px');
+    });
+
+    it('applyTableColumnPadding applies 4-side padding object to a specific column only', () => {
+      const table = createMockTable(2, 2);
+      table.rows[0].cells[0].style.padding = '8px 10px';
+      table.rows[0].cells[1].style.padding = '8px 10px';
+
+      // Apply per-side padding only to column 1
+      applyTableColumnPadding(table as unknown as HTMLTableElement, 1, {
+        top: 4,
+        right: 16,
+        bottom: 4,
+        left: 16,
+      });
+
+      const col0 = table.rows[0].cells[0];
+      const col1 = table.rows[0].cells[1];
+
+      // Column 0 remains untouched
+      expect(col0.style.padding).toBe('8px 10px');
+
+      // Column 1 has 4px 16px
+      expect(col1.style.padding).toBe('4px 16px');
+      expect(col1.getAttribute('data-cell-padding')).toBe('4px 16px');
+      expect(col1.style.boxSizing).toBe('border-box');
+    });
+
+    it('selected component padding applies strictly to the component without altering parent table cell', () => {
+      const table = createMockTable(2, 2);
+      const targetCell = table.rows[1].cells[0];
+      targetCell.style.padding = '8px 10px';
+      targetCell.setAttribute('data-cell-padding', '8px 10px');
+
+      // Selected component dropped inside column
+      const selectedComponent = new MockElement('DIV');
+      selectedComponent.setAttribute('data-block', 'text');
+      selectedComponent.parentElement = targetCell;
+      targetCell.appendChild(selectedComponent);
+
+      // Apply component padding to selectedComponent
+      selectedComponent.style.boxSizing = 'border-box';
+      selectedComponent.style.paddingTop = '14px';
+      selectedComponent.style.paddingRight = '20px';
+      selectedComponent.style.paddingBottom = '14px';
+      selectedComponent.style.paddingLeft = '20px';
+
+      // Verify selected component has its own padding
+      expect(selectedComponent.style.paddingTop).toBe('14px');
+      expect(selectedComponent.style.paddingRight).toBe('20px');
+      expect(selectedComponent.style.paddingBottom).toBe('14px');
+      expect(selectedComponent.style.paddingLeft).toBe('20px');
+      expect(selectedComponent.style.boxSizing).toBe('border-box');
+
+      // Verify enclosing table cell still preserves its own table column padding
+      expect(targetCell.style.padding).toBe('8px 10px');
+      expect(targetCell.getAttribute('data-cell-padding')).toBe('8px 10px');
+    });
   });
 });

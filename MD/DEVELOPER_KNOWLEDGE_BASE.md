@@ -5766,3 +5766,57 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 - Production build (`npm run build`) succeeded with zero errors.
 
 
+
+## 123. Component-Level vs Table Column-Level Padding Separation & 4-Sided Padding Controls
+
+### Overview & User Requirements
+- **Selected Component Padding**: Padding configured from the component spacing / alignment toolbar menu applies strictly to the selected component itself (`targetBlock = activeBlockEl?.closest('[data-block]') || activeBlockEl`) with `box-sizing: border-box`, without altering or overriding the enclosing table cell or layout column.
+- **Table Column Padding Restricted to Table Properties**: Column-level padding controls are exclusively available within table properties:
+  1. Table Toolbar "Cell & Column Padding" dropdown (`data-toolbar-dropdown="table-padding"`).
+  2. Table Settings modal ("Set a Table" / `tableModalOpen`).
+- **Per-Side Padding ("How much for each side")**: Both component padding and table column padding offer a dual-mode interface:
+  - **All Sides**: Uniform padding with standard presets (0px, 4px, 8px, 12px, 16px, 24px) and custom exact numeric input.
+  - **Each Side**: Independent numeric inputs for **Top**, **Right**, **Bottom**, and **Left** (px) with real-time canvas updates and combo shortcuts (e.g. `8px 12px` Standard, `4px 8px` Compact, `12px 16px` Spacious, `0px 8px` Flush Vertical).
+
+### Architectural Implementation
+
+1. **CSS Padding Parser (`parseCssPadding`)**:
+   - Exported `parseCssPadding(padStr: string): { top: number; right: number; bottom: number; left: number }` in `RichDocumentEditor.tsx`.
+   - Supports 1-value (`"8px"`), 2-value (`"8px 12px"`), 3-value (`"4px 8px 12px"`), and 4-value (`"4px 8px 12px 16px"`) CSS padding syntax with fallback to `{ top: 8, right: 10, bottom: 8, left: 10 }`.
+
+2. **4-Sided Table Column Padding (`applyTableColumnPadding`)**:
+   - Extended `applyTableColumnPadding(table, colIndex, paddingValue)` to accept `{ top, right, bottom, left }` objects or multi-value strings in addition to single values.
+   - Formats compound padding strings cleanly (`${t}px ${r}px ${b}px ${l}px`), assigns `box-sizing: border-box`, and marks cells with `data-cell-padding`.
+   - Supports target scope: `'all'` (overall table) or `number` (specific logical column).
+
+3. **Dedicated Component Padding (`handleSetBlockPadding` & `getActiveBlockPadding`)**:
+   - Resolves `targetBlock = (activeBlockEl?.closest('[data-block]') as HTMLElement) || activeBlockEl`.
+   - When updating a single side (`side?: 'top' | 'right' | 'bottom' | 'left'`), directly updates `style.paddingTop`, `style.paddingRight`, `style.paddingBottom`, or `style.paddingLeft`.
+   - When updating all sides or compound values, formats standard CSS padding strings while keeping `box-sizing: border-box`.
+   - Reads active padding on all 4 sides via `getActiveBlockPadding()` using `style.padding*` properties or `parseCssPadding(style.padding)`.
+
+4. **Component Alignment & Spacing Toolbar Dropdown (`block-spacing-align`)**:
+   - Replaced generic Section 3 with dedicated **Component Padding** control.
+   - Added mode toggle pill: **All Sides** vs **Each Side**.
+   - Under **Each Side**: provides 4 numeric inputs (`Top`, `Right`, `Bottom`, `Left`) synchronized with `getActiveBlockPadding()`, plus quick one-click shortcuts (`Flush (0)`, `Standard (8)`, `Spacious (16)`).
+
+5. **Table Toolbar Padding Dropdown (`tablePaddingMenuOpen`)**:
+   - Added mode toggle pill: **All Sides** vs **Each Side**.
+   - Under **All Sides**: preserves existing presets (0px, 4px, 8px, 12px, 16px, 24px), fine adjust (+/-), and custom px input.
+   - Under **Each Side**: renders 4 numeric inputs (`Top`, `Right`, `Bottom`, `Left`) in a 2x2 grid with live updates via `handleSetColumnPadding(tablePaddingTargetCol, ...)`, plus combo presets (`8px 12px`, `4px 8px`, `12px 16px`, `0px 8px`).
+
+6. **Table Settings Modal (`tableModalOpen`)**:
+   - Added mode toggle: **All Sides** vs **Each Side**.
+   - Under **Each Side**: renders 4 numeric inputs (`Top`, `Right`, `Bottom`, `Left`) and common combo shortcuts.
+   - Enhanced `onChange` of `modalPaddingTargetCol`: dynamically samples targeted column's existing cell padding to pre-populate inputs when switching scopes.
+   - Added `openNewTableModal` helper ensuring consistent defaults across all insert entry points.
+
+### Verification
+- **Unit Tests (`tests/table_column_padding.test.ts`)**:
+  - `parseCssPadding parses 1, 2, 3, and 4-value padding strings correctly` (Passed).
+  - `applyTableColumnPadding applies 4-side padding object across overall table` (Passed).
+  - `applyTableColumnPadding applies 4-side padding object to a specific column only` (Passed).
+  - `selected component padding applies strictly to the component without altering parent table cell` (Passed).
+  - Total: 14/14 tests passing in `tests/table_column_padding.test.ts`.
+- **TypeScript & Production Build**:
+  - `npm run build` compiled cleanly with zero errors in 3.02s.
