@@ -5912,3 +5912,22 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 
 
 
+## 127. Removal of Redundant Bottom Action Icons from Component Left Panel
+
+### Overview & User Requirements
+- The user requested removing the redundant bottom icon controls row from the template left sidebar/drawer (`All Components` panel in `RichDocumentEditor.tsx`):
+  1. **Designer Help (`?` / HelpCircle)**: Alert popup for designer help removed.
+  2. **Toggle Split View (`[|]` / Columns)**: Split view toggle button removed. View mode controls are cleanly handled via the main toolbar and responsive layout.
+  3. **Toggle Fullscreen (`Maximize2`)**: Redundant fullscreen button removed from the sidebar. Fullscreen is already conveniently accessible at the top-right of the main toolbar.
+
+### Architectural Impact
+- The left sidebar (`All Components` panel) now ends cleanly after the merge token / hashtag hint box without unnecessary bottom icon clutter.
+- Removed unused `HelpCircle` icon import from `lucide-react`.
+
+### Verification
+- `npm run build` compiled with 0 errors in 2.75s.
+- `npx vitest run tests/component_toolbars_grouping.test.ts tests/table_column_padding.test.ts tests/editor_canvas_space.test.ts` passed 38/38 tests.
+
+
+
+

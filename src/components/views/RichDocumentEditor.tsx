@@ -55,7 +55,6 @@ import {
   MoveHorizontal,
   MoveVertical,
   FileSpreadsheet,
-  HelpCircle,
   Scissors,
   FilePlus,
   Eye,
@@ -17876,34 +17875,6 @@ export function RichDocumentEditor({
                     className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
                   >
                     More
-                  </button>
-                </div>
-
-                {/* Bottom control icons */}
-                <div className="flex items-center justify-around pt-1 text-slate-400 dark:text-muted-foreground">
-                  <button
-                    type="button"
-                    onClick={() => alert('Layro Pro Visual Designer: Drag any component from this drawer onto the paper canvas to insert it. Type # inside any text area to browse and insert dynamic placeholder tokens.')}
-                    className="hover:text-foreground p-1 rounded cursor-pointer"
-                    title="Designer Help"
-                  >
-                    <HelpCircle className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode(viewMode === 'split' ? 'visual' : 'split')}
-                    className="hover:text-foreground p-1 rounded cursor-pointer"
-                    title="Toggle Split View"
-                  >
-                    <Columns className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsFullscreen(!isFullscreen)}
-                    className="hover:text-foreground p-1 rounded cursor-pointer"
-                    title="Toggle Fullscreen"
-                  >
-                    <Maximize2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>
