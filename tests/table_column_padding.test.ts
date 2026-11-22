@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyTableColumnPadding, getTableRowLogicalCells } from '../src/components/views/RichDocumentEditor';
+import { applyTableColumnPadding, applyColumnLayoutPadding, getTableRowLogicalCells } from '../src/components/views/RichDocumentEditor';
 
 // Mock DOM Node structure for testing in Node.js environment without full JSDOM
 class MockElement {
@@ -23,6 +23,10 @@ class MockElement {
     return this.attributes[name] || null;
   }
 
+  hasAttribute(name: string): boolean {
+    return name in this.attributes;
+  }
+
   removeAttribute(name: string) {
     delete this.attributes[name];
   }
@@ -30,6 +34,23 @@ class MockElement {
   appendChild(child: MockElement) {
     child.parentElement = this;
     this.children.push(child);
+  }
+
+  closest(selector: string): MockElement | null {
+    let cur: MockElement | null = this;
+    while (cur) {
+      if (selector === 'table' && cur.tagName === 'TABLE') return cur;
+      if (selector === '[data-block="columns"]' && cur.getAttribute('data-block') === 'columns') return cur;
+      if (selector === '[data-col="true"]' && cur.getAttribute('data-col') === 'true') return cur;
+      if ((selector === 'td, th' || selector === 'td' || selector === 'th') && (cur.tagName === 'TD' || cur.tagName === 'TH')) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  querySelector(selector: string): MockElement | null {
+    const list = this.querySelectorAll(selector);
+    return list.length > 0 ? list[0] : null;
   }
 
   get cells(): MockElement[] {
@@ -49,9 +70,26 @@ class MockElement {
 
   querySelectorAll(selector: string): MockElement[] {
     const result: MockElement[] = [];
+    const isDirectScope = selector.startsWith(':scope >');
+    const cleanSel = isDirectScope ? selector.replace(':scope >', '').trim() : selector;
+
+    const matches = (c: MockElement): boolean => {
+      if (cleanSel === '[data-col="true"]') return c.getAttribute('data-col') === 'true';
+      if (cleanSel === '[data-block="text"]') return c.getAttribute('data-block') === 'text';
+      if (cleanSel.toUpperCase().includes(c.tagName)) return true;
+      return false;
+    };
+
+    if (isDirectScope) {
+      this.children.forEach((c) => {
+        if (matches(c)) result.push(c);
+      });
+      return result;
+    }
+
     const search = (node: MockElement) => {
       node.children.forEach((c) => {
-        if (selector.toUpperCase().includes(c.tagName)) {
+        if (matches(c)) {
           result.push(c);
         }
         search(c);
@@ -280,5 +318,73 @@ describe('Column-wise & Overall Table Cell Padding', () => {
     // Total row still has exactly 2 cells (was not corrupted with blank cells)
     expect(totalRow.cells).toHaveLength(2);
     expect(totalRow.children).toHaveLength(2);
+  });
+
+  it('applies uniform padding across multi-column layout row with applyColumnLayoutPadding', () => {
+    const row = new MockElement('DIV');
+    row.setAttribute('data-block', 'columns');
+
+    const col1 = new MockElement('DIV');
+    col1.setAttribute('data-col', 'true');
+    col1.style.padding = '14px';
+
+    const col2 = new MockElement('DIV');
+    col2.setAttribute('data-col', 'true');
+    col2.style.padding = '14px';
+
+    row.appendChild(col1);
+    row.appendChild(col2);
+
+    applyColumnLayoutPadding(row as unknown as HTMLElement, '4px', true);
+
+    expect(col1.style.padding).toBe('4px');
+    expect(col1.style.boxSizing).toBe('border-box');
+    expect(col1.getAttribute('data-col-padding')).toBe('4px');
+
+    expect(col2.style.padding).toBe('4px');
+    expect(col2.style.boxSizing).toBe('border-box');
+    expect(col2.getAttribute('data-col-padding')).toBe('4px');
+
+    expect(row.getAttribute('data-col-padding')).toBe('4px');
+  });
+
+  it('applies padding to a single column in multi-column layout without affecting siblings', () => {
+    const row = new MockElement('DIV');
+    row.setAttribute('data-block', 'columns');
+
+    const col1 = new MockElement('DIV');
+    col1.setAttribute('data-col', 'true');
+    col1.style.padding = '14px';
+
+    const col2 = new MockElement('DIV');
+    col2.setAttribute('data-col', 'true');
+    col2.style.padding = '14px';
+
+    row.appendChild(col1);
+    row.appendChild(col2);
+
+    // Apply 8px only to col1
+    applyColumnLayoutPadding(col1 as unknown as HTMLElement, '8px', false);
+
+    expect(col1.style.padding).toBe('8px');
+    expect(col1.getAttribute('data-col-padding')).toBe('8px');
+    expect(col2.style.padding).toBe('14px'); // Unchanged
+  });
+
+  it('table cell containing nested text component properly preserves custom padding', () => {
+    const table = createMockTable(2, 2);
+    const targetCell = table.rows[1].cells[0];
+
+    // Simulate dropped text component inside column
+    const textBlock = new MockElement('DIV');
+    textBlock.setAttribute('data-block', 'text');
+    targetCell.appendChild(textBlock);
+
+    // Apply 6px padding to column 0
+    applyTableColumnPadding(table as unknown as HTMLTableElement, 0, '6px');
+
+    expect(targetCell.style.padding).toBe('6px');
+    expect(targetCell.getAttribute('data-cell-padding')).toBe('6px');
+    expect(targetCell.style.boxSizing).toBe('border-box');
   });
 });

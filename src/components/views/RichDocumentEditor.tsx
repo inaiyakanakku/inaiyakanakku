@@ -2212,6 +2212,47 @@ export function applyTableColumnPadding(
 }
 
 /**
+ * Applies padding to a multi-column layout container (data-block="columns") or individual column (data-col="true").
+ * Supports both single column targeting and applying across all columns in the row.
+ */
+export function applyColumnLayoutPadding(
+  target: HTMLElement,
+  paddingValue: string | number,
+  applyToAll: boolean = true
+): void {
+  if (!target) return;
+  const rawPadStr = typeof paddingValue === 'number'
+    ? `${paddingValue}px`
+    : (typeof paddingValue === 'string' ? paddingValue.trim() : '8px');
+  const padStr = /^\d+$/.test(rawPadStr) ? `${rawPadStr}px` : rawPadStr;
+
+  const parentRow = (target.getAttribute('data-block') === 'columns' ? target : target.closest('[data-block="columns"]')) as HTMLElement | null;
+  const currentCol = (target.hasAttribute('data-col') ? target : target.closest('[data-col="true"]')) as HTMLElement | null;
+
+  if (applyToAll && parentRow) {
+    const cols = Array.from(parentRow.querySelectorAll(':scope > [data-col="true"]')) as HTMLElement[];
+    cols.forEach((col) => {
+      col.style.padding = padStr;
+      col.style.boxSizing = 'border-box';
+      col.setAttribute('data-col-padding', padStr);
+    });
+    parentRow.setAttribute('data-col-padding', padStr);
+  } else if (currentCol) {
+    currentCol.style.padding = padStr;
+    currentCol.style.boxSizing = 'border-box';
+    currentCol.setAttribute('data-col-padding', padStr);
+  } else if (parentRow) {
+    const cols = Array.from(parentRow.querySelectorAll(':scope > [data-col="true"]')) as HTMLElement[];
+    cols.forEach((col) => {
+      col.style.padding = padStr;
+      col.style.boxSizing = 'border-box';
+      col.setAttribute('data-col-padding', padStr);
+    });
+    parentRow.setAttribute('data-col-padding', padStr);
+  }
+}
+
+/**
  * Ensures table columns always sum strictly to 100.00% width across all rows,
  * eliminating dead space, random shrinking/expansion, and keeping the selection box
  * and column headers perfectly synchronized with the table width.
@@ -2452,25 +2493,20 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
     }
   }
 
-  // Ensure any table cell containing line-items, nested tables, or block components has zero cell padding so components can fit 100%
+  // Ensure any table cell containing line-items or nested tables defaults to zero cell padding ONLY when not explicitly configured with custom padding
   const nestedCells = Array.from(root.querySelectorAll('td, th')).filter((cell) => {
     return (
-      cell.querySelector('table') !== null ||
-      cell.querySelector('[data-block="line-items"]') !== null ||
-      cell.querySelector('[data-line-items="true"]') !== null ||
-      cell.querySelector('[data-block]') !== null ||
-      (cell.innerHTML || '').includes('lines.')
+      (cell.querySelector('table') !== null ||
+       cell.querySelector('[data-block="line-items"]') !== null ||
+       cell.querySelector('[data-line-items="true"]') !== null ||
+       (cell.innerHTML || '').includes('lines.')) &&
+      !cell.hasAttribute('data-cell-padding')
     );
   }) as HTMLElement[];
   nestedCells.forEach((parentCell) => {
-    if (parentCell.getAttribute('data-cell-padding') !== '0' || parentCell.style.padding !== '0px') {
-      parentCell.style.padding = '0px';
-      if (typeof parentCell.style?.setProperty === 'function') {
-        parentCell.style.setProperty('padding', '0px', 'important');
-      }
-      parentCell.setAttribute('data-cell-padding', '0');
-      modified = true;
-    }
+    parentCell.style.padding = '0px';
+    parentCell.setAttribute('data-cell-padding', '0');
+    modified = true;
   });
 
   const tables = Array.from(root.querySelectorAll('table'));
@@ -2502,9 +2538,9 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
       table.style.maxWidth = '100%';
       table.style.boxSizing = 'border-box';
       table.style.tableLayout = 'fixed';
-      // When a cell contains a table or line items, strip cell padding so the component fits 100% flush
+      // When a cell contains a table or line items, default cell padding to 0 unless user explicitly set custom padding
       const isZeroMargin = table.getAttribute('data-margin') === '0' || table.style.margin === '0px' || cellParent.getAttribute('data-cell-padding') === '0';
-      if (isZeroMargin || table.getAttribute('data-line-items') === 'true') {
+      if ((isZeroMargin || table.getAttribute('data-line-items') === 'true') && (!cellParent.hasAttribute('data-cell-padding') || cellParent.getAttribute('data-cell-padding') === '0')) {
         cellParent.style.padding = '0px';
         if (typeof cellParent.style?.setProperty === 'function') {
           cellParent.style.setProperty('padding', '0px', 'important');
@@ -3723,21 +3759,17 @@ export function RichDocumentEditor({
   overflow: hidden !important;
   vertical-align: top;
 }
-/* Zero-padding for table cells holding components, nested tables, or zero-margin blocks (Flush 100% Fit) */
-[data-canvas-paper] td:has(table),
-[data-canvas-paper] th:has(table),
-[data-canvas-paper] td:has(> [data-block]),
-[data-canvas-paper] th:has(> [data-block]),
-[data-canvas-paper] td:has([data-block]),
-[data-canvas-paper] th:has([data-block]),
-[data-canvas-paper] td:has([data-line-items]),
-[data-canvas-paper] th:has([data-line-items]),
+/* Zero-padding for table cells explicitly marked data-cell-padding="0" */
 [data-canvas-paper] td[data-cell-padding="0"],
 [data-canvas-paper] th[data-cell-padding="0"],
-[data-canvas-paper] td[style*="padding: 0"],
-[data-canvas-paper] td[style*="padding:0"],
-[data-canvas-paper] th[style*="padding: 0"],
-[data-canvas-paper] th[style*="padding:0"] {
+[data-canvas-paper] td[style*="padding: 0px"],
+[data-canvas-paper] td[style*="padding:0px"],
+[data-canvas-paper] td[style*="padding: 0;"],
+[data-canvas-paper] td[style*="padding:0;"],
+[data-canvas-paper] th[style*="padding: 0px"],
+[data-canvas-paper] th[style*="padding:0px"],
+[data-canvas-paper] th[style*="padding: 0;"],
+[data-canvas-paper] th[style*="padding:0;"] {
   padding: 0 !important;
 }
 
@@ -3759,6 +3791,20 @@ export function RichDocumentEditor({
   box-sizing: border-box !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;
+}
+[data-canvas-paper] table td > *:first-child,
+[data-canvas-paper] table th > *:first-child,
+[data-canvas-paper] .grid-col > *:first-child,
+[data-canvas-paper] [data-col="true"] > *:first-child,
+[data-canvas-paper] [data-block="columns"] > div > *:first-child {
+  margin-top: 0 !important;
+}
+[data-canvas-paper] table td > *:last-child,
+[data-canvas-paper] table th > *:last-child,
+[data-canvas-paper] .grid-col > *:last-child,
+[data-canvas-paper] [data-col="true"] > *:last-child,
+[data-canvas-paper] [data-block="columns"] > div > *:last-child {
+  margin-bottom: 0 !important;
 }
 [data-canvas-paper] .company-col {
   flex: 0 0 35% !important;
@@ -4605,6 +4651,12 @@ export function RichDocumentEditor({
   const [customTablePaddingInput, setCustomTablePaddingInput] = useState<string>('');
   const [customColPaddingInput, setCustomColPaddingInput] = useState<string>('');
   const [modalPaddingTargetCol, setModalPaddingTargetCol] = useState<'all' | number>('all');
+
+  // Layout Column Padding State (Multi-column containers and individual columns)
+  const [columnPaddingMenuOpen, setColumnPaddingMenuOpen] = useState(false);
+  const [columnPaddingScope, setColumnPaddingScope] = useState<'all' | 'column'>('all');
+  const [customColumnPaddingInput, setCustomColumnPaddingInput] = useState<string>('');
+  const [modalColumnPadding, setModalColumnPadding] = useState<number>(14);
 
   // General Block Customization State (Text, Columns, Media, Cards)
   const [activeBlockEl, setActiveBlockEl] = useState<HTMLElement | null>(null);
@@ -6087,7 +6139,7 @@ export function RichDocumentEditor({
     paddingValue: number | string,
     table?: HTMLTableElement | null
   ) => {
-    const targetTable = table || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    const targetTable = table || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!targetTable) return;
 
     applyTableColumnPadding(targetTable, colIndex, paddingValue);
@@ -6115,7 +6167,7 @@ export function RichDocumentEditor({
     delta: number,
     table?: HTMLTableElement | null
   ) => {
-    const targetTable = table || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    const targetTable = table || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!targetTable) return;
     const directRows = Array.from(targetTable.rows);
     if (directRows.length === 0) return;
@@ -6134,9 +6186,46 @@ export function RichDocumentEditor({
     handleSetColumnPadding(colIndex, `${newPad}px`, targetTable);
   };
 
+  // Set inner padding on the active block, or on its enclosing table cell / layout column if nested
+  const handleSetBlockPadding = (paddingValue: string | number) => {
+    const rawPadStr = typeof paddingValue === 'number' ? `${paddingValue}px` : (typeof paddingValue === 'string' ? paddingValue.trim() : '8px');
+    const padStr = /^\d+$/.test(rawPadStr) ? `${rawPadStr}px` : rawPadStr;
+
+    const enclosingCell = (activeTableCellEl || activeBlockEl?.closest('td, th')) as HTMLTableCellElement | null;
+    const enclosingCol = activeBlockEl?.closest('[data-col="true"]') as HTMLElement | null;
+    const targetTable = enclosingCell?.closest('table') || (activeBlockEl?.closest('table') as HTMLTableElement | null) || activeTableEl;
+
+    if (enclosingCell && targetTable) {
+      const colIdx = (typeof enclosingCell.cellIndex === 'number' && enclosingCell.cellIndex >= 0)
+        ? enclosingCell.cellIndex
+        : 'all';
+      handleSetColumnPadding(colIdx, padStr, targetTable);
+      return;
+    }
+
+    if (enclosingCol) {
+      applyColumnLayoutPadding(enclosingCol, padStr, false);
+      syncDomContent();
+      const freshRect = getRelativeRect(enclosingCol);
+      if (freshRect) setBlockOverlayRect(freshRect);
+      showEditorToast(`Column padding set to ${padStr}!`, true);
+      return;
+    }
+
+    const targetBlock = (activeBlockEl?.closest('[data-block="text"]') as HTMLElement) || activeBlockEl;
+    if (targetBlock) {
+      targetBlock.style.padding = padStr;
+      targetBlock.style.boxSizing = 'border-box';
+      syncDomContent();
+      const freshRect = getRelativeRect(targetBlock);
+      if (freshRect) setBlockOverlayRect(freshRect);
+      showEditorToast(`Padding set to ${padStr}!`, true);
+    }
+  };
+
   // Quick Table Border & Radius Handler
   const handleOpenTableBorderMenu = () => {
-    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (table) {
       const firstCell = (table.querySelector('th, td') as HTMLElement | null);
       const attrOuter = table.getAttribute('data-outer-border');
@@ -6192,7 +6281,7 @@ export function RichDocumentEditor({
     color?: string;
     radius?: number;
   }) => {
-    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
+    const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
     if (!table) return;
 
     const nextOuter = updates.outerBorder !== undefined ? updates.outerBorder : tableShowOuterBorder;
@@ -7894,6 +7983,9 @@ export function RichDocumentEditor({
       setColumnGap(curGap);
       const cols = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
       setColumnCount(cols.length || 2);
+      const firstCol = (parentRow.querySelector('[data-col="true"]') || cols[0]) as HTMLElement | null;
+      const curPad = firstCol ? parseInt(firstCol.style.padding || firstCol.getAttribute('data-col-padding') || '14', 10) : 14;
+      setModalColumnPadding(isNaN(curPad) ? 14 : curPad);
     }
     setColumnsModalMode('edit');
     setColumnsModalOpen(true);
@@ -7920,11 +8012,11 @@ export function RichDocumentEditor({
 
       const colsHtml = widths
         .map((w, idx) => {
-          return `<div data-col="true" style="flex: 1 1 ${w}; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getDefaultColumnContentHtml(idx)}</div>`;
+          return `<div data-col="true" data-col-padding="${modalColumnPadding}px" style="flex: 1 1 ${w}; min-width: 0; max-width: 100%; box-sizing: border-box; padding: ${modalColumnPadding}px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">${getDefaultColumnContentHtml(idx)}</div>`;
         })
         .join('');
 
-      const columnsContainerHtml = `<div data-block="columns" style="display: flex; gap: ${columnGap}px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;">${colsHtml}</div>`;
+      const columnsContainerHtml = `<div data-block="columns" data-col-padding="${modalColumnPadding}px" style="display: flex; gap: ${columnGap}px; align-items: flex-start; margin: 16px 0; width: 100%; max-width: 100%; box-sizing: border-box;">${colsHtml}</div>`;
 
       if (pendingColumnDropRef.current && pendingColumnDropRef.current.targetEl) {
         const { targetEl, position } = pendingColumnDropRef.current;
@@ -8020,11 +8112,14 @@ export function RichDocumentEditor({
         while (cols.length < columnCount) {
           const newCol = document.createElement('div');
           newCol.setAttribute('data-col', 'true');
-          newCol.style.cssText = 'flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 14px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;';
+          newCol.setAttribute('data-col-padding', `${modalColumnPadding}px`);
+          newCol.style.cssText = `flex: 1 1 0%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: ${modalColumnPadding}px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;`;
           newCol.innerHTML = getColumnPlaceholderHtml(cols.length + 1);
           parentRow.appendChild(newCol);
           cols.push(newCol);
         }
+
+        applyColumnLayoutPadding(parentRow, `${modalColumnPadding}px`, true);
 
         // Apply width distributions based on columnCount and ratio
         if (columnCount === 2 && cols.length >= 2) {
@@ -8088,6 +8183,7 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="zoom"]')) setZoomDropdownOpen(false);
       if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
       if (!target.closest('[data-toolbar-dropdown="block-spacing-align"]')) setBlockSpacingOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="column-padding"]')) setColumnPaddingMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-height"]')) setTableHeightMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-merge"]')) setTableMergeMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-padding"]')) setTablePaddingMenuOpen(false);
@@ -8103,6 +8199,7 @@ export function RichDocumentEditor({
         setFloatingImageAlignOpen(false);
         setFloatingImageLayoutOpen(false);
         setBlockSpacingOpen(false);
+        setColumnPaddingMenuOpen(false);
         setTableHeightMenuOpen(false);
         setTableBorderMenuOpen(false);
         setTableMergeMenuOpen(false);
@@ -19554,7 +19651,7 @@ export function RichDocumentEditor({
                                 </button>
 
                                 {tableHeightMenuOpen && (() => {
-                                  const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl;
+                                  const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
                                   const rows = table ? Array.from(table.rows) : [];
                                   const targetRow = (activeTableCellEl?.closest('tr') as HTMLTableRowElement | null) || rows[0];
                                   const curHeight = targetRow ? (targetRow.offsetHeight || parseFloat(targetRow.style.height) || 40) : 40;
@@ -19764,7 +19861,7 @@ export function RichDocumentEditor({
                                 </button>
 
                                 {tablePaddingMenuOpen && (() => {
-                                  const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl;
+                                  const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
                                   const rows = table ? Array.from(table.rows) : [];
                                   const targetRow = (activeTableCellEl?.closest('tr') as HTMLTableRowElement | null) || rows[0];
                                   const colCount = rows.length > 0 ? Math.max(...rows.map((r) => Array.from(r.cells).reduce((a, b) => a + (b.colSpan || 1), 0)), 1) : 3;
@@ -19854,7 +19951,7 @@ export function RichDocumentEditor({
                                               key={p.label}
                                               type="button"
                                               onClick={() => {
-                                                handleSetColumnPadding(tablePaddingTargetCol, p.val);
+                                                handleSetColumnPadding(tablePaddingTargetCol, p.val, table);
                                               }}
                                               className={`py-1 px-1 rounded-md text-center border cursor-pointer transition-colors ${
                                                 curPad === p.val
@@ -19877,7 +19974,7 @@ export function RichDocumentEditor({
                                         <div className="grid grid-cols-2 gap-1 mb-1">
                                           <button
                                             type="button"
-                                            onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, -4)}
+                                            onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, -4, table)}
                                             className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
                                           >
                                             <Minus className="h-2.5 w-2.5 text-blue-600" />
@@ -19885,7 +19982,7 @@ export function RichDocumentEditor({
                                           </button>
                                           <button
                                             type="button"
-                                            onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, 4)}
+                                            onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, 4, table)}
                                             className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
                                           >
                                             <Plus className="h-2.5 w-2.5 text-blue-600" />
@@ -19895,7 +19992,7 @@ export function RichDocumentEditor({
                                         <div className="grid grid-cols-2 gap-1">
                                           <button
                                             type="button"
-                                            onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, -2)}
+                                            onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, -2, table)}
                                             className="py-1 px-1.5 rounded-md bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1 text-[10px] border border-slate-200/50 dark:border-slate-600 cursor-pointer"
                                           >
                                             <Minus className="h-2.5 w-2.5 text-slate-500" />
@@ -19903,7 +20000,7 @@ export function RichDocumentEditor({
                                           </button>
                                           <button
                                             type="button"
-                                            onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, 2)}
+                                            onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, 2, table)}
                                             className="py-1 px-1.5 rounded-md bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1 text-[10px] border border-slate-200/50 dark:border-slate-600 cursor-pointer"
                                           >
                                             <Plus className="h-2.5 w-2.5 text-slate-500" />
@@ -19929,7 +20026,7 @@ export function RichDocumentEditor({
                                               if (e.key === 'Enter') {
                                                 const val = parseInt(customTablePaddingInput, 10);
                                                 if (!isNaN(val) && val >= 0) {
-                                                  handleSetColumnPadding(tablePaddingTargetCol, `${val}px`);
+                                                  handleSetColumnPadding(tablePaddingTargetCol, `${val}px`, table);
                                                 }
                                               }
                                             }}
@@ -19940,7 +20037,7 @@ export function RichDocumentEditor({
                                             onClick={() => {
                                               const val = parseInt(customTablePaddingInput, 10);
                                               if (!isNaN(val) && val >= 0) {
-                                                handleSetColumnPadding(tablePaddingTargetCol, `${val}px`);
+                                                handleSetColumnPadding(tablePaddingTargetCol, `${val}px`, table);
                                               }
                                             }}
                                             className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
@@ -19955,7 +20052,7 @@ export function RichDocumentEditor({
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            handleSetColumnPadding(tablePaddingTargetCol, '8px 10px');
+                                            handleSetColumnPadding(tablePaddingTargetCol, '8px 10px', table);
                                           }}
                                           className="w-full py-1 rounded-md text-[10px] text-slate-600 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-center gap-1 border border-dashed border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
                                         >
@@ -20054,16 +20151,181 @@ export function RichDocumentEditor({
                             </div>
                           )}
 
-                          {activeBlockType === 'columns' && (
-                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 shrink-0">
+                          {(activeBlockType === 'columns' || activeBlockType === 'column' || (!activeBlockEl?.closest('table') && !!activeBlockEl?.closest('[data-col="true"]'))) && (
+                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => openColumnsModalForEdit(activeBlockEl)}
                                 title="Column Layout & Gap Settings"
-                                className="h-5.5 w-5.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer transition-colors"
+                                className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center gap-1 cursor-pointer transition-colors text-[10px] font-semibold"
                               >
                                 <LayoutGrid className="h-3 w-3" />
+                                <span>Layout</span>
                               </button>
+
+                              <div className="relative shrink-0" data-toolbar-dropdown="column-padding">
+                                <button
+                                  type="button"
+                                  onClick={() => setColumnPaddingMenuOpen(!columnPaddingMenuOpen)}
+                                  title="Column Padding Menu"
+                                  className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                                    columnPaddingMenuOpen
+                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                      : 'border-transparent hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400'
+                                  }`}
+                                >
+                                  <SquareDashed className={columnPaddingMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-blue-600 dark:text-blue-400"} />
+                                  <span>Padding</span>
+                                  <ChevronDown className="h-2 w-2 opacity-60" />
+                                </button>
+
+                                {columnPaddingMenuOpen && (() => {
+                                  const parentRow = getActiveRowContainer(activeBlockEl);
+                                  const currentCol = (activeBlockEl?.hasAttribute('data-col') ? activeBlockEl : activeBlockEl?.closest('[data-col="true"]')) as HTMLElement | null;
+                                  const sampleCol = currentCol || (parentRow?.querySelector('[data-col="true"]') as HTMLElement | null);
+                                  const curPad = sampleCol?.style.padding || sampleCol?.getAttribute('data-col-padding') || '14px';
+
+                                  return (
+                                    <div
+                                      className="absolute top-full left-0 mt-1.5 w-60 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none cursor-default"
+                                      onClick={(e) => e.stopPropagation()}
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onMouseMove={(e) => e.stopPropagation()}
+                                    >
+                                      {/* Header: Title and Active Padding */}
+                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                                        <span>Column Padding</span>
+                                        <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono font-bold">
+                                          {curPad}
+                                        </span>
+                                      </div>
+
+                                      {/* Scope selector: All Columns vs This Column */}
+                                      <div>
+                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                          Target Scope
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => setColumnPaddingScope('all')}
+                                            className={`py-1 px-1.5 rounded text-[10px] font-semibold cursor-pointer border text-center transition-colors ${
+                                              columnPaddingScope === 'all'
+                                                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+                                            }`}
+                                          >
+                                            All Columns
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setColumnPaddingScope('column')}
+                                            className={`py-1 px-1.5 rounded text-[10px] font-semibold cursor-pointer border text-center transition-colors ${
+                                              columnPaddingScope === 'column'
+                                                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+                                            }`}
+                                          >
+                                            This Column
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      {/* Presets */}
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                          Presets
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-1">
+                                          {[
+                                            { label: '0px', sub: 'Flush', val: '0px' },
+                                            { label: '4px', sub: 'Tight', val: '4px' },
+                                            { label: '8px', sub: 'Compact', val: '8px' },
+                                            { label: '14px', sub: 'Default', val: '14px' },
+                                            { label: '18px', sub: 'Roomy', val: '18px' },
+                                            { label: '24px', sub: 'Spacious', val: '24px' },
+                                          ].map((p) => (
+                                            <button
+                                              key={p.label}
+                                              type="button"
+                                              onClick={() => {
+                                                const target = activeBlockEl || parentRow || sampleCol;
+                                                if (target) {
+                                                  applyColumnLayoutPadding(target, p.val, columnPaddingScope === 'all');
+                                                  syncDomContent();
+                                                  const freshRect = getRelativeRect(target);
+                                                  if (freshRect) setBlockOverlayRect(freshRect);
+                                                  showEditorToast(`Column padding set to ${p.val}!`, true);
+                                                }
+                                              }}
+                                              className={`py-1 px-1 rounded-md text-center border cursor-pointer transition-colors ${
+                                                curPad === p.val
+                                                  ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold dark:bg-blue-950 dark:border-blue-600 dark:text-blue-300'
+                                                  : 'border-slate-100 dark:border-slate-700 hover:bg-blue-50/60 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                              }`}
+                                            >
+                                              <div className="text-[10px] font-semibold">{p.label}</div>
+                                              <div className="text-[8px] text-slate-400 dark:text-slate-500">{p.sub}</div>
+                                            </button>
+                                          ))}
+                                        </div>
+                                      </div>
+
+                                      {/* Custom Exact Padding */}
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                          Custom Padding (px)
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                          <Input
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            placeholder="14"
+                                            value={customColumnPaddingInput}
+                                            onChange={(e) => setCustomColumnPaddingInput(e.target.value)}
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter') {
+                                                const val = parseInt(customColumnPaddingInput, 10);
+                                                if (!isNaN(val) && val >= 0) {
+                                                  const target = activeBlockEl || parentRow || sampleCol;
+                                                  if (target) {
+                                                    applyColumnLayoutPadding(target, `${val}px`, columnPaddingScope === 'all');
+                                                    syncDomContent();
+                                                    const freshRect = getRelativeRect(target);
+                                                    if (freshRect) setBlockOverlayRect(freshRect);
+                                                    showEditorToast(`Column padding set to ${val}px!`, true);
+                                                  }
+                                                }
+                                              }
+                                            }}
+                                            className="h-7 text-xs flex-1"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const val = parseInt(customColumnPaddingInput, 10);
+                                              if (!isNaN(val) && val >= 0) {
+                                                const target = activeBlockEl || parentRow || sampleCol;
+                                                if (target) {
+                                                  applyColumnLayoutPadding(target, `${val}px`, columnPaddingScope === 'all');
+                                                  syncDomContent();
+                                                  const freshRect = getRelativeRect(target);
+                                                  if (freshRect) setBlockOverlayRect(freshRect);
+                                                  showEditorToast(`Column padding set to ${val}px!`, true);
+                                                }
+                                              }
+                                            }}
+                                            className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
+                                          >
+                                            Set
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
                             </div>
                           )}
 
@@ -20479,6 +20741,35 @@ export function RichDocumentEditor({
                                           >
                                             Set
                                           </button>
+                                        </div>
+                                      </div>
+
+                                      {/* Section 3: Inner / Column Padding */}
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                          Inner / Column Padding
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-1">
+                                          {[
+                                            { label: '0px', val: '0px' },
+                                            { label: '4px', val: '4px' },
+                                            { label: '8px', val: '8px' },
+                                            { label: '12px', val: '12px' },
+                                            { label: '16px', val: '16px' },
+                                            { label: '24px', val: '24px' },
+                                          ].map((pad) => (
+                                            <button
+                                              key={pad.label}
+                                              type="button"
+                                              onClick={() => {
+                                                handleSetBlockPadding(pad.val);
+                                                setBlockSpacingOpen(false);
+                                              }}
+                                              className="py-1 px-1 rounded text-center border text-[10px] cursor-pointer transition-colors border-slate-100 dark:border-slate-700 hover:bg-blue-50/60 hover:text-blue-600 dark:hover:bg-blue-950/50 text-slate-700 dark:text-slate-200"
+                                            >
+                                              {pad.label}
+                                            </button>
+                                          ))}
                                         </div>
                                       </div>
                                     </div>
@@ -23367,6 +23658,30 @@ export function RichDocumentEditor({
                 onChange={(e) => setColumnGap(Number(e.target.value))}
                 className="w-full accent-blue-600 cursor-pointer mt-1"
               />
+            </div>
+
+            {/* 2.5 Column Inner Padding */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-muted-foreground">Column Inner Padding</label>
+                <span className="text-xs font-mono font-bold text-blue-600">{modalColumnPadding}px</span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[0, 4, 8, 12, 14, 18, 24].map((pad) => (
+                  <button
+                    key={pad}
+                    type="button"
+                    onClick={() => setModalColumnPadding(pad)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
+                      modalColumnPadding === pad
+                        ? 'bg-blue-600 text-white border-blue-600 font-bold'
+                        : 'border-border bg-background hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    {pad}px
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* 3. Column Width Ratios */}

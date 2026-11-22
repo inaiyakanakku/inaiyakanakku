@@ -5724,3 +5724,45 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 - All test suites passing (`tests/table_column_padding.test.ts` 7/7, `tests/table_resize_and_formatting.test.ts` 11/11).
 - Full production build (`npm run build`) succeeded with zero errors.
 
+## 122. Column Padding Resolution & Preservation Inside Table and Layout Columns
+
+### Root Cause Analysis ("if i set padding, its not working inside column")
+1. **Aggressive Zero-Padding Overwrite in `sanitizeDocumentDom`**:
+   `sanitizeDocumentDom` previously searched for any `td, th` matching `cell.querySelector('[data-block]') !== null` and forcibly executed `parentCell.style.setProperty('padding', '0px', 'important')` whenever `data-cell-padding !== '0'`. When a user dropped a text block (`data-block="text"`), heading, button, or image into a table column and tried to set column padding, `syncDomContent()` immediately ran `sanitizeDocumentDom()`, wiping the padding back to `0px !important`.
+2. **Aggressive Scoped CSS Rule Overriding Inline Styles**:
+   The scoped CSS rule `[data-canvas-paper] td:has(> [data-block]), [data-canvas-paper] td:has([data-block]) { padding: 0 !important; }` applied `padding: 0 !important` to any cell containing a block component. Because CSS `!important` takes precedence over standard inline styles, setting column padding had zero visible effect.
+3. **Ancestor Table Resolution Failure**:
+   When active block focus was inside a nested element inside a table column (e.g. `<div data-block="text">`), `handleSetColumnPadding`, `handleAdjustColumnPadding`, `table-padding`, and `table-height` dropdowns attempted resolution via `activeBlockEl?.querySelector('table')` (descendant search) instead of `activeBlockEl?.closest('table')` (ancestor search). Because the active element was inside the table, `querySelector('table')` returned null, and the handler silently aborted.
+4. **Lack of First/Last Child Margin Neutralization**:
+   User-agent margins on paragraphs (`margin: 1em 0` / ~16px) inside table cells or columns masked small padding values (0px or 4px) unless `:first-child` top margin and `:last-child` bottom margin were neutralized.
+5. **Absence of Multi-Column Layout Padding Controls**:
+   Multi-column layout blocks (`data-block="columns"` and `data-col="true"`) lacked padding controls in the toolbar, modal, and spacing menus.
+
+### Key Architectural Enhancements
+1. **Sanitizer Refinement**:
+   - `sanitizeDocumentDom` now only defaults cell padding to zero for embedded `table` or `data-block="line-items"` when no custom padding was explicitly set (`!cell.hasAttribute('data-cell-padding')`).
+   - Normal components (`data-block="text"`, headings, buttons, images) inside cells never have their column padding wiped.
+2. **CSS Scoped Rules Hardening**:
+   - Removed `td:has([data-block])` from `padding: 0 !important`. Zero padding is now only enforced when explicitly marked `data-cell-padding="0"`.
+   - Added margin neutralization for first and last children inside `td, th, [data-col="true"], [data-block="columns"] > div`:
+     `*:first-child { margin-top: 0 !important; }` and `*:last-child { margin-bottom: 0 !important; }`.
+3. **Ancestor Table Lookup**:
+   - Updated `handleSetColumnPadding`, `handleAdjustColumnPadding`, `table-padding`, and `table-height` dropdowns to resolve table via:
+     `(activeBlockEl?.tagName === 'TABLE' ? activeBlockEl : activeBlockEl?.closest('table') || activeBlockEl?.querySelector('table')) || activeTableEl || activeTableCellEl?.closest('table')`.
+   - Handlers in `table-padding` explicitly pass resolved `table` to prevent resolution ambiguity.
+4. **Multi-Column Layout Padding (`applyColumnLayoutPadding`)**:
+   - Exported `applyColumnLayoutPadding(target, paddingValue, applyToAll)` applying `padding`, `box-sizing: border-box`, and `data-col-padding` attributes.
+   - Added dedicated "Padding" dropdown on multi-column toolbar (`activeBlockType === 'columns'` / `activeBlockEl?.closest('[data-col="true"]')`) supporting all columns vs single column targeting, presets (0px, 4px, 8px, 14px, 18px, 24px), and custom px input.
+   - Added Column Inner Padding presets to `columnsModalOpen`.
+5. **Inner / Column Padding in Align & Spacing Dropdown**:
+   - Added `handleSetBlockPadding(paddingVal)` and Section 3 ("Inner / Column Padding") in `block-spacing-align` menu so users can adjust padding directly for any selected element, cell, or column.
+
+### Verification
+- Added 3 new unit tests in `tests/table_column_padding.test.ts` (10/10 passed):
+  - Uniform padding across multi-column layout row.
+  - Single column padding targeting without affecting siblings.
+  - Retention of custom column padding in table cell containing nested text component.
+- All 21 tests passed (`tests/table_column_padding.test.ts`, `tests/table_resize_and_formatting.test.ts`).
+- Production build (`npm run build`) succeeded with zero errors.
+
+
