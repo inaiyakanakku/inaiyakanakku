@@ -16123,8 +16123,10 @@ export function RichDocumentEditor({
       {/* =========================================================================
           UNIFIED SINGLE TOOLBAR: Complete Rich Document Controls in One Rule Bar
       ========================================================================= */}
-      <div data-editor-toolbar="true" className="shrink-0 bg-card border-b border-border/70 px-2 py-1.5 flex flex-wrap items-center gap-1 select-none text-foreground overflow-visible relative z-40 shadow-xs">
-        {/* History: Undo, Redo */}
+      <div data-editor-toolbar="true" className="shrink-0 bg-card border-b border-border/70 px-2 py-1.5 flex items-center justify-between gap-2 select-none text-foreground overflow-visible relative z-40 shadow-xs min-w-0">
+        {/* Left Section: Document Formatting & Inserter Tools */}
+        <div className="flex items-center gap-1 flex-1 min-w-0 flex-wrap overflow-visible">
+          {/* History: Undo, Redo */}
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
             type="button"
@@ -16880,11 +16882,10 @@ export function RichDocumentEditor({
             )}
           </div>
         </div>
+      </div>
 
-        <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
-
-        {/* Editor Space (Wide vs Actual A4), Zoom Controls, Source Code, Fullscreen */}
-        <div className="flex items-center gap-1 shrink-0 ml-auto flex-wrap">
+      {/* Right Section: Viewport Mode, Zoom Controls, Source Code & Fullscreen (Pinned along right side) */}
+      <div className="flex items-center gap-1 shrink-0 ml-auto pl-1.5 border-l border-border/60 self-center">
           {!isThermalRoll && (
             <button
               type="button"

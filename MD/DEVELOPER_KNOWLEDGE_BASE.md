@@ -5879,3 +5879,36 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 - `npx vitest run tests/table_column_padding.test.ts` passed (16/16 tests).
 
 
+
+## 126. Main Toolbar Dual-Container Layout: Right-Aligned Viewport & Canvas Controls
+
+### Overview & User Requirements
+- The user requested moving the viewport and workspace control section (`<-> A4` / `Wide`, `Zoom Stepper & Presets`, `Source Code </>`, and `Fullscreen`) strictly along the right side of the main editor toolbar.
+- Previously, all toolbar buttons were loose children in a single `flex flex-wrap` container. When the formatting controls took substantial horizontal space, the viewport controls were pushed onto an awkward second wrapped line or sat misaligned.
+
+### Architectural Implementation
+- Re-architected `data-editor-toolbar="true"` in `RichDocumentEditor.tsx` into a robust two-column flex container:
+  ```tsx
+  <div data-editor-toolbar="true" className="shrink-0 bg-card border-b border-border/70 px-2 py-1.5 flex items-center justify-between gap-2 select-none text-foreground overflow-visible relative z-40 shadow-xs min-w-0">
+    {/* Left Section: Document Formatting & Inserter Tools */}
+    <div className="flex items-center gap-1 flex-1 min-w-0 flex-wrap overflow-visible">
+      ...
+    </div>
+
+    {/* Right Section: Viewport Mode, Zoom Controls, Source Code & Fullscreen */}
+    <div className="flex items-center gap-1 shrink-0 ml-auto pl-1.5 border-l border-border/60 self-center">
+      ...
+    </div>
+  </div>
+  ```
+- **Guaranteed Right-Docking**:
+  - The left section has `flex-1 min-w-0 flex-wrap`, containing all document formatting, typing, styling, alignment, lists, and inserter tools.
+  - The right section has `shrink-0 ml-auto pl-1.5 border-l border-border/60 self-center` without `flex-wrap`, strictly docking `<-> A4 / Wide`, `100% Zoom`, `</>`, and `Fullscreen` along the right edge of the toolbar.
+  - Removes the floating separator and ensures persistent right alignment across all screen widths and sidebar states.
+
+### Verification
+- `npm run build` compiled cleanly with 0 errors in 2.74s.
+- `npx vitest run tests/component_toolbars_grouping.test.ts tests/table_column_padding.test.ts tests/editor_canvas_space.test.ts` passed 38/38 tests.
+
+
+
