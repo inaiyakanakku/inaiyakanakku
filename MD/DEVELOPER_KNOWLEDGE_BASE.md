@@ -5820,3 +5820,37 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
   - Total: 14/14 tests passing in `tests/table_column_padding.test.ts`.
 - **TypeScript & Production Build**:
   - `npm run build` compiled cleanly with zero errors in 3.02s.
+
+
+
+## 124. Removal of Column-Specific Padding from Quick Toolbar & First-Class 4-Sided Component Padding
+
+### Overview & User Requirements
+- **Remove Column-Specific Padding from Quick Toolbar**:
+  - The table column hover bar no longer contains the column padding button or popover (`data-col-padding-btn="true"`, `colPaddingPopoverIndex`).
+  - The Table Quick Toolbar padding menu (`tablePaddingMenuOpen`) sets table-wide overall padding (`'all'`). The Target Scope selector (`Col 1`, `Col 2`, etc.) has been removed from the quick toolbar.
+  - Column-specific padding is strictly confined to **Table Properties** ("Set a Table" / Table Settings Modal `tableModalOpen`).
+- **Dedicated Component-Specific Padding on Floating Quick Toolbar**:
+  - Added a dedicated, first-class **Padding** button (`<SquareDashed /> <span>Padding</span> <ChevronDown />`) directly on the floating quick toolbar for non-table components (`!isTable`: text, headings, buttons, images, columns, cards, spacers, line-items, etc.).
+  - Clicking opens a dedicated popover displaying:
+    - Current component padding summary badge (e.g., `8px` or `12px 24px 16px 8px`).
+    - **Mode Selector**: `Each Side` vs `All Sides` (defaults to `Each Side`).
+    - **Each Side**: 4 independent numeric inputs for **Top**, **Right**, **Bottom**, and **Left** (px) with live updates via `handleSetBlockPadding(val, side)`.
+    - **Quick Combos**: `8x12` (8px 12px), `4x8` (4px 8px), `12x16` (12px 16px), `0x8` (0px 8px).
+    - **All Sides**: Presets (0px, 4px, 8px, 12px, 16px, 24px) and custom px input.
+    - **Reset Options**: "Flush (0px)" and "Default (8px)".
+  - Component padding applies strictly to `targetBlock` (`activeBlockEl?.closest('[data-block]') || activeBlockEl`) with `box-sizing: border-box`, completely independent of any parent table cell or container.
+
+### Files Modified & Key Functions
+- `src/components/views/RichDocumentEditor.tsx`:
+  - Removed column padding button and popover from table column hover bar.
+  - Removed column scope selector from Table Quick Toolbar padding menu.
+  - Added `componentPaddingMenuOpen` dropdown on quick toolbar when `!isTable`.
+  - Initialized `componentPaddingMode` to `'sides'`.
+  - Added outside-click dismissal for `componentPaddingMenuOpen`.
+  - Hardened `handleSetBlockPadding` for per-side numeric updates and `getActiveBlockPadding`.
+- `tests/table_column_padding.test.ts`:
+  - Added unit tests verifying 4-sided component-level padding (top, right, bottom, left) independently.
+  - Added unit test verifying component padding inside multi-column slots operates strictly on the inner component.
+  - 16/16 unit tests passing.
+

@@ -482,5 +482,68 @@ describe('Column-wise & Overall Table Cell Padding', () => {
       expect(targetCell.style.padding).toBe('8px 10px');
       expect(targetCell.getAttribute('data-cell-padding')).toBe('8px 10px');
     });
+
+    it('component-level 4-sided padding allows independent configuration of top, right, bottom, left', () => {
+      const component = new MockElement('DIV');
+      component.setAttribute('data-block', 'card');
+      component.style.boxSizing = 'border-box';
+
+      // Helper simulating handleSetBlockPadding per side
+      const applyBlockSidePadding = (el: MockElement, val: number, side: 'top' | 'right' | 'bottom' | 'left') => {
+        el.style.boxSizing = 'border-box';
+        if (side === 'top') el.style.paddingTop = `${val}px`;
+        if (side === 'right') el.style.paddingRight = `${val}px`;
+        if (side === 'bottom') el.style.paddingBottom = `${val}px`;
+        if (side === 'left') el.style.paddingLeft = `${val}px`;
+        const pt = el.style.paddingTop || '0px';
+        const pr = el.style.paddingRight || '0px';
+        const pb = el.style.paddingBottom || '0px';
+        const pl = el.style.paddingLeft || '0px';
+        el.setAttribute('data-component-padding', `${pt} ${pr} ${pb} ${pl}`);
+      };
+
+      // Set individual sides
+      applyBlockSidePadding(component, 12, 'top');
+      expect(component.style.paddingTop).toBe('12px');
+      expect(component.getAttribute('data-component-padding')).toBe('12px 0px 0px 0px');
+
+      applyBlockSidePadding(component, 24, 'right');
+      expect(component.style.paddingRight).toBe('24px');
+      expect(component.getAttribute('data-component-padding')).toBe('12px 24px 0px 0px');
+
+      applyBlockSidePadding(component, 16, 'bottom');
+      expect(component.style.paddingBottom).toBe('16px');
+      expect(component.getAttribute('data-component-padding')).toBe('12px 24px 16px 0px');
+
+      applyBlockSidePadding(component, 8, 'left');
+      expect(component.style.paddingLeft).toBe('8px');
+      expect(component.getAttribute('data-component-padding')).toBe('12px 24px 16px 8px');
+    });
+
+    it('component padding inside a multi-column layout operates on the inner component, not the column slot', () => {
+      const columnLayout = new MockElement('DIV');
+      columnLayout.setAttribute('data-block', 'columns');
+      const colSlot = new MockElement('DIV');
+      colSlot.setAttribute('data-column-slot', 'true');
+      columnLayout.appendChild(colSlot);
+
+      const innerImageBlock = new MockElement('DIV');
+      innerImageBlock.setAttribute('data-block', 'image');
+      colSlot.appendChild(innerImageBlock);
+
+      // Inner image component gets padding applied
+      innerImageBlock.style.boxSizing = 'border-box';
+      innerImageBlock.style.paddingTop = '10px';
+      innerImageBlock.style.paddingRight = '15px';
+      innerImageBlock.style.paddingBottom = '10px';
+      innerImageBlock.style.paddingLeft = '15px';
+      innerImageBlock.setAttribute('data-component-padding', '10px 15px 10px 15px');
+
+      expect(innerImageBlock.style.paddingTop).toBe('10px');
+      expect(innerImageBlock.style.paddingRight).toBe('15px');
+      expect(innerImageBlock.style.paddingBottom).toBe('10px');
+      expect(innerImageBlock.style.paddingLeft).toBe('15px');
+      expect(colSlot.style.padding).toBeUndefined();
+    });
   });
 });

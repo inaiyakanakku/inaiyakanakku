@@ -4705,7 +4705,8 @@ export function RichDocumentEditor({
   const [modalTablePaddingLeft, setModalTablePaddingLeft] = useState<number>(10);
 
   // Component Padding State (Strictly for the selected component)
-  const [componentPaddingMode, setComponentPaddingMode] = useState<'all' | 'sides'>('all');
+  const [componentPaddingMenuOpen, setComponentPaddingMenuOpen] = useState(false);
+  const [componentPaddingMode, setComponentPaddingMode] = useState<'all' | 'sides'>('sides');
   const [customComponentPaddingInput, setCustomComponentPaddingInput] = useState<string>('');
 
   // General Block Customization State (Text, Columns, Media, Cards)
@@ -6259,10 +6260,13 @@ export function RichDocumentEditor({
     const pr = st.paddingRight ? parseInt(st.paddingRight, 10) : undefined;
     const pb = st.paddingBottom ? parseInt(st.paddingBottom, 10) : undefined;
     const pl = st.paddingLeft ? parseInt(st.paddingLeft, 10) : undefined;
-    if (pt !== undefined || pr !== undefined || pb !== undefined || pl !== undefined) {
-      return { top: pt || 0, right: pr || 0, bottom: pb || 0, left: pl || 0 };
+    if (pt !== undefined && pr !== undefined && pb !== undefined && pl !== undefined && !isNaN(pt) && !isNaN(pr) && !isNaN(pb) && !isNaN(pl)) {
+      return { top: pt, right: pr, bottom: pb, left: pl };
     }
-    return parseCssPadding(st.padding || '');
+    const attrPad = targetBlock.getAttribute('data-component-padding');
+    if (attrPad) return parseCssPadding(attrPad);
+    if (st.padding) return parseCssPadding(st.padding);
+    return { top: 0, right: 0, bottom: 0, left: 0 };
   };
 
   // Set padding directly on the selected component (activeBlockEl)
@@ -6277,26 +6281,47 @@ export function RichDocumentEditor({
     targetBlock.style.boxSizing = 'border-box';
 
     if (side && side !== 'all') {
+      const cur = getActiveBlockPadding();
       const rawVal = typeof paddingValue === 'number' ? `${paddingValue}px` : (typeof paddingValue === 'string' ? paddingValue.trim() : '0px');
       const val = /^\d+$/.test(rawVal) ? `${rawVal}px` : (rawVal || '0px');
-      if (side === 'top') targetBlock.style.paddingTop = val;
-      else if (side === 'right') targetBlock.style.paddingRight = val;
-      else if (side === 'bottom') targetBlock.style.paddingBottom = val;
-      else if (side === 'left') targetBlock.style.paddingLeft = val;
+      const numVal = parseInt(val, 10) || 0;
+      const updated = {
+        top: side === 'top' ? numVal : cur.top,
+        right: side === 'right' ? numVal : cur.right,
+        bottom: side === 'bottom' ? numVal : cur.bottom,
+        left: side === 'left' ? numVal : cur.left,
+      };
+      targetBlock.style.removeProperty('padding');
+      targetBlock.style.paddingTop = `${updated.top}px`;
+      targetBlock.style.paddingRight = `${updated.right}px`;
+      targetBlock.style.paddingBottom = `${updated.bottom}px`;
+      targetBlock.style.paddingLeft = `${updated.left}px`;
+      targetBlock.setAttribute('data-component-padding', `${updated.top}px ${updated.right}px ${updated.bottom}px ${updated.left}px`);
     } else if (typeof paddingValue === 'object' && paddingValue !== null) {
       const toPx = (v?: number | string) => {
         if (v === undefined || v === null || v === '') return '0px';
         const s = typeof v === 'number' ? `${v}px` : String(v).trim();
         return /^\d+$/.test(s) ? `${s}px` : s;
       };
-      targetBlock.style.paddingTop = toPx(paddingValue.top);
-      targetBlock.style.paddingRight = toPx(paddingValue.right);
-      targetBlock.style.paddingBottom = toPx(paddingValue.bottom);
-      targetBlock.style.paddingLeft = toPx(paddingValue.left);
+      const t = toPx(paddingValue.top);
+      const r = toPx(paddingValue.right);
+      const b = toPx(paddingValue.bottom);
+      const l = toPx(paddingValue.left);
+      targetBlock.style.removeProperty('padding');
+      targetBlock.style.paddingTop = t;
+      targetBlock.style.paddingRight = r;
+      targetBlock.style.paddingBottom = b;
+      targetBlock.style.paddingLeft = l;
+      targetBlock.setAttribute('data-component-padding', `${t} ${r} ${b} ${l}`);
     } else {
-      const rawPadStr = typeof paddingValue === 'number' ? `${paddingValue}px` : (typeof paddingValue === 'string' ? paddingValue.trim() : '8px');
+      const rawPadStr = typeof paddingValue === 'number' ? `${paddingValue}px` : (typeof paddingValue === 'string' ? paddingValue.trim() : '0px');
       const padStr = /^\d+$/.test(rawPadStr) ? `${rawPadStr}px` : rawPadStr;
+      targetBlock.style.removeProperty('padding-top');
+      targetBlock.style.removeProperty('padding-right');
+      targetBlock.style.removeProperty('padding-bottom');
+      targetBlock.style.removeProperty('padding-left');
       targetBlock.style.padding = padStr;
+      targetBlock.setAttribute('data-component-padding', padStr);
     }
 
     syncDomContent();
@@ -8287,10 +8312,10 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="zoom"]')) setZoomDropdownOpen(false);
       if (!target.closest('[data-mention-module-dropdown="true"]')) setIsMentionModuleOpen(false);
       if (!target.closest('[data-toolbar-dropdown="block-spacing-align"]')) setBlockSpacingOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="component-padding"]')) setComponentPaddingMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-height"]')) setTableHeightMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-merge"]')) setTableMergeMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-padding"]')) setTablePaddingMenuOpen(false);
-      if (!target.closest('[data-col-padding-popover="true"]') && !target.closest('[data-col-padding-btn="true"]')) setColPaddingPopoverIndex(null);
       if (!target.closest('[data-toolbar-dropdown="line-item-margin"]')) setLineItemMarginMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="image-spacing-align"]')) setFloatingImageAlignOpen(false);
 
@@ -8302,11 +8327,11 @@ export function RichDocumentEditor({
         setFloatingImageAlignOpen(false);
         setFloatingImageLayoutOpen(false);
         setBlockSpacingOpen(false);
+        setComponentPaddingMenuOpen(false);
         setTableHeightMenuOpen(false);
         setTableBorderMenuOpen(false);
         setTableMergeMenuOpen(false);
         setTablePaddingMenuOpen(false);
-        setColPaddingPopoverIndex(null);
         setLineItemMarginMenuOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
@@ -19057,8 +19082,8 @@ export function RichDocumentEditor({
                   const firstRowCells = Array.from(refRow.cells);
                   const effectiveRect = currentTableRect;
 
-                  const isAnyFloatingDropdownOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen || tablePaddingMenuOpen || lineItemMarginMenuOpen;
-                  const isAnyPopoverOpen = isAnyFloatingDropdownOpen || colPaddingPopoverIndex !== null;
+                  const isAnyFloatingDropdownOpen = componentPaddingMenuOpen || blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen || tablePaddingMenuOpen || lineItemMarginMenuOpen;
+                  const isAnyPopoverOpen = isAnyFloatingDropdownOpen;
 
                   return (
                     <div
@@ -19213,162 +19238,6 @@ export function RichDocumentEditor({
                                 >
                                   <AlignStartVertical className="h-3 w-3 shrink-0" />
                                 </button>
-                                {/* Column Padding Popover Button */}
-                                <div className="relative">
-                                  <button
-                                    type="button"
-                                    data-col-padding-btn="true"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setColPaddingPopoverIndex(colPaddingPopoverIndex === colIndex ? null : colIndex);
-                                    }}
-                                    title={`Padding for Column ${colIndex + 1} (Click to set column or overall padding)`}
-                                    className={`p-1 rounded cursor-pointer shrink-0 pointer-events-auto transition-colors ${
-                                      colPaddingPopoverIndex === colIndex
-                                        ? 'bg-blue-600 text-white shadow-2xs'
-                                        : 'text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/40'
-                                    }`}
-                                  >
-                                    <SquareDashed className="h-3 w-3 shrink-0" />
-                                  </button>
-
-                                  {colPaddingPopoverIndex === colIndex && (() => {
-                                    const curCellPad = cell.style.padding || (cell.getAttribute('data-cell-padding') === '0' ? '0px' : '8px 10px');
-                                    return (
-                                      <div
-                                        data-col-padding-popover="true"
-                                        className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 w-58 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2 select-none pointer-events-auto cursor-default text-left"
-                                        onClick={(e) => e.stopPropagation()}
-                                        onPointerDown={(e) => e.stopPropagation()}
-                                        onMouseMove={(e) => e.stopPropagation()}
-                                      >
-                                        <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
-                                          <span className="flex items-center gap-1">
-                                            <SquareDashed className="h-3 w-3 text-blue-600" />
-                                            Col {colIndex + 1} Padding
-                                          </span>
-                                          <span className="font-mono text-blue-600 dark:text-blue-400 font-bold">{curCellPad}</span>
-                                        </div>
-
-                                        {/* Scope selector */}
-                                        <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
-                                          <span>Apply To</span>
-                                          <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
-                                            <button
-                                              type="button"
-                                              onClick={() => setColPaddingScope('col')}
-                                              className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
-                                                colPaddingScope === 'col' ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs' : 'text-slate-600 dark:text-slate-400'
-                                              }`}
-                                            >
-                                              Col {colIndex + 1} Only
-                                            </button>
-                                            <button
-                                              type="button"
-                                              onClick={() => setColPaddingScope('all')}
-                                              className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
-                                                colPaddingScope === 'all' ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs' : 'text-slate-600 dark:text-slate-400'
-                                              }`}
-                                            >
-                                              All Columns
-                                            </button>
-                                          </div>
-                                        </div>
-
-                                        {/* Presets */}
-                                        <div>
-                                          <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
-                                            Presets
-                                          </div>
-                                          <div className="grid grid-cols-3 gap-1">
-                                            {[
-                                              { label: '0px', sub: 'Flush', val: '0px' },
-                                              { label: '4px', sub: 'Tight', val: '4px' },
-                                              { label: '8px', sub: 'Standard', val: '8px' },
-                                              { label: '12px', sub: 'Normal', val: '12px' },
-                                              { label: '16px', sub: 'Roomy', val: '16px' },
-                                              { label: '24px', sub: 'Spacious', val: '24px' },
-                                            ].map((p) => (
-                                              <button
-                                                key={p.label}
-                                                type="button"
-                                                onClick={() => {
-                                                  handleSetColumnPadding(colPaddingScope === 'all' ? 'all' : colIndex, p.val, tableEl);
-                                                }}
-                                                className={`py-1 px-1 rounded-md text-center border cursor-pointer transition-colors ${
-                                                  curCellPad === p.val
-                                                    ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold dark:bg-blue-950 dark:border-blue-600 dark:text-blue-300'
-                                                    : 'border-slate-100 dark:border-slate-700 hover:bg-blue-50/70 hover:border-blue-400 text-slate-700 dark:text-slate-200'
-                                                }`}
-                                              >
-                                                <div className="text-[10px] font-semibold">{p.label}</div>
-                                                <div className="text-[8px] text-slate-400 dark:text-slate-500">{p.sub}</div>
-                                              </button>
-                                            ))}
-                                          </div>
-                                        </div>
-
-                                        {/* Quick Fine Adjust */}
-                                        <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-100 dark:border-slate-700">
-                                          <button
-                                            type="button"
-                                            onClick={() => handleAdjustColumnPadding(colPaddingScope === 'all' ? 'all' : colIndex, -2, tableEl)}
-                                            className="py-1 px-1 rounded-md bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1 text-[10px] border border-slate-200/50 dark:border-slate-600 cursor-pointer"
-                                          >
-                                            <Minus className="h-2.5 w-2.5 text-slate-500" />
-                                            <span>-2px Fine</span>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleAdjustColumnPadding(colPaddingScope === 'all' ? 'all' : colIndex, 2, tableEl)}
-                                            className="py-1 px-1 rounded-md bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1 text-[10px] border border-slate-200/50 dark:border-slate-600 cursor-pointer"
-                                          >
-                                            <Plus className="h-2.5 w-2.5 text-slate-500" />
-                                            <span>+2px Fine</span>
-                                          </button>
-                                        </div>
-
-                                        {/* Custom Exact Padding */}
-                                        <div className="pt-1 border-t border-slate-100 dark:border-slate-700">
-                                          <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
-                                            Custom (px)
-                                          </div>
-                                          <div className="flex items-center gap-1.5">
-                                            <Input
-                                              type="number"
-                                              min={0}
-                                              max={100}
-                                              placeholder="8"
-                                              value={customColPaddingInput}
-                                              onChange={(e) => setCustomColPaddingInput(e.target.value)}
-                                              onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                  const val = parseInt(customColPaddingInput, 10);
-                                                  if (!isNaN(val) && val >= 0) {
-                                                    handleSetColumnPadding(colPaddingScope === 'all' ? 'all' : colIndex, `${val}px`, tableEl);
-                                                  }
-                                                }
-                                              }}
-                                              className="h-7 text-xs flex-1"
-                                            />
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                const val = parseInt(customColPaddingInput, 10);
-                                                if (!isNaN(val) && val >= 0) {
-                                                  handleSetColumnPadding(colPaddingScope === 'all' ? 'all' : colIndex, `${val}px`, tableEl);
-                                                }
-                                              }}
-                                              className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
-                                            >
-                                              Set
-                                            </button>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    );
-                                  })()}
-                                </div>
                                 {/* Add Column Right */}
                                 <button
                                   type="button"
@@ -19954,18 +19823,7 @@ export function RichDocumentEditor({
                                   const table = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null) || (activeBlockEl?.querySelector('table') as HTMLTableElement | null)) || activeTableEl || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
                                   const rows = table ? Array.from(table.rows) : [];
                                   const targetRow = (activeTableCellEl?.closest('tr') as HTMLTableRowElement | null) || rows[0];
-                                  const colCount = rows.length > 0 ? Math.max(...rows.map((r) => Array.from(r.cells).reduce((a, b) => a + (b.colSpan || 1), 0)), 1) : 3;
-                                  const targetCol = tablePaddingTargetCol === 'all' ? 'all' : (typeof tablePaddingTargetCol === 'number' ? Math.min(colCount - 1, tablePaddingTargetCol) : 'all');
-
-                                  // Sample padding
-                                  let sampleCell: HTMLElement | null = null;
-                                  if (targetCol === 'all') {
-                                    sampleCell = targetRow?.cells?.[0] as HTMLElement | null;
-                                  } else {
-                                    const logicalCells = targetRow ? getTableRowLogicalCells(targetRow) : [];
-                                    const match = logicalCells.find((e) => targetCol >= e.startCol && targetCol <= e.endCol);
-                                    sampleCell = match?.cell as HTMLElement | null;
-                                  }
+                                  const sampleCell = targetRow?.cells?.[0] as HTMLElement | null;
                                   const curPad = sampleCell?.style.padding || (sampleCell?.getAttribute('data-cell-padding') === '0' ? '0px' : '8px 10px');
 
                                   return (
@@ -19983,48 +19841,14 @@ export function RichDocumentEditor({
                                     >
                                       {/* Header: Title and Active Padding */}
                                       <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
-                                        <span>Cell &amp; Column Padding</span>
+                                        <span>Table Padding (Overall)</span>
                                         <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono font-bold">
                                           {curPad}
                                         </span>
                                       </div>
 
-                                      {/* Section 1: Target Scope Selector */}
-                                      <div>
-                                        <div className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
-                                          Target Scope
-                                        </div>
-                                        <div className="flex items-center gap-1 flex-wrap">
-                                          <button
-                                            type="button"
-                                            onClick={() => setTablePaddingTargetCol('all')}
-                                            className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer border transition-colors ${
-                                              tablePaddingTargetCol === 'all'
-                                                ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                                                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
-                                            }`}
-                                          >
-                                            All Columns (Overall)
-                                          </button>
-                                          {Array.from({ length: colCount }).map((_, cIdx) => (
-                                            <button
-                                              key={cIdx}
-                                              type="button"
-                                              onClick={() => setTablePaddingTargetCol(cIdx)}
-                                              className={`px-1.5 py-1 rounded text-[10px] font-semibold cursor-pointer border transition-colors ${
-                                                tablePaddingTargetCol === cIdx
-                                                  ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                                                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
-                                              }`}
-                                            >
-                                              Col {cIdx + 1}
-                                            </button>
-                                          ))}
-                                        </div>
-                                      </div>
-
                                       {/* Mode Selector: All Sides vs Each Side */}
-                                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-700">
+                                      <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-700">
                                         <span className="text-[9.5px] uppercase font-semibold text-slate-400 dark:text-slate-500">
                                           Padding Mode
                                         </span>
@@ -20081,7 +19905,7 @@ export function RichDocumentEditor({
                                                   key={p.label}
                                                   type="button"
                                                   onClick={() => {
-                                                    handleSetColumnPadding(tablePaddingTargetCol, p.val, table);
+                                                    handleSetColumnPadding('all', p.val, table);
                                                   }}
                                                   className={`py-1 px-1 rounded-md text-center border cursor-pointer transition-colors ${
                                                     curPad === p.val
@@ -20104,7 +19928,7 @@ export function RichDocumentEditor({
                                             <div className="grid grid-cols-2 gap-1 mb-1">
                                               <button
                                                 type="button"
-                                                onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, -4, table)}
+                                                onClick={() => handleAdjustColumnPadding('all', -4, table)}
                                                 className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
                                               >
                                                 <Minus className="h-2.5 w-2.5 text-blue-600" />
@@ -20112,7 +19936,7 @@ export function RichDocumentEditor({
                                               </button>
                                               <button
                                                 type="button"
-                                                onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, 4, table)}
+                                                onClick={() => handleAdjustColumnPadding('all', 4, table)}
                                                 className="py-1 px-1.5 rounded-lg bg-slate-50 hover:bg-blue-50 hover:text-blue-600 dark:bg-slate-700/50 dark:hover:bg-blue-950 flex items-center justify-center gap-1 text-[10.5px] font-medium border border-slate-200/60 dark:border-slate-600 cursor-pointer"
                                               >
                                                 <Plus className="h-2.5 w-2.5 text-blue-600" />
@@ -20122,7 +19946,7 @@ export function RichDocumentEditor({
                                             <div className="grid grid-cols-2 gap-1">
                                               <button
                                                 type="button"
-                                                onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, -2, table)}
+                                                onClick={() => handleAdjustColumnPadding('all', -2, table)}
                                                 className="py-1 px-1.5 rounded-md bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1 text-[10px] border border-slate-200/50 dark:border-slate-600 cursor-pointer"
                                               >
                                                 <Minus className="h-2.5 w-2.5 text-slate-500" />
@@ -20130,7 +19954,7 @@ export function RichDocumentEditor({
                                               </button>
                                               <button
                                                 type="button"
-                                                onClick={() => handleAdjustColumnPadding(tablePaddingTargetCol, 2, table)}
+                                                onClick={() => handleAdjustColumnPadding('all', 2, table)}
                                                 className="py-1 px-1.5 rounded-md bg-slate-50 hover:bg-slate-100 dark:bg-slate-700/40 text-slate-600 dark:text-slate-300 flex items-center justify-center gap-1 text-[10px] border border-slate-200/50 dark:border-slate-600 cursor-pointer"
                                               >
                                                 <Plus className="h-2.5 w-2.5 text-slate-500" />
@@ -20156,7 +19980,7 @@ export function RichDocumentEditor({
                                                   if (e.key === 'Enter') {
                                                     const val = parseInt(customTablePaddingInput, 10);
                                                     if (!isNaN(val) && val >= 0) {
-                                                      handleSetColumnPadding(tablePaddingTargetCol, `${val}px`, table);
+                                                      handleSetColumnPadding('all', `${val}px`, table);
                                                     }
                                                   }
                                                 }}
@@ -20167,7 +19991,7 @@ export function RichDocumentEditor({
                                                 onClick={() => {
                                                   const val = parseInt(customTablePaddingInput, 10);
                                                   if (!isNaN(val) && val >= 0) {
-                                                    handleSetColumnPadding(tablePaddingTargetCol, `${val}px`, table);
+                                                    handleSetColumnPadding('all', `${val}px`, table);
                                                   }
                                                 }}
                                                 className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
@@ -20199,7 +20023,7 @@ export function RichDocumentEditor({
                                                         onChange={(e) => {
                                                           const val = Math.max(0, parseInt(e.target.value, 10) || 0);
                                                           setTablePaddingTopInput(val);
-                                                          handleSetColumnPadding(tablePaddingTargetCol, { top: val, right: parsed.right, bottom: parsed.bottom, left: parsed.left }, table);
+                                                          handleSetColumnPadding('all', { top: val, right: parsed.right, bottom: parsed.bottom, left: parsed.left }, table);
                                                         }}
                                                         className="h-6 text-[10.5px] px-1 font-mono"
                                                       />
@@ -20217,7 +20041,7 @@ export function RichDocumentEditor({
                                                         onChange={(e) => {
                                                           const val = Math.max(0, parseInt(e.target.value, 10) || 0);
                                                           setTablePaddingRightInput(val);
-                                                          handleSetColumnPadding(tablePaddingTargetCol, { top: parsed.top, right: val, bottom: parsed.bottom, left: parsed.left }, table);
+                                                          handleSetColumnPadding('all', { top: parsed.top, right: val, bottom: parsed.bottom, left: parsed.left }, table);
                                                         }}
                                                         className="h-6 text-[10.5px] px-1 font-mono"
                                                       />
@@ -20235,7 +20059,7 @@ export function RichDocumentEditor({
                                                         onChange={(e) => {
                                                           const val = Math.max(0, parseInt(e.target.value, 10) || 0);
                                                           setTablePaddingBottomInput(val);
-                                                          handleSetColumnPadding(tablePaddingTargetCol, { top: parsed.top, right: parsed.right, bottom: val, left: parsed.left }, table);
+                                                          handleSetColumnPadding('all', { top: parsed.top, right: parsed.right, bottom: val, left: parsed.left }, table);
                                                         }}
                                                         className="h-6 text-[10.5px] px-1 font-mono"
                                                       />
@@ -20253,7 +20077,7 @@ export function RichDocumentEditor({
                                                         onChange={(e) => {
                                                           const val = Math.max(0, parseInt(e.target.value, 10) || 0);
                                                           setTablePaddingLeftInput(val);
-                                                          handleSetColumnPadding(tablePaddingTargetCol, { top: parsed.top, right: parsed.right, bottom: parsed.bottom, left: val }, table);
+                                                          handleSetColumnPadding('all', { top: parsed.top, right: parsed.right, bottom: parsed.bottom, left: val }, table);
                                                         }}
                                                         className="h-6 text-[10.5px] px-1 font-mono"
                                                       />
@@ -20276,7 +20100,7 @@ export function RichDocumentEditor({
                                                         key={combo.label}
                                                         type="button"
                                                         onClick={() => {
-                                                          handleSetColumnPadding(tablePaddingTargetCol, combo.val, table);
+                                                          handleSetColumnPadding('all', combo.val, table);
                                                         }}
                                                         className="py-1 px-1 rounded text-center border text-[9.5px] cursor-pointer transition-colors border-slate-200 dark:border-slate-700 hover:bg-blue-50/60 hover:text-blue-600 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
                                                       >
@@ -20291,12 +20115,12 @@ export function RichDocumentEditor({
                                         </>
                                       )}
 
-                                      {/* Section 5: Reset Button */}
-                                      <div className="pt-1">
+                                      {/* Reset Button */}
+                                      <div className="pt-1 border-t border-slate-100 dark:border-slate-700">
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            handleSetColumnPadding(tablePaddingTargetCol, '8px 10px', table);
+                                            handleSetColumnPadding('all', '8px 10px', table);
                                           }}
                                           className="w-full py-1 rounded-md text-[10px] text-slate-600 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-center gap-1 border border-dashed border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
                                         >
@@ -20592,6 +20416,262 @@ export function RichDocumentEditor({
                               >
                                 <PaintBucket className="h-3 w-3" />
                               </button>
+                            </div>
+                          )}
+
+                          {/* Dedicated Component Padding Dropdown (Available for every component separately) */}
+                          {!isTable && (
+                            <div className="relative shrink-0" data-toolbar-dropdown="component-padding">
+                              <button
+                                type="button"
+                                onClick={() => setComponentPaddingMenuOpen(!componentPaddingMenuOpen)}
+                                title="Component Padding (Choose Top, Right, Bottom, Left or All Sides)"
+                                className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                                  componentPaddingMenuOpen
+                                    ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                    : 'border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                                }`}
+                              >
+                                <SquareDashed className={componentPaddingMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-blue-600 dark:text-blue-400"} />
+                                <span>Padding</span>
+                                <ChevronDown className="h-2 w-2 opacity-60" />
+                              </button>
+
+                              {componentPaddingMenuOpen && (() => {
+                                const curPads = getActiveBlockPadding();
+                                const isUniform = curPads.top === curPads.right && curPads.right === curPads.bottom && curPads.bottom === curPads.left;
+                                return (
+                                  <div
+                                    className="absolute top-full left-0 mt-1.5 w-60 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2.5 animate-in fade-in-50 duration-100 select-none cursor-default"
+                                    onClick={(e) => e.stopPropagation()}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onMouseMove={(e) => e.stopPropagation()}
+                                    onMouseEnter={(e) => {
+                                      e.stopPropagation();
+                                      setHoveredColIndex(null);
+                                      setHoveredRowIndex(null);
+                                      setHoveredTableEl(null);
+                                    }}
+                                  >
+                                    {/* Header */}
+                                    <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                                      <div className="flex items-center gap-1.5">
+                                        <SquareDashed className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                                        <span>Component Padding</span>
+                                      </div>
+                                      <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono font-bold">
+                                        {isUniform ? `${curPads.top}px` : `${curPads.top}px ${curPads.right}px ${curPads.bottom}px ${curPads.left}px`}
+                                      </span>
+                                    </div>
+
+                                    {/* Mode Selector: Each Side vs All Sides */}
+                                    <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-700/60">
+                                      <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">Mode:</span>
+                                      <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-100 dark:bg-slate-800">
+                                        <button
+                                          type="button"
+                                          onClick={() => setComponentPaddingMode('sides')}
+                                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                            componentPaddingMode === 'sides'
+                                              ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs font-bold'
+                                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                          }`}
+                                        >
+                                          Each Side
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setComponentPaddingMode('all')}
+                                          className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
+                                            componentPaddingMode === 'all'
+                                              ? 'bg-white dark:bg-slate-700 text-blue-600 shadow-xs font-bold'
+                                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                          }`}
+                                        >
+                                          All Sides
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {componentPaddingMode === 'sides' ? (
+                                      <div className="space-y-2">
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                          <div className="space-y-0.5">
+                                            <div className="flex items-center justify-between text-[9px] font-semibold text-slate-500 dark:text-slate-400">
+                                              <span>Top</span>
+                                              <span className="font-mono text-blue-600 dark:text-blue-400">{curPads.top}px</span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                              <Input
+                                                type="number"
+                                                min={0}
+                                                max={200}
+                                                value={curPads.top}
+                                                onChange={(e) => handleSetBlockPadding(e.target.value, 'top')}
+                                                className="h-6 text-[10.5px] px-1 font-mono"
+                                              />
+                                              <span className="text-[9px] text-slate-400">px</span>
+                                            </div>
+                                          </div>
+                                          <div className="space-y-0.5">
+                                            <div className="flex items-center justify-between text-[9px] font-semibold text-slate-500 dark:text-slate-400">
+                                              <span>Right</span>
+                                              <span className="font-mono text-blue-600 dark:text-blue-400">{curPads.right}px</span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                              <Input
+                                                type="number"
+                                                min={0}
+                                                max={200}
+                                                value={curPads.right}
+                                                onChange={(e) => handleSetBlockPadding(e.target.value, 'right')}
+                                                className="h-6 text-[10.5px] px-1 font-mono"
+                                              />
+                                              <span className="text-[9px] text-slate-400">px</span>
+                                            </div>
+                                          </div>
+                                          <div className="space-y-0.5">
+                                            <div className="flex items-center justify-between text-[9px] font-semibold text-slate-500 dark:text-slate-400">
+                                              <span>Bottom</span>
+                                              <span className="font-mono text-blue-600 dark:text-blue-400">{curPads.bottom}px</span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                              <Input
+                                                type="number"
+                                                min={0}
+                                                max={200}
+                                                value={curPads.bottom}
+                                                onChange={(e) => handleSetBlockPadding(e.target.value, 'bottom')}
+                                                className="h-6 text-[10.5px] px-1 font-mono"
+                                              />
+                                              <span className="text-[9px] text-slate-400">px</span>
+                                            </div>
+                                          </div>
+                                          <div className="space-y-0.5">
+                                            <div className="flex items-center justify-between text-[9px] font-semibold text-slate-500 dark:text-slate-400">
+                                              <span>Left</span>
+                                              <span className="font-mono text-blue-600 dark:text-blue-400">{curPads.left}px</span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                              <Input
+                                                type="number"
+                                                min={0}
+                                                max={200}
+                                                value={curPads.left}
+                                                onChange={(e) => handleSetBlockPadding(e.target.value, 'left')}
+                                                className="h-6 text-[10.5px] px-1 font-mono"
+                                              />
+                                              <span className="text-[9px] text-slate-400">px</span>
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        {/* Quick Combos */}
+                                        <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700/60">
+                                          <div className="text-[9px] uppercase font-semibold text-slate-400 dark:text-slate-500 mb-1">
+                                            Quick Combos (V / H)
+                                          </div>
+                                          <div className="grid grid-cols-4 gap-1">
+                                            {[
+                                              { label: '8x12', val: '8px 12px' },
+                                              { label: '4x8', val: '4px 8px' },
+                                              { label: '12x16', val: '12px 16px' },
+                                              { label: '0x8', val: '0px 8px' },
+                                            ].map((c) => (
+                                              <button
+                                                key={c.label}
+                                                type="button"
+                                                onClick={() => handleSetBlockPadding(c.val)}
+                                                className="py-1 px-1 rounded text-center border text-[9.5px] cursor-pointer transition-colors border-slate-200 dark:border-slate-700 hover:bg-blue-50/60 hover:text-blue-600 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                                              >
+                                                {c.label}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div className="space-y-2">
+                                        <div className="grid grid-cols-3 gap-1">
+                                          {[
+                                            { label: '0px', val: '0px' },
+                                            { label: '4px', val: '4px' },
+                                            { label: '8px', val: '8px' },
+                                            { label: '12px', val: '12px' },
+                                            { label: '16px', val: '16px' },
+                                            { label: '24px', val: '24px' },
+                                          ].map((pad) => (
+                                            <button
+                                              key={pad.label}
+                                              type="button"
+                                              onClick={() => handleSetBlockPadding(pad.val)}
+                                              className={`py-1 px-1 rounded text-center border text-[10px] cursor-pointer transition-colors ${
+                                                isUniform && curPads.top === parseInt(pad.val, 10)
+                                                  ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold dark:bg-blue-950 dark:border-blue-600 dark:text-blue-300'
+                                                  : 'border-slate-100 dark:border-slate-700 hover:bg-blue-50/60 hover:text-blue-600 dark:hover:bg-blue-950/50 text-slate-700 dark:text-slate-200'
+                                              }`}
+                                            >
+                                              {pad.label}
+                                            </button>
+                                          ))}
+                                        </div>
+                                        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-700/60">
+                                          <Input
+                                            type="number"
+                                            min={0}
+                                            max={200}
+                                            placeholder="e.g. 10"
+                                            value={customComponentPaddingInput}
+                                            onChange={(e) => setCustomComponentPaddingInput(e.target.value)}
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter') {
+                                                const val = parseInt(customComponentPaddingInput, 10);
+                                                if (!isNaN(val) && val >= 0) {
+                                                  handleSetBlockPadding(`${val}px`);
+                                                  setCustomComponentPaddingInput('');
+                                                }
+                                              }
+                                            }}
+                                            className="h-7 text-xs flex-1"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const val = parseInt(customComponentPaddingInput, 10);
+                                              if (!isNaN(val) && val >= 0) {
+                                                handleSetBlockPadding(`${val}px`);
+                                                setCustomComponentPaddingInput('');
+                                              }
+                                            }}
+                                            className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
+                                          >
+                                            Set
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {/* Reset Buttons */}
+                                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-700/60 flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSetBlockPadding('0px')}
+                                        className="flex-1 py-1 rounded-md text-[10px] text-slate-600 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-center gap-1 border border-dashed border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
+                                      >
+                                        <RotateCcw className="h-2.5 w-2.5" />
+                                        <span>Flush (0px)</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSetBlockPadding('8px')}
+                                        className="flex-1 py-1 rounded-md text-[10px] text-slate-600 dark:text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-center gap-1 border border-dashed border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
+                                      >
+                                        <span>Default (8px)</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           )}
 
