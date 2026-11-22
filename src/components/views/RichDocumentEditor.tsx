@@ -16560,35 +16560,7 @@ export function RichDocumentEditor({
           )}
         </div>
 
-        {/* Letter Case Actions */}
-        <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleTransformCase('lower')}
-            className="px-1.5 h-6.5 rounded hover:bg-muted text-[11px] font-mono font-medium text-foreground cursor-pointer"
-            title="Lowercase (tt)"
-          >
-            tt
-          </button>
-          <button
-            type="button"
-            onClick={() => handleTransformCase('upper')}
-            className="px-1.5 h-6.5 rounded hover:bg-muted text-[11px] font-mono font-bold text-foreground cursor-pointer"
-            title="UPPERCASE (TT)"
-          >
-            TT
-          </button>
-          <button
-            type="button"
-            onClick={() => handleTransformCase('capitalize')}
-            className="px-1.5 h-6.5 rounded hover:bg-muted text-[11px] font-mono font-medium text-foreground cursor-pointer"
-            title="Capitalize Each Word (Tt)"
-          >
-            Tt
-          </button>
-        </div>
 
-        <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
 
         {/* Alignment Dropdown */}
         <div className="relative shrink-0" data-toolbar-dropdown="align">
@@ -16722,7 +16694,7 @@ export function RichDocumentEditor({
           )}
         </div>
 
-        {/* Lists & Indentation */}
+        {/* Lists */}
         <div className="flex items-center bg-muted/40 p-0.5 rounded border border-border/50 shrink-0">
           <button
             type="button"
@@ -16739,22 +16711,6 @@ export function RichDocumentEditor({
             title="Bulleted List"
           >
             <List className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleOutdent}
-            className="w-7 h-7 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
-            title="Decrease Indent"
-          >
-            <Outdent className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleIndent}
-            className="w-7 h-7 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground cursor-pointer"
-            title="Increase Indent"
-          >
-            <Indent className="h-3.5 w-3.5" />
           </button>
         </div>
 
@@ -16923,188 +16879,6 @@ export function RichDocumentEditor({
               </div>
             )}
           </div>
-
-          {/* Component Spacing Tool (Reduce / Expand gaps between components) */}
-          <div className="relative shrink-0" data-toolbar-dropdown="spacing">
-            <button
-              type="button"
-              onClick={() => {
-                saveSelection();
-                setToolbarSpacingDropdownOpen(!toolbarSpacingDropdownOpen);
-                setMarginDropdownOpen(false);
-                setZoomDropdownOpen(false);
-                setAlignDropdownOpen(false);
-                setBlockDropdownOpen(false);
-                setFontDropdownOpen(false);
-                setSizeDropdownOpen(false);
-                setColorPickerOpen(false);
-                setHighlightPickerOpen(false);
-              }}
-              className={`h-7.5 px-2 rounded border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-                toolbarSpacingDropdownOpen
-                  ? 'bg-slate-700 text-white border-slate-700 shadow-sm dark:bg-slate-700 dark:text-white'
-                  : 'border-border/60 bg-background hover:bg-muted/50 text-foreground'
-              }`}
-              title="Component Spacing: Reduce or expand gaps between elements"
-            >
-              <FoldVertical className="h-3.5 w-3.5 text-blue-600" />
-              <span>Spacing</span>
-              <ChevronDown className="h-2.5 w-2.5 text-muted-foreground" />
-            </button>
-
-            {toolbarSpacingDropdownOpen && (
-              <div className="absolute top-full right-0 mt-1 w-64 bg-popover border border-border rounded-xl shadow-xl z-50 p-2.5 text-xs animate-in fade-in-50 duration-100 flex flex-col gap-2.5">
-                <div>
-                  <div className="flex items-center justify-between text-[10px] text-muted-foreground font-semibold uppercase mb-1.5">
-                    <span>Selected Block Gap</span>
-                    <div className="inline-flex rounded-md border border-border p-0.5 bg-muted/40">
-                      <button
-                        type="button"
-                        onClick={() => setSpacingTargetSide('bottom')}
-                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
-                          spacingTargetSide === 'bottom'
-                            ? 'bg-background text-blue-600 shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        Bottom
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSpacingTargetSide('top')}
-                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
-                          spacingTargetSide === 'top'
-                            ? 'bg-background text-blue-600 shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        Top
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSpacingTargetSide('both')}
-                        className={`px-1.5 py-0.5 rounded text-[9.5px] font-semibold cursor-pointer transition-colors ${
-                          spacingTargetSide === 'both'
-                            ? 'bg-background text-blue-600 shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        Both
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1 mb-2">
-                    {[
-                      { label: '0px (None)', val: 0 },
-                      { label: '4px', val: 4 },
-                      { label: '8px (Default)', val: 8 },
-                      { label: '12px', val: 12 },
-                      { label: '16px', val: 16 },
-                      { label: '24px', val: 24 },
-                    ].map((p) => (
-                      <button
-                        key={p.label}
-                        type="button"
-                        onClick={() => {
-                          if (spacingTargetSide === 'bottom') {
-                            handleSetBlockSpacing(null, p.val);
-                          } else if (spacingTargetSide === 'top') {
-                            handleSetBlockSpacing(p.val, null);
-                          } else {
-                            handleSetBlockSpacing(p.val, p.val);
-                          }
-                          setToolbarSpacingDropdownOpen(false);
-                        }}
-                        className="px-1.5 py-1 rounded text-center border border-border/70 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950 text-[11px] cursor-pointer"
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Custom Spacing Input */}
-                  <div className="pt-2 border-t border-border">
-                    <div className="text-[10px] text-muted-foreground font-semibold uppercase mb-1">Custom Spacing (px)</div>
-                    <div className="flex items-center gap-1.5">
-                      <Input
-                        type="number"
-                        min={0}
-                        max={200}
-                        placeholder={`${spacingTargetSide === 'bottom' ? getActiveBlockSpacing().bottom : getActiveBlockSpacing().top}`}
-                        value={customBlockSpacingInput}
-                        onChange={(e) => setCustomBlockSpacingInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            const val = parseInt(customBlockSpacingInput, 10);
-                            if (!isNaN(val) && val >= 0) {
-                              if (spacingTargetSide === 'bottom') handleSetBlockSpacing(null, val);
-                              else if (spacingTargetSide === 'top') handleSetBlockSpacing(val, null);
-                              else handleSetBlockSpacing(val, val);
-                              setCustomBlockSpacingInput('');
-                              setToolbarSpacingDropdownOpen(false);
-                            }
-                          }
-                        }}
-                        className="h-7 text-xs flex-1"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const val = parseInt(customBlockSpacingInput, 10);
-                          if (!isNaN(val) && val >= 0) {
-                            if (spacingTargetSide === 'bottom') handleSetBlockSpacing(null, val);
-                            else if (spacingTargetSide === 'top') handleSetBlockSpacing(val, null);
-                            else handleSetBlockSpacing(val, val);
-                            setCustomBlockSpacingInput('');
-                            setToolbarSpacingDropdownOpen(false);
-                          }
-                        }}
-                        className="h-7 px-2.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] cursor-pointer"
-                      >
-                        Set
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-border">
-                  <div className="text-[10px] text-muted-foreground font-semibold uppercase mb-1.5">Apply Document-Wide (All Blocks)</div>
-                  <div className="grid grid-cols-2 gap-1">
-                    {[
-                      { label: 'All 0px (No Gap)', val: 0 },
-                      { label: 'All 4px (Compact)', val: 4 },
-                      { label: 'All 8px (Balanced)', val: 8 },
-                      { label: 'All 12px (Spacious)', val: 12 },
-                    ].map((d) => (
-                      <button
-                        key={d.label}
-                        type="button"
-                        onClick={() => {
-                          handleSetDocumentUniformSpacing(d.val);
-                          setToolbarSpacingDropdownOpen(false);
-                        }}
-                        className="px-2 py-1 rounded border border-border/70 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950 text-left text-[11px] cursor-pointer"
-                      >
-                        {d.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={handleClearFormat}
-            className="w-7.5 h-7.5 rounded flex items-center justify-center hover:bg-muted transition-colors text-foreground group cursor-pointer"
-            title="Clear Formatting (Tx)"
-          >
-            <div className="relative flex items-baseline select-none font-serif font-bold text-xs leading-none">
-              <span>T</span>
-              <span className="text-[9px] font-sans font-semibold -ml-0.5 text-muted-foreground group-hover:text-foreground">x</span>
-            </div>
-          </button>
         </div>
 
         <div className="h-5 w-[1px] bg-border mx-0.5 shrink-0" />
@@ -19082,13 +18856,13 @@ export function RichDocumentEditor({
                   const firstRowCells = Array.from(refRow.cells);
                   const effectiveRect = currentTableRect;
 
-                  const isAnyFloatingDropdownOpen = componentPaddingMenuOpen || blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen || tablePaddingMenuOpen || lineItemMarginMenuOpen;
-                  const isAnyPopoverOpen = isAnyFloatingDropdownOpen;
+                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || componentPaddingMenuOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen || tablePaddingMenuOpen || lineItemMarginMenuOpen;
+                  const isAnyFloatingDropdownOpen = isAnyPopoverOpen;
 
                   return (
                     <div
                       data-table-toolbar="true"
-                      className={`z-30 ${isAnyFloatingDropdownOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}
+                      className={`z-30 ${isAnyPopoverOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}
                     >
                       {/* Top Column Hover Controls */}
                       <div

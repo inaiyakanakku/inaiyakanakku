@@ -5854,3 +5854,28 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
   - Added unit test verifying component padding inside multi-column slots operates strictly on the inner component.
   - 16/16 unit tests passing.
 
+
+
+## 125. Streamlining the Main Toolbar: Removal of Redundant Controls
+
+### Overview & User Requirements
+- The user requested the removal of redundant and cluttering options from the top fixed editor toolbar (`RichDocumentEditor.tsx`):
+  1. **Letter Case Actions (`tt`, `TT`, `Tt`)**: Removed from the main toolbar. Case transformations remain accessible within Text Settings.
+  2. **Outdent & Indent Buttons (`<≡`, `>≡`)**: Removed from the lists section of the main toolbar. `Numbered List` and `Bulleted List` buttons remain intact.
+  3. **Global Component Spacing Dropdown (`Spacing v`) & Clear Formatting (`Tx`)**: Removed from the main toolbar. Component-level spacing and padding are now managed directly on the selected component via the floating quick toolbar and component settings modal.
+
+### Architectural Impact
+- Streamlined top main toolbar into clean logical groupings:
+  - Text formatting (Block Type, Font Family, Font Size, Bold/Italic/Underline/Strike, Text/Highlight Color).
+  - Alignment Dropdown (Left, Center, Right, Justify, Vertical Align).
+  - Lists (Numbered, Bulleted).
+  - Property Inserters (Link, Image Placeholder, Table, Pre-Designed Sections, Background, Document Margins).
+  - Layout Controls (Canvas Width Mode A4/Wide, Zoom Stepper, Source Code, Fullscreen).
+- Avoids UI overlap and accidental layout disruption from global formatting clear or global spacing tweaks.
+
+### Verification
+- `npm run build` compiled cleanly with zero errors in 2.81s.
+- `npx vitest run tests/component_toolbars_grouping.test.ts` passed (17/17 tests).
+- `npx vitest run tests/table_column_padding.test.ts` passed (16/16 tests).
+
+
