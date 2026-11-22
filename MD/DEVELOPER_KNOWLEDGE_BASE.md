@@ -5685,3 +5685,42 @@ Provides an intuitive and comprehensive system for users to customize cell paddi
 - Added test suite `tests/table_column_padding.test.ts` (6/6 tests passing).
 - Verified with 6 table & editor test suites (60/60 tests passing).
 - Production build (`npm run build`) succeeded with zero errors.
+
+## 121. Total Row & Column Width Protection During Table Padding Adjustments
+
+### Root Cause of Total Row / Column Collapse
+When setting overall cell padding (e.g. 4px), users observed the Total row or Total column collapsing. Investigation revealed three contributing factors:
+1. **Missing `box-sizing: border-box` on Cells**:
+   In CSS `table-layout: fixed; width: 100%;`, if table cells default to `content-box`, adding padding (e.g. 4px = 8px horizontal per cell) expands each cell beyond its assigned percentage width. Browsers compensate by squeezing the last column (in invoice tables, the **Total** column) down to minimum content or 0px.
+2. **Destructive `cell.style.cssText` and Row Truncation in `handleSaveTableSettings`**:
+   In `tableModalMode === 'edit'`, replacing `cell.style.cssText` wiped out existing `cell.style.width`, `box-sizing`, and `text-align: right`. Furthermore, looping `for (let c = 0; c < cols; c++)` over `tr.children` appended blank cells to merged rows (`colSpan > 1` such as Total rows), and `while (tbody.children.length > targetBodyRowCount) tbody.lastElementChild?.remove()` deleted summary rows if modal state row count was lower than existing rows.
+3. **Absence of Width Normalization After Padding Changes**:
+   Padding changes in the toolbar dropdown, column tabs, or properties panel did not automatically trigger `normalizeTableColumnWidths(table)` to recalculate and guarantee a strict 100.00% column distribution.
+
+### Architectural Fixes & Implementations
+1. **`applyTableColumnPadding`**:
+   - Explicitly assigns `boxSizing = 'border-box'` to every cell (both for `colIndex === 'all'` and individual column indices).
+   - Enforces `table.style.tableLayout = 'fixed'` and `table.style.boxSizing = 'border-box'`.
+   - Automatically invokes `normalizeTableColumnWidths(table)` after applying padding.
+2. **`normalizeTableColumnWidths` Hardening**:
+   - Changed column length check from `bestRow.cells && bestRow.cells.length === numCols` to `firstRowCells.length === numCols` (supporting all DOM and Mock environments).
+   - Added unmerged row fallback scan to extract existing column widths when the first row lacks explicit widths.
+   - Sets `boxSizing = 'border-box'` unconditionally on every cell in every row.
+   - For rows with `colSpan > 1` (e.g. Total rows spanning columns 1–3), computes the merged cell width as the exact sum of covered columns' percentages, ensuring the Total amount cell retains its exact allocated width.
+3. **`handleSaveTableSettings` Non-Destructive Edit**:
+   - In edit mode, styles (`padding`, `boxSizing`, `backgroundColor`, borders) are updated on individual style properties, preserving existing `cell.style.width`, `cell.style.textAlign`, and custom formatting.
+   - Employs `getTableRowLogicalCells` to map column padding accurately even across merged cells without injecting dummy `<td>`s.
+   - Removes destructive row truncation (`lastElementChild?.remove()`) so existing item and Total rows are never deleted during styling edits.
+   - Re-normalizes table column widths upon save.
+4. **`handleSetTableCellPadding` Delegation**:
+   - Refactored to delegate to `applyTableColumnPadding`, ensuring consistent behavior, `box-sizing: border-box`, and width normalization across all UI touchpoints.
+
+### Verification
+- Extended `tests/table_column_padding.test.ts` with test verifying 4px overall cell padding on a table with a Total row (`colSpan: 3` + `colSpan: 1`):
+  - Validates `padding: 4px` on all cells.
+  - Validates `box-sizing: border-box` across all cells.
+  - Validates header column percentages sum to 100%.
+  - Validates Total row widths (80% + 20% = 100%) and confirms Total row is not corrupted or truncated.
+- All test suites passing (`tests/table_column_padding.test.ts` 7/7, `tests/table_resize_and_formatting.test.ts` 11/11).
+- Full production build (`npm run build`) succeeded with zero errors.
+

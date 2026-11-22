@@ -2162,7 +2162,9 @@ export function applyTableColumnPadding(
     : (typeof paddingValue === 'string' ? paddingValue.trim() : '8px');
   const padStr = /^\d+$/.test(rawPadStr) ? `${rawPadStr}px` : rawPadStr;
   const isZero = padStr === '0px' || padStr === '0' || padStr === '0px 0px';
-  const directRows = table.rows ? Array.from(table.rows) : [];
+  const directRows = table.rows && table.rows.length > 0
+    ? Array.from(table.rows)
+    : (typeof table.querySelectorAll === 'function' ? (Array.from(table.querySelectorAll('tr')) as HTMLTableRowElement[]) : []);
   if (directRows.length === 0) return;
 
   if (colIndex === 'all') {
@@ -2175,6 +2177,7 @@ export function applyTableColumnPadding(
       cells.forEach((c) => {
         const el = c as HTMLElement;
         el.style.padding = padStr;
+        el.style.boxSizing = 'border-box';
         if (isZero) {
           el.setAttribute('data-cell-padding', '0');
         } else {
@@ -2189,6 +2192,7 @@ export function applyTableColumnPadding(
       const match = logicalCells.find((e) => colIndex >= e.startCol && colIndex <= e.endCol);
       if (match) {
         match.cell.style.padding = padStr;
+        match.cell.style.boxSizing = 'border-box';
         if (isZero) {
           match.cell.setAttribute('data-cell-padding', '0');
         } else {
@@ -2197,6 +2201,14 @@ export function applyTableColumnPadding(
       }
     });
   }
+
+  table.style.tableLayout = 'fixed';
+  table.style.boxSizing = 'border-box';
+  if (!table.style.width) {
+    table.style.width = '100%';
+  }
+
+  normalizeTableColumnWidths(table);
 }
 
 /**
@@ -2239,7 +2251,7 @@ export function normalizeTableColumnWidths(table: HTMLElement): boolean {
   const existingWidths: number[] = [];
   let allZeroOrUndefined = true;
 
-  if (bestRow.cells && bestRow.cells.length === numCols) {
+  if (firstRowCells.length === numCols) {
     firstRowCells.forEach((c) => {
       const styleW = (c as HTMLElement).style.width || '';
       if (styleW.includes('%')) {
@@ -2258,6 +2270,35 @@ export function normalizeTableColumnWidths(table: HTMLElement): boolean {
         existingWidths.push(0);
       }
     });
+  }
+
+  // Fallback: check if another unmerged row has defined column percentage widths
+  if (allZeroOrUndefined || existingWidths.length !== numCols) {
+    for (const r of rows) {
+      const rCells = getRowCells(r);
+      if (rCells.length === numCols) {
+        const candidateWidths: number[] = [];
+        let foundAny = false;
+        rCells.forEach((c) => {
+          const styleW = (c as HTMLElement).style.width || '';
+          if (styleW.includes('%')) {
+            const val = parseFloat(styleW);
+            if (!isNaN(val) && val > 0) {
+              candidateWidths.push(val);
+              foundAny = true;
+              return;
+            }
+          }
+          candidateWidths.push(0);
+        });
+        if (foundAny && candidateWidths.length === numCols) {
+          existingWidths.length = 0;
+          existingWidths.push(...candidateWidths);
+          allZeroOrUndefined = false;
+          break;
+        }
+      }
+    }
   }
 
   const sum = existingWidths.reduce((a, b) => a + b, 0);
@@ -2282,9 +2323,9 @@ export function normalizeTableColumnWidths(table: HTMLElement): boolean {
     if (cells.length === numCols) {
       cells.forEach((c, idx) => {
         const expectedW = `${roundedPercentages[idx].toFixed(2)}%`;
+        (c as HTMLElement).style.boxSizing = 'border-box';
         if ((c as HTMLElement).style.width !== expectedW) {
           (c as HTMLElement).style.width = expectedW;
-          (c as HTMLElement).style.boxSizing = 'border-box';
           modified = true;
         }
       });
@@ -2298,9 +2339,9 @@ export function normalizeTableColumnWidths(table: HTMLElement): boolean {
         }
         curCol += sp;
         const expectedW = `${parseFloat(cellPct.toFixed(2))}%`;
+        (c as HTMLElement).style.boxSizing = 'border-box';
         if ((c as HTMLElement).style.width !== expectedW) {
           (c as HTMLElement).style.width = expectedW;
-          (c as HTMLElement).style.boxSizing = 'border-box';
           modified = true;
         }
       });
@@ -6222,35 +6263,16 @@ export function RichDocumentEditor({
     if (!table) return;
 
     setTableCellPadding(paddingVal);
-    const isZero = paddingVal === '0px' || paddingVal === '0' || paddingVal === 'none';
-    const effectivePadding = isZero ? '0px' : paddingVal;
-
-    const cellsToUpdate = applyToEntireTable
-      ? (Array.from(table.querySelectorAll('th, td')) as HTMLElement[])
-      : (activeTableCellEl ? [activeTableCellEl] : (Array.from(table.querySelectorAll('th, td')) as HTMLElement[]));
-
-    cellsToUpdate.forEach((cell) => {
-      cell.style.padding = effectivePadding;
-      if (typeof cell.style?.setProperty === 'function') {
-        cell.style.setProperty('padding', effectivePadding, isZero ? 'important' : '');
-      }
-      if (isZero) {
-        cell.setAttribute('data-cell-padding', '0');
-      } else {
-        cell.removeAttribute('data-cell-padding');
-      }
-    });
-
-    if (isZero) {
-      table.setAttribute('data-cell-padding', '0');
-    } else {
-      table.removeAttribute('data-cell-padding');
-    }
+    const targetCol = (!applyToEntireTable && activeTableCellEl && typeof activeTableCellEl.cellIndex === 'number') ? activeTableCellEl.cellIndex : 'all';
+    applyTableColumnPadding(table, targetCol, paddingVal);
 
     syncDomContent();
     const freshRect = getRelativeRect(table);
-    setTableOverlayRect(freshRect);
-    setBlockOverlayRect(freshRect);
+    if (freshRect) {
+      setTableOverlayRect(freshRect);
+      setBlockOverlayRect(freshRect);
+    }
+    const isZero = paddingVal === '0px' || paddingVal === '0' || paddingVal === 'none';
     showEditorToast(isZero ? 'Table cell padding set to 0 (Flush fit)!' : `Cell padding set to ${paddingVal}!`, true);
   };
 
@@ -13604,29 +13626,50 @@ export function RichDocumentEditor({
         }
         headRow.style.backgroundColor = tableHeaderBgColor;
 
-        const headCells = Array.from(headRow.children) as HTMLElement[];
-        for (let c = 0; c < cols; c++) {
-          let cell = headCells[c];
-          if (!cell) {
-            cell = document.createElement('th');
-            cell.innerHTML = '&nbsp;';
-            headRow.appendChild(cell);
-          } else if (cell.tagName !== 'TH') {
+        const headLogicalCells = getTableRowLogicalCells(headRow);
+        if (headLogicalCells.length > 0) {
+          headLogicalCells.forEach(({ cell, startCol, endCol }) => {
+            let activeCell = cell;
+            if (activeCell.tagName !== 'TH') {
+              const th = document.createElement('th');
+              th.innerHTML = activeCell.innerHTML;
+              activeCell.replaceWith(th);
+              activeCell = th;
+            }
+            const shouldUpdateHeadColPad = modalPaddingTargetCol === 'all' || (modalPaddingTargetCol >= startCol && modalPaddingTargetCol <= endCol);
+            const existingHeadPad = activeCell.style.padding || (activeCell.getAttribute('data-cell-padding') === '0' ? '0px' : '8px 10px');
+            const padValue = shouldUpdateHeadColPad ? (tableCellPadding || '8px 10px') : existingHeadPad;
+            const isPadZero = padValue === '0px' || padValue === '0';
+
+            activeCell.style.padding = padValue;
+            activeCell.style.fontWeight = '600';
+            activeCell.style.backgroundColor = tableHeaderBgColor;
+            activeCell.style.borderTop = hBorder;
+            activeCell.style.borderBottom = hBorder;
+            activeCell.style.borderLeft = vBorder;
+            activeCell.style.borderRight = vBorder;
+            activeCell.style.boxSizing = 'border-box';
+            if (isPadZero) activeCell.setAttribute('data-cell-padding', '0');
+            else activeCell.removeAttribute('data-cell-padding');
+          });
+        } else {
+          for (let c = 0; c < cols; c++) {
             const th = document.createElement('th');
-            th.innerHTML = cell.innerHTML;
-            cell.replaceWith(th);
-            cell = th;
+            th.innerHTML = '&nbsp;';
+            const padValue = tableCellPadding || '8px 10px';
+            const isPadZero = padValue === '0px' || padValue === '0';
+            th.style.padding = padValue;
+            th.style.fontWeight = '600';
+            th.style.textAlign = 'left';
+            th.style.backgroundColor = tableHeaderBgColor;
+            th.style.borderTop = hBorder;
+            th.style.borderBottom = hBorder;
+            th.style.borderLeft = vBorder;
+            th.style.borderRight = vBorder;
+            th.style.boxSizing = 'border-box';
+            if (isPadZero) th.setAttribute('data-cell-padding', '0');
+            headRow.appendChild(th);
           }
-          const shouldUpdateHeadColPad = modalPaddingTargetCol === 'all' || modalPaddingTargetCol === c;
-          const existingHeadPad = cell.style.padding || (cell.getAttribute('data-cell-padding') === '0' ? '0px' : '8px 10px');
-          const padValue = shouldUpdateHeadColPad ? (tableCellPadding || '8px 10px') : existingHeadPad;
-          const isPadZero = padValue === '0px' || padValue === '0';
-          cell.style.cssText = `padding: ${padValue}; font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss}`;
-          if (isPadZero) cell.setAttribute('data-cell-padding', '0');
-          else cell.removeAttribute('data-cell-padding');
-        }
-        while (headRow.children.length > cols) {
-          headRow.lastElementChild?.remove();
         }
       } else if (thead) {
         const trs = Array.from(thead.querySelectorAll('tr'));
@@ -13645,55 +13688,74 @@ export function RichDocumentEditor({
       }
 
       const existingBodyRows = Array.from(tbody.querySelectorAll('tr'));
-      const targetBodyRowCount = needHeaderRow ? Math.max(1, rows - 1) : rows;
+      if (existingBodyRows.length > 0) {
+        existingBodyRows.forEach((tr, r) => {
+          const isAlt = tableApplyAltRows && r % 2 === 1;
+          const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
+          tr.style.backgroundColor = rowBg;
 
-      for (let r = 0; r < targetBodyRowCount; r++) {
-        let tr = existingBodyRows[r];
-        if (!tr) {
-          tr = document.createElement('tr');
+          const logicalCells = getTableRowLogicalCells(tr);
+          logicalCells.forEach(({ cell, startCol, endCol }) => {
+            let activeCell = cell;
+            const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && startCol === 0;
+            if (isLeftHeader && activeCell.tagName !== 'TH') {
+              const th = document.createElement('th');
+              th.innerHTML = activeCell.innerHTML;
+              activeCell.replaceWith(th);
+              activeCell = th;
+            } else if (!isLeftHeader && activeCell.tagName === 'TH') {
+              const td = document.createElement('td');
+              td.innerHTML = activeCell.innerHTML;
+              activeCell.replaceWith(td);
+              activeCell = td;
+            }
+
+            const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
+            const shouldUpdateBodyColPad = modalPaddingTargetCol === 'all' || (modalPaddingTargetCol >= startCol && modalPaddingTargetCol <= endCol);
+            const existingBodyPad = activeCell.style.padding || (activeCell.getAttribute('data-cell-padding') === '0' ? '0px' : '8px 10px');
+            const padValue = shouldUpdateBodyColPad ? (tableCellPadding || '8px 10px') : existingBodyPad;
+            const isPadZero = padValue === '0px' || padValue === '0';
+
+            activeCell.style.padding = padValue;
+            activeCell.style.backgroundColor = cellBg;
+            if (isLeftHeader) activeCell.style.fontWeight = '600';
+            activeCell.style.borderTop = hBorder;
+            activeCell.style.borderBottom = hBorder;
+            activeCell.style.borderLeft = vBorder;
+            activeCell.style.borderRight = vBorder;
+            activeCell.style.boxSizing = 'border-box';
+            if (isPadZero) activeCell.setAttribute('data-cell-padding', '0');
+            else activeCell.removeAttribute('data-cell-padding');
+          });
+        });
+      } else {
+        const targetBodyRowCount = needHeaderRow ? Math.max(1, rows - 1) : rows;
+        for (let r = 0; r < targetBodyRowCount; r++) {
+          const tr = document.createElement('tr');
+          const isAlt = tableApplyAltRows && r % 2 === 1;
+          const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
+          tr.style.backgroundColor = rowBg;
+
+          for (let c = 0; c < cols; c++) {
+            const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
+            const cell = document.createElement(isLeftHeader ? 'th' : 'td');
+            cell.innerHTML = '&nbsp;';
+            const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
+            const padValue = tableCellPadding || '8px 10px';
+            const isPadZero = padValue === '0px' || padValue === '0';
+            cell.style.padding = padValue;
+            cell.style.backgroundColor = cellBg;
+            if (isLeftHeader) cell.style.fontWeight = '600';
+            cell.style.borderTop = hBorder;
+            cell.style.borderBottom = hBorder;
+            cell.style.borderLeft = vBorder;
+            cell.style.borderRight = vBorder;
+            cell.style.boxSizing = 'border-box';
+            if (isPadZero) cell.setAttribute('data-cell-padding', '0');
+            tr.appendChild(cell);
+          }
           tbody.appendChild(tr);
         }
-        const isAlt = tableApplyAltRows && r % 2 === 1;
-        const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
-        tr.style.backgroundColor = rowBg;
-
-        const cells = Array.from(tr.children) as HTMLElement[];
-        for (let c = 0; c < cols; c++) {
-          let cell = cells[c];
-          const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
-          if (!cell) {
-            cell = document.createElement(isLeftHeader ? 'th' : 'td');
-            cell.innerHTML = '&nbsp;';
-            tr.appendChild(cell);
-          } else {
-            if (isLeftHeader && cell.tagName !== 'TH') {
-              const th = document.createElement('th');
-              th.innerHTML = cell.innerHTML;
-              cell.replaceWith(th);
-              cell = th;
-            } else if (!isLeftHeader && cell.tagName === 'TH') {
-              const td = document.createElement('td');
-              td.innerHTML = cell.innerHTML;
-              cell.replaceWith(td);
-              cell = td;
-            }
-          }
-          const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
-          const shouldUpdateBodyColPad = modalPaddingTargetCol === 'all' || modalPaddingTargetCol === c;
-          const existingBodyPad = cell.style.padding || (cell.getAttribute('data-cell-padding') === '0' ? '0px' : '8px 10px');
-          const padValue = shouldUpdateBodyColPad ? (tableCellPadding || '8px 10px') : existingBodyPad;
-          const isPadZero = padValue === '0px' || padValue === '0';
-          cell.style.cssText = `padding: ${padValue}; background-color: ${cellBg}; ${isLeftHeader ? 'font-weight: 600;' : ''} ${cellBorderCss}`;
-          if (isPadZero) cell.setAttribute('data-cell-padding', '0');
-          else cell.removeAttribute('data-cell-padding');
-        }
-        while (tr.children.length > cols) {
-          tr.lastElementChild?.remove();
-        }
-      }
-
-      while (tbody.children.length > targetBodyRowCount) {
-        tbody.lastElementChild?.remove();
       }
 
       if (tableRowHeight && typeof tableRowHeight === 'number') {

@@ -206,4 +206,79 @@ describe('Column-wise & Overall Table Cell Padding', () => {
     expect(r2c1.style.padding).toBeUndefined();
     expect(r2c2.style.padding).toBeUndefined();
   });
+
+  it('applying 4px overall cell padding sets box-sizing border-box and preserves Total row without collapse', () => {
+    const table = new MockElement('TABLE');
+    const thead = new MockElement('THEAD');
+    const tbody = new MockElement('TBODY');
+    table.appendChild(thead);
+    table.appendChild(tbody);
+
+    // Header row: 4 columns (Item, Qty, Rate, Total)
+    const headRow = new MockElement('TR');
+    thead.appendChild(headRow);
+    const th1 = new MockElement('TH'); th1.style.width = '40%'; headRow.appendChild(th1);
+    const th2 = new MockElement('TH'); th2.style.width = '20%'; headRow.appendChild(th2);
+    const th3 = new MockElement('TH'); th3.style.width = '20%'; headRow.appendChild(th3);
+    const th4 = new MockElement('TH'); th4.style.width = '20%'; headRow.appendChild(th4);
+
+    // Body row: Item 1
+    const bodyRow1 = new MockElement('TR');
+    tbody.appendChild(bodyRow1);
+    const td1 = new MockElement('TD'); bodyRow1.appendChild(td1);
+    const td2 = new MockElement('TD'); bodyRow1.appendChild(td2);
+    const td3 = new MockElement('TD'); bodyRow1.appendChild(td3);
+    const td4 = new MockElement('TD'); bodyRow1.appendChild(td4);
+
+    // Total row: Total label (colspan=3) and Grand Total (colspan=1)
+    const totalRow = new MockElement('TR');
+    tbody.appendChild(totalRow);
+    const totalLabelCell = new MockElement('TD');
+    totalLabelCell.colSpan = 3;
+    totalLabelCell.style.textAlign = 'right';
+    totalRow.appendChild(totalLabelCell);
+
+    const totalAmountCell = new MockElement('TD');
+    totalAmountCell.colSpan = 1;
+    totalAmountCell.style.textAlign = 'right';
+    totalRow.appendChild(totalAmountCell);
+
+    // Apply 4px overall cell padding
+    applyTableColumnPadding(table as unknown as HTMLTableElement, 'all', '4px');
+
+    // Verify padding is 4px everywhere
+    expect(table.getAttribute('data-cell-padding')).toBe('4px');
+    expect(th1.style.padding).toBe('4px');
+    expect(td1.style.padding).toBe('4px');
+    expect(totalLabelCell.style.padding).toBe('4px');
+    expect(totalAmountCell.style.padding).toBe('4px');
+
+    // Verify box-sizing border-box is applied everywhere to prevent column collapse
+    expect(th1.style.boxSizing).toBe('border-box');
+    expect(th4.style.boxSizing).toBe('border-box');
+    expect(td1.style.boxSizing).toBe('border-box');
+    expect(totalLabelCell.style.boxSizing).toBe('border-box');
+    expect(totalAmountCell.style.boxSizing).toBe('border-box');
+
+    // Verify table layout and width
+    expect(table.style.tableLayout).toBe('fixed');
+    expect(table.style.width).toBe('100%');
+    expect(table.style.boxSizing).toBe('border-box');
+
+    // Verify header column widths sum strictly to 100%
+    const headWidthSum = [th1, th2, th3, th4].reduce((acc, el) => acc + parseFloat(el.style.width), 0);
+    expect(Math.round(headWidthSum)).toBe(100);
+
+    // Total column (th4) is preserved and not collapsed
+    expect(parseFloat(th4.style.width)).toBeGreaterThanOrEqual(15);
+
+    // Verify Total row widths: 3-column span = 80%, 1-column span = 20%
+    expect(parseFloat(totalLabelCell.style.width)).toBe(80);
+    expect(parseFloat(totalAmountCell.style.width)).toBe(20);
+    expect(parseFloat(totalLabelCell.style.width) + parseFloat(totalAmountCell.style.width)).toBe(100);
+
+    // Total row still has exactly 2 cells (was not corrupted with blank cells)
+    expect(totalRow.cells).toHaveLength(2);
+    expect(totalRow.children).toHaveLength(2);
+  });
 });
