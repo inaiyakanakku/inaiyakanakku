@@ -5644,3 +5644,44 @@ Addresses user feedback on three editor interactions in [src/components/views/Ri
 - Unit test suite added in `tests/nested_text_and_image_resize_toolbar.test.ts` (6/6 tests passing).
 - Verified all 8 editor & template test suites (96/96 tests passing).
 - Verified production build (`npm run build`) succeeded with zero errors.
+
+
+## 120. Column-Wise and Overall Table Cell Padding Controls
+
+### Overview
+Provides an intuitive and comprehensive system for users to customize cell padding either for a **particular column** (all cells in that column index across rows) or **overall** (all columns / cells across the entire table).
+
+### Locations & Interaction Points
+1. **Column Header Quick Controls Tab (`col-arrow-${colIndex}`)**:
+   - Added a dedicated **Padding** button (`SquareDashed` icon) right in each column header tab.
+   - Clicking opens a popover positioned directly over the column with:
+     - Header displaying the current padding of that column.
+     - **Scope Selector**: Switch between `Col {N} Only` and `All Columns`.
+     - **Quick Presets**: `0px (Flush)`, `4px (Tight)`, `8px (Standard)`, `12px (Normal)`, `16px (Roomy)`, `24px (Spacious)`.
+     - **Fine Adjust Buttons**: `-2px Fine`, `+2px Fine`.
+     - **Custom Exact Input**: Numeric input (px) with `Set` button.
+2. **Table Bottom Action Toolbar (`data-block-toolbar` when `isTable` is true)**:
+   - Added a dedicated **Padding** dropdown button with `SquareDashed` icon next to Height and Merge options.
+   - The dropdown includes:
+     - **Target Scope Selector**: One-click pills for `All Columns (Overall)` or any individual column (`Col 1`, `Col 2`, etc.).
+     - **Presets Grid**: Instant 1-click presets (`0px`, `4px`, `8px`, `12px`, `16px`, `24px`).
+     - **Quick Adjust**: `-4px Reduce`, `+4px Expand`, `-2px Fine`, `+2px Fine`.
+     - **Custom Exact (px)**: Numeric px input with Enter key support.
+     - **Reset**: Reset to standard 8px padding.
+3. **Table Properties & Settings Modal (`tableModalOpen`)**:
+   - Upgraded the "Cell Padding (Inner Spacing) Control" section:
+     - Added **Target Scope** dropdown allowing users to choose `All Columns (Overall Table)` or any specific column (`Column 1 Only`, `Column 2 Only`, etc.).
+     - Presets: `0px (Flush)`, `4px`, `6px`, `8px 10px (Standard)`, `12px`, `16px`.
+     - Custom numeric px input.
+     - `handleSaveTableSettings` respects `modalPaddingTargetCol`: in edit mode, if a particular column is targeted, only matching cells are updated while other columns retain their customized padding.
+4. **Core Utility Function `applyTableColumnPadding`**:
+   - Exported `applyTableColumnPadding(table: HTMLTableElement, colIndex: number | 'all', paddingValue: string | number)`.
+   - Supports:
+     - `colIndex === 'all'`: Updates all cells across all rows, sets `table[data-cell-padding]` and `cell[data-cell-padding]`.
+     - `colIndex === number`: Uses `getTableRowLogicalCells` to identify the logical column interval across rows (accurately taking `colSpan` into account), updating matching cells without touching other columns.
+     - `0px` handling: Sets `data-cell-padding="0"` and `padding: 0px` so nested blocks fit flush against cell borders.
+
+### Verification
+- Added test suite `tests/table_column_padding.test.ts` (6/6 tests passing).
+- Verified with 6 table & editor test suites (60/60 tests passing).
+- Production build (`npm run build`) succeeded with zero errors.

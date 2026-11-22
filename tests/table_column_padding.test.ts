@@ -1,0 +1,209 @@
+import { describe, it, expect } from 'vitest';
+import { applyTableColumnPadding, getTableRowLogicalCells } from '../src/components/views/RichDocumentEditor';
+
+// Mock DOM Node structure for testing in Node.js environment without full JSDOM
+class MockElement {
+  tagName: string;
+  style: Record<string, string> = {};
+  attributes: Record<string, string> = {};
+  children: MockElement[] = [];
+  parentElement: MockElement | null = null;
+  colSpan: number = 1;
+  rowSpan: number = 1;
+
+  constructor(tagName: string) {
+    this.tagName = tagName.toUpperCase();
+  }
+
+  setAttribute(name: string, value: string) {
+    this.attributes[name] = value;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes[name] || null;
+  }
+
+  removeAttribute(name: string) {
+    delete this.attributes[name];
+  }
+
+  appendChild(child: MockElement) {
+    child.parentElement = this;
+    this.children.push(child);
+  }
+
+  get cells(): MockElement[] {
+    return this.children.filter((c) => c.tagName === 'TD' || c.tagName === 'TH');
+  }
+
+  get rows(): MockElement[] {
+    const directTrs = this.children.filter((c) => c.tagName === 'TR');
+    if (directTrs.length > 0) return directTrs;
+    const bodyOrHead = this.children.filter((c) => c.tagName === 'THEAD' || c.tagName === 'TBODY');
+    const nestedTrs: MockElement[] = [];
+    bodyOrHead.forEach((bh) => {
+      nestedTrs.push(...bh.children.filter((c) => c.tagName === 'TR'));
+    });
+    return nestedTrs;
+  }
+
+  querySelectorAll(selector: string): MockElement[] {
+    const result: MockElement[] = [];
+    const search = (node: MockElement) => {
+      node.children.forEach((c) => {
+        if (selector.toUpperCase().includes(c.tagName)) {
+          result.push(c);
+        }
+        search(c);
+      });
+    };
+    search(this);
+    return result;
+  }
+}
+
+function createMockTable(rows: number, cols: number): MockElement {
+  const table = new MockElement('TABLE');
+  const thead = new MockElement('THEAD');
+  const tbody = new MockElement('TBODY');
+  table.appendChild(thead);
+  table.appendChild(tbody);
+
+  const headTr = new MockElement('TR');
+  thead.appendChild(headTr);
+  for (let c = 0; c < cols; c++) {
+    const th = new MockElement('TH');
+    th.style.padding = '8px 10px';
+    headTr.appendChild(th);
+  }
+
+  for (let r = 0; r < rows; r++) {
+    const tr = new MockElement('TR');
+    tbody.appendChild(tr);
+    for (let c = 0; c < cols; c++) {
+      const td = new MockElement('TD');
+      td.style.padding = '8px 10px';
+      tr.appendChild(td);
+    }
+  }
+
+  return table;
+}
+
+describe('Column-wise & Overall Table Cell Padding', () => {
+  it('correctly maps row logical cells with getTableRowLogicalCells', () => {
+    const tr = new MockElement('TR');
+    const td1 = new MockElement('TD');
+    td1.colSpan = 1;
+    const td2 = new MockElement('TD');
+    td2.colSpan = 2; // spans column index 1 and 2
+    const td3 = new MockElement('TD');
+    td3.colSpan = 1; // column index 3
+
+    tr.appendChild(td1);
+    tr.appendChild(td2);
+    tr.appendChild(td3);
+
+    const logical = getTableRowLogicalCells(tr as unknown as HTMLTableRowElement);
+    expect(logical).toHaveLength(3);
+    expect(logical[0].startCol).toBe(0);
+    expect(logical[0].endCol).toBe(0);
+
+    expect(logical[1].startCol).toBe(1);
+    expect(logical[1].endCol).toBe(2);
+
+    expect(logical[2].startCol).toBe(3);
+    expect(logical[2].endCol).toBe(3);
+  });
+
+  it('applies uniform padding across all columns when colIndex is "all"', () => {
+    const table = createMockTable(3, 4);
+    applyTableColumnPadding(table as unknown as HTMLTableElement, 'all', '16px');
+
+    expect(table.getAttribute('data-cell-padding')).toBe('16px');
+    table.rows.forEach((row) => {
+      row.cells.forEach((cell) => {
+        expect(cell.style.padding).toBe('16px');
+        expect(cell.getAttribute('data-cell-padding')).toBe('16px');
+      });
+    });
+  });
+
+  it('sets data-cell-padding="0" when padding is 0 or 0px', () => {
+    const table = createMockTable(2, 3);
+    applyTableColumnPadding(table as unknown as HTMLTableElement, 'all', 0);
+
+    expect(table.getAttribute('data-cell-padding')).toBe('0');
+    table.rows.forEach((row) => {
+      row.cells.forEach((cell) => {
+        expect(cell.style.padding).toBe('0px');
+        expect(cell.getAttribute('data-cell-padding')).toBe('0');
+      });
+    });
+  });
+
+  it('applies padding to a particular column index without affecting other columns', () => {
+    const table = createMockTable(3, 3);
+
+    // Apply 4px only to Column 2 (colIndex = 1)
+    applyTableColumnPadding(table as unknown as HTMLTableElement, 1, '4px');
+
+    table.rows.forEach((row) => {
+      expect(row.cells[0].style.padding).toBe('8px 10px'); // Unaffected
+      expect(row.cells[1].style.padding).toBe('4px'); // Updated
+      expect(row.cells[1].getAttribute('data-cell-padding')).toBe('4px');
+      expect(row.cells[2].style.padding).toBe('8px 10px'); // Unaffected
+    });
+
+    // Now apply 0px flush to Column 1 (colIndex = 0)
+    applyTableColumnPadding(table as unknown as HTMLTableElement, 0, '0px');
+    table.rows.forEach((row) => {
+      expect(row.cells[0].style.padding).toBe('0px');
+      expect(row.cells[0].getAttribute('data-cell-padding')).toBe('0');
+      expect(row.cells[1].style.padding).toBe('4px');
+      expect(row.cells[2].style.padding).toBe('8px 10px');
+    });
+  });
+
+  it('handles numeric input and converts to px string properly', () => {
+    const table = createMockTable(2, 2);
+    applyTableColumnPadding(table as unknown as HTMLTableElement, 1, 12);
+
+    table.rows.forEach((row) => {
+      expect(row.cells[1].style.padding).toBe('12px');
+      expect(row.cells[1].getAttribute('data-cell-padding')).toBe('12px');
+    });
+  });
+
+  it('handles merged columns correctly when targeting columns', () => {
+    const table = new MockElement('TABLE');
+    const tbody = new MockElement('TBODY');
+    table.appendChild(tbody);
+
+    const row1 = new MockElement('TR');
+    const r1c1 = new MockElement('TD'); r1c1.colSpan = 1;
+    const r1c2 = new MockElement('TD'); r1c2.colSpan = 2; // Spans col 1 and 2
+    row1.appendChild(r1c1);
+    row1.appendChild(r1c2);
+
+    const row2 = new MockElement('TR');
+    const r2c1 = new MockElement('TD'); r2c1.colSpan = 1;
+    const r2c2 = new MockElement('TD'); r2c2.colSpan = 1;
+    const r2c3 = new MockElement('TD'); r2c3.colSpan = 1;
+    row2.appendChild(r2c1);
+    row2.appendChild(r2c2);
+    row2.appendChild(r2c3);
+
+    tbody.appendChild(row1);
+    tbody.appendChild(row2);
+
+    // Applying to column index 2 should update r1c2 (since it spans 1..2) and r2c3 (col 2)
+    applyTableColumnPadding(table as unknown as HTMLTableElement, 2, '20px');
+
+    expect(r1c2.style.padding).toBe('20px');
+    expect(r2c3.style.padding).toBe('20px');
+    expect(r1c1.style.padding).toBeUndefined();
+    expect(r2c1.style.padding).toBeUndefined();
+    expect(r2c2.style.padding).toBeUndefined();
+  });
+});
