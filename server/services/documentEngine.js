@@ -1187,6 +1187,64 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   return fullDocument;
 }
 
+/**
+ * Generates high-fidelity watermark HTML (Image or Text, with custom styles and placements)
+ * for server-side PDF exports and document compilation.
+ */
+export function generateServerWatermarkHtml(branding = {}) {
+  if (!branding || !branding.showWatermark) return '';
+  const type = branding.watermarkType === 'image' ? 'image' : 'text';
+  const opacity = Number(branding.watermarkOpacity !== undefined ? branding.watermarkOpacity : 18) / 100;
+  const rotation = Number(branding.watermarkRotation !== undefined ? branding.watermarkRotation : -35);
+  const position = branding.watermarkPosition || 'center';
+  const layer = branding.watermarkLayer === 'behind' ? 'behind' : 'in-front';
+  const zIndex = layer === 'behind' ? 0 : 20;
+
+  if (position === 'tiled') {
+    if (type === 'image' && branding.watermarkImageUrl) {
+      const imgWidth = Number(branding.watermarkImageWidth || 280);
+      const grayFilter = branding.watermarkGrayscale ? 'filter: grayscale(100%);' : '';
+      return `<div class="watermark-overlay" data-watermark="tiled-image" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; background-image: url('${branding.watermarkImageUrl}'); background-repeat: repeat; background-size: ${imgWidth}px auto; ${grayFilter}"></div>`;
+    } else {
+      const text = String(branding.watermarkText || 'ORIGINAL');
+      const displayText = branding.watermarkUppercase !== false ? text.toUpperCase() : text;
+      const color = branding.watermarkColor || '#64748b';
+      const font = branding.watermarkFontFamily || 'monospace';
+      const weight = branding.watermarkFontWeight || '900';
+      const safeText = displayText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="340" height="220" viewBox="0 0 340 220"><text x="170" y="110" fill="${color}" fill-opacity="${opacity}" font-family="${font}" font-size="36" font-weight="${weight}" text-anchor="middle" dominant-baseline="middle" transform="rotate(${rotation} 170 110)">${safeText}</text></svg>`;
+      const tileUri = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+      return `<div class="watermark-overlay" data-watermark="tiled-text" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: ${zIndex}; background-image: url('${tileUri}'); background-repeat: repeat;"></div>`;
+    }
+  }
+
+  let posCss = 'top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(' + rotation + 'deg); transform-origin: center center;';
+  if (position === 'top-left') posCss = 'top: 40px; left: 40px; transform: rotate(' + rotation + 'deg); transform-origin: top left;';
+  else if (position === 'top-center') posCss = 'top: 40px; left: 50%; transform: translate(-50%, 0) rotate(' + rotation + 'deg); transform-origin: center center;';
+  else if (position === 'top-right') posCss = 'top: 40px; right: 40px; transform: rotate(' + rotation + 'deg); transform-origin: top right;';
+  else if (position === 'center-left') posCss = 'top: 50%; left: 40px; transform: translate(0, -50%) rotate(' + rotation + 'deg); transform-origin: center center;';
+  else if (position === 'center-right') posCss = 'top: 50%; right: 40px; transform: translate(0, -50%) rotate(' + rotation + 'deg); transform-origin: center center;';
+  else if (position === 'bottom-left') posCss = 'bottom: 40px; left: 40px; transform: rotate(' + rotation + 'deg); transform-origin: bottom left;';
+  else if (position === 'bottom-center') posCss = 'bottom: 40px; left: 50%; transform: translate(-50%, 0) rotate(' + rotation + 'deg); transform-origin: center center;';
+  else if (position === 'bottom-right') posCss = 'bottom: 40px; right: 40px; transform: rotate(' + rotation + 'deg); transform-origin: bottom right;';
+
+  if (type === 'image' && branding.watermarkImageUrl) {
+    const imgWidth = Number(branding.watermarkImageWidth || 280);
+    const grayFilter = branding.watermarkGrayscale ? 'filter: grayscale(100%);' : '';
+    return `<div class="watermark-overlay" data-watermark="image" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; ${posCss} display: flex; align-items: center; justify-content: center; user-select: none;"><img src="${branding.watermarkImageUrl}" style="width: ${imgWidth}px; max-width: 100%; height: auto; object-fit: contain; display: block; ${grayFilter}" /></div>`;
+  }
+
+  const text = String(branding.watermarkText || 'ORIGINAL');
+  const displayText = branding.watermarkUppercase !== false ? text.toUpperCase() : text;
+  const color = branding.watermarkColor || '#64748b';
+  const fontSize = Number(branding.watermarkFontSize || 110);
+  const font = branding.watermarkFontFamily || 'monospace';
+  const weight = branding.watermarkFontWeight || '900';
+  const spacing = branding.watermarkLetterSpacing || '10px';
+
+  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; color: ${color}; font-size: ${fontSize}px; font-family: ${font}; font-weight: ${weight}; letter-spacing: ${spacing}; ${posCss} white-space: nowrap; user-select: none;">${displayText}</div>`;
+}
+
 const PUBLIC_MIME_MAP = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',

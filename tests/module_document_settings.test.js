@@ -287,12 +287,12 @@ describe('Module Document Layout Settings API for All Modules', () => {
     expect(modalCode).toContain('Live Document Sheet Preview');
 
     // 2. InvoicePreviewModal renders watermark overlay across document sheet
-    expect(previewCode).toContain('data-document-watermark="true"');
-    expect(previewCode).toContain('docSettings?.branding?.showWatermark && !!docSettings?.branding?.watermarkText');
-    expect(previewCode).toContain('transform: \'rotate(-35deg)\'');
+    expect(previewCode).toContain('DocumentWatermarkDisplay');
+    expect(previewCode).toContain('docSettings?.branding');
+    expect(previewCode).toContain('generateWatermarkHtml');
 
     // 3. Server-side documents route injects watermark overlay when generating documents
-    expect(docsRouteCode).toContain('moduleDocSettings?.branding?.showWatermark && moduleDocSettings?.branding?.watermarkText');
-    expect(docsRouteCode).toContain('class="watermark-overlay"');
+    expect(docsRouteCode).toContain('moduleDocSettings?.branding?.showWatermark');
+    expect(docsRouteCode).toContain('generateServerWatermarkHtml');
   });
 });

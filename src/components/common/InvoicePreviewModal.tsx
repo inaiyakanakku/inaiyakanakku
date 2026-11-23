@@ -46,6 +46,7 @@ import {
 import { numberToWords } from '@/lib/numberToWords';
 import { getDefaultSettingsForModule, ModuleSettingsState } from '@/components/common/DocumentSettingsModal';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { DocumentWatermarkDisplay, generateWatermarkHtml, resolveWatermarkConfig } from '@/lib/watermarkHelper';
 
 export interface InvoicePreviewModalProps {
   isOpen: boolean;
@@ -871,11 +872,8 @@ export function InvoicePreviewModal({
       .map((copyName, cIdx) => {
         const sub = copySubtitleMap[copyName] || copySubtitleMap['Customer'];
         return `
-        <div class="sheet" style="${cIdx > 0 ? 'page-break-before: always; margin-top: 20px;' : ''}">
-          ${docSettings?.branding?.showWatermark && docSettings?.branding?.watermarkText ? `
-          <div class="watermark" style="opacity: ${((docSettings?.branding as any)?.watermarkOpacity ?? 18) / 100}; color: ${(docSettings?.branding as any)?.watermarkColor || '#64748b'};">
-            ${docSettings.branding.watermarkText.toUpperCase()}
-          </div>` : ''}
+        <div class="sheet" style="${cIdx > 0 ? 'page-break-before: always; margin-top: 20px;' : ''} position: relative;">
+          ${generateWatermarkHtml(docSettings?.branding)}
           <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 12px;">
             <div style="display: flex; gap: 12px; align-items: center;">
               <img src="${companyLogo || '/ak-millet-snacks-logo.png'}" style="width: 50px; height: 50px; object-fit: contain;" />
@@ -1632,24 +1630,8 @@ export function InvoicePreviewModal({
                   }}
                   className="bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 flex flex-col justify-start overflow-hidden relative"
                 >
-              {/* Semi-transparent Diagonal Watermark (Controlled by Document Layout Settings) */}
-              {docSettings?.branding?.showWatermark && !!docSettings?.branding?.watermarkText && (
-                <div
-                  className="absolute inset-0 flex items-center justify-center pointer-events-none select-none z-20 overflow-hidden"
-                  data-document-watermark="true"
-                >
-                  <span
-                    style={{
-                      transform: 'rotate(-35deg)',
-                      opacity: ((docSettings?.branding as any)?.watermarkOpacity ?? 18) / 100,
-                      color: (docSettings?.branding as any)?.watermarkColor || '#64748b',
-                    }}
-                    className="text-[100px] sm:text-[120px] font-black tracking-widest font-mono uppercase text-center"
-                  >
-                    {docSettings.branding.watermarkText}
-                  </span>
-                </div>
-              )}
+              {/* Document Watermark (Controlled by Document Layout Settings: Image or Text, with custom styles & placement) */}
+              <DocumentWatermarkDisplay config={docSettings?.branding} />
 
               {loadingTemplate ? (
                 <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[500px] my-auto relative z-10">

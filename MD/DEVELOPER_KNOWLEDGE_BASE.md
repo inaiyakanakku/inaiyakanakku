@@ -6031,3 +6031,43 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 ### Verification
 - `npm run build` compiled with 0 errors in 2.74s (`tsc -b && vite build`).
 - Vitest suites passed 34/34 tests (`tests/table_column_padding.test.ts`, `tests/table_nested_component_selection.test.ts`, `tests/pdf_render_parity.test.ts`).
+
+
+
+## 131. Document Watermark Customization System: Text & Image Watermarks with Styles and 9-Grid Placement
+
+### Overview & User Requirements
+- The user requested: *"allow me to add water mark image or text with diff stlye an place"*.
+- The document watermark architecture was overhauled into a multi-tier Watermark Studio supporting:
+  1. **Dual Watermark Types**:
+     - **Text Watermarks**: Custom strings with standard one-click presets (`ORIGINAL`, `DUPLICATE`, `COPY`, `PAID`, `DRAFT`, `CANCELLED`, `SAMPLE`, `CONFIDENTIAL`). Custom font families (Monospace, Sans-Serif, Serif, Impact / Display), font size scale (48px to 140px), color tone presets + custom hex picker, uppercase toggle, and letter spacing.
+     - **Image Watermarks**: Upload custom image file (Data URI), custom URL, or 1-click select official Company Logo. Dimensions presets (140px, 240px, 320px, 480px), and monochrome grayscale filter toggle.
+  2. **Styling & Transparency**:
+     - Granular opacity control (5% to 80% slider + presets at 10%, 18%, 28%, 45%).
+     - Rotation angle control (-180° to +180° slider + presets at -45°, -35°, 0°, 45°, 90°).
+  3. **Multi-Position Placement & Patterns ("diff place")**:
+     - **3x3 Placement Grid**: 9 cardinal positions (`top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`) with automatic transform-origin and coordinate calculations.
+     - **Tiled Repeating Pattern**: Repeating full-sheet pattern (`position: 'tiled'`). For text watermarks, dynamically generates an SVG Data URI (`data:image/svg+xml`) rendered via `background-repeat: repeat`. For images, renders repeated background pattern with custom sizing.
+     - **Layer Depth**: Behind document contents (`z-index: 0`) or overlay in-front stamp (`z-index: 20`).
+  4. **Universal Integration**:
+     - **Visual Template Designer (`RichDocumentEditor.tsx`)**: Added `WATERMARK` tile to left drawer with stamp icon; clicking opens `WatermarkEditorModal.tsx`; live rendering on canvas paper.
+     - **Document Settings (`DocumentSettingsModal.tsx`)**: Replaced basic single-text control with full Watermark Studio UI and live document sheet preview.
+     - **Invoice Preview & Printouts (`InvoicePreviewModal.tsx`)**: Integrated `<DocumentWatermarkDisplay>` and `generateWatermarkHtml`.
+     - **Server PDF Engine (`server/routes/documents.js`, `server/services/documentEngine.js`)**: Backend parity with `generateServerWatermarkHtml`.
+
+### Architectural Implementation
+1. **`src/lib/watermarkHelper.tsx`**:
+   - `DocumentWatermarkConfig`, `WatermarkType`, `WatermarkPosition`, and `WatermarkLayer` types.
+   - `resolveWatermarkConfig`: Normalizes configuration with safe fallbacks.
+   - `getWatermarkPlacementStyles`: Computes CSS positioning and transform matrices.
+   - `createTiledTextSvgUri`: Encodes rotated SVG background tiles for seamless repeating text.
+   - `generateWatermarkHtml`: Standalone HTML generator for print windows and server compilation.
+   - `DocumentWatermarkDisplay`: React component for interactive canvas and preview sheets.
+2. **`src/components/common/WatermarkEditorModal.tsx`**:
+   - Full-featured studio modal with type switcher, presets, typography, sliders, 3x3 placement grid, and live sheet preview.
+3. **`server/services/documentEngine.js` & `server/routes/documents.js`**:
+   - Server-side `generateServerWatermarkHtml` ensures identical output in Puppeteer PDF exports.
+
+### Verification
+- `npm run build` compiled with 0 errors in 2.76s (`tsc -b && vite build`).
+- Vitest suites passed 51/51 tests across 5 test files (`tests/watermark_customization.test.ts`, `tests/module_document_settings.test.js`, `tests/table_column_padding.test.ts`, `tests/table_nested_component_selection.test.ts`, `tests/pdf_render_parity.test.ts`).

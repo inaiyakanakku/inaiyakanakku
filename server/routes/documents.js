@@ -10,6 +10,7 @@ import {
   numberToWords,
   formatLineDiscount,
   sanitizeDocumentHtml,
+  generateServerWatermarkHtml,
 } from '../services/documentEngine.js';
 
 export function createDocumentsRouter(db, authenticate) {
@@ -587,15 +588,14 @@ export function createDocumentsRouter(db, authenticate) {
 
       // 6. Compile immutable HTML snapshot
       let compiledHtml = compileTemplateHtml(template.content_html, template.content_css, fullContext);
-      if (moduleDocSettings?.branding?.showWatermark && moduleDocSettings?.branding?.watermarkText && !compiledHtml.includes('watermark-overlay')) {
-        const wmText = String(moduleDocSettings.branding.watermarkText).toUpperCase();
-        const wmOpacity = Number(moduleDocSettings.branding.watermarkOpacity || 18) / 100;
-        const wmColor = moduleDocSettings.branding.watermarkColor || '#64748b';
-        const wmHtml = `<div class="watermark-overlay" style="position: absolute; top: 38%; left: 0; right: 0; text-align: center; font-size: 110px; font-weight: 900; color: ${wmColor}; opacity: ${wmOpacity}; transform: rotate(-35deg); pointer-events: none; z-index: 20; letter-spacing: 12px; font-family: monospace;">${escapeHtml(wmText)}</div>`;
-        if (compiledHtml.includes('</body>')) {
-          compiledHtml = compiledHtml.replace('</body>', `${wmHtml}</body>`);
-        } else {
-          compiledHtml = `<div style="position: relative;">${wmHtml}${compiledHtml}</div>`;
+      if (moduleDocSettings?.branding?.showWatermark && !compiledHtml.includes('watermark-overlay')) {
+        const wmHtml = generateServerWatermarkHtml(moduleDocSettings.branding);
+        if (wmHtml) {
+          if (compiledHtml.includes('</body>')) {
+            compiledHtml = compiledHtml.replace('</body>', `${wmHtml}</body>`);
+          } else {
+            compiledHtml = `<div style="position: relative;">${wmHtml}${compiledHtml}</div>`;
+          }
         }
       }
       const checksum = computeChecksum(compiledHtml);
