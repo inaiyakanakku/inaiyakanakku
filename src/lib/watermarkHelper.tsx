@@ -123,17 +123,47 @@ export function resolveWatermarkConfig(raw?: any): Required<DocumentWatermarkCon
 }
 
 /**
+ * Persists document settings to localStorage for both lowercase and uppercase keys.
+ */
+export function saveModuleDocumentSettings(moduleKey: string, settings: any) {
+  if (!moduleKey || !settings) return;
+  const normKey = moduleKey.toLowerCase();
+  const upperKey = moduleKey.toUpperCase();
+  try {
+    const serialized = JSON.stringify(settings);
+    localStorage.setItem(`module_document_settings_${normKey}`, serialized);
+    localStorage.setItem(`module_document_settings_${upperKey}`, serialized);
+  } catch {}
+}
+
+/**
+ * Loads document settings from localStorage trying both lowercase and uppercase keys.
+ */
+export function loadModuleDocumentSettings(moduleKey?: string): any | null {
+  if (!moduleKey) moduleKey = 'invoices';
+  const normKey = moduleKey.toLowerCase();
+  const upperKey = moduleKey.toUpperCase();
+  try {
+    const raw = localStorage.getItem(`module_document_settings_${upperKey}`) ||
+                localStorage.getItem(`module_document_settings_${normKey}`);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return null;
+}
+
+/**
  * Returns CSS position styles based on position mode ('center' or 'top-center') and rotation angle.
  */
 export function getWatermarkPlacementStyles(
   position: WatermarkPosition | string,
   rotation: number
 ): React.CSSProperties {
-  if (position === 'top-center') {
+  const normPos = String(position || 'center').toLowerCase().replace('_', '-');
+  if (normPos === 'top-center' || normPos === 'top') {
     return {
-      top: '60px',
+      top: '18%',
       left: '50%',
-      transform: `translate(-50%, 0) rotate(${rotation}deg)`,
+      transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
       transformOrigin: 'center center',
     };
   }
@@ -203,8 +233,9 @@ export function generateWatermarkHtml(rawConfig?: any): string {
 
   const displayText = cfg.watermarkUppercase ? cfg.watermarkText.toUpperCase() : cfg.watermarkText;
   const safeText = displayText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const aspectStyle = cfg.watermarkType === 'text' && heightVal === 'auto' ? 'aspect-ratio: 1000 / 260;' : '';
 
-  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; ${styleEntries} width: ${widthVal}; height: ${heightVal}; pointer-events: none; z-index: ${zIndexVal}; opacity: ${opacityVal}; display: flex; align-items: center; justify-content: center; user-select: none;">
+  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; ${styleEntries} width: ${widthVal}; height: ${heightVal}; ${aspectStyle} pointer-events: none; z-index: ${zIndexVal}; opacity: ${opacityVal}; display: flex; align-items: center; justify-content: center; user-select: none;">
     <svg viewBox="0 0 1000 260" style="width: 100%; height: 100%; overflow: visible;" xmlns="http://www.w3.org/2000/svg">
       <text x="500" y="140" text-anchor="middle" dominant-baseline="middle" fill="${cfg.watermarkColor}" font-family="${cfg.watermarkFontFamily}" font-weight="${cfg.watermarkFontWeight}" letter-spacing="${cfg.watermarkLetterSpacing}" font-size="140">${safeText}</text>
     </svg>
@@ -275,6 +306,7 @@ export function DocumentWatermarkDisplay({
         ...posStyle,
         width: widthVal,
         height: heightVal,
+        aspectRatio: cfg.watermarkType === 'text' && heightVal === 'auto' ? '1000 / 260' : undefined,
         zIndex: zIndexVal,
         opacity: opacityVal,
       }}

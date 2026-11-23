@@ -45,17 +45,15 @@ export function createLayoutsRouter(db, authenticate) {
   router.post('/', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const {
-        entityType = 'INVOICES',
-        layoutType = 'CREATE',
-        name = 'Custom Layout',
-        fields = [],
-        sections = [],
-        settings = {},
-      } = req.body;
+      const rawEntity = req.body.entityType || req.query.entityType || 'INVOICES';
+      const rawLayout = req.body.layoutType || req.query.layoutType || 'CREATE';
+      const name = req.body.name || `${rawEntity} Layout`;
+      const fields = req.body.fields || [];
+      const sections = req.body.sections || [];
+      const settings = req.body.settings || {};
 
-      const upperEntity = String(entityType).toUpperCase();
-      const upperLayout = String(layoutType).toUpperCase();
+      const upperEntity = String(rawEntity).toUpperCase();
+      const upperLayout = String(rawLayout).toUpperCase();
 
       const upsertRes = await db.query(
         `INSERT INTO page_layouts (

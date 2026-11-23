@@ -46,7 +46,13 @@ import {
 import { numberToWords } from '@/lib/numberToWords';
 import { getDefaultSettingsForModule, ModuleSettingsState } from '@/components/common/DocumentSettingsModal';
 import { notifySuccess, notifyError } from '@/lib/notify';
-import { DocumentWatermarkDisplay, generateWatermarkHtml, resolveWatermarkConfig } from '@/lib/watermarkHelper';
+import {
+  DocumentWatermarkDisplay,
+  generateWatermarkHtml,
+  resolveWatermarkConfig,
+  saveModuleDocumentSettings,
+  loadModuleDocumentSettings,
+} from '@/lib/watermarkHelper';
 
 export interface InvoicePreviewModalProps {
   isOpen: boolean;
@@ -186,22 +192,32 @@ export function InvoicePreviewModal({
         }
       }
 
-      // Load document settings for active module
+      // Load document settings for active module (supports both lowercase and uppercase keys)
       try {
-        const stored = localStorage.getItem(`module_document_settings_${moduleKey}`);
+        const stored = loadModuleDocumentSettings(moduleKey);
         if (stored) {
-          setDocSettings((prev) => ({ ...prev, ...JSON.parse(stored) }));
+          setDocSettings((prev) => ({
+            ...prev,
+            ...stored,
+            branding: { ...prev.branding, ...(stored.branding || {}) },
+          }));
         }
       } catch { }
 
       if (token && companyId) {
-        fetch(`/api/v1/layouts?entityType=${moduleKey}&layoutType=DOCUMENT_SETTINGS`, {
+        const upperEntity = String(moduleKey || 'INVOICES').toUpperCase();
+        fetch(`/api/v1/layouts?entityType=${upperEntity}&layoutType=DOCUMENT_SETTINGS`, {
           headers: { Authorization: `Bearer ${token}` },
         })
           .then((r) => (r.ok ? r.json() : null))
           .then((json) => {
             if (json?.data?.settings) {
-              setDocSettings((prev) => ({ ...prev, ...json.data.settings }));
+              setDocSettings((prev) => ({
+                ...prev,
+                ...json.data.settings,
+                branding: { ...prev.branding, ...(json.data.settings.branding || {}) },
+              }));
+              saveModuleDocumentSettings(moduleKey, json.data.settings);
             }
           })
           .catch(() => {});
@@ -510,6 +526,12 @@ export function InvoicePreviewModal({
                   flex: 1 0 auto !important;
                   margin: 0 !important;
                   padding: 0 !important;
+                }
+                .invoice-template-render-container,
+                .invoice-template-render-container .swipe-invoice-sheet,
+                .invoice-template-render-container .sheet {
+                  background-color: transparent !important;
+                  background: transparent !important;
                 }
                 .invoice-template-render-container .swipe-invoice-sheet {
                   min-height: 1123px !important;
@@ -1640,7 +1662,7 @@ export function InvoicePreviewModal({
                 </div>
               ) : templateHtml ? (
                 <div
-                  className="invoice-template-render-container w-full bg-white text-slate-900 flex-1 flex flex-col justify-start relative z-10"
+                  className="invoice-template-render-container w-full bg-transparent text-slate-900 flex-1 flex flex-col justify-start relative z-10"
                   dangerouslySetInnerHTML={{ __html: templateHtml }}
                 />
               ) : (

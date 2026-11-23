@@ -62,6 +62,8 @@ import {
   DocumentWatermarkDisplay,
   resolveWatermarkConfig,
   DEFAULT_WATERMARK_CONFIG,
+  saveModuleDocumentSettings,
+  loadModuleDocumentSettings,
 } from '@/lib/watermarkHelper';
 
 export interface DocumentSettingsModalProps {
@@ -342,10 +344,9 @@ export function DocumentLayoutSettingsContent({
   const loadSettingsForModule = async (modId: string) => {
     const defaults = getDefaultSettingsForModule(modId, companyName);
     try {
-      const stored = localStorage.getItem(`module_document_settings_${modId}`);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        setSettings({ ...defaults, ...parsed });
+      const parsed = loadModuleDocumentSettings(modId);
+      if (parsed) {
+        setSettings({ ...defaults, ...parsed, branding: { ...defaults.branding, ...(parsed.branding || {}) } });
       } else {
         setSettings(defaults);
       }
@@ -443,8 +444,8 @@ export function DocumentLayoutSettingsContent({
         },
       };
 
-      // 1. Cache in localStorage
-      localStorage.setItem(`module_document_settings_${activeModuleKey}`, JSON.stringify(sanitizedSettings));
+      // 1. Cache in localStorage (both uppercase and lowercase)
+      saveModuleDocumentSettings(activeModuleKey, sanitizedSettings);
 
       // 2. Synchronize invoice formula globally if editing Invoices
       if (activeModuleKey === 'INVOICES') {

@@ -6041,16 +6041,21 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
   *"water mark should be placed in trasparant to the content, places only on top center or center. no other ways. Just allow user to enter % of width and height. Layer Order always , behid document conten but shoudl be transparent. ROtation option should be minimal. Reduce the too much options and simplyfy the water mark settings"*
 - The document watermark architecture was simplified and hardened across the entire system:
   1. **Strict 2-Position Placement**:
-     - Watermarks can only be placed at **`center`** (Center of Page, `top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(...)`) or **`top-center`** (Top Center, `top: 60px; left: 50%; transform: translate(-50%, 0) rotate(...)`).
+     - Watermarks can only be placed at **`center`** (Center of Page, `top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(...)`) or **`top-center`** (Top Center, `top: 18%; left: 50%; transform: translate(-50%, -50%) rotate(...)`).
      - Legacy 3x3 grid and tiled repeating patterns were removed to provide a clean, predictable layout.
+     - `top-center` uses relative percentage coordinates (`top: 18%`) with `translate(-50%, -50%)`, ensuring the watermark stays within the upper portion of the page without clipping off the top or collapsing in mini-preview modals.
   2. **Percentage-Based Dimensions (% of Page Width & Height)**:
      - User enters clean `%` values for `watermarkWidth` (e.g., 40%, 60%, 80%, 100%) and `watermarkHeight` (e.g., Auto, 30%, 50%, 80%).
      - Text watermarks scale automatically to the specified percentage width via SVG viewBox (`viewBox="0 0 1000 260"`), ensuring crisp vector rendering at any scale without line wraps or awkward font metrics.
+     - Text watermarks define `aspect-ratio: 1000 / 260` when height is `auto`, eliminating circular layout dependencies on SVG child elements.
      - Image watermarks scale cleanly inside the container with `object-fit: contain`.
-  3. **Guaranteed Transparent Background Layer**:
+  3. **Guaranteed Transparent Background Layer & Visibility**:
      - Layer order is always fixed **Behind Document Content** (`z-index: 0`).
      - `pointer-events: none` and `user-select: none` ensure the watermark never intercepts clicks or obscures text.
-     - Confusing layer order toggle buttons were eliminated from the UI.
+     - In `InvoicePreviewModal.tsx`, `invoice-template-render-container` and `.swipe-invoice-sheet` backgrounds were explicitly styled with `background: transparent !important`, preventing opaque `#ffffff` container blocks from covering and burying the watermark.
+     - In `server/routes/documents.js`, fixed the database query from non-existent `organization_layout_settings` to `page_layouts`, and updated the injection condition to `!compiledHtml.includes('data-watermark=')` (preventing false negatives caused by CSS `.watermark-overlay`), injecting the watermark inside `.swipe-invoice-sheet` for seamless server PDF compilation.
+     - In `server/routes/layouts.js`, enabled query parameter fallback (`req.query.entityType`, `req.query.layoutType`) to ensure `DOCUMENT_SETTINGS` are always saved under the correct layout type.
+     - Added dual-casing persistence helpers `saveModuleDocumentSettings` and `loadModuleDocumentSettings` to ensure settings are preserved whether keyed by `INVOICES` or `invoices`.
   4. **Minimal Rotation Controls**:
      - Replaced -180° to +180° range slider with 3 minimal options:
        - **Diagonal (-35°)**: Standard diagonal invoice watermark.

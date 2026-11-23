@@ -106,9 +106,9 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
 
     it('returns top-centered coordinates for top-center placement', () => {
       const topCenter = getWatermarkPlacementStyles('top-center', 0);
-      expect(topCenter.top).toBe('60px');
+      expect(topCenter.top).toBe('18%');
       expect(topCenter.left).toBe('50%');
-      expect(topCenter.transform).toBe('translate(-50%, 0) rotate(0deg)');
+      expect(topCenter.transform).toBe('translate(-50%, -50%) rotate(0deg)');
       expect(topCenter.transformOrigin).toBe('center center');
     });
   });
@@ -170,7 +170,7 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       expect(html).toContain('width: 60%');
       expect(html).toContain('height: 40%');
       expect(html).toContain('filter: grayscale(100%)');
-      expect(html).toContain('top: 60px');
+      expect(html).toContain('top: 18%');
       expect(html).toContain('left: 50%');
     });
   });

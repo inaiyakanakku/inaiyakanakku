@@ -102,6 +102,8 @@ import {
   DocumentWatermarkDisplay,
   resolveWatermarkConfig,
   DEFAULT_WATERMARK_CONFIG,
+  saveModuleDocumentSettings,
+  loadModuleDocumentSettings,
 } from '@/lib/watermarkHelper';
 import { WatermarkEditorModal } from '@/components/common/WatermarkEditorModal';
 import { Button } from '@/components/ui/button';
@@ -4247,12 +4249,9 @@ export function RichDocumentEditor({
   const [watermarkModalOpen, setWatermarkModalOpen] = useState(false);
   const [editorWatermarkConfig, setEditorWatermarkConfig] = useState<Required<DocumentWatermarkConfig>>(() => {
     try {
-      const stored = localStorage.getItem(`module_document_settings_${currentModule}`);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.branding) {
-          return resolveWatermarkConfig(parsed.branding);
-        }
+      const parsed = loadModuleDocumentSettings(currentModule);
+      if (parsed?.branding) {
+        return resolveWatermarkConfig(parsed.branding);
       }
     } catch { }
     return resolveWatermarkConfig(null);
@@ -4261,12 +4260,9 @@ export function RichDocumentEditor({
   // Keep editor watermark config in sync when module changes
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(`module_document_settings_${currentModule}`);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.branding) {
-          setEditorWatermarkConfig(resolveWatermarkConfig(parsed.branding));
-        }
+      const parsed = loadModuleDocumentSettings(currentModule);
+      if (parsed?.branding) {
+        setEditorWatermarkConfig(resolveWatermarkConfig(parsed.branding));
       }
     } catch { }
   }, [currentModule]);
@@ -4275,19 +4271,23 @@ export function RichDocumentEditor({
     const resolved = resolveWatermarkConfig(newConfig);
     setEditorWatermarkConfig(resolved);
     try {
-      const storedKey = `module_document_settings_${currentModule}`;
-      const stored = localStorage.getItem(storedKey);
-      let parsed = stored ? JSON.parse(stored) : {};
+      let parsed = loadModuleDocumentSettings(currentModule) || {};
       parsed.branding = {
         ...(parsed.branding || {}),
         ...resolved,
       };
-      localStorage.setItem(storedKey, JSON.stringify(parsed));
+      saveModuleDocumentSettings(currentModule, parsed);
       if (token) {
-        fetch(`/api/v1/layouts?entityType=${currentModule}&layoutType=DOCUMENT_SETTINGS`, {
+        const upperMod = (currentModule || 'INVOICES').toUpperCase();
+        fetch(`/api/v1/layouts`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ settings: parsed }),
+          body: JSON.stringify({
+            entityType: upperMod,
+            layoutType: 'DOCUMENT_SETTINGS',
+            name: `${upperMod} Document Settings`,
+            settings: parsed,
+          }),
         }).catch(() => {});
       }
     } catch {}

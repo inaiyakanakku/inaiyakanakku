@@ -28,10 +28,10 @@ export async function getDb(customDataDir = null) {
   }
 
   const connectionString =
-    process.env.DATABASE_URL_POOLED ||
     process.env.DATABASE_URL ||
-    process.env.kanakkupro_DATABASE_URL_POOLED ||
+    process.env.DATABASE_URL_POOLED ||
     process.env.kanakkupro_DATABASE_URL ||
+    process.env.kanakkupro_DATABASE_URL_POOLED ||
     process.env.POSTGRES_URL ||
     process.env.kanakkupro_POSTGRES_URL ||
     process.env.PRISMA_DATABASE_URL ||

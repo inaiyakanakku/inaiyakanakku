@@ -582,16 +582,20 @@ export function createDocumentsRouter(db, authenticate) {
           [companyId, moduleApiName]
         );
         if (layoutRes.rows[0]?.settings) {
-          moduleDocSettings = layoutRes.rows[0].settings;
+          moduleDocSettings = typeof layoutRes.rows[0].settings === 'string'
+            ? JSON.parse(layoutRes.rows[0].settings)
+            : layoutRes.rows[0].settings;
         }
       } catch (_) {}
 
       // 6. Compile immutable HTML snapshot
       let compiledHtml = compileTemplateHtml(template.content_html, template.content_css, fullContext);
-      if (moduleDocSettings?.branding?.showWatermark && !compiledHtml.includes('watermark-overlay')) {
+      if (moduleDocSettings?.branding?.showWatermark && !compiledHtml.includes('data-watermark=')) {
         const wmHtml = generateServerWatermarkHtml(moduleDocSettings.branding);
         if (wmHtml) {
-          if (compiledHtml.includes('</body>')) {
+          if (compiledHtml.includes('class="swipe-invoice-sheet"')) {
+            compiledHtml = compiledHtml.replace(/class="swipe-invoice-sheet"([^>]*)>/i, `class="swipe-invoice-sheet"$1>${wmHtml}`);
+          } else if (compiledHtml.includes('</body>')) {
             compiledHtml = compiledHtml.replace('</body>', `${wmHtml}</body>`);
           } else {
             compiledHtml = `<div style="position: relative;">${wmHtml}${compiledHtml}</div>`;
