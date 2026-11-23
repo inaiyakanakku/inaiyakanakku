@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   resolveWatermarkConfig,
   getWatermarkPlacementStyles,
+  formatPercentDimension,
   createTiledTextSvgUri,
   generateWatermarkHtml,
   DEFAULT_WATERMARK_CONFIG,
@@ -10,78 +11,105 @@ import {
 // @ts-ignore
 import { generateServerWatermarkHtml } from '../server/services/documentEngine.js';
 
-describe('Document Watermark Customization System', () => {
+describe('Document Watermark Customization System (Simplified Transparent Overlay)', () => {
   describe('resolveWatermarkConfig', () => {
     it('returns default config when given empty input', () => {
       const cfg = resolveWatermarkConfig(null);
       expect(cfg.showWatermark).toBe(false);
       expect(cfg.watermarkType).toBe('text');
       expect(cfg.watermarkText).toBe('ORIGINAL');
-      expect(cfg.watermarkFontSize).toBe(110);
       expect(cfg.watermarkOpacity).toBe(18);
       expect(cfg.watermarkRotation).toBe(-35);
       expect(cfg.watermarkPosition).toBe('center');
-      expect(cfg.watermarkLayer).toBe('in-front');
+      expect(cfg.watermarkLayer).toBe('behind');
+      expect(cfg.watermarkWidth).toBe('60%');
+      expect(cfg.watermarkHeight).toBe('auto');
     });
 
-    it('resolves nested branding object', () => {
+    it('resolves nested branding object and restricts placement to center or top-center', () => {
       const raw = {
         branding: {
           showWatermark: true,
           watermarkType: 'text',
           watermarkText: 'CONFIDENTIAL',
-          watermarkFontSize: 72,
           watermarkOpacity: 30,
-          watermarkRotation: 45,
-          watermarkPosition: 'top-right',
+          watermarkRotation: -45,
+          watermarkPosition: 'top-center',
           watermarkLayer: 'behind',
+          watermarkWidth: '80%',
+          watermarkHeight: '50%',
         },
       };
       const cfg = resolveWatermarkConfig(raw);
       expect(cfg.showWatermark).toBe(true);
       expect(cfg.watermarkText).toBe('CONFIDENTIAL');
-      expect(cfg.watermarkFontSize).toBe(72);
       expect(cfg.watermarkOpacity).toBe(30);
-      expect(cfg.watermarkRotation).toBe(45);
-      expect(cfg.watermarkPosition).toBe('top-right');
+      expect(cfg.watermarkRotation).toBe(-45);
+      expect(cfg.watermarkPosition).toBe('top-center');
+      expect(cfg.watermarkLayer).toBe('behind');
+      expect(cfg.watermarkWidth).toBe('80%');
+      expect(cfg.watermarkHeight).toBe('50%');
+    });
+
+    it('normalizes unsupported legacy placements to center', () => {
+      const raw = {
+        branding: {
+          showWatermark: true,
+          watermarkPosition: 'bottom-right',
+        },
+      };
+      const cfg = resolveWatermarkConfig(raw);
+      expect(cfg.watermarkPosition).toBe('center');
       expect(cfg.watermarkLayer).toBe('behind');
     });
 
-    it('resolves image watermark settings', () => {
+    it('resolves image watermark settings with percentage dimensions', () => {
       const raw: DocumentWatermarkConfig = {
         showWatermark: true,
         watermarkType: 'image',
         watermarkImageUrl: 'https://example.com/logo.png',
-        watermarkImageWidth: 320,
+        watermarkWidth: '70%',
         watermarkGrayscale: true,
-        watermarkPosition: 'bottom-center',
+        watermarkPosition: 'top-center',
       };
       const cfg = resolveWatermarkConfig(raw);
       expect(cfg.showWatermark).toBe(true);
       expect(cfg.watermarkType).toBe('image');
       expect(cfg.watermarkImageUrl).toBe('https://example.com/logo.png');
-      expect(cfg.watermarkImageWidth).toBe(320);
+      expect(cfg.watermarkWidth).toBe('70%');
       expect(cfg.watermarkGrayscale).toBe(true);
-      expect(cfg.watermarkPosition).toBe('bottom-center');
+      expect(cfg.watermarkPosition).toBe('top-center');
+      expect(cfg.watermarkLayer).toBe('behind');
+    });
+  });
+
+  describe('formatPercentDimension', () => {
+    it('formats numeric, string, and auto dimensions to valid percentage or auto', () => {
+      expect(formatPercentDimension(60)).toBe('60%');
+      expect(formatPercentDimension('80%')).toBe('80%');
+      expect(formatPercentDimension('auto')).toBe('auto');
+      expect(formatPercentDimension('')).toBe('60%');
+      expect(formatPercentDimension(undefined)).toBe('60%');
+      expect(formatPercentDimension(150)).toBe('100%'); // clamped to 100%
+      expect(formatPercentDimension(-5)).toBe('1%'); // clamped to min 1%
     });
   });
 
   describe('getWatermarkPlacementStyles', () => {
-    it('returns correct CSS coordinates for 9-grid positions', () => {
+    it('returns centered coordinates for center placement', () => {
       const center = getWatermarkPlacementStyles('center', -35);
       expect(center.top).toBe('50%');
       expect(center.left).toBe('50%');
-      expect(center.transform).toContain('translate(-50%, -50%) rotate(-35deg)');
+      expect(center.transform).toBe('translate(-50%, -50%) rotate(-35deg)');
+      expect(center.transformOrigin).toBe('center center');
+    });
 
-      const topLeft = getWatermarkPlacementStyles('top-left', 0);
-      expect(topLeft.top).toBe('40px');
-      expect(topLeft.left).toBe('40px');
-      expect(topLeft.transform).toBe('rotate(0deg)');
-
-      const bottomRight = getWatermarkPlacementStyles('bottom-right', 45);
-      expect(bottomRight.bottom).toBe('40px');
-      expect(bottomRight.right).toBe('40px');
-      expect(bottomRight.transform).toBe('rotate(45deg)');
+    it('returns top-centered coordinates for top-center placement', () => {
+      const topCenter = getWatermarkPlacementStyles('top-center', 0);
+      expect(topCenter.top).toBe('60px');
+      expect(topCenter.left).toBe('50%');
+      expect(topCenter.transform).toBe('translate(-50%, 0) rotate(0deg)');
+      expect(topCenter.transformOrigin).toBe('center center');
     });
   });
 
@@ -91,7 +119,6 @@ describe('Document Watermark Customization System', () => {
       expect(uri.startsWith('data:image/svg+xml;utf8,')).toBe(true);
       expect(decodeURIComponent(uri)).toContain('DRAFT &amp; COPY');
       expect(decodeURIComponent(uri)).toContain('fill="#64748b"');
-      expect(decodeURIComponent(uri)).toContain('transform="rotate(-45 170 110)"');
     });
   });
 
@@ -101,79 +128,50 @@ describe('Document Watermark Customization System', () => {
       expect(html).toBe('');
     });
 
-    it('generates text watermark markup with layer depth, rotation, and opacity', () => {
+    it('generates text watermark markup with layer behind, minimal rotation, and transparent opacity', () => {
       const html = generateWatermarkHtml({
         showWatermark: true,
         watermarkType: 'text',
         watermarkText: 'PAID',
-        watermarkFontSize: 90,
         watermarkColor: '#16a34a',
         watermarkOpacity: 25,
         watermarkRotation: -35,
         watermarkPosition: 'center',
-        watermarkLayer: 'in-front',
+        watermarkWidth: '80%',
       });
 
       expect(html).toContain('data-watermark="text"');
       expect(html).toContain('PAID');
-      expect(html).toContain('z-index: 20');
-      expect(html).toContain('opacity: 0.25');
-      expect(html).toContain('color: #16a34a');
-      expect(html).toContain('font-size: 90px');
+      expect(html).toContain('z-index: 0'); // Layer Order: always behind
+      expect(html).toContain('opacity: 0.25'); // Transparent
+      expect(html).toContain('pointer-events: none');
+      expect(html).toContain('fill="#16a34a"');
+      expect(html).toContain('width: 80%');
       expect(html).toContain('translate(-50%, -50%) rotate(-35deg)');
     });
 
-    it('generates image watermark with grayscale filter and behind layer', () => {
+    it('generates image watermark with grayscale filter, percentage dimensions, and behind layer', () => {
       const html = generateWatermarkHtml({
         showWatermark: true,
         watermarkType: 'image',
         watermarkImageUrl: '/custom-stamp.png',
-        watermarkImageWidth: 260,
+        watermarkWidth: '60%',
+        watermarkHeight: '40%',
         watermarkGrayscale: true,
         watermarkOpacity: 15,
         watermarkRotation: 0,
-        watermarkPosition: 'bottom-right',
-        watermarkLayer: 'behind',
+        watermarkPosition: 'top-center',
       });
 
       expect(html).toContain('data-watermark="image"');
       expect(html).toContain('z-index: 0');
       expect(html).toContain('opacity: 0.15');
       expect(html).toContain('src="/custom-stamp.png"');
-      expect(html).toContain('width: 260px');
+      expect(html).toContain('width: 60%');
+      expect(html).toContain('height: 40%');
       expect(html).toContain('filter: grayscale(100%)');
-      expect(html).toContain('bottom: 40px');
-      expect(html).toContain('right: 40px');
-    });
-
-    it('generates tiled repeating watermark for text', () => {
-      const html = generateWatermarkHtml({
-        showWatermark: true,
-        watermarkType: 'text',
-        watermarkText: 'SAMPLE',
-        watermarkPosition: 'tiled',
-        watermarkOpacity: 20,
-      });
-
-      expect(html).toContain('data-watermark="tiled-text"');
-      expect(html).toContain('background-repeat: repeat');
-      expect(html).toContain('background-image: url(\'data:image/svg+xml');
-    });
-
-    it('generates tiled repeating watermark for image', () => {
-      const html = generateWatermarkHtml({
-        showWatermark: true,
-        watermarkType: 'image',
-        watermarkImageUrl: '/logo-tile.png',
-        watermarkImageWidth: 180,
-        watermarkPosition: 'tiled',
-        watermarkOpacity: 12,
-      });
-
-      expect(html).toContain('data-watermark="tiled-image"');
-      expect(html).toContain('background-repeat: repeat');
-      expect(html).toContain('background-image: url(\'/logo-tile.png\')');
-      expect(html).toContain('background-size: 180px auto');
+      expect(html).toContain('top: 60px');
+      expect(html).toContain('left: 50%');
     });
   });
 
@@ -192,14 +190,15 @@ describe('Document Watermark Customization System', () => {
         watermarkOpacity: 20,
         watermarkRotation: -45,
         watermarkPosition: 'center',
-        watermarkLayer: 'behind',
+        watermarkWidth: '70%',
       });
 
       expect(html).toContain('data-watermark="text"');
       expect(html).toContain('DUPLICATE');
       expect(html).toContain('z-index: 0');
       expect(html).toContain('opacity: 0.2');
-      expect(html).toContain('color: #dc2626');
+      expect(html).toContain('fill="#dc2626"');
+      expect(html).toContain('width: 70%');
       expect(html).toContain('translate(-50%, -50%) rotate(-45deg)');
     });
 
@@ -208,7 +207,7 @@ describe('Document Watermark Customization System', () => {
         showWatermark: true,
         watermarkType: 'image',
         watermarkImageUrl: 'https://cdn.example.com/logo.png',
-        watermarkImageWidth: 300,
+        watermarkWidth: '50%',
         watermarkGrayscale: true,
         watermarkOpacity: 18,
         watermarkPosition: 'center',
@@ -216,8 +215,9 @@ describe('Document Watermark Customization System', () => {
 
       expect(html).toContain('data-watermark="image"');
       expect(html).toContain('src="https://cdn.example.com/logo.png"');
-      expect(html).toContain('width: 300px');
+      expect(html).toContain('width: 50%');
       expect(html).toContain('filter: grayscale(100%)');
+      expect(html).toContain('z-index: 0');
     });
 
     it('supports opacity 0% to 100% full range on both client and server', () => {
@@ -256,41 +256,39 @@ describe('Document Watermark Customization System', () => {
       expect(serverSolid).toContain('opacity: 1;');
     });
 
-    it('supports custom width and height settings for image and text watermarks', () => {
+    it('supports custom percentage width and height settings for image and text watermarks', () => {
       const imgHtml = generateWatermarkHtml({
         showWatermark: true,
         watermarkType: 'image',
         watermarkImageUrl: '/watermark-logo.png',
-        watermarkImageWidth: 420,
-        watermarkImageHeight: 220,
-        watermarkObjectFit: 'cover',
+        watermarkWidth: '80%',
+        watermarkHeight: '40%',
       });
-      expect(imgHtml).toContain('width: 420px');
-      expect(imgHtml).toContain('height: 220px');
-      expect(imgHtml).toContain('object-fit: cover');
+      expect(imgHtml).toContain('width: 80%');
+      expect(imgHtml).toContain('height: 40%');
+      expect(imgHtml).toContain('z-index: 0');
 
       const textHtml = generateWatermarkHtml({
         showWatermark: true,
         watermarkType: 'text',
-        watermarkText: 'MULTI LINE WATERMARK',
-        watermarkWidth: 500,
-        watermarkHeight: 250,
+        watermarkText: 'DOCUMENT DRAFT',
+        watermarkWidth: '75%',
+        watermarkHeight: '35%',
       });
-      expect(textHtml).toContain('width: 500px');
-      expect(textHtml).toContain('height: 250px');
-      expect(textHtml).toContain('white-space: normal');
+      expect(textHtml).toContain('width: 75%');
+      expect(textHtml).toContain('height: 35%');
+      expect(textHtml).toContain('z-index: 0');
 
       const serverImg = generateServerWatermarkHtml({
         showWatermark: true,
         watermarkType: 'image',
         watermarkImageUrl: '/watermark-logo.png',
-        watermarkImageWidth: 420,
-        watermarkImageHeight: 220,
-        watermarkObjectFit: 'cover',
+        watermarkWidth: '80%',
+        watermarkHeight: '40%',
       });
-      expect(serverImg).toContain('width: 420px');
-      expect(serverImg).toContain('height: 220px');
-      expect(serverImg).toContain('object-fit: cover');
+      expect(serverImg).toContain('width: 80%');
+      expect(serverImg).toContain('height: 40%');
+      expect(serverImg).toContain('z-index: 0');
     });
   });
 });

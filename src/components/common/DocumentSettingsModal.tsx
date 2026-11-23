@@ -222,11 +222,11 @@ export function getDefaultSettingsForModule(moduleId: string, companyName = 'AK 
       watermarkFontFamily: 'monospace',
       watermarkFontWeight: '900',
       watermarkLetterSpacing: '10px',
-      watermarkLayer: 'in-front',
-      watermarkImageWidth: 280,
+      watermarkLayer: 'behind',
+      watermarkImageWidth: '60%',
       watermarkImageHeight: 'auto',
       watermarkObjectFit: 'contain',
-      watermarkWidth: 'auto',
+      watermarkWidth: '60%',
       watermarkHeight: 'auto',
       watermarkGrayscale: false,
       watermarkUppercase: true,
@@ -981,193 +981,8 @@ export function DocumentLayoutSettingsContent({
                         </div>
                       </div>
 
-                      {/* Font Family & Font Size */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
-                        <div className="space-y-1.5">
-                          <label className="text-[11px] font-semibold text-foreground">Font Style</label>
-                          <div className="grid grid-cols-4 gap-1">
-                            {[
-                              { id: 'monospace', label: 'Mono' },
-                              { id: 'sans-serif', label: 'Sans' },
-                              { id: 'serif', label: 'Serif' },
-                              { id: 'Impact, sans-serif', label: 'Display' },
-                            ].map((f) => {
-                              const cur = settings.branding.watermarkFontFamily || 'monospace';
-                              const isSel = cur === f.id;
-                              return (
-                                <button
-                                  key={f.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setSettings((prev) => ({
-                                      ...prev,
-                                      branding: { ...prev.branding, watermarkFontFamily: f.id },
-                                    }))
-                                  }
-                                  className={`py-1 text-[10.5px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                    isSel
-                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                      : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {f.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="text-[11px] font-semibold text-foreground">Font Size</label>
-                          <div className="grid grid-cols-4 gap-1">
-                            {[
-                              { size: 54, label: 'Small' },
-                              { size: 80, label: 'Medium' },
-                              { size: 110, label: 'Large' },
-                              { size: 140, label: 'Huge' },
-                            ].map((sz) => {
-                              const cur = settings.branding.watermarkFontSize ?? 110;
-                              const isSel = cur === sz.size;
-                              return (
-                                <button
-                                  key={sz.size}
-                                  type="button"
-                                  onClick={() =>
-                                    setSettings((prev) => ({
-                                      ...prev,
-                                      branding: { ...prev.branding, watermarkFontSize: sz.size },
-                                    }))
-                                  }
-                                  className={`py-1 text-[10.5px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                    isSel
-                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                      : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {sz.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Text Container Box Dimensions (Width & Height) */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-semibold text-foreground">Watermark Width</label>
-                            <span className="text-[11px] font-mono text-muted-foreground">
-                              {typeof settings.branding.watermarkWidth === 'number' ? `${settings.branding.watermarkWidth}px` : (settings.branding.watermarkWidth || 'Auto')}
-                            </span>
-                          </div>
-                          <Input
-                            value={settings.branding.watermarkWidth === 'auto' ? '' : (settings.branding.watermarkWidth ?? '')}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              const num = parseFloat(val);
-                              setSettings((prev) => ({
-                                ...prev,
-                                branding: {
-                                  ...prev.branding,
-                                  watermarkWidth: val === '' ? 'auto' : (isNaN(num) || val.endsWith('%') ? val : num),
-                                },
-                              }));
-                            }}
-                            placeholder="Auto (Single-line)"
-                            className="h-7 text-xs font-mono bg-white dark:bg-slate-900"
-                          />
-                          <div className="grid grid-cols-5 gap-1">
-                            {[
-                              { width: 'auto', label: 'Auto' },
-                              { width: 340, label: '340px' },
-                              { width: 520, label: '520px' },
-                              { width: 700, label: '700px' },
-                              { width: '100%', label: '100%' },
-                            ].map((w) => {
-                              const cur = settings.branding.watermarkWidth ?? 'auto';
-                              const isSel = String(cur) === String(w.width);
-                              return (
-                                <button
-                                  key={String(w.width)}
-                                  type="button"
-                                  onClick={() =>
-                                    setSettings((prev) => ({
-                                      ...prev,
-                                      branding: { ...prev.branding, watermarkWidth: w.width },
-                                    }))
-                                  }
-                                  className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                    isSel
-                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                      : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {w.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-semibold text-foreground">Watermark Height</label>
-                            <span className="text-[11px] font-mono text-muted-foreground">
-                              {typeof settings.branding.watermarkHeight === 'number' ? `${settings.branding.watermarkHeight}px` : (settings.branding.watermarkHeight || 'Auto')}
-                            </span>
-                          </div>
-                          <Input
-                            value={settings.branding.watermarkHeight === 'auto' ? '' : (settings.branding.watermarkHeight ?? '')}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              const num = parseFloat(val);
-                              setSettings((prev) => ({
-                                ...prev,
-                                branding: {
-                                  ...prev.branding,
-                                  watermarkHeight: val === '' ? 'auto' : (isNaN(num) || val.endsWith('%') ? val : num),
-                                },
-                              }));
-                            }}
-                            placeholder="Auto"
-                            className="h-7 text-xs font-mono bg-white dark:bg-slate-900"
-                          />
-                          <div className="grid grid-cols-4 gap-1">
-                            {[
-                              { height: 'auto', label: 'Auto' },
-                              { height: 160, label: '160px' },
-                              { height: 280, label: '280px' },
-                              { height: 400, label: '400px' },
-                            ].map((h) => {
-                              const cur = settings.branding.watermarkHeight ?? 'auto';
-                              const isSel = String(cur) === String(h.height);
-                              return (
-                                <button
-                                  key={String(h.height)}
-                                  type="button"
-                                  onClick={() =>
-                                    setSettings((prev) => ({
-                                      ...prev,
-                                      branding: { ...prev.branding, watermarkHeight: h.height },
-                                    }))
-                                  }
-                                  className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                    isSel
-                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                      : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {h.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-
                       {/* Color Tone */}
-                      <div className="space-y-1.5 pt-1">
+                      <div className="space-y-1.5 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
                         <label className="text-[11px] font-semibold text-foreground">Color Tone</label>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {[
@@ -1269,395 +1084,298 @@ export function DocumentLayoutSettingsContent({
                         </div>
                       </div>
 
-                      {/* Image Width, Height & Fit Settings */}
-                      <div className="space-y-3 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {/* Image Width */}
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <label className="text-[11px] font-semibold text-foreground">Image Width</label>
-                              <span className="text-[11px] font-mono text-muted-foreground">
-                                {typeof settings.branding.watermarkImageWidth === 'number' ? `${settings.branding.watermarkImageWidth}px` : settings.branding.watermarkImageWidth}
-                              </span>
-                            </div>
-                            <Input
-                              value={settings.branding.watermarkImageWidth ?? 280}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                const num = parseFloat(val);
-                                setSettings((prev) => ({
-                                  ...prev,
-                                  branding: {
-                                    ...prev.branding,
-                                    watermarkImageWidth: isNaN(num) || val.endsWith('%') ? val : num,
-                                  },
-                                }));
-                              }}
-                              placeholder="e.g. 280 or 100%"
-                              className="h-7 text-xs font-mono bg-white dark:bg-slate-900"
-                            />
-                            <div className="grid grid-cols-5 gap-1">
-                              {[
-                                { width: 140, label: '140px' },
-                                { width: 260, label: '260px' },
-                                { width: 380, label: '380px' },
-                                { width: 520, label: '520px' },
-                                { width: '100%', label: 'Full' },
-                              ].map((w) => {
-                                const cur = settings.branding.watermarkImageWidth ?? 280;
-                                const isSel = String(cur) === String(w.width);
-                                return (
-                                  <button
-                                    key={String(w.width)}
-                                    type="button"
-                                    onClick={() =>
-                                      setSettings((prev) => ({
-                                        ...prev,
-                                        branding: { ...prev.branding, watermarkImageWidth: w.width },
-                                      }))
-                                    }
-                                    className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                      isSel
-                                        ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                        : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    {w.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          {/* Image Height */}
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <label className="text-[11px] font-semibold text-foreground">Image Height</label>
-                              <span className="text-[11px] font-mono text-muted-foreground">
-                                {typeof settings.branding.watermarkImageHeight === 'number' ? `${settings.branding.watermarkImageHeight}px` : settings.branding.watermarkImageHeight}
-                              </span>
-                            </div>
-                            <Input
-                              value={settings.branding.watermarkImageHeight === 'auto' ? '' : (settings.branding.watermarkImageHeight ?? '')}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                const num = parseFloat(val);
-                                setSettings((prev) => ({
-                                  ...prev,
-                                  branding: {
-                                    ...prev.branding,
-                                    watermarkImageHeight: val === '' ? 'auto' : (isNaN(num) || val.endsWith('%') ? val : num),
-                                  },
-                                }));
-                              }}
-                              placeholder="Auto (Aspect Ratio)"
-                              className="h-7 text-xs font-mono bg-white dark:bg-slate-900"
-                            />
-                            <div className="grid grid-cols-5 gap-1">
-                              {[
-                                { height: 'auto', label: 'Auto' },
-                                { height: 140, label: '140px' },
-                                { height: 260, label: '260px' },
-                                { height: 380, label: '380px' },
-                                { height: '100%', label: 'Full' },
-                              ].map((h) => {
-                                const cur = settings.branding.watermarkImageHeight ?? 'auto';
-                                const isSel = String(cur) === String(h.height);
-                                return (
-                                  <button
-                                    key={String(h.height)}
-                                    type="button"
-                                    onClick={() =>
-                                      setSettings((prev) => ({
-                                        ...prev,
-                                        branding: { ...prev.branding, watermarkImageHeight: h.height },
-                                      }))
-                                    }
-                                    className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                      isSel
-                                        ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                        : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    {h.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Fit Mode & Grayscale Checkbox */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                          <div className="space-y-1.5">
-                            <label className="text-[11px] font-semibold text-foreground">Image Fit Mode</label>
-                            <div className="grid grid-cols-4 gap-1">
-                              {[
-                                { id: 'contain', label: 'Contain' },
-                                { id: 'cover', label: 'Cover' },
-                                { id: 'fill', label: 'Stretch' },
-                                { id: 'scale-down', label: 'Scale' },
-                              ].map((fit) => (
-                                <button
-                                  key={fit.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setSettings((prev) => ({
-                                      ...prev,
-                                      branding: { ...prev.branding, watermarkObjectFit: fit.id as any },
-                                    }))
-                                  }
-                                  className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                    (settings.branding.watermarkObjectFit || 'contain') === fit.id
-                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                      : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {fit.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="space-y-1.5 flex flex-col justify-end pb-1">
-                            <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(settings.branding.watermarkGrayscale)}
-                                onChange={(e) =>
-                                  setSettings((prev) => ({
-                                    ...prev,
-                                    branding: { ...prev.branding, watermarkGrayscale: e.target.checked },
-                                  }))
-                                }
-                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                              />
-                              <span>Grayscale / Monochrome Filter</span>
-                            </label>
-                          </div>
-                        </div>
+                      {/* Grayscale filter */}
+                      <div className="pt-1">
+                        <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(settings.branding.watermarkGrayscale)}
+                            onChange={(e) =>
+                              setSettings((prev) => ({
+                                ...prev,
+                                branding: { ...prev.branding, watermarkGrayscale: e.target.checked },
+                              }))
+                            }
+                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                          />
+                          <span>Grayscale / Monochrome Filter</span>
+                        </label>
                       </div>
                     </div>
                   )}
 
-                  {/* Common Styling: Density / Opacity (0-100) & Rotation */}
-                  <div className="space-y-3 pt-3 border-t border-indigo-100 dark:border-indigo-900/30">
-                    {/* Opacity Slider & Presets (0-100) */}
-                    <div className="space-y-1.5 p-3 rounded-xl border border-indigo-100 dark:border-indigo-900/40 bg-indigo-50/20 dark:bg-indigo-950/20">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <label className="text-[11px] font-semibold text-foreground">Density / Opacity (0% - 100%)</label>
-                          <p className="text-[10px] text-muted-foreground">Watermark transparency from completely invisible (0%) to fully opaque (100%).</p>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <Input
-                            type="number"
-                            min={0}
-                            max={100}
-                            value={settings.branding.watermarkOpacity ?? 18}
-                            onChange={(e) => {
-                              const val = e.target.value === '' ? 0 : Number(e.target.value);
+                  {/* Placement: Center of Page vs Top Center */}
+                  <div className="space-y-1.5 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
+                    <label className="text-[11px] font-semibold text-foreground">Placement on Page</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { pos: 'center', label: 'Center of Page' },
+                        { pos: 'top-center', label: 'Top Center' },
+                      ].map((p) => {
+                        const curPos = settings.branding.watermarkPosition === 'top-center' ? 'top-center' : 'center';
+                        const isSel = curPos === p.pos;
+                        return (
+                          <button
+                            key={p.pos}
+                            type="button"
+                            onClick={() =>
                               setSettings((prev) => ({
                                 ...prev,
-                                branding: { ...prev.branding, watermarkOpacity: Math.max(0, Math.min(100, val)) },
-                              }));
-                            }}
-                            className="h-6 w-14 text-center font-mono text-xs font-bold px-1 bg-white dark:bg-slate-900"
-                          />
-                          <span className="text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400">%</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 pt-1">
-                        <span className="text-[10px] font-mono text-muted-foreground">0%</span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={1}
-                          value={settings.branding.watermarkOpacity ?? 18}
-                          onChange={(e) =>
-                            setSettings((prev) => ({
-                              ...prev,
-                              branding: { ...prev.branding, watermarkOpacity: Number(e.target.value) },
-                            }))
-                          }
-                          className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-                        />
-                        <span className="text-[10px] font-mono text-muted-foreground">100%</span>
-                      </div>
-                      <div className="grid grid-cols-6 gap-1 pt-1">
-                        {[
-                          { val: 0, label: '0% None' },
-                          { val: 15, label: '15% Faint' },
-                          { val: 25, label: '25% Soft' },
-                          { val: 50, label: '50% Medium' },
-                          { val: 75, label: '75% Bold' },
-                          { val: 100, label: '100% Solid' },
-                        ].map((op) => {
-                          const currentVal = settings.branding.watermarkOpacity ?? 18;
-                          const isSel = currentVal === op.val;
-                          return (
-                            <button
-                              key={op.val}
-                              type="button"
-                              onClick={() =>
-                                setSettings((prev) => ({
-                                  ...prev,
-                                  branding: { ...prev.branding, watermarkOpacity: op.val },
-                                }))
-                              }
-                              className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                isSel
-                                  ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                  : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                              }`}
-                            >
-                              {op.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Rotation Selector */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-[11px] font-semibold text-foreground">Rotation Angle</label>
-                        <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 font-bold">
-                          {settings.branding.watermarkRotation ?? -35}°
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-5 gap-1">
-                        {[
-                          { val: -45, label: '-45°' },
-                          { val: -35, label: '-35°' },
-                          { val: 0, label: '0°' },
-                          { val: 45, label: '45°' },
-                          { val: 90, label: '90°' },
-                        ].map((rot) => {
-                          const currentRot = settings.branding.watermarkRotation ?? -35;
-                          const isSel = currentRot === rot.val;
-                          return (
-                            <button
-                              key={rot.val}
-                              type="button"
-                              onClick={() =>
-                                setSettings((prev) => ({
-                                  ...prev,
-                                  branding: { ...prev.branding, watermarkRotation: rot.val },
-                                }))
-                              }
-                              className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                isSel
-                                  ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                  : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                              }`}
-                            >
-                              {rot.label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                                branding: { ...prev.branding, watermarkPosition: p.pos as WatermarkPosition },
+                              }))
+                            }
+                            className={`py-1.5 text-xs font-semibold rounded-lg border text-center transition-all cursor-pointer ${
+                              isSel
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs font-bold'
+                                : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  {/* Placement & Layer Depth */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-indigo-100 dark:border-indigo-900/30">
-                    {/* Placement Positions */}
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-semibold text-foreground">Placement on Page</label>
-                      <div className="grid grid-cols-3 gap-1">
-                        {[
-                          { pos: 'top-left', label: 'Top Left' },
-                          { pos: 'top-center', label: 'Top Center' },
-                          { pos: 'top-right', label: 'Top Right' },
-                          { pos: 'center-left', label: 'Mid Left' },
-                          { pos: 'center', label: 'Center' },
-                          { pos: 'center-right', label: 'Mid Right' },
-                          { pos: 'bottom-left', label: 'Btm Left' },
-                          { pos: 'bottom-center', label: 'Btm Center' },
-                          { pos: 'bottom-right', label: 'Btm Right' },
-                        ].map((p) => {
-                          const curPos = settings.branding.watermarkPosition || 'center';
-                          const isSel = curPos === p.pos;
-                          return (
-                            <button
-                              key={p.pos}
-                              type="button"
-                              onClick={() =>
+                  {/* Size: % of Width and Height */}
+                  {(() => {
+                    const widthPercentNum = typeof settings.branding.watermarkWidth === 'number'
+                      ? settings.branding.watermarkWidth
+                      : parseFloat(String(settings.branding.watermarkWidth || settings.branding.watermarkImageWidth || 60)) || 60;
+
+                    const rawHeight = settings.branding.watermarkHeight || settings.branding.watermarkImageHeight || 'auto';
+                    const heightDisplay = String(rawHeight).toLowerCase() === 'auto'
+                      ? 'Auto'
+                      : String(rawHeight).replace('%', '');
+
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
+                        {/* Width (%) */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-semibold text-foreground">Width (% of Page)</label>
+                            <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 font-bold">
+                              {widthPercentNum}%
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Input
+                              type="number"
+                              min={10}
+                              max={100}
+                              value={widthPercentNum}
+                              onChange={(e) => {
+                                const val = Math.max(10, Math.min(100, Number(e.target.value) || 60));
                                 setSettings((prev) => ({
                                   ...prev,
-                                  branding: { ...prev.branding, watermarkPosition: p.pos as WatermarkPosition },
-                                }))
-                              }
-                              className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                isSel
-                                  ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                  : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                              }`}
-                            >
-                              {p.label}
-                            </button>
-                          );
-                        })}
+                                  branding: {
+                                    ...prev.branding,
+                                    watermarkWidth: `${val}%`,
+                                    watermarkImageWidth: `${val}%`,
+                                  },
+                                }));
+                              }}
+                              className="h-7 text-xs font-mono bg-white dark:bg-slate-900"
+                            />
+                            <span className="text-xs font-mono text-muted-foreground">%</span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {[40, 60, 80, 100].map((w) => (
+                              <button
+                                key={w}
+                                type="button"
+                                onClick={() =>
+                                  setSettings((prev) => ({
+                                    ...prev,
+                                    branding: {
+                                      ...prev.branding,
+                                      watermarkWidth: `${w}%`,
+                                      watermarkImageWidth: `${w}%`,
+                                    },
+                                  }))
+                                }
+                                className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
+                                  widthPercentNum === w
+                                    ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                    : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                                }`}
+                              >
+                                {w}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Height (%) */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-semibold text-foreground">Height (% of Page)</label>
+                            <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 font-bold">
+                              {heightDisplay === 'Auto' ? 'Auto' : `${heightDisplay}%`}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Input
+                              value={heightDisplay === 'Auto' ? '' : heightDisplay}
+                              onChange={(e) => {
+                                const val = e.target.value.trim();
+                                setSettings((prev) => ({
+                                  ...prev,
+                                  branding: {
+                                    ...prev.branding,
+                                    watermarkHeight: val === '' ? 'auto' : `${Math.max(10, Math.min(100, Number(val) || 50))}%`,
+                                    watermarkImageHeight: val === '' ? 'auto' : `${Math.max(10, Math.min(100, Number(val) || 50))}%`,
+                                  },
+                                }));
+                              }}
+                              placeholder="Auto"
+                              className="h-7 text-xs font-mono bg-white dark:bg-slate-900"
+                            />
+                            <span className="text-xs font-mono text-muted-foreground">%</span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {[
+                              { val: 'auto', label: 'Auto' },
+                              { val: '30%', label: '30%' },
+                              { val: '50%', label: '50%' },
+                              { val: '80%', label: '80%' },
+                            ].map((h) => {
+                              const isSel = (heightDisplay === 'Auto' && h.val === 'auto') || `${heightDisplay}%` === h.val;
+                              return (
+                                <button
+                                  key={h.val}
+                                  type="button"
+                                  onClick={() =>
+                                    setSettings((prev) => ({
+                                      ...prev,
+                                      branding: {
+                                        ...prev.branding,
+                                        watermarkHeight: h.val,
+                                        watermarkImageHeight: h.val,
+                                      },
+                                    }))
+                                  }
+                                  className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
+                                    isSel
+                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                      : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                                  }`}
+                                >
+                                  {h.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
+                    );
+                  })()}
+
+                  {/* Minimal Rotation */}
+                  <div className="space-y-1.5 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
+                    <label className="text-[11px] font-semibold text-foreground">Rotation</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { val: -35, label: 'Diagonal (-35°)' },
+                        { val: 0, label: 'Horizontal (0°)' },
+                        { val: -45, label: 'Slanted (-45°)' },
+                      ].map((r) => {
+                        const isSel = (settings.branding.watermarkRotation ?? -35) === r.val;
+                        return (
+                          <button
+                            key={r.val}
+                            type="button"
+                            onClick={() =>
+                              setSettings((prev) => ({
+                                ...prev,
+                                branding: { ...prev.branding, watermarkRotation: r.val },
+                              }))
+                            }
+                            className={`py-1 text-[10.5px] font-medium rounded-lg border text-center transition-all cursor-pointer ${
+                              isSel
+                                ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                            }`}
+                          >
+                            {r.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Transparency / Opacity (0% - 100%) */}
+                  <div className="space-y-1.5 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <label className="text-[11px] font-semibold text-foreground">Transparency / Opacity</label>
+                        <p className="text-[10px] text-muted-foreground">Always rendered transparent behind document content.</p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={settings.branding.watermarkOpacity ?? 18}
+                          onChange={(e) => {
+                            const val = e.target.value === '' ? 0 : Number(e.target.value);
+                            setSettings((prev) => ({
+                              ...prev,
+                              branding: { ...prev.branding, watermarkOpacity: Math.max(0, Math.min(100, val)) },
+                            }));
+                          }}
+                          className="h-6 w-14 text-center font-mono text-xs font-bold px-1 bg-white dark:bg-slate-900"
+                        />
+                        <span className="text-xs font-mono font-bold text-indigo-600 dark:text-indigo-400">%</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 pt-1">
+                      <span className="text-[10px] font-mono text-muted-foreground">0%</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={settings.branding.watermarkOpacity ?? 18}
+                        onChange={(e) =>
                           setSettings((prev) => ({
                             ...prev,
-                            branding: { ...prev.branding, watermarkPosition: 'tiled' },
+                            branding: { ...prev.branding, watermarkOpacity: Number(e.target.value) },
                           }))
                         }
-                        className={`w-full py-1 text-[10.5px] font-medium rounded-md border text-center transition-colors cursor-pointer mt-1 ${
-                          settings.branding.watermarkPosition === 'tiled'
-                            ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                            : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                        }`}
-                      >
-                        ✦ Tiled Repeating Pattern Across Entire Sheet
-                      </button>
+                        className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                      />
+                      <span className="text-[10px] font-mono text-muted-foreground">100%</span>
                     </div>
-
-                    {/* Layer Depth */}
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-semibold text-foreground">Layer Order</label>
-                      <div className="space-y-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSettings((prev) => ({
-                              ...prev,
-                              branding: { ...prev.branding, watermarkLayer: 'behind' },
-                            }))
-                          }
-                          className={`w-full p-2 text-left rounded-lg border text-xs transition-all cursor-pointer ${
-                            settings.branding.watermarkLayer === 'behind'
-                              ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-bold ring-1 ring-indigo-600'
-                              : 'border-border bg-white dark:bg-slate-800 text-muted-foreground hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="font-semibold text-[11px]">Behind Document Content</div>
-                          <div className="text-[10px] text-muted-foreground">Watermark sits below tables and text</div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSettings((prev) => ({
-                              ...prev,
-                              branding: { ...prev.branding, watermarkLayer: 'in-front' },
-                            }))
-                          }
-                          className={`w-full p-2 text-left rounded-lg border text-xs transition-all cursor-pointer ${
-                            settings.branding.watermarkLayer !== 'behind'
-                              ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-bold ring-1 ring-indigo-600'
-                              : 'border-border bg-white dark:bg-slate-800 text-muted-foreground hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="font-semibold text-[11px]">Overlay Stamp (In Front)</div>
-                          <div className="text-[10px] text-muted-foreground">Watermark floats above with transparency</div>
-                        </button>
-                      </div>
+                    <div className="grid grid-cols-4 gap-1 pt-1">
+                      {[
+                        { val: 10, label: '10% Faint' },
+                        { val: 18, label: '18% Default' },
+                        { val: 30, label: '30% Clear' },
+                        { val: 50, label: '50% Prominent' },
+                      ].map((op) => {
+                        const currentVal = settings.branding.watermarkOpacity ?? 18;
+                        const isSel = currentVal === op.val;
+                        return (
+                          <button
+                            key={op.val}
+                            type="button"
+                            onClick={() =>
+                              setSettings((prev) => ({
+                                ...prev,
+                                branding: { ...prev.branding, watermarkOpacity: op.val },
+                              }))
+                            }
+                            className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
+                              isSel
+                                ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                            }`}
+                          >
+                            {op.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 

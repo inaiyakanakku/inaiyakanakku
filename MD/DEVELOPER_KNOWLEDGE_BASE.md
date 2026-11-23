@@ -6034,44 +6034,47 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 
 
 
-## 131. Document Watermark Customization System: Text & Image Watermarks with Styles and 9-Grid Placement
+## 131. Document Watermark System: Streamlined Transparent Background Overlay with % Dimensions
 
 ### Overview & User Requirements
-- The user requested: *"allow me to add water mark image or text with diff stlye an place"*.
-- The document watermark architecture was overhauled into a multi-tier Watermark Studio supporting:
-  1. **Dual Watermark Types**:
-     - **Text Watermarks**: Custom strings with standard one-click presets (`ORIGINAL`, `DUPLICATE`, `COPY`, `PAID`, `DRAFT`, `CANCELLED`, `SAMPLE`, `CONFIDENTIAL`). Custom font families (Monospace, Sans-Serif, Serif, Impact / Display), font size scale (48px to 140px), color tone presets + custom hex picker, uppercase toggle, and letter spacing.
-     - **Image Watermarks**: Upload custom image file (Data URI), custom URL, or 1-click select official Company Logo. Dimensions presets (140px, 240px, 320px, 480px), and monochrome grayscale filter toggle.
-  2. **Styling, Dimensions & Transparency**:
-     - **Full Opacity Range (0% - 100%)**: Continuous interactive range slider (0 to 100), direct numerical `%` input, and 6 quick presets (`0% None`, `15% Faint`, `25% Soft`, `50% Medium`, `75% Bold`, `100% Solid`). Safely supports 0% as an active state without defaulting.
-     - **Custom Width & Height Settings**:
-       - *Image Watermarks*: Independent Width input (in px or %, e.g. 280px or 100%) and Height input (in px, %, or `auto` aspect ratio) with presets (`140px`, `260px`, `380px`, `520px`, `Full`). Object-fit modes (`contain` preserve ratio, `cover` crop to fill, `fill` stretch, `scale-down`).
-       - *Text Watermarks*: Container Box Width & Height inputs (`watermarkWidth`, `watermarkHeight`) supporting `auto` (single-line nowrap) or custom multi-line text wrapping within defined boundaries (`340px`, `520px`, `700px`, `100%`).
-     - **Rotation Angle**: -180° to +180° slider with presets at -45°, -35°, 0°, 45°, 90°.
-  3. **Multi-Position Placement & Patterns ("diff place")**:
-     - **3x3 Placement Grid**: 9 cardinal positions (`top-left`, `top-center`, `top-right`, `center-left`, `center`, `center-right`, `bottom-left`, `bottom-center`, `bottom-right`) with automatic transform-origin and coordinate calculations.
-     - **Tiled Repeating Pattern**: Repeating full-sheet pattern (`position: 'tiled'`). For text watermarks, dynamically generates an SVG Data URI (`data:image/svg+xml`) rendered via `background-repeat: repeat`. For images, renders repeated background pattern with custom sizing.
-     - **Layer Depth**: Behind document contents (`z-index: 0`) or overlay in-front stamp (`z-index: 20`).
-  4. **Universal Integration**:
-     - **Visual Template Designer (`RichDocumentEditor.tsx`)**: Added `WATERMARK` tile to left drawer with stamp icon; clicking opens `WatermarkEditorModal.tsx`; live rendering on canvas paper.
-     - **Document Settings (`DocumentSettingsModal.tsx`)**: Replaced basic single-text control with full Watermark Studio UI, width/height settings, 0-100% opacity slider, and live document sheet preview.
-     - **Invoice Preview & Printouts (`InvoicePreviewModal.tsx`)**: Integrated `<DocumentWatermarkDisplay>` and `generateWatermarkHtml`.
-     - **Server PDF Engine (`server/routes/documents.js`, `server/services/documentEngine.js`)**: Backend parity with `generateServerWatermarkHtml` supporting width, height, fit modes, and 0-100% opacity.
+- The user requested:
+  *"water mark should be placed in trasparant to the content, places only on top center or center. no other ways. Just allow user to enter % of width and height. Layer Order always , behid document conten but shoudl be transparent. ROtation option should be minimal. Reduce the too much options and simplyfy the water mark settings"*
+- The document watermark architecture was simplified and hardened across the entire system:
+  1. **Strict 2-Position Placement**:
+     - Watermarks can only be placed at **`center`** (Center of Page, `top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(...)`) or **`top-center`** (Top Center, `top: 60px; left: 50%; transform: translate(-50%, 0) rotate(...)`).
+     - Legacy 3x3 grid and tiled repeating patterns were removed to provide a clean, predictable layout.
+  2. **Percentage-Based Dimensions (% of Page Width & Height)**:
+     - User enters clean `%` values for `watermarkWidth` (e.g., 40%, 60%, 80%, 100%) and `watermarkHeight` (e.g., Auto, 30%, 50%, 80%).
+     - Text watermarks scale automatically to the specified percentage width via SVG viewBox (`viewBox="0 0 1000 260"`), ensuring crisp vector rendering at any scale without line wraps or awkward font metrics.
+     - Image watermarks scale cleanly inside the container with `object-fit: contain`.
+  3. **Guaranteed Transparent Background Layer**:
+     - Layer order is always fixed **Behind Document Content** (`z-index: 0`).
+     - `pointer-events: none` and `user-select: none` ensure the watermark never intercepts clicks or obscures text.
+     - Confusing layer order toggle buttons were eliminated from the UI.
+  4. **Minimal Rotation Controls**:
+     - Replaced -180° to +180° range slider with 3 minimal options:
+       - **Diagonal (-35°)**: Standard diagonal invoice watermark.
+       - **Horizontal (0°)**: Clean straight watermark.
+       - **Slanted (-45°)**: Classic stamp angle.
+  5. **Transparent Opacity (0% - 100%)**:
+     - Smooth slider (0% to 100%) and one-click presets (`10% Faint`, `18% Default`, `30% Clear`, `50% Prominent`).
+  6. **Unified UI Across All Modals**:
+     - **`WatermarkEditorModal.tsx`**: Lightweight studio modal accessible directly from the visual document designer toolbar.
+     - **`DocumentSettingsModal.tsx`**: Standardized module-level document settings with identical streamlined controls and live sheet preview.
+     - **`server/services/documentEngine.js`**: Server PDF compilation engine updated to exact parity with percentage dimensions, center/top-center positions, and `z-index: 0`.
 
 ### Architectural Implementation
 1. **`src/lib/watermarkHelper.tsx`**:
-   - `DocumentWatermarkConfig`, `WatermarkType`, `WatermarkPosition`, and `WatermarkLayer` types.
-   - `formatDimensionCss`: Formats numeric, percentage, and keyword dimensions into valid CSS.
-   - `resolveWatermarkConfig`: Normalizes configuration with safe fallbacks and strict 0-100 opacity clamping.
-   - `getWatermarkPlacementStyles`: Computes CSS positioning and transform matrices.
-   - `createTiledTextSvgUri`: Encodes rotated SVG background tiles for seamless repeating text.
-   - `generateWatermarkHtml`: Standalone HTML generator for print windows and server compilation.
-   - `DocumentWatermarkDisplay`: React component for interactive canvas and preview sheets with scaled box dimensions.
-2. **`src/components/common/WatermarkEditorModal.tsx`**:
-   - Full-featured studio modal with type switcher, presets, typography, width & height controls, fit modes, 0-100% opacity slider + number input, 3x3 placement grid, and live sheet preview.
-3. **`server/services/documentEngine.js` & `server/routes/documents.js`**:
-   - Server-side `generateServerWatermarkHtml` ensures identical output in Puppeteer PDF exports.
+   - `formatPercentDimension(val, defaultVal)`: Formats numeric, string, or keyword inputs into valid percentages clamped between 1% and 100%, or `'auto'`.
+   - `resolveWatermarkConfig(raw)`: Enforces `watermarkLayer: 'behind'`, clamps opacity between 0 and 100, restricts position to `'center'` or `'top-center'`, and sets default dimensions to `watermarkWidth: '60%'`, `watermarkHeight: 'auto'`.
+   - `getWatermarkPlacementStyles(position, rotation)`: Maps `'center'` and `'top-center'` into CSS coordinates and transform strings.
+   - `generateWatermarkHtml(rawConfig)`: Produces HTML strings for print windows with `z-index: 0`, percentage width/height, and inline SVG text / image.
+   - `DocumentWatermarkDisplay`: React component for interactive template canvas and document settings live previews.
+2. **`src/components/common/WatermarkEditorModal.tsx` & `DocumentSettingsModal.tsx`**:
+   - Minimalist controls: Type switch (Text vs Image), Text input / Presets / Color swatches OR Image upload / Company logo / Grayscale, Placement (Center vs Top Center), Width % and Height % with quick pills, 3-button rotation, and 0-100% opacity slider.
+3. **`server/services/documentEngine.js`**:
+   - `generateServerWatermarkHtml`: Strict parity with client generator for Puppeteer PDF exports.
 
 ### Verification
-- `npm run build` compiled with 0 errors in 2.89s (`tsc -b && vite build`).
-- Vitest suites passed 53/53 tests across 5 test files (`tests/watermark_customization.test.ts`, `tests/module_document_settings.test.js`, `tests/table_column_padding.test.ts`, `tests/table_nested_component_selection.test.ts`, `tests/pdf_render_parity.test.ts`).
+- `npm run build` compiled with 0 errors (`tsc -b && vite build`).
+- Vitest suites passed 20/20 tests across `tests/watermark_customization.test.ts` and `tests/module_document_settings.test.js`.
