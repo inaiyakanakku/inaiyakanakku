@@ -74,4 +74,22 @@ describe('Table Nested Component Selection, Isolation & Cell Customization', () 
     expect(editorCode).toContain("if (activeTableCellEl && (activeBlockType === 'table' || rawTarget.tagName === 'TABLE' || rawTarget.tagName === 'TD' || rawTarget.tagName === 'TH')) {");
     expect(editorCode).toContain("activeTableCellEl.style.setProperty('text-align', align, 'important');");
   });
+
+  it('selects image alone inside image-text component and activates image resize overlay and controls', () => {
+    // 0.04 Check for image click anywhere on canvas before block intercept
+    expect(editorCode).toContain("const clickedImg = (target.closest('img') as HTMLImageElement | null) ||");
+    expect(editorCode).toContain("setSelectedImageEl(clickedImg);");
+    expect(editorCode).toContain("setActiveBlockType('image');");
+    expect(editorCode).toContain("setImageOverlayRect(freshImgRect);");
+
+    // Dynamic parentCol and textCol adaptation when resizing image inside image-text
+    expect(editorCode).toContain("const isInsideImageText = Boolean(imageTextRow);");
+    expect(editorCode).toContain("parentCol.style.flex = `0 0 ${newWidth}px`;");
+    expect(editorCode).toContain("textCol.style.maxWidth = `calc(100% - ${newWidth + 10}px)`;");
+
+    // Dedicated image resize dropdown and 4 corner handles are provided
+    expect(editorCode).toContain("onPointerDown={(e) => handleStartResize(e, 'nw')}");
+    expect(editorCode).toContain("onPointerDown={(e) => handleStartResize(e, 'se')}");
+    expect(editorCode).toContain("data-toolbar-dropdown=\"image-resize\"");
+  });
 });

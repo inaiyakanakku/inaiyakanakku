@@ -5964,3 +5964,31 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 
 
 
+
+## 129. Isolated Image Selection, Resize Handles & Sizing Controls inside Image-Text and Table Cells
+
+### Overview & User Requirements
+- The user reported: *"image resize option not coming for image, not able to select image alone"*.
+- When an image existed inside an `image-text` component (`[data-block="image-text"]`) or inside a table cell (such as the company logo next to legal name and GSTIN in the invoice header):
+  1. Clicking directly on the image was intercepted by the parent `image-text` block handler, which reset `selectedImageEl` to `null` and selected the entire `image-text` row container instead of the image alone.
+  2. The interactive 4-corner image resize overlay (`data-image-overlay="true"`) with drag handles was not rendered.
+  3. The quick toolbar did not show the dedicated Image "Resize" dropdown.
+  4. Resizing an image inside `image-text` was restricted by a fixed 56px column width and overflow constraints, preventing enlargement.
+
+### Key Architectural Fixes in `RichDocumentEditor.tsx`
+1. **Prioritized Direct Image Selection (`Step 0.04`)**:
+   - In `handleCanvasClick`, placed image detection (`clickedImg = target.closest('img') || ...querySelector('img')`) *before* `image-text` block detection (`Step 0.05`) and table cell detection (`Step 3.95`).
+   - Clicking an image directly sets `selectedImageEl(clickedImg)`, `setImageOverlayRect(getRelativeRect(clickedImg))`, and `setActiveBlockType('image')`.
+   - Suppresses table toolbar activation (`setActiveTableEl(null)`) while preserving the cell reference (`setActiveTableCellEl(cell)`).
+2. **Interactive 4-Corner Image Resize Overlay**:
+   - `data-image-overlay="true"` activates directly around the selected image with 4 corner dots (`nw`, `ne`, `sw`, `se`) and floating action bar (Full Row, Settings, Crop, Size dropdown, Align & Spacing, Layout, Delete).
+3. **Dynamic Flex Column Expansion in `handleStartResize` & Presets**:
+   - When resizing an image inside `[data-block="image-text"]`, `maxConstraintWidth` dynamically uses the available row width rather than the old fixed 56px column width.
+   - During dragging or preset application (`applyImageWidthPreset`, `applyImageSquarePreset`, `handleApplyCustomImageWidth`), `imageCol` dynamically updates its `flex`, `width`, and `maxWidth`, while the sibling `textCol` automatically adjusts its `maxWidth` (`calc(100% - ${newWidth + 10}px)`).
+   - Added a Custom Width (px) input row with "Set px" button directly inside the floating Size dropdown.
+4. **Toolbar Image Resize Access**:
+   - `activeBlockType === 'image'` surfaces the Dedicated Image Resize Dropdown with Full Row, 25%, 50%, 75%, 100%, 1:1 Square, and custom px inputs.
+
+### Verification
+- `npm run build` compiled with 0 errors in 2.81s (`tsc -b && vite build`).
+- Vitest suites passed 63/63 tests across 7 test files (`tests/table_nested_component_selection.test.ts`, `tests/nested_text_and_image_resize_toolbar.test.ts`, `tests/component_toolbars_grouping.test.ts`, `tests/table_column_padding.test.ts`, `tests/editor_canvas_space.test.ts`, `tests/template_create_modal_lifecycle.test.ts`, `tests/template_save_and_highlight.test.ts`).

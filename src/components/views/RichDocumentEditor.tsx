@@ -8351,7 +8351,7 @@ export function RichDocumentEditor({
         setActiveTableEl(null);
         setActiveTableCellEl(null);
       }
-      if (!target.closest('[data-image-overlay="true"]') && !target.closest('img') && !target.closest('[data-block-toolbar="true"]')) {
+      if (!isToolbarClick && !target.closest('[data-image-overlay="true"]') && !target.closest('img') && !target.closest('[data-block-toolbar="true"]') && !target.closest('[data-modal="true"]')) {
         setSelectedImageEl(null);
       }
     };
@@ -9215,7 +9215,23 @@ export function RichDocumentEditor({
     targetImg.style.height = 'auto';
     targetImg.style.aspectRatio = 'auto';
 
-    if (!parentCol) {
+    const imageTextRow = targetImg.closest('[data-block="image-text"]') as HTMLElement | null;
+    const imageCol = targetImg.closest('[data-block="image-text"] > div') as HTMLElement | null;
+    if (imageTextRow && imageCol) {
+      imageCol.style.flex = `0 0 ${w}`;
+      imageCol.style.width = w;
+      imageCol.style.maxWidth = w;
+      imageCol.style.minWidth = '0px';
+      imageCol.style.height = 'auto';
+      imageCol.style.maxHeight = 'none';
+      imageCol.style.aspectRatio = 'auto';
+      const textCol = (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c !== imageCol && c.nodeType === 1);
+      if (textCol) {
+        textCol.style.flex = '1 1 0%';
+        textCol.style.maxWidth = `calc(100% - ${w})`;
+        textCol.style.minWidth = '0px';
+      }
+    } else if (!parentCol) {
       const parentBlock = (targetImg.closest('[data-block="image"]') as HTMLElement) || targetImg.parentElement;
       if (parentBlock && parentBlock !== targetImg && parentBlock !== editableRef.current) {
         parentBlock.style.width = w;
@@ -9242,6 +9258,25 @@ export function RichDocumentEditor({
     targetImg.style.height = `${w}px`;
     targetImg.style.aspectRatio = '1 / 1';
     targetImg.style.objectFit = 'contain';
+
+    const imageTextRow = targetImg.closest('[data-block="image-text"]') as HTMLElement | null;
+    const imageCol = targetImg.closest('[data-block="image-text"] > div') as HTMLElement | null;
+    if (imageTextRow && imageCol) {
+      imageCol.style.flex = `0 0 ${w}px`;
+      imageCol.style.width = `${w}px`;
+      imageCol.style.maxWidth = `${w}px`;
+      imageCol.style.minWidth = '0px';
+      imageCol.style.height = 'auto';
+      imageCol.style.maxHeight = 'none';
+      imageCol.style.aspectRatio = 'auto';
+      const textCol = (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c !== imageCol && c.nodeType === 1);
+      if (textCol) {
+        textCol.style.flex = '1 1 0%';
+        textCol.style.maxWidth = `calc(100% - ${w + 10}px)`;
+        textCol.style.minWidth = '0px';
+      }
+    }
+
     setImageOverlayRect(getRelativeRect(targetImg));
     const blockEl = (targetImg.closest('[data-block="image-text"], [data-block="image"]') as HTMLElement) || targetImg;
     setBlockOverlayRect(getRelativeRect(blockEl));
@@ -9250,8 +9285,8 @@ export function RichDocumentEditor({
   };
 
   // Image Custom Pixel Width Applier
-  const handleApplyCustomImageWidth = () => {
-    const val = parseInt(customImageWidthInput, 10);
+  const handleApplyCustomImageWidth = (customVal?: number | React.MouseEvent) => {
+    const val = typeof customVal === 'number' ? customVal : parseInt(customImageWidthInput, 10);
     if (isNaN(val) || val <= 0) return;
     const targetImg = selectedImageEl || activeBlockEl?.querySelector('img') || (activeBlockEl?.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
     if (!targetImg) return;
@@ -9260,14 +9295,32 @@ export function RichDocumentEditor({
     targetImg.style.height = 'auto';
     targetImg.style.aspectRatio = 'auto';
 
-    const parentCol = (targetImg.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], td, th') as HTMLElement | null);
-    if (!parentCol) {
-      const parentBlock = (targetImg.closest('[data-block="image"]') as HTMLElement) || targetImg.parentElement;
-      if (parentBlock && parentBlock !== targetImg && parentBlock !== editableRef.current) {
-        parentBlock.style.width = `${val}px`;
-        parentBlock.style.maxWidth = '100%';
-        parentBlock.style.minWidth = '0px';
-        parentBlock.style.display = 'inline-block';
+    const imageTextRow = targetImg.closest('[data-block="image-text"]') as HTMLElement | null;
+    const imageCol = targetImg.closest('[data-block="image-text"] > div') as HTMLElement | null;
+    if (imageTextRow && imageCol) {
+      imageCol.style.flex = `0 0 ${val}px`;
+      imageCol.style.width = `${val}px`;
+      imageCol.style.maxWidth = `${val}px`;
+      imageCol.style.minWidth = '0px';
+      imageCol.style.height = 'auto';
+      imageCol.style.maxHeight = 'none';
+      imageCol.style.aspectRatio = 'auto';
+      const textCol = (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c !== imageCol && c.nodeType === 1);
+      if (textCol) {
+        textCol.style.flex = '1 1 0%';
+        textCol.style.maxWidth = `calc(100% - ${val + 10}px)`;
+        textCol.style.minWidth = '0px';
+      }
+    } else {
+      const parentCol = (targetImg.closest('[data-block="columns"] > div, [data-col="true"], td, th') as HTMLElement | null);
+      if (!parentCol) {
+        const parentBlock = (targetImg.closest('[data-block="image"]') as HTMLElement) || targetImg.parentElement;
+        if (parentBlock && parentBlock !== targetImg && parentBlock !== editableRef.current) {
+          parentBlock.style.width = `${val}px`;
+          parentBlock.style.maxWidth = '100%';
+          parentBlock.style.minWidth = '0px';
+          parentBlock.style.display = 'inline-block';
+        }
       }
     }
 
@@ -9297,11 +9350,16 @@ export function RichDocumentEditor({
     const aspectRatio = startHeight > 0 && startWidth > 0 ? startHeight / startWidth : 1;
     const paperWidth = paperRef.current.clientWidth - (documentPaddingPx * 2);
 
+    const imageTextRow = selectedImageEl.closest('[data-block="image-text"]') as HTMLElement | null;
+    const isInsideImageText = Boolean(imageTextRow);
+
     // Detect if inside a column, table cell, or flex container to prevent column removal or flex disruption
     const parentCol = (selectedImageEl.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], td, th') as HTMLElement | null) ||
       (selectedImageEl.parentElement && (selectedImageEl.parentElement.style.display === 'flex' || !!selectedImageEl.parentElement.style.flex) ? selectedImageEl.parentElement : null);
     const parentBlock = (selectedImageEl.closest('[data-block="image"]') as HTMLElement) || (parentCol ? null : selectedImageEl.parentElement);
-    const maxConstraintWidth = parentCol ? Math.max(50, parentCol.clientWidth) : paperWidth;
+    const maxConstraintWidth = isInsideImageText
+      ? Math.max(100, (imageTextRow?.parentElement?.clientWidth || paperWidth) - 60)
+      : (parentCol ? Math.max(50, parentCol.clientWidth) : paperWidth);
 
     const z = zoomScaleRef.current || 1;
     const onPointerMove = (moveEvt: PointerEvent) => {
@@ -9329,8 +9387,21 @@ export function RichDocumentEditor({
       selectedImageEl.style.maxWidth = '100%';
       selectedImageEl.style.height = `${newHeight}px`;
 
-      // ONLY mutate parentBlock if it is NOT a column container!
-      if (parentBlock && parentBlock !== selectedImageEl && !parentCol) {
+      if (isInsideImageText && parentCol && imageTextRow) {
+        parentCol.style.flex = `0 0 ${newWidth}px`;
+        parentCol.style.width = `${newWidth}px`;
+        parentCol.style.maxWidth = `${newWidth}px`;
+        parentCol.style.minWidth = '0px';
+        parentCol.style.height = 'auto';
+        parentCol.style.maxHeight = 'none';
+        parentCol.style.aspectRatio = 'auto';
+        const textCol = (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c !== parentCol && c.nodeType === 1);
+        if (textCol) {
+          textCol.style.flex = '1 1 0%';
+          textCol.style.maxWidth = `calc(100% - ${newWidth + 10}px)`;
+          textCol.style.minWidth = '0px';
+        }
+      } else if (parentBlock && parentBlock !== selectedImageEl && !parentCol) {
         parentBlock.style.width = `${newWidth}px`;
         parentBlock.style.maxWidth = '100%';
         parentBlock.style.minWidth = '0px';
@@ -12536,6 +12607,57 @@ export function RichDocumentEditor({
       return;
     }
 
+    // 0.04 Check if clicked an image (or image container containing an img) anywhere on canvas (including inside image-text, table cells, columns)
+    const imageBlockTarget = target.closest('[data-block="image"]') as HTMLElement | null;
+    const imageCol = target.closest('[data-image-col="true"], [data-image-uploader="true"]') as HTMLElement | null;
+    const clickedImg = (target.closest('img') as HTMLImageElement | null) ||
+      (imageBlockTarget?.querySelector('img') as HTMLImageElement | null) ||
+      (imageCol?.querySelector('img') as HTMLImageElement | null);
+
+    if (clickedImg && editableRef.current?.contains(clickedImg)) {
+      setSelectedImageEl(clickedImg);
+      const freshImgRect = getRelativeRect(clickedImg);
+      setImageOverlayRect(freshImgRect);
+
+      const cell = clickedImg.closest('td, th') as HTMLTableCellElement | null;
+      setActiveTableCellEl(cell);
+      activeTableCellRef.current = cell;
+      setActiveTableEl(null); // Keep table toolbar hidden so image controls take priority!
+
+      const imgBlock = (clickedImg.closest('[data-block="image"]') as HTMLElement) || clickedImg;
+      setActiveBlockEl(imgBlock);
+      setActiveBlockType('image'); // Explicitly 'image' so toolbar shows image resize & settings!
+      setActiveButtonEl(null);
+      setActiveSpacerEl(null);
+
+      updateElementSelectionAttrs(null, null, clickedImg);
+      setBlockOverlayRect(freshImgRect);
+      saveSelection();
+
+      // Record a safe fallback range right next to the image when browser selection is empty or on canvas root
+      try {
+        const outerMedia = findEnclosingMediaNode(clickedImg) || clickedImg;
+        if (outerMedia.parentNode && editableRef.current?.contains(outerMedia.parentNode)) {
+          const nextRange = document.createRange();
+          const imageTextRow = outerMedia.closest('[data-block="image-text"]') as HTMLElement | null;
+          const contentCol = imageTextRow
+            ? (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c.nodeType === 1 && !c.contains(outerMedia))
+            : null;
+          if (contentCol) {
+            nextRange.selectNodeContents(contentCol);
+            nextRange.collapse(false);
+          } else {
+            nextRange.setStartAfter(outerMedia);
+            nextRange.collapse(true);
+          }
+          savedSelectionRef.current = nextRange;
+        }
+      } catch {
+        // Ignore range computation errors
+      }
+      return;
+    }
+
     // 0.05 Check if clicked inside an image+text block (even if embedded inside a table cell)
     const imageTextBlock = target.closest('[data-block="image-text"]') as HTMLElement | null;
     if (imageTextBlock && editableRef.current?.contains(imageTextBlock)) {
@@ -12591,49 +12713,7 @@ export function RichDocumentEditor({
       return;
     }
 
-    // 1. Check if clicked an image (or image block wrapper) inside canvas
-    const imageBlockTarget = target.closest('[data-block="image"]') as HTMLElement | null;
-    const img = (target.closest('img') as HTMLImageElement | null) || (imageBlockTarget?.querySelector('img') as HTMLImageElement | null);
-    if (img && editableRef.current?.contains(img)) {
-      setSelectedImageEl(img);
-      const imgBlock = (img.closest('[data-block="image-text"], [data-block="image"]') as HTMLElement) || img;
-      const isImageText = Boolean(img.closest('[data-block="image-text"]'));
-      setActiveBlockEl(imgBlock);
-      setActiveBlockType(isImageText ? 'image-text' : 'image');
-      setActiveTableEl(null);
-      setActiveTableCellEl(null);
-      activeTableCellRef.current = null;
-      setActiveButtonEl(null);
-      setActiveSpacerEl(null);
-      updateElementSelectionAttrs(null, null, imgBlock);
-      const freshRect = getRelativeRect(imgBlock);
-      setBlockOverlayRect(freshRect);
-      setImageOverlayRect(getRelativeRect(img));
-      saveSelection();
-      // Record a safe fallback range right next to the image when browser selection is empty or on canvas root
-      try {
-        const outerMedia = findEnclosingMediaNode(img) || img;
-        if (outerMedia.parentNode && editableRef.current?.contains(outerMedia.parentNode)) {
-          const nextRange = document.createRange();
-          const imageTextRow = outerMedia.closest('[data-block="image-text"]') as HTMLElement | null;
-          const contentCol = imageTextRow
-            ? (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c.nodeType === 1 && !c.contains(outerMedia))
-            : null;
-          if (contentCol) {
-            nextRange.selectNodeContents(contentCol);
-            nextRange.collapse(false);
-          } else {
-            nextRange.setStartAfter(outerMedia);
-            nextRange.collapse(true);
-          }
-          savedSelectionRef.current = nextRange;
-        }
-      } catch {
-        // Ignore range computation errors
-      }
-      return;
-    }
-    if (!target.closest('[data-image-overlay="true"]') && !target.closest('[data-block-resize-overlay="true"]')) {
+    if (!target.closest('[data-image-overlay="true"]') && !target.closest('[data-block-resize-overlay="true"]') && !target.closest('[data-toolbar-dropdown="image-resize"]')) {
       setSelectedImageEl(null);
     }
 
@@ -18293,27 +18373,7 @@ export function RichDocumentEditor({
                                       key={w}
                                       type="button"
                                       onClick={() => {
-                                        if (w === '100%') {
-                                          handleSetImageFullRow();
-                                        } else {
-                                          const parentCol = (selectedImageEl.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], td, th') as HTMLElement | null);
-                                          selectedImageEl.style.width = w;
-                                          selectedImageEl.style.maxWidth = '100%';
-                                          selectedImageEl.style.height = 'auto';
-                                          selectedImageEl.style.aspectRatio = 'auto';
-                                          if (!parentCol) {
-                                            const parentBlock = (selectedImageEl.closest('[data-block="image"]') as HTMLElement) || selectedImageEl.parentElement;
-                                            if (parentBlock && parentBlock !== selectedImageEl && parentBlock !== editableRef.current) {
-                                              parentBlock.style.width = w;
-                                              parentBlock.style.maxWidth = '100%';
-                                              parentBlock.style.minWidth = '0px';
-                                              parentBlock.style.display = 'inline-block';
-                                              parentBlock.style.aspectRatio = 'auto';
-                                            }
-                                          }
-                                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                                          syncDomContent();
-                                        }
+                                        applyImageWidthPreset(w);
                                         setFloatingImageSizeOpen(false);
                                       }}
                                       className="px-1 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 text-[10.5px] font-medium text-center cursor-pointer"
@@ -18322,23 +18382,47 @@ export function RichDocumentEditor({
                                     </button>
                                   ))}
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const w = selectedImageEl.offsetWidth || 100;
-                                    selectedImageEl.style.width = `${w}px`;
-                                    selectedImageEl.style.height = `${w}px`;
-                                    selectedImageEl.style.aspectRatio = '1 / 1';
-                                    selectedImageEl.style.objectFit = 'contain';
-                                    setImageOverlayRect(getRelativeRect(selectedImageEl));
-                                    syncDomContent();
-                                    setFloatingImageSizeOpen(false);
-                                  }}
-                                  className="w-full mt-1.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/60 font-medium text-center cursor-pointer text-[11px]"
-                                  title="Force 1:1 square aspect ratio"
-                                >
-                                  1:1 Square
-                                </button>
+                                <div className="flex gap-1 mt-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      applyImageSquarePreset();
+                                      setFloatingImageSizeOpen(false);
+                                    }}
+                                    className="flex-1 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/60 font-medium text-center cursor-pointer text-[11px]"
+                                    title="Force 1:1 square aspect ratio"
+                                  >
+                                    1:1 Square
+                                  </button>
+                                </div>
+                                {/* Custom Width (px) */}
+                                <div className="flex items-center gap-1 mt-1.5 pt-1.5 border-t border-slate-100">
+                                  <input
+                                    type="number"
+                                    min="20"
+                                    max="1200"
+                                    placeholder="px"
+                                    value={customImageWidthInput}
+                                    onChange={(e) => setCustomImageWidthInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        handleApplyCustomImageWidth();
+                                        setFloatingImageSizeOpen(false);
+                                      }
+                                    }}
+                                    className="w-16 h-6 px-1.5 rounded border border-slate-200 text-[11px] focus:outline-blue-500"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleApplyCustomImageWidth();
+                                      setFloatingImageSizeOpen(false);
+                                    }}
+                                    className="flex-1 h-6 px-2 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[10.5px] cursor-pointer text-center"
+                                  >
+                                    Set px
+                                  </button>
+                                </div>
                               </div>
 
                               {/* Column Presets if inside a column */}
