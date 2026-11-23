@@ -148,8 +148,9 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
 
       expect(html).toContain('data-watermark="text"');
       expect(html).toContain('PAID');
-      expect(html).toContain('z-index: 0'); // Layer Order: always behind
+      expect(html).toContain('z-index: 15'); // Floating transparent watermark
       expect(html).toContain('opacity: 0.25'); // Transparent
+      expect(html).toContain('mix-blend-mode: multiply');
       expect(html).toContain('pointer-events: none');
       expect(html).toContain('fill="#16a34a"');
       expect(html).toContain('width: 80%');
@@ -170,7 +171,8 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       });
 
       expect(html).toContain('data-watermark="image"');
-      expect(html).toContain('z-index: 0');
+      expect(html).toContain('z-index: 15');
+      expect(html).toContain('mix-blend-mode: multiply');
       expect(html).toContain('opacity: 0.15');
       expect(html).toContain('src="/custom-stamp.png"');
       expect(html).toContain('width: 60%');
@@ -201,7 +203,8 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
 
       expect(html).toContain('data-watermark="text"');
       expect(html).toContain('DUPLICATE');
-      expect(html).toContain('z-index: 0');
+      expect(html).toContain('z-index: 15');
+      expect(html).toContain('mix-blend-mode: multiply');
       expect(html).toContain('opacity: 0.2');
       expect(html).toContain('fill="#dc2626"');
       expect(html).toContain('width: 70%');
@@ -223,7 +226,8 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       expect(html).toContain('src="https://cdn.example.com/logo.png"');
       expect(html).toContain('width: 50%');
       expect(html).toContain('filter: grayscale(100%)');
-      expect(html).toContain('z-index: 0');
+      expect(html).toContain('z-index: 15');
+      expect(html).toContain('mix-blend-mode: multiply');
     });
 
     it('supports opacity 0% to 100% full range on both client and server', () => {
@@ -272,7 +276,8 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       });
       expect(imgHtml).toContain('width: 80%');
       expect(imgHtml).toContain('height: 40%');
-      expect(imgHtml).toContain('z-index: 0');
+      expect(imgHtml).toContain('z-index: 15');
+      expect(imgHtml).toContain('mix-blend-mode: multiply');
 
       const textHtml = generateWatermarkHtml({
         showWatermark: true,
@@ -283,7 +288,8 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       });
       expect(textHtml).toContain('width: 75%');
       expect(textHtml).toContain('height: 35%');
-      expect(textHtml).toContain('z-index: 0');
+      expect(textHtml).toContain('z-index: 15');
+      expect(textHtml).toContain('mix-blend-mode: multiply');
 
       const serverImg = generateServerWatermarkHtml({
         showWatermark: true,
@@ -294,7 +300,8 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       });
       expect(serverImg).toContain('width: 80%');
       expect(serverImg).toContain('height: 40%');
-      expect(serverImg).toContain('z-index: 0');
+      expect(serverImg).toContain('z-index: 15');
+      expect(serverImg).toContain('mix-blend-mode: multiply');
     });
   });
 });

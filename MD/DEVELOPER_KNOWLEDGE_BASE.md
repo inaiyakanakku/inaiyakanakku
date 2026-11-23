@@ -6180,3 +6180,37 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
   - `tests/watermark_transparency.test.ts` (3/3 tests passed).
   - `tests/module_document_settings.test.js` (4/4 tests passed).
   - Full suite passed 23/23 tests.
+
+
+## [2026-11-24] Document Watermark True Transparency Overlays & Background Bleed Fix
+
+### Problem & User Report
+- *User report*: `"Water mark not coming like transparent but loading in the background, Fix this."`
+- *Symptoms & Root Cause*:
+  1. In the Invoice Preview Modal (`InvoicePreviewModal.tsx`), the template render container (`.invoice-template-render-container`) was rendered at `z-index: 10`, while the watermark was trapped behind it at `z-index: 0`.
+  2. The scoped template CSS replacement of `body { background-color: #ffffff; }` resulted in `.invoice-template-body-wrap { background-color: #ffffff; }`, creating an opaque solid white overlay that completely obscured the watermark underneath.
+  3. Image watermarks uploaded with solid white background canvases (such as JPEGs or non-clipped PNGs) lacked blending, resulting in solid background boxes instead of transparent text/logo marks.
+  4. The layout API endpoint (`GET /api/v1/layouts`) queried `page_layouts` without `ORDER BY updated_at DESC LIMIT 1`, causing older default rows to be returned rather than newly customized settings.
+
+### Solution & Engineering Implementation
+1. **True Transparent Blend Mode (`mix-blend-mode: multiply`)**:
+   - Updated `DocumentWatermarkDisplay` ([watermarkHelper.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/watermarkHelper.tsx)) and `generateWatermarkHtml` / `generateServerWatermarkHtml` ([documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js)):
+     - Added `mixBlendMode: 'multiply'` and `pointerEvents: 'none'`.
+     - In multiply blend mode, all white/light pixels in watermark images or stamps become 100% transparent ($1.0 \times \text{Backdrop} = \text{Backdrop}$), while dark text, numbers, and lines on the invoice remain crisp and legible ($0 \times \text{Watermark} = 0$).
+2. **Elevated Floating Z-Index (`z-index: 15`)**:
+   - Elevated watermark layer from `z-index: 0` to `z-index: 15`.
+   - Floats above template containers (`z-index: 10`) while `pointer-events: none` ensures zero interference with user clicks, text selection, and form interactions.
+3. **Template Body Wrap Sanitization (`InvoicePreviewModal.tsx`)**:
+   - Added `.invoice-template-body-wrap` to the high-specificity transparent CSS rules in `extraA4Css`.
+   - Sanitized regex replace of `body { ... }` to strip any `background-color` and force `background: transparent !important;`.
+4. **Layout Query Sorting (`server/routes/layouts.js`)**:
+   - Added `ORDER BY updated_at DESC LIMIT 1` on `SELECT * FROM page_layouts` to ensure the most recently saved document settings and watermark branding are consistently fetched.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) passed with zero errors.
+- Vitest tests:
+  - `tests/watermark_customization.test.ts` (16/16 tests passed).
+  - `tests/watermark_transparency.test.ts` (3/3 tests passed).
+  - `tests/module_document_settings.test.js` (4/4 tests passed).
+  - Full suite passed 23/23 tests.
+- Backend API verified healthy on port 3000 (`/api/v1/health` 200 OK).

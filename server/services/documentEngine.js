@@ -1213,7 +1213,7 @@ export function generateServerWatermarkHtml(branding = {}) {
   const opacity = Math.max(0, Math.min(100, isNaN(rawOpacity) ? 18 : rawOpacity)) / 100;
   const rotation = Number(branding.watermarkRotation !== undefined ? branding.watermarkRotation : -35);
   const posNorm = String(branding.watermarkPosition || 'mid').toLowerCase().trim();
-  const zIndex = 0; // Layer Order: always behind document content
+  const zIndex = 15; // Floating transparent watermark overlay with mix-blend-mode multiply
 
   let topVal = '50%';
   if (posNorm === '10%' || posNorm === '10' || posNorm === 'top-10') {
@@ -1236,7 +1236,7 @@ export function generateServerWatermarkHtml(branding = {}) {
 
   if (type === 'image' && branding.watermarkImageUrl) {
     const grayFilter = branding.watermarkGrayscale ? 'filter: grayscale(100%);' : '';
-    return `<div class="watermark-overlay" data-watermark="image" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; ${posCss} width: ${widthVal}; height: ${heightVal}; display: flex; align-items: center; justify-content: center; user-select: none;"><img src="${branding.watermarkImageUrl}" style="width: 100%; height: 100%; max-width: 100%; object-fit: contain; display: block; ${grayFilter}" /></div>`;
+    return `<div class="watermark-overlay" data-watermark="image" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; mix-blend-mode: multiply; ${posCss} width: ${widthVal}; height: ${heightVal}; display: flex; align-items: center; justify-content: center; user-select: none;"><img src="${branding.watermarkImageUrl}" style="width: 100%; height: 100%; max-width: 100%; object-fit: contain; display: block; mix-blend-mode: multiply; ${grayFilter}" /></div>`;
   }
 
   const text = String(branding.watermarkText || 'ORIGINAL');
@@ -1248,7 +1248,7 @@ export function generateServerWatermarkHtml(branding = {}) {
   const safeText = displayText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const aspectStyle = heightVal === 'auto' ? 'aspect-ratio: 1000 / 260;' : '';
 
-  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; ${posCss} width: ${widthVal}; height: ${heightVal}; ${aspectStyle} display: flex; align-items: center; justify-content: center; user-select: none;">
+  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; mix-blend-mode: multiply; ${posCss} width: ${widthVal}; height: ${heightVal}; ${aspectStyle} display: flex; align-items: center; justify-content: center; user-select: none;">
     <svg viewBox="0 0 1000 260" style="width: 100%; height: 100%; overflow: visible;" xmlns="http://www.w3.org/2000/svg">
       <text x="500" y="140" text-anchor="middle" dominant-baseline="middle" fill="${color}" font-family="${font}" font-weight="${weight}" letter-spacing="${spacing}" font-size="140">${safeText}</text>
     </svg>

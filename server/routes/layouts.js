@@ -24,7 +24,8 @@ export function createLayoutsRouter(db, authenticate) {
 
       const result = await db.query(
         `SELECT * FROM page_layouts
-         WHERE company_id = $1 AND entity_type = $2 AND layout_type = $3`,
+         WHERE company_id = $1 AND (UPPER(entity_type) = UPPER($2) OR LOWER(entity_type) = LOWER($2)) AND layout_type = $3
+         ORDER BY updated_at DESC LIMIT 1`,
         [companyId, upperEntity, upperLayout]
       );
 

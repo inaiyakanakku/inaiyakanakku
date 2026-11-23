@@ -240,7 +240,7 @@ export function generateWatermarkHtml(rawConfig?: any): string {
   if (!cfg.showWatermark) return '';
 
   const opacityVal = cfg.watermarkOpacity / 100;
-  const zIndexVal = 0; // Layer Order: always behind document content
+  const zIndexVal = 15; // Floating transparent watermark overlay with mix-blend-mode multiply
 
   const posStyle = getWatermarkPlacementStyles(cfg.watermarkPosition, cfg.watermarkRotation);
   const styleEntries = Object.entries(posStyle)
@@ -253,14 +253,14 @@ export function generateWatermarkHtml(rawConfig?: any): string {
 
   if (cfg.watermarkType === 'image' && cfg.watermarkImageUrl) {
     const grayFilter = cfg.watermarkGrayscale ? 'filter: grayscale(100%);' : '';
-    return `<div class="watermark-overlay" data-watermark="image" style="position: absolute; ${styleEntries} width: ${widthVal}; height: ${heightVal}; pointer-events: none; z-index: ${zIndexVal}; opacity: ${opacityVal}; display: flex; align-items: center; justify-content: center; user-select: none;"><img src="${cfg.watermarkImageUrl}" style="width: 100%; height: 100%; max-width: 100%; object-fit: contain; display: block; ${grayFilter}" /></div>`;
+    return `<div class="watermark-overlay" data-watermark="image" style="position: absolute; ${styleEntries} width: ${widthVal}; height: ${heightVal}; pointer-events: none; z-index: ${zIndexVal}; opacity: ${opacityVal}; mix-blend-mode: multiply; display: flex; align-items: center; justify-content: center; user-select: none;"><img src="${cfg.watermarkImageUrl}" style="width: 100%; height: 100%; max-width: 100%; object-fit: contain; display: block; mix-blend-mode: multiply; ${grayFilter}" /></div>`;
   }
 
   const displayText = cfg.watermarkUppercase ? cfg.watermarkText.toUpperCase() : cfg.watermarkText;
   const safeText = displayText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const aspectStyle = cfg.watermarkType === 'text' && heightVal === 'auto' ? 'aspect-ratio: 1000 / 260;' : '';
 
-  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; ${styleEntries} width: ${widthVal}; height: ${heightVal}; ${aspectStyle} pointer-events: none; z-index: ${zIndexVal}; opacity: ${opacityVal}; display: flex; align-items: center; justify-content: center; user-select: none;">
+  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; ${styleEntries} width: ${widthVal}; height: ${heightVal}; ${aspectStyle} pointer-events: none; z-index: ${zIndexVal}; opacity: ${opacityVal}; mix-blend-mode: multiply; display: flex; align-items: center; justify-content: center; user-select: none;">
     <svg viewBox="0 0 1000 260" style="width: 100%; height: 100%; overflow: visible;" xmlns="http://www.w3.org/2000/svg">
       <text x="500" y="140" text-anchor="middle" dominant-baseline="middle" fill="${cfg.watermarkColor}" font-family="${cfg.watermarkFontFamily}" font-weight="${cfg.watermarkFontWeight}" letter-spacing="${cfg.watermarkLetterSpacing}" font-size="140">${safeText}</text>
     </svg>
@@ -270,7 +270,7 @@ export function generateWatermarkHtml(rawConfig?: any): string {
 /**
  * Universal React Watermark component used across Invoice Preview, Template Canvas,
  * and Document Settings Live Preview.
- * Always placed behind document content with transparent opacity.
+ * Floating transparent watermark overlay with mix-blend-mode multiply.
  */
 export function DocumentWatermarkDisplay({
   config,
@@ -285,7 +285,7 @@ export function DocumentWatermarkDisplay({
   if (!cfg.showWatermark) return null;
 
   const opacityVal = cfg.watermarkOpacity / 100;
-  const zIndexVal = 0; // Layer Order: always behind document content
+  const zIndexVal = 15; // Floating transparent watermark overlay with mix-blend-mode multiply
 
   const posStyle = getWatermarkPlacementStyles(cfg.watermarkPosition, cfg.watermarkRotation);
 
@@ -304,6 +304,8 @@ export function DocumentWatermarkDisplay({
           height: heightVal,
           zIndex: zIndexVal,
           opacity: opacityVal,
+          mixBlendMode: 'multiply',
+          pointerEvents: 'none',
         }}
       >
         <img
@@ -314,6 +316,7 @@ export function DocumentWatermarkDisplay({
             height: '100%',
             maxWidth: '100%',
             objectFit: 'contain',
+            mixBlendMode: 'multiply',
             filter: cfg.watermarkGrayscale ? 'grayscale(100%)' : undefined,
           }}
         />
@@ -334,6 +337,8 @@ export function DocumentWatermarkDisplay({
         aspectRatio: cfg.watermarkType === 'text' && heightVal === 'auto' ? '1000 / 260' : undefined,
         zIndex: zIndexVal,
         opacity: opacityVal,
+        mixBlendMode: 'multiply',
+        pointerEvents: 'none',
       }}
     >
       <svg viewBox="0 0 1000 260" style={{ width: '100%', height: '100%', overflow: 'visible' }} xmlns="http://www.w3.org/2000/svg">

@@ -469,7 +469,10 @@ export function InvoicePreviewModal({
               .replace(/<\/head>/gi, '')
               .replace(/<body[^>]*>/gi, '<div class="invoice-template-body-wrap">')
               .replace(/<\/body>/gi, '</div>')
-              .replace(/\bbody\s*\{/gi, '.invoice-template-render-container, .invoice-template-body-wrap {')
+              .replace(/\bbody\s*\{([^}]*)\}/gi, (_: string, bodyRules: string) => {
+                const cleanedRules = bodyRules.replace(/background(-color)?\s*:\s*[^;]+;?/gi, '');
+                return `.invoice-template-render-container, .invoice-template-body-wrap { ${cleanedRules} background: transparent !important; background-color: transparent !important; }`;
+              })
               .replace(/\bbody\s*,/gi, '.invoice-template-render-container, .invoice-template-body-wrap,');
 
             // Clean up clumsy totals formatting:
@@ -528,6 +531,8 @@ export function InvoicePreviewModal({
                   padding: 0 !important;
                 }
                 .invoice-template-render-container,
+                .invoice-template-body-wrap,
+                .invoice-template-render-container .invoice-template-body-wrap,
                 .invoice-template-render-container .swipe-invoice-sheet,
                 .invoice-template-render-container .sheet,
                 .invoice-template-render-container table:not([data-custom-bg="true"]),
