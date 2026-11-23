@@ -219,5 +219,78 @@ describe('Document Watermark Customization System', () => {
       expect(html).toContain('width: 300px');
       expect(html).toContain('filter: grayscale(100%)');
     });
+
+    it('supports opacity 0% to 100% full range on both client and server', () => {
+      // 0% opacity edge case
+      const clientZero = generateWatermarkHtml({
+        showWatermark: true,
+        watermarkType: 'text',
+        watermarkText: 'ZERO',
+        watermarkOpacity: 0,
+      });
+      expect(clientZero).toContain('opacity: 0;');
+
+      const serverZero = generateServerWatermarkHtml({
+        showWatermark: true,
+        watermarkType: 'text',
+        watermarkText: 'ZERO',
+        watermarkOpacity: 0,
+      });
+      expect(serverZero).toContain('opacity: 0;');
+
+      // 100% opacity solid
+      const clientSolid = generateWatermarkHtml({
+        showWatermark: true,
+        watermarkType: 'text',
+        watermarkText: 'SOLID',
+        watermarkOpacity: 100,
+      });
+      expect(clientSolid).toContain('opacity: 1;');
+
+      const serverSolid = generateServerWatermarkHtml({
+        showWatermark: true,
+        watermarkType: 'text',
+        watermarkText: 'SOLID',
+        watermarkOpacity: 100,
+      });
+      expect(serverSolid).toContain('opacity: 1;');
+    });
+
+    it('supports custom width and height settings for image and text watermarks', () => {
+      const imgHtml = generateWatermarkHtml({
+        showWatermark: true,
+        watermarkType: 'image',
+        watermarkImageUrl: '/watermark-logo.png',
+        watermarkImageWidth: 420,
+        watermarkImageHeight: 220,
+        watermarkObjectFit: 'cover',
+      });
+      expect(imgHtml).toContain('width: 420px');
+      expect(imgHtml).toContain('height: 220px');
+      expect(imgHtml).toContain('object-fit: cover');
+
+      const textHtml = generateWatermarkHtml({
+        showWatermark: true,
+        watermarkType: 'text',
+        watermarkText: 'MULTI LINE WATERMARK',
+        watermarkWidth: 500,
+        watermarkHeight: 250,
+      });
+      expect(textHtml).toContain('width: 500px');
+      expect(textHtml).toContain('height: 250px');
+      expect(textHtml).toContain('white-space: normal');
+
+      const serverImg = generateServerWatermarkHtml({
+        showWatermark: true,
+        watermarkType: 'image',
+        watermarkImageUrl: '/watermark-logo.png',
+        watermarkImageWidth: 420,
+        watermarkImageHeight: 220,
+        watermarkObjectFit: 'cover',
+      });
+      expect(serverImg).toContain('width: 420px');
+      expect(serverImg).toContain('height: 220px');
+      expect(serverImg).toContain('object-fit: cover');
+    });
   });
 });

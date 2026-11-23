@@ -1187,6 +1187,15 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   return fullDocument;
 }
 
+function formatServerDimension(val, defaultVal = 'auto') {
+  if (val === undefined || val === null || val === '') return defaultVal;
+  if (typeof val === 'number') return `${val}px`;
+  const s = String(val).trim();
+  if (s === 'auto' || s.endsWith('%') || s.endsWith('px')) return s;
+  const num = parseFloat(s);
+  return !isNaN(num) ? `${num}px` : s;
+}
+
 /**
  * Generates high-fidelity watermark HTML (Image or Text, with custom styles and placements)
  * for server-side PDF exports and document compilation.
@@ -1194,17 +1203,21 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
 export function generateServerWatermarkHtml(branding = {}) {
   if (!branding || !branding.showWatermark) return '';
   const type = branding.watermarkType === 'image' ? 'image' : 'text';
-  const opacity = Number(branding.watermarkOpacity !== undefined ? branding.watermarkOpacity : 18) / 100;
+  const rawOpacity = branding.watermarkOpacity !== undefined ? Number(branding.watermarkOpacity) : 18;
+  const opacity = Math.max(0, Math.min(100, isNaN(rawOpacity) ? 18 : rawOpacity)) / 100;
   const rotation = Number(branding.watermarkRotation !== undefined ? branding.watermarkRotation : -35);
   const position = branding.watermarkPosition || 'center';
   const layer = branding.watermarkLayer === 'behind' ? 'behind' : 'in-front';
   const zIndex = layer === 'behind' ? 0 : 20;
 
+  const imgWidth = formatServerDimension(branding.watermarkImageWidth, '280px');
+  const imgHeight = formatServerDimension(branding.watermarkImageHeight, 'auto');
+  const objectFit = branding.watermarkObjectFit || 'contain';
+
   if (position === 'tiled') {
     if (type === 'image' && branding.watermarkImageUrl) {
-      const imgWidth = Number(branding.watermarkImageWidth || 280);
       const grayFilter = branding.watermarkGrayscale ? 'filter: grayscale(100%);' : '';
-      return `<div class="watermark-overlay" data-watermark="tiled-image" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; background-image: url('${branding.watermarkImageUrl}'); background-repeat: repeat; background-size: ${imgWidth}px auto; ${grayFilter}"></div>`;
+      return `<div class="watermark-overlay" data-watermark="tiled-image" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; background-image: url('${branding.watermarkImageUrl}'); background-repeat: repeat; background-size: ${imgWidth} ${imgHeight}; ${grayFilter}"></div>`;
     } else {
       const text = String(branding.watermarkText || 'ORIGINAL');
       const displayText = branding.watermarkUppercase !== false ? text.toUpperCase() : text;
@@ -1229,9 +1242,8 @@ export function generateServerWatermarkHtml(branding = {}) {
   else if (position === 'bottom-right') posCss = 'bottom: 40px; right: 40px; transform: rotate(' + rotation + 'deg); transform-origin: bottom right;';
 
   if (type === 'image' && branding.watermarkImageUrl) {
-    const imgWidth = Number(branding.watermarkImageWidth || 280);
     const grayFilter = branding.watermarkGrayscale ? 'filter: grayscale(100%);' : '';
-    return `<div class="watermark-overlay" data-watermark="image" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; ${posCss} display: flex; align-items: center; justify-content: center; user-select: none;"><img src="${branding.watermarkImageUrl}" style="width: ${imgWidth}px; max-width: 100%; height: auto; object-fit: contain; display: block; ${grayFilter}" /></div>`;
+    return `<div class="watermark-overlay" data-watermark="image" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; ${posCss} display: flex; align-items: center; justify-content: center; user-select: none;"><img src="${branding.watermarkImageUrl}" style="width: ${imgWidth}; height: ${imgHeight}; max-width: 100%; object-fit: ${objectFit}; display: block; ${grayFilter}" /></div>`;
   }
 
   const text = String(branding.watermarkText || 'ORIGINAL');
@@ -1242,7 +1254,11 @@ export function generateServerWatermarkHtml(branding = {}) {
   const weight = branding.watermarkFontWeight || '900';
   const spacing = branding.watermarkLetterSpacing || '10px';
 
-  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; color: ${color}; font-size: ${fontSize}px; font-family: ${font}; font-weight: ${weight}; letter-spacing: ${spacing}; ${posCss} white-space: nowrap; user-select: none;">${displayText}</div>`;
+  const boxWidthStyle = branding.watermarkWidth && branding.watermarkWidth !== 'auto' ? `width: ${formatServerDimension(branding.watermarkWidth, 'auto')}; max-width: 100%;` : '';
+  const boxHeightStyle = branding.watermarkHeight && branding.watermarkHeight !== 'auto' ? `height: ${formatServerDimension(branding.watermarkHeight, 'auto')};` : '';
+  const whiteSpaceStyle = branding.watermarkWidth && branding.watermarkWidth !== 'auto' ? 'white-space: normal; text-align: center;' : 'white-space: nowrap;';
+
+  return `<div class="watermark-overlay" data-watermark="text" style="position: absolute; pointer-events: none; z-index: ${zIndex}; opacity: ${opacity}; color: ${color}; font-size: ${fontSize}px; font-family: ${font}; font-weight: ${weight}; letter-spacing: ${spacing}; ${boxWidthStyle} ${boxHeightStyle} ${posCss} ${whiteSpaceStyle} user-select: none;">${displayText}</div>`;
 }
 
 const PUBLIC_MIME_MAP = {
