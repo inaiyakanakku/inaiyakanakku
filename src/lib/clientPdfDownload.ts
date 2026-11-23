@@ -174,28 +174,119 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
     let openTag = blockHtml.slice(0, tagEnd + 1);
     const innerHtml = blockHtml.slice(tagEnd + 1, blockHtml.length - 6);
 
+    const styleMatch = openTag.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i);
+    const originalStyle = styleMatch ? styleMatch[2] : '';
+    const padAttrMatch = openTag.match(/data-component-padding\s*=\s*(["\x27])([\s\S]*?)\1/i);
+    const attrPad = padAttrMatch ? padAttrMatch[2].trim() : '';
+
+    // Extract any existing padding rules from originalStyle
+    let padTop = '';
+    let padRight = '';
+    let padBottom = '';
+    let padLeft = '';
+    let padGeneral = '';
+
+    const ptMatch = originalStyle.match(/(?:^|;)\s*padding-top\s*:\s*([^;!]+)/i);
+    const prMatch = originalStyle.match(/(?:^|;)\s*padding-right\s*:\s*([^;!]+)/i);
+    const pbMatch = originalStyle.match(/(?:^|;)\s*padding-bottom\s*:\s*([^;!]+)/i);
+    const plMatch = originalStyle.match(/(?:^|;)\s*padding-left\s*:\s*([^;!]+)/i);
+    const padMatch = originalStyle.match(/(?:^|;)\s*padding\s*:\s*([^;!]+)/i);
+
+    if (ptMatch) padTop = ptMatch[1].trim();
+    if (prMatch) padRight = prMatch[1].trim();
+    if (pbMatch) padBottom = pbMatch[1].trim();
+    if (plMatch) padLeft = plMatch[1].trim();
+    if (padMatch) padGeneral = padMatch[1].trim();
+
+    // If data-component-padding is provided, it takes authoritative priority
+    if (attrPad) {
+      const parts = attrPad.split(/\s+/).filter(Boolean);
+      if (parts.length === 4) {
+        padTop = parts[0];
+        padRight = parts[1];
+        padBottom = parts[2];
+        padLeft = parts[3];
+        padGeneral = '';
+      } else if (parts.length === 2) {
+        padTop = parts[0];
+        padRight = parts[1];
+        padBottom = parts[0];
+        padLeft = parts[1];
+        padGeneral = '';
+      } else if (parts.length === 1) {
+        padGeneral = parts[0];
+        padTop = '';
+        padRight = '';
+        padBottom = '';
+        padLeft = '';
+      }
+    }
+
+    let paddingCss = '';
+    if (padTop || padRight || padBottom || padLeft) {
+      paddingCss = `padding-top: ${padTop || '0px'} !important; padding-right: ${padRight || '0px'} !important; padding-bottom: ${padBottom || '0px'} !important; padding-left: ${padLeft || '0px'} !important; `;
+    } else if (padGeneral) {
+      paddingCss = `padding: ${padGeneral} !important; `;
+    }
+
+    // Preserve custom styles (background, margin, border, border-radius)
+    let preservedStyle = originalStyle
+      .replace(/(?:^|;)\s*display\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*flex-direction\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*align-items\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*gap\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*width\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*max-width\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*min-width\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*box-sizing\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*overflow\s*:\s*[^;]+/gi, '')
+      .replace(/(?:^|;)\s*padding(?:-top|-right|-bottom|-left)?\s*:\s*[^;]+/gi, '')
+      .trim();
+    if (preservedStyle && !preservedStyle.endsWith(';')) preservedStyle += '; ';
+    else if (preservedStyle) preservedStyle += ' ';
+
     let cleanOpen = openTag.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
     if (cleanOpen.endsWith('>')) cleanOpen = cleanOpen.slice(0, -1).trim();
-    cleanOpen += ' style="display: flex; flex-direction: row; align-items: flex-start; gap: 10px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden;">';
+    cleanOpen += ` style="display: flex; flex-direction: row; align-items: flex-start; gap: 10px; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box !important; overflow: hidden; ${paddingCss}${preservedStyle}">`;
 
     let cleanInner = innerHtml.replace(/<span\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/span>/gi, '');
 
-    // Image container div: match first child div that contains img, clean old style
+    // Image container div: match first child div that contains img, preserve custom width/flex or fallback to 54px
+    let resolvedImageWidth = '54px';
     cleanInner = cleanInner.replace(/(<div\b)([^>]*)(>[\s\S]*?<img\b)/i, (_m2: string, divStart: string, attrs: string, divEnd: string) => {
+      const styleM = attrs.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i);
+      const origStyle = styleM ? styleM[2] : '';
+      const wMatch = origStyle.match(/(?:^|;)\s*width\s*:\s*([^;!]+)/i);
+      const flexMatch = origStyle.match(/(?:^|;)\s*flex\s*:\s*([^;!]+)/i);
+
+      let colWidth = '54px';
+      let colFlex = '0 0 54px';
+      if (wMatch && wMatch[1].trim() !== 'auto') {
+        colWidth = wMatch[1].trim();
+        colFlex = flexMatch ? flexMatch[1].trim() : `0 0 ${colWidth}`;
+      } else if (flexMatch) {
+        colFlex = flexMatch[1].trim();
+        const fParts = colFlex.split(/\s+/);
+        if (fParts[2] && fParts[2] !== '0%' && fParts[2] !== 'auto') {
+          colWidth = fParts[2];
+        }
+      }
+      resolvedImageWidth = colWidth;
+
       let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
-      return `${divStart} ${cleanAttrs} data-image-col="true" style="flex: 0 0 54px; width: 54px; max-width: 54px; min-width: 0; height: 54px; max-height: 54px; min-height: 0; overflow: hidden; box-sizing: border-box; align-self: flex-start;"${divEnd}`;
+      return `${divStart} ${cleanAttrs} data-image-col="true" style="flex: ${colFlex}; width: ${colWidth}; max-width: ${colWidth}; min-width: 0; box-sizing: border-box; overflow: hidden; align-self: flex-start;"${divEnd}`;
     });
 
-    // Image tag: clean old style, bound max-width/height to 54px
+    // Image tag: clean old style, bound max-width/height to column size
     cleanInner = cleanInner.replace(/(<img\b)([^>]*)(>)/i, (_m2: string, imgStart: string, attrs: string, imgEnd: string) => {
       let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
-      return `${imgStart} ${cleanAttrs} style="max-width: 54px; max-height: 54px; width: auto; height: auto; object-fit: contain; display: block; margin: 0; float: none;"${imgEnd}`;
+      return `${imgStart} ${cleanAttrs} style="max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; margin: 0; float: none;"${imgEnd}`;
     });
 
-    // Text container div: match the sibling div following the image column, clean old style (removes flex: 0 0 85%)
+    // Text container div: match the sibling div following the image column, clean old style
     cleanInner = cleanInner.replace(/(<\/div>\s*<\/div>\s*<div\b)([^>]*)(>)/i, (_m2: string, divStart: string, attrs: string, divEnd: string) => {
       let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
-      return `${divStart} ${cleanAttrs} data-text-col="true" style="flex: 1 1 0%; min-width: 0; width: auto; max-width: calc(100% - 64px); word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;"${divEnd}`;
+      return `${divStart} ${cleanAttrs} data-text-col="true" style="flex: 1 1 0%; min-width: 0; width: auto; max-width: 100%; word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;"${divEnd}`;
     });
 
     // Strip display: inline !important inside text container so text wraps cleanly within column
@@ -206,6 +297,38 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
   }
 
   s = result;
+
+  // 5. Enforce component-level padding for all elements carrying data-component-padding attribute
+  s = s.replace(/<([a-zA-Z0-9_-]+)\b([^>]*data-component-padding\s*=\s*(["\x27])([\s\S]*?)\3[^>]*)>/gi, (match: string, tag: string, attrs: string, _q: string, padVal: string) => {
+    const rawPad = String(padVal || '').trim();
+    if (!rawPad) return match;
+
+    const parts = rawPad.split(/\s+/).filter(Boolean);
+    let padStyles = '';
+    if (parts.length === 4) {
+      padStyles = `padding-top: ${parts[0]} !important; padding-right: ${parts[1]} !important; padding-bottom: ${parts[2]} !important; padding-left: ${parts[3]} !important;`;
+    } else if (parts.length === 2) {
+      padStyles = `padding-top: ${parts[0]} !important; padding-right: ${parts[1]} !important; padding-bottom: ${parts[0]} !important; padding-left: ${parts[1]} !important;`;
+    } else if (parts.length === 1) {
+      padStyles = `padding: ${parts[0]} !important;`;
+    } else {
+      padStyles = `padding: ${rawPad} !important;`;
+    }
+
+    const styleMatch = attrs.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i);
+    if (styleMatch) {
+      let existingStyle = styleMatch[2]
+        .replace(/(?:^|;)\s*padding(?:-top|-right|-bottom|-left)?\s*:\s*[^;]+/gi, '')
+        .replace(/(?:^|;)\s*box-sizing\s*:\s*[^;]+/gi, '')
+        .trim();
+      if (existingStyle && !existingStyle.endsWith(';')) existingStyle += ';';
+      const newStyle = `style="${existingStyle ? existingStyle + ' ' : ''}${padStyles} box-sizing: border-box !important;"`;
+      const cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/i, newStyle);
+      return `<${tag} ${cleanAttrs}>`;
+    } else {
+      return `<${tag} ${attrs} style="${padStyles} box-sizing: border-box !important;">`;
+    }
+  });
 
   // Ensure inner elements in company text wrap properly everywhere
   s = s.replace(/display:\s*inline\s*!important/gi, 'display: inline; word-break: break-word; overflow-wrap: break-word; white-space: normal;');
@@ -313,6 +436,9 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         margin: 0;
       }
       p:empty { display: none !important; margin: 0 !important; }
+      [data-component-padding] {
+        box-sizing: border-box !important;
+      }
       table,
       table[data-block="table"],
       table[data-line-items="true"],

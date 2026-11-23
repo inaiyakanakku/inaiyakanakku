@@ -1848,6 +1848,9 @@ export function TemplateBuilderView({
                     .template-builder-preview-sheet *::after {
                       box-sizing: border-box !important;
                     }
+                    .template-builder-preview-sheet [data-component-padding] {
+                      box-sizing: border-box !important;
+                    }
                     .template-builder-preview-sheet table,
                     .template-builder-preview-sheet [data-block],
                     .template-builder-preview-sheet [data-block="table"],

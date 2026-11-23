@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { applyTableColumnPadding, applyColumnLayoutPadding, getTableRowLogicalCells, parseCssPadding } from '../src/components/views/RichDocumentEditor';
+import { sanitizeDocumentHtml as clientSanitizeDocumentHtml } from '../src/lib/clientPdfDownload';
+// @ts-ignore - CommonJS / ES module resolution in server service
+import { sanitizeDocumentHtml as serverSanitizeDocumentHtml } from '../server/services/documentEngine.js';
 
 // Mock DOM Node structure for testing in Node.js environment without full JSDOM
 class MockElement {
@@ -544,6 +547,67 @@ describe('Column-wise & Overall Table Cell Padding', () => {
       expect(innerImageBlock.style.paddingBottom).toBe('10px');
       expect(innerImageBlock.style.paddingLeft).toBe('15px');
       expect(colSlot.style.padding).toBeUndefined();
+    });
+  });
+
+  describe('Document Engine & Client PDF Padding Preservation (Print, Preview, PDF parity)', () => {
+    it('client sanitizeDocumentHtml preserves component padding and data-component-padding on image-text blocks', () => {
+      const inputHtml = `
+        <div data-block="image-text" data-component-padding="12px 24px 16px 8px" style="padding-top: 12px; padding-right: 24px; padding-bottom: 16px; padding-left: 8px; background: #ffffff;">
+          <div data-image-col="true" style="width: 80px; flex: 0 0 80px;"><img src="/logo.png" /></div>
+          <div><p>Company Legal Name</p></div>
+        </div>
+      `;
+
+      const sanitized = clientSanitizeDocumentHtml(inputHtml);
+
+      // Verify padding is preserved with !important
+      expect(sanitized).toContain('padding-top: 12px !important');
+      expect(sanitized).toContain('padding-right: 24px !important');
+      expect(sanitized).toContain('padding-bottom: 16px !important');
+      expect(sanitized).toContain('padding-left: 8px !important');
+      expect(sanitized).toContain('box-sizing: border-box !important');
+      expect(sanitized).toContain('data-component-padding="12px 24px 16px 8px"');
+      // Custom image width should also be preserved
+      expect(sanitized).toContain('width: 80px');
+      expect(sanitized).toContain('flex: 0 0 80px');
+    });
+
+    it('server sanitizeDocumentHtml preserves component padding and data-component-padding on image-text blocks', () => {
+      const inputHtml = `
+        <div data-block="image-text" data-component-padding="20px" style="padding: 20px; background-color: #f8fafc;">
+          <div data-image-col="true"><img src="/logo.png" /></div>
+          <div><p>Company Details</p></div>
+        </div>
+      `;
+
+      const sanitized = serverSanitizeDocumentHtml(inputHtml);
+
+      expect(sanitized).toContain('padding: 20px !important');
+      expect(sanitized).toContain('box-sizing: border-box !important');
+      expect(sanitized).toContain('data-component-padding="20px"');
+    });
+
+    it('sanitizeDocumentHtml enforces padding on any component carrying data-component-padding', () => {
+      const inputHtml = `
+        <div data-block="text" data-component-padding="10px 15px 12px 14px" style="color: #333333;">
+          <p>Important invoice notice</p>
+        </div>
+      `;
+
+      const clientSanitized = clientSanitizeDocumentHtml(inputHtml);
+      expect(clientSanitized).toContain('padding-top: 10px !important');
+      expect(clientSanitized).toContain('padding-right: 15px !important');
+      expect(clientSanitized).toContain('padding-bottom: 12px !important');
+      expect(clientSanitized).toContain('padding-left: 14px !important');
+      expect(clientSanitized).toContain('box-sizing: border-box !important');
+
+      const serverSanitized = serverSanitizeDocumentHtml(inputHtml);
+      expect(serverSanitized).toContain('padding-top: 10px !important');
+      expect(serverSanitized).toContain('padding-right: 15px !important');
+      expect(serverSanitized).toContain('padding-bottom: 12px !important');
+      expect(serverSanitized).toContain('padding-left: 14px !important');
+      expect(serverSanitized).toContain('box-sizing: border-box !important');
     });
   });
 });

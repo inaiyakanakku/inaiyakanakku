@@ -5992,3 +5992,42 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 ### Verification
 - `npm run build` compiled with 0 errors in 2.81s (`tsc -b && vite build`).
 - Vitest suites passed 63/63 tests across 7 test files (`tests/table_nested_component_selection.test.ts`, `tests/nested_text_and_image_resize_toolbar.test.ts`, `tests/component_toolbars_grouping.test.ts`, `tests/table_column_padding.test.ts`, `tests/editor_canvas_space.test.ts`, `tests/template_create_modal_lifecycle.test.ts`, `tests/template_save_and_highlight.test.ts`).
+
+
+
+
+
+
+## 130. Component-Level Padding Preservation in Printouts, Previews & Downloadable Invoices
+
+### Overview & User Requirements
+- The user reported: *"in print page the component level padding are not applied. in tempate page its applied. fix this and reflect the sam ein the downloadable invoice preview and template preview pages"*.
+- In `RichDocumentEditor.tsx`, component padding (configured on `image-text`, `text`, `heading`, `columns`, `table`, etc. via the quick toolbar `Padding v` dropdown with uniform or per-side values) rendered properly in the canvas.
+- However, in:
+  1. Print output (`window.print()` / print window)
+  2. Downloadable invoice preview & PDF generator (`InvoicePreviewModal.tsx`, `clientPdfDownload.ts`, `server/services/documentEngine.js`)
+  3. Template preview pages (`TemplateBuilderView.tsx` preview modal and `InvoiceDetailView.tsx` preview tab)
+  The padding disappeared because layout sanitizers and reset stylesheets stripped the inline padding styles.
+
+### Root Cause Analysis
+1. **Destructive Regex in `sanitizeDocumentHtml`**:
+   - Both in `clientPdfDownload.ts` and `server/services/documentEngine.js`, `sanitizeDocumentHtml` previously stripped the entire `style` attribute on `<div data-block="image-text">`, wiping out all `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, backgrounds, margins, and custom styles.
+   - It also hardcoded inner image columns and `img` tags to `54px`, overriding user-configured dimensions.
+2. **Missing `!important` & CSS Resets**:
+   - `handleSetBlockPadding` previously set `.style.paddingTop = ...` without `!important`, making it vulnerable to container resets.
+   - Elements carrying `data-component-padding` were not converted into inline `!important` padding styles in compiled print and preview HTML.
+
+### Key Architectural Fixes
+1. **Preserving Component Padding in `sanitizeDocumentHtml`**:
+   - In both `src/lib/clientPdfDownload.ts` and `server/services/documentEngine.js`:
+     - Parses existing padding styles and `data-component-padding` attribute (`T R B L` or single value) on `data-block="image-text"`, injecting them with `!important` and `box-sizing: border-box !important`.
+     - Preserves custom image column widths/flex and allows `img` to fit its column dynamically.
+     - Global pass for all elements carrying `data-component-padding`: converts attribute values into inline `padding-*` with `!important` and `box-sizing: border-box !important`, preserving all other inline styles.
+2. **Enforcing `!important` in `RichDocumentEditor.tsx`**:
+   - In `handleSetBlockPadding`, updated `.setProperty('padding-top', ..., 'important')` etc. and `box-sizing: border-box !important` so that inline styles written to the DOM are immediately resilient.
+3. **Print & Preview Stylesheet Parity**:
+   - Added `[data-component-padding] { box-sizing: border-box !important; }` across `prepareHtmlForClientPdfCapture` (`clientPdfDownload.ts`), `compileTemplateHtml` & `prepareHtmlForPdf` (`documentEngine.js`), `InvoicePreviewModal.tsx`, and `TemplateBuilderView.tsx`.
+
+### Verification
+- `npm run build` compiled with 0 errors in 2.74s (`tsc -b && vite build`).
+- Vitest suites passed 34/34 tests (`tests/table_column_padding.test.ts`, `tests/table_nested_component_selection.test.ts`, `tests/pdf_render_parity.test.ts`).

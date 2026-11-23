@@ -6278,7 +6278,7 @@ export function RichDocumentEditor({
     const targetBlock = (activeBlockEl?.closest('[data-block]') as HTMLElement) || activeBlockEl;
     if (!targetBlock) return;
 
-    targetBlock.style.boxSizing = 'border-box';
+    targetBlock.style.setProperty('box-sizing', 'border-box', 'important');
 
     if (side && side !== 'all') {
       const cur = getActiveBlockPadding();
@@ -6292,10 +6292,10 @@ export function RichDocumentEditor({
         left: side === 'left' ? numVal : cur.left,
       };
       targetBlock.style.removeProperty('padding');
-      targetBlock.style.paddingTop = `${updated.top}px`;
-      targetBlock.style.paddingRight = `${updated.right}px`;
-      targetBlock.style.paddingBottom = `${updated.bottom}px`;
-      targetBlock.style.paddingLeft = `${updated.left}px`;
+      targetBlock.style.setProperty('padding-top', `${updated.top}px`, 'important');
+      targetBlock.style.setProperty('padding-right', `${updated.right}px`, 'important');
+      targetBlock.style.setProperty('padding-bottom', `${updated.bottom}px`, 'important');
+      targetBlock.style.setProperty('padding-left', `${updated.left}px`, 'important');
       targetBlock.setAttribute('data-component-padding', `${updated.top}px ${updated.right}px ${updated.bottom}px ${updated.left}px`);
     } else if (typeof paddingValue === 'object' && paddingValue !== null) {
       const toPx = (v?: number | string) => {
@@ -6308,10 +6308,10 @@ export function RichDocumentEditor({
       const b = toPx(paddingValue.bottom);
       const l = toPx(paddingValue.left);
       targetBlock.style.removeProperty('padding');
-      targetBlock.style.paddingTop = t;
-      targetBlock.style.paddingRight = r;
-      targetBlock.style.paddingBottom = b;
-      targetBlock.style.paddingLeft = l;
+      targetBlock.style.setProperty('padding-top', t, 'important');
+      targetBlock.style.setProperty('padding-right', r, 'important');
+      targetBlock.style.setProperty('padding-bottom', b, 'important');
+      targetBlock.style.setProperty('padding-left', l, 'important');
       targetBlock.setAttribute('data-component-padding', `${t} ${r} ${b} ${l}`);
     } else {
       const rawPadStr = typeof paddingValue === 'number' ? `${paddingValue}px` : (typeof paddingValue === 'string' ? paddingValue.trim() : '0px');
@@ -6320,7 +6320,7 @@ export function RichDocumentEditor({
       targetBlock.style.removeProperty('padding-right');
       targetBlock.style.removeProperty('padding-bottom');
       targetBlock.style.removeProperty('padding-left');
-      targetBlock.style.padding = padStr;
+      targetBlock.style.setProperty('padding', padStr, 'important');
       targetBlock.setAttribute('data-component-padding', padStr);
     }
 

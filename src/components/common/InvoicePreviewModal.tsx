@@ -496,6 +496,9 @@ export function InvoicePreviewModal({
                 .invoice-template-render-container *::after {
                   box-sizing: border-box !important;
                 }
+                .invoice-template-render-container [data-component-padding] {
+                  box-sizing: border-box !important;
+                }
                 .invoice-template-body-wrap {
                   width: 100% !important;
                   min-height: 0 !important;
