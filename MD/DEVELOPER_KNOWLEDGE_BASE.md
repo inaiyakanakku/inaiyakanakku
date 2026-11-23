@@ -6083,3 +6083,52 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 ### Verification
 - `npm run build` compiled with 0 errors (`tsc -b && vite build`).
 - Vitest suites passed 20/20 tests across `tests/watermark_customization.test.ts` and `tests/module_document_settings.test.js`.
+
+---
+
+## Document Watermark Transparency & Table Background Normalization (November 2026)
+
+### Problem & User Request
+- *User report*: `"partial water mark hided behid the top table, Fix them"` (with screenshots showing the watermark cut off at the border of the upper table).
+- *Root Cause Analysis*:
+  - When watermarks are layered behind document content (`z-index: 0`), any table, row (`<tr>`), cell (`<td>`, `<th>`), card wrapper (`.bank-details-box`, `.totals-bank-grid`, `.grand-total-row`, `[data-col="true"]`), or section container with an opaque solid white background (`background: #ffffff`, `rgb(255, 255, 255)`, `background-color: white`, or `#f8fafc`) completely covers the portion of the watermark directly beneath it.
+  - In standard document templates and canvas table insertion defaults, `tableRowBgColor` had defaulted to `#ffffff` and `<tr>`/`<td>` tags were emitted with inline styles `style="background-color: rgb(255, 255, 255);"` or `#ffffff`.
+  - While line items tables often had transparent row backgrounds, upper tables (such as Header grids, Bank Details, Totals cards, and Signatory boxes) had solid white backgrounds, resulting in the top half of the watermark (logo, circular emblem, upper text) being obscured while the bottom half was visible through the lower line-item table.
+
+### Solution & Engineering Implementation
+1. **Scoped Transparency Rules in Document Canvas (`RichDocumentEditor.tsx`)**:
+   - In `scopedCss`, injected high-specificity rules targeting `[data-canvas-paper]`:
+     - Forces `background-color: transparent !important; background: transparent !important;` on `.swipe-invoice-sheet`, `[data-canvas-root]`, `table`, `thead`, `tbody`, `tfoot`, `tr`, `td`, `th`, `[data-block="table"]`, `[data-block="totals"]`, `[data-block="line-items"]`, `[data-block="columns"]`, `[data-col="true"]`, `.totals-bank-grid`, `.bank-details-box`, `.bank-content-flex`, `.left-pane`, `.right-pane`, `.header-top-bar`, `.header-grid`, `.company-col`, `.customer-col`, `.invoice-meta-col`, `.grand-total-row`, `.calc-row`, `.footer-sign-row`, `.footer-sign-box`, and `.footer-left-notes`.
+     - Automatically overrides any inline styles with `rgb(255, 255, 255)`, `#ffffff`, `white`, `#f8fafc`, or `rgb(250, 250, 250)` unless marked with `data-custom-bg="true"` (leaving standalone `img` elements like QR codes and image uploaders intact).
+   - In `RichDocumentEditor.tsx`, updated `tableRowBgColor` state default from `#ffffff` to `'transparent'`.
+   - In table cell fill tool (`cellBgMenuOpen`), when the user sets an intentional custom non-white color, sets `data-custom-bg="true"`; when setting `'transparent'` or `#ffffff`, removes `data-custom-bg`.
+
+2. **Template Rendering Container & Print Normalization (`InvoicePreviewModal.tsx`)**:
+   - Updated `extraA4Css` in `InvoicePreviewModal.tsx` to set `background-color: transparent !important;` on `.invoice-template-render-container` and all tables, rows, cells, and containers inside it.
+   - Updated `handlePrint` print window stylesheets (`printWin.document.write`) so that `.sheet`, `table`, `th`, `td`, and `.total-box` have `background: transparent !important;`.
+
+3. **HTML Sanitization Pipeline (`src/lib/clientPdfDownload.ts` & `server/services/documentEngine.js`)**:
+   - Enhanced `sanitizeDocumentHtml`:
+     - Converts opaque white and off-white backgrounds (`#ffffff`, `white`, `rgb(255, 255, 255)`, `#f8fafc`, `rgb(250, 250, 250)`) on `<table\b`, `<(td|th)\b`, and `<tr\b` into `background-color: transparent` unless `data-custom-bg="true"` is present.
+     - Preserves user-defined custom colored accents (`data-custom-bg="true"`) and QR code backgrounds.
+
+4. **Server PDF Print Override Styles (`server/services/documentEngine.js`)**:
+   - Updated `pdfPrintCss` in `documentEngine.js` with matching transparent rules for `.swipe-invoice-sheet`, tables, rows, cells, totals cards, and wrappers so downloaded PDFs reflect the full, uninterrupted watermark.
+
+5. **Default Template CSS Update (`src/lib/defaultInvoiceTemplate.ts`)**:
+   - Updated `SWIPE_GRID_TEMPLATE_CSS`:
+     - `.swipe-invoice-sheet` background set to `transparent`.
+     - `.items-grid-table th` background set to `transparent`.
+     - `.grand-total-row` background set to `transparent`.
+
+6. **Database Stored Template Normalization**:
+   - Cleaned existing templates in `document_templates` table (`Standard Tax Invoice new 1`, `Standard Tax Invoice`, `Default Invoice for orders`, `Clean Grid Tax Invoice`), updating inline `background-color: rgb(255, 255, 255)` to `transparent`.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) passed with zero errors.
+- Vitest tests:
+  - `tests/watermark_transparency.test.ts` passed (3/3 tests), validating `sanitizeDocumentHtml` conversions and CSS rules.
+  - `tests/watermark_customization.test.ts` passed (16/16 tests).
+  - `tests/module_document_settings.test.js` passed (4/4 tests).
+  - Overall test suite passed 23/23 tests.
+- Backend API verified healthy on port 3000 (`/api/v1/health` 200 OK).

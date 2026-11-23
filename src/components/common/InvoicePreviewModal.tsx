@@ -505,7 +505,7 @@ export function InvoicePreviewModal({
                   justify-content: flex-start !important;
                   box-sizing: border-box !important;
                   padding: ${previewPadding} !important;
-                  background-color: #ffffff !important;
+                  background-color: transparent !important;
                   position: relative !important;
                 }
                 .invoice-template-render-container *,
@@ -529,7 +529,59 @@ export function InvoicePreviewModal({
                 }
                 .invoice-template-render-container,
                 .invoice-template-render-container .swipe-invoice-sheet,
-                .invoice-template-render-container .sheet {
+                .invoice-template-render-container .sheet,
+                .invoice-template-render-container table:not([data-custom-bg="true"]),
+                .invoice-template-render-container thead:not([data-custom-bg="true"]),
+                .invoice-template-render-container tbody:not([data-custom-bg="true"]),
+                .invoice-template-render-container tfoot:not([data-custom-bg="true"]),
+                .invoice-template-render-container tr:not([data-custom-bg="true"]),
+                .invoice-template-render-container td:not([data-custom-bg="true"]),
+                .invoice-template-render-container th:not([data-custom-bg="true"]):not([data-header-theme]),
+                .invoice-template-render-container [data-block="table"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container [data-block="totals"],
+                .invoice-template-render-container [data-block="totals"] > div:not([data-custom-bg="true"]),
+                .invoice-template-render-container [data-block="line-items"],
+                .invoice-template-render-container [data-block="columns"],
+                .invoice-template-render-container [data-block="columns"] > div:not([data-custom-bg="true"]),
+                .invoice-template-render-container [data-col="true"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container [data-block="image-text"],
+                .invoice-template-render-container .totals-bank-grid,
+                .invoice-template-render-container .bank-details-box,
+                .invoice-template-render-container .bank-content-flex,
+                .invoice-template-render-container .left-pane,
+                .invoice-template-render-container .right-pane,
+                .invoice-template-render-container .header-top-bar,
+                .invoice-template-render-container .header-grid,
+                .invoice-template-render-container .company-col,
+                .invoice-template-render-container .customer-col,
+                .invoice-template-render-container .invoice-meta-col,
+                .invoice-template-render-container .grand-total-row,
+                .invoice-template-render-container .calc-row,
+                .invoice-template-render-container .footer-sign-row,
+                .invoice-template-render-container .footer-sign-box,
+                .invoice-template-render-container .footer-left-notes {
+                  background-color: transparent !important;
+                  background: transparent !important;
+                }
+
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(255,255,255)"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #ffffff"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#ffffff"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: white"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:white"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #ffffff"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#ffffff"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: white"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:white"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #f8fafc"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#f8fafc"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]) {
                   background-color: transparent !important;
                   background: transparent !important;
                 }
@@ -1016,12 +1068,12 @@ export function InvoicePreviewModal({
           <style>
             @page { size: A4; margin: 12mm; }
             body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; margin: 0; padding: 16px; font-size: 12px; }
-            .sheet { max-width: 800px; margin: 0 auto; border: 1px solid #e2e8f0; padding: 24px; position: relative; }
+            .sheet { max-width: 800px; margin: 0 auto; border: 1px solid #e2e8f0; padding: 24px; position: relative; background: transparent !important; }
             .watermark { position: absolute; top: 40%; left: 0; right: 0; text-align: center; font-size: 110px; font-weight: 900; transform: rotate(-35deg); pointer-events: none; z-index: 20; letter-spacing: 10px; font-family: monospace; }
-            table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-            th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
-            th { background-color: #f8fafc; font-weight: 600; font-size: 11px; }
-            .total-box { margin-top: 16px; border: 1px solid #cbd5e1; padding: 12px; background: #f8fafc; }
+            table { width: 100%; border-collapse: collapse; margin-top: 16px; background: transparent !important; background-color: transparent !important; }
+            th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; background: transparent !important; background-color: transparent !important; }
+            th { font-weight: 600; font-size: 11px; }
+            .total-box { margin-top: 16px; border: 1px solid #cbd5e1; padding: 12px; background: transparent !important; }
           </style>
         </head>
         <body>

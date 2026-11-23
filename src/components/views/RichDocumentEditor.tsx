@@ -4000,6 +4000,69 @@ export function RichDocumentEditor({
   background-color: #dbeafe !important;
   transform: translate(-50%, -50%) scale(1.08) !important;
 }
+
+/* Comprehensive Document Watermark Transparency:
+   Ensures that tables, rows, cells, cards, totals, and column boxes on canvas
+   do not have opaque white backgrounds hiding the watermark underneath */
+[data-canvas-paper] .swipe-invoice-sheet,
+[data-canvas-paper] [data-canvas-root],
+[data-canvas-paper] [data-canvas-root] > div,
+[data-canvas-paper] table:not([data-custom-bg="true"]),
+[data-canvas-paper] thead:not([data-custom-bg="true"]),
+[data-canvas-paper] tbody:not([data-custom-bg="true"]),
+[data-canvas-paper] tfoot:not([data-custom-bg="true"]),
+[data-canvas-paper] tr:not([data-custom-bg="true"]),
+[data-canvas-paper] td:not([data-custom-bg="true"]),
+[data-canvas-paper] th:not([data-custom-bg="true"]):not([data-header-theme]),
+[data-canvas-paper] [data-block="table"]:not([data-custom-bg="true"]),
+[data-canvas-paper] [data-block="totals"],
+[data-canvas-paper] [data-block="totals"] > div:not([data-custom-bg="true"]),
+[data-canvas-paper] [data-block="line-items"],
+[data-canvas-paper] [data-block="columns"],
+[data-canvas-paper] [data-block="columns"] > div:not([data-custom-bg="true"]),
+[data-canvas-paper] [data-col="true"]:not([data-custom-bg="true"]),
+[data-canvas-paper] [data-block="image-text"],
+[data-canvas-paper] .totals-bank-grid,
+[data-canvas-paper] .bank-details-box,
+[data-canvas-paper] .bank-content-flex,
+[data-canvas-paper] .left-pane,
+[data-canvas-paper] .right-pane,
+[data-canvas-paper] .header-top-bar,
+[data-canvas-paper] .header-grid,
+[data-canvas-paper] .company-col,
+[data-canvas-paper] .customer-col,
+[data-canvas-paper] .invoice-meta-col,
+[data-canvas-paper] .grand-total-row,
+[data-canvas-paper] .calc-row,
+[data-canvas-paper] .footer-sign-row,
+[data-canvas-paper] .footer-sign-box,
+[data-canvas-paper] .footer-left-notes {
+  background-color: transparent !important;
+  background: transparent !important;
+}
+
+/* Override any inline white or off-white backgrounds that block the watermark */
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(255,255,255)"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #ffffff"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#ffffff"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: white"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:white"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #ffffff"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#ffffff"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: white"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:white"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #f8fafc"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#f8fafc"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]) {
+  background-color: transparent !important;
+  background: transparent !important;
+}
 @media print {
   [data-block="image-placeholder"], [data-image-uploader="true"] {
     display: none !important;
@@ -4110,7 +4173,7 @@ export function RichDocumentEditor({
   const [tableAlign, setTableAlign] = useState<'Left' | 'Center' | 'Right'>('Center');
   const [tableHeaderMode, setTableHeaderMode] = useState<'none' | 'top' | 'left' | 'both'>('top');
   const [tableHeaderBgColor, setTableHeaderBgColor] = useState('#f1f5f9');
-  const [tableRowBgColor, setTableRowBgColor] = useState('#ffffff');
+  const [tableRowBgColor, setTableRowBgColor] = useState('transparent');
   const [tableAltRowBgColor, setTableAltRowBgColor] = useState('#f8fafc');
   const [tableApplyAltRows, setTableApplyAltRows] = useState(false);
   const [tableShowHorizontalBorder, setTableShowHorizontalBorder] = useState(true);
@@ -20268,6 +20331,11 @@ export function RichDocumentEditor({
                                             onClick={() => {
                                               if (activeTableCellEl) {
                                                 activeTableCellEl.style.backgroundColor = c.val;
+                                                if (c.val && c.val !== 'transparent' && c.val !== '#ffffff' && c.val !== 'rgb(255, 255, 255)') {
+                                                  activeTableCellEl.setAttribute('data-custom-bg', 'true');
+                                                } else {
+                                                  activeTableCellEl.removeAttribute('data-custom-bg');
+                                                }
                                                 syncDomContent();
                                                 showEditorToast('Cell fill updated!', true);
                                               }
@@ -20289,6 +20357,7 @@ export function RichDocumentEditor({
                                           onChange={(e) => {
                                             if (activeTableCellEl) {
                                               activeTableCellEl.style.backgroundColor = e.target.value;
+                                              activeTableCellEl.setAttribute('data-custom-bg', 'true');
                                               syncDomContent();
                                             }
                                           }}
@@ -20301,6 +20370,7 @@ export function RichDocumentEditor({
                                             if (activeTableCellEl) {
                                               activeTableCellEl.style.removeProperty('background-color');
                                               activeTableCellEl.style.backgroundColor = 'transparent';
+                                              activeTableCellEl.removeAttribute('data-custom-bg');
                                               syncDomContent();
                                               showEditorToast('Cell fill cleared!', true);
                                             }

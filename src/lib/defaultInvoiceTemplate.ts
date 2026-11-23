@@ -173,7 +173,7 @@ body {
   max-width: 800px;
   margin: 0 auto;
   border: 1px solid #000000;
-  background: #ffffff;
+  background: transparent;
   overflow: hidden;
 }
 .header-top-bar {
@@ -236,7 +236,7 @@ body {
   font-size: 10.5px;
   font-weight: 700;
   color: #000000;
-  background: #ffffff;
+  background: transparent;
   white-space: nowrap;
 }
 .items-grid-table th:last-child { border-right: none; }
@@ -273,7 +273,7 @@ body {
 .calc-row:last-child { border-bottom: none; }
 .calc-label { font-size: 11px; }
 .calc-value { font-size: 11px; font-weight: 600; color: #000000; }
-.grand-total-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 14px; border-bottom: 1px solid #000000; background: #ffffff; }
+.grand-total-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 14px; border-bottom: 1px solid #000000; background: transparent; }
 .total-label { font-size: 14px; font-weight: 800; color: #000000; text-transform: uppercase; }
 .total-value { font-size: 17px; font-weight: 800; color: #000000; }
 .discount-row .calc-value { color: #000000; }

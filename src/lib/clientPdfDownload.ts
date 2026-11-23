@@ -109,9 +109,13 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
       .replace(/(?:^|;)\s*table-layout\s*:\s*[^;]+/gi, '')
       .replace(/(?:^|;)\s*box-sizing\s*:\s*[^;]+/gi, '')
       .replace(/(?:^|;)\s*border-collapse\s*:\s*[^;]+/gi, '')
-      .replace(/(?:^|;)\s*border-spacing\s*:\s*[^;]+/gi, '')
-      .trim()
-      .replace(/^;+|;+$/g, '');
+      .replace(/(?:^|;)\s*border-spacing\s*:\s*[^;]+/gi, '');
+
+    if (!/data-custom-bg=["']true["']/i.test(attrs)) {
+      cleanedStyle = cleanedStyle.replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent');
+    }
+
+    cleanedStyle = cleanedStyle.trim().replace(/^;+|;+$/g, '');
 
     if (cleanedStyle) cleanedStyle += '; ';
 
@@ -122,13 +126,17 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
   // 2. Sanitize td/th cells: ensure overflow: visible (to prevent clipping cell borders) and word-break: break-word
   s = s.replace(/<(td|th)\b([^>]*)>/gi, (_match: string, tag: string, attrs: string) => {
     let cleanAttrs = attrs;
+    const isCustomBg = /data-custom-bg=["']true["']/i.test(attrs);
     if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
       cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
-        const cleaned = styleBody
+        let cleaned = styleBody
           .replace(/overflow\s*:\s*hidden;?/gi, '')
           .replace(/word-break\s*:\s*[^;]+;?/gi, '')
-          .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '')
-          .trim();
+          .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '');
+        if (!isCustomBg) {
+          cleaned = cleaned.replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent');
+        }
+        cleaned = cleaned.trim();
         const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
         return ` style=${q}${cleaned}${sep}overflow: visible; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;${q}`;
       });
@@ -137,6 +145,22 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
     }
     cleanAttrs = cleanAttrs.trim();
     return `<${tag} ${cleanAttrs}>`;
+  });
+
+  // 2b. Sanitize tr rows: ensure transparent background unless marked with data-custom-bg="true"
+  s = s.replace(/<tr\b([^>]*)>/gi, (match: string, attrs: string) => {
+    if (/data-custom-bg=["']true["']/i.test(attrs)) return match;
+    let cleanAttrs = attrs;
+    if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
+      cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
+        const cleaned = styleBody
+          .replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent')
+          .trim();
+        return ` style=${q}${cleaned}${q}`;
+      });
+      return `<tr ${cleanAttrs.trim()}>`;
+    }
+    return match;
   });
 
   // 3. Remove stray empty spans (from font toolbar changes)

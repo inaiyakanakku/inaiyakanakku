@@ -1408,9 +1408,13 @@ export function sanitizeDocumentHtml(rawHtml) {
       .replace(/(?:^|;)\s*table-layout\s*:\s*[^;]+/gi, '')
       .replace(/(?:^|;)\s*box-sizing\s*:\s*[^;]+/gi, '')
       .replace(/(?:^|;)\s*border-collapse\s*:\s*[^;]+/gi, '')
-      .replace(/(?:^|;)\s*border-spacing\s*:\s*[^;]+/gi, '')
-      .trim()
-      .replace(/^;+|;+$/g, '');
+      .replace(/(?:^|;)\s*border-spacing\s*:\s*[^;]+/gi, '');
+
+    if (!/data-custom-bg=["']true["']/i.test(attrs)) {
+      cleanedStyle = cleanedStyle.replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent');
+    }
+
+    cleanedStyle = cleanedStyle.trim().replace(/^;+|;+$/g, '');
 
     if (cleanedStyle) cleanedStyle += '; ';
 
@@ -1421,13 +1425,17 @@ export function sanitizeDocumentHtml(rawHtml) {
   // 2. Sanitize td/th cells: ensure overflow: visible (to prevent clipping cell borders) and word-break: break-word
   s = s.replace(/<(td|th)\b([^>]*)>/gi, (match, tag, attrs) => {
     let cleanAttrs = attrs;
+    const isCustomBg = /data-custom-bg=["']true["']/i.test(attrs);
     if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
       cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (m, q, styleBody) => {
-        const cleaned = styleBody
+        let cleaned = styleBody
           .replace(/overflow\s*:\s*hidden;?/gi, '')
           .replace(/word-break\s*:\s*[^;]+;?/gi, '')
-          .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '')
-          .trim();
+          .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '');
+        if (!isCustomBg) {
+          cleaned = cleaned.replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent');
+        }
+        cleaned = cleaned.trim();
         const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
         return ` style=${q}${cleaned}${sep}overflow: visible; word-break: break-word; overflow-wrap: break-word; box-sizing: border-box; vertical-align: top;${q}`;
       });
@@ -1436,6 +1444,22 @@ export function sanitizeDocumentHtml(rawHtml) {
     }
     cleanAttrs = cleanAttrs.trim();
     return `<${tag} ${cleanAttrs}>`;
+  });
+
+  // 2b. Sanitize tr rows: ensure transparent background unless marked with data-custom-bg="true"
+  s = s.replace(/<tr\b([^>]*)>/gi, (match, attrs) => {
+    if (/data-custom-bg=["']true["']/i.test(attrs)) return match;
+    let cleanAttrs = attrs;
+    if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
+      cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m, q, styleBody) => {
+        const cleaned = styleBody
+          .replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent')
+          .trim();
+        return ` style=${q}${cleaned}${q}`;
+      });
+      return `<tr ${cleanAttrs.trim()}>`;
+    }
+    return match;
   });
 
   // 3. Remove stray empty spans (from font toolbar changes)
@@ -2088,6 +2112,65 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       }
       img { max-width: 100%; height: auto; }
       img[src=""] { display: none !important; }
+
+      /* Comprehensive Document Watermark Transparency:
+         Ensures tables, rows, cells, cards, and containers do not obscure watermarks in PDF */
+      .swipe-invoice-sheet,
+      table:not([data-custom-bg="true"]),
+      thead:not([data-custom-bg="true"]),
+      tbody:not([data-custom-bg="true"]),
+      tfoot:not([data-custom-bg="true"]),
+      tr:not([data-custom-bg="true"]),
+      td:not([data-custom-bg="true"]),
+      th:not([data-custom-bg="true"]):not([data-header-theme]),
+      [data-block="table"]:not([data-custom-bg="true"]),
+      [data-block="totals"],
+      [data-block="totals"] > div:not([data-custom-bg="true"]),
+      [data-block="line-items"],
+      [data-block="columns"],
+      [data-block="columns"] > div:not([data-custom-bg="true"]),
+      [data-col="true"]:not([data-custom-bg="true"]),
+      [data-block="image-text"],
+      .totals-bank-grid,
+      .bank-details-box,
+      .bank-content-flex,
+      .left-pane,
+      .right-pane,
+      .header-top-bar,
+      .header-grid,
+      .company-col,
+      .customer-col,
+      .invoice-meta-col,
+      .grand-total-row,
+      .calc-row,
+      .footer-sign-row,
+      .footer-sign-box,
+      .footer-left-notes {
+        background-color: transparent !important;
+        background: transparent !important;
+      }
+
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(255,255,255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #ffffff"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#ffffff"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: white"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:white"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #ffffff"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#ffffff"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: white"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:white"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #f8fafc"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#f8fafc"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]) {
+        background-color: transparent !important;
+        background: transparent !important;
+      }
     </style>
   `;
 
