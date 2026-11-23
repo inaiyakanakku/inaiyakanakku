@@ -4683,6 +4683,7 @@ export function RichDocumentEditor({
   const [customTableRowHeightInput, setCustomTableRowHeightInput] = useState<string>('');
   const [customBlockSpacingInput, setCustomBlockSpacingInput] = useState<string>('');
   const [tableHeightApplyAll, setTableHeightApplyAll] = useState<boolean>(true);
+  const [cellBgMenuOpen, setCellBgMenuOpen] = useState(false);
 
   // Table & Column Padding State
   const [tablePaddingMenuOpen, setTablePaddingMenuOpen] = useState(false);
@@ -8315,6 +8316,7 @@ export function RichDocumentEditor({
       if (!target.closest('[data-toolbar-dropdown="table-height"]')) setTableHeightMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-merge"]')) setTableMergeMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="table-padding"]')) setTablePaddingMenuOpen(false);
+      if (!target.closest('[data-toolbar-dropdown="cell-bg"]')) setCellBgMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="line-item-margin"]')) setLineItemMarginMenuOpen(false);
       if (!target.closest('[data-toolbar-dropdown="image-spacing-align"]')) setFloatingImageAlignOpen(false);
 
@@ -8331,6 +8333,7 @@ export function RichDocumentEditor({
         setTableBorderMenuOpen(false);
         setTableMergeMenuOpen(false);
         setTablePaddingMenuOpen(false);
+        setCellBgMenuOpen(false);
         setLineItemMarginMenuOpen(false);
       }
       if (!target.closest('#inline-hash-mention-popup') && !target.closest('[data-toolbar-button="merge-token"]') && !target.closest('button[title*="Merge Field"]') && inlineMention.active) {
@@ -9458,9 +9461,20 @@ export function RichDocumentEditor({
     let rawTarget = activeBlockEl || (selectedImageEl?.closest('[data-block="image"]') as HTMLElement | null) || selectedImageEl;
     if (!rawTarget) return;
 
+    // If an active table cell is selected in table mode, align text inside the cell directly
+    if (activeTableCellEl && (activeBlockType === 'table' || rawTarget.tagName === 'TABLE' || rawTarget.tagName === 'TD' || rawTarget.tagName === 'TH')) {
+      activeTableCellEl.style.setProperty('text-align', align, 'important');
+      activeTableCellEl.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, div').forEach((child) => {
+        child.style.textAlign = align;
+      });
+      syncDomContent();
+      showEditorToast(`Cell aligned ${align}!`, true);
+      return;
+    }
+
     // Resolve target to outermost component block if it's an inner text or media element
     let target: HTMLElement = rawTarget;
-    const outerBlock = (rawTarget.closest('[data-block="text"], [data-block="heading"], [data-block="image"], [data-block="button"], [data-block="table"], [data-block="line-items"], [data-block="spacer"], [data-block="columns"]') as HTMLElement | null);
+    const outerBlock = (rawTarget.closest('[data-block="text"], [data-block="heading"], [data-block="image"], [data-block="image-text"], [data-block="button"], [data-block="table"], [data-block="line-items"], [data-block="spacer"], [data-block="columns"]') as HTMLElement | null);
     if (outerBlock && outerBlock !== editableRef.current && editableRef.current?.contains(outerBlock)) {
       target = outerBlock;
     }
@@ -9750,9 +9764,8 @@ export function RichDocumentEditor({
     const padLeft = parseFloat(containerComputed.paddingLeft) || 0;
     const startLeftOffset = Math.max(0, Math.round((blockRect.left - containerRect.left) / z - padLeft));
 
-    const tableTarget =
-      (activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : ((activeBlockEl.closest('table') || activeBlockEl.querySelector('table')) as HTMLTableElement | null)) ||
-      (activeTableEl && editableRef.current?.contains(activeTableEl) ? activeTableEl : null);
+    const isTableBlock = activeBlockEl.tagName === 'TABLE' || activeBlockEl.getAttribute('data-block') === 'table';
+    const tableTarget = isTableBlock ? (activeBlockEl as HTMLTableElement) : null;
 
     const tableDirectRows = tableTarget ? Array.from(tableTarget.rows) : [];
     let tableColPercentages: number[] = [];
@@ -9812,8 +9825,12 @@ export function RichDocumentEditor({
           setBlockWidthDisplay(`${pct}% (${newWidth}px)`);
         } else {
           // Standard / non-column blocks (or components inside columns/page)
+          const currentBlockType = activeBlockEl.getAttribute('data-block');
+          const isFlexContainer = currentBlockType === 'image-text' || currentBlockType === 'columns' || activeBlockEl.style.display === 'flex';
           if (activeBlockEl.tagName === 'TABLE') {
             activeBlockEl.style.display = 'table';
+          } else if (isFlexContainer) {
+            activeBlockEl.style.display = 'flex';
           } else {
             activeBlockEl.style.display = 'block';
           }
@@ -10061,7 +10078,8 @@ export function RichDocumentEditor({
         activeBlockEl.style.marginLeft = '0';
         activeBlockEl.style.marginRight = '0';
       }
-      const resizeTable = activeBlockEl.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : ((activeBlockEl.closest('table') || activeBlockEl.querySelector('table')) as HTMLTableElement | null);
+      const isTableBlock = activeBlockEl.tagName === 'TABLE' || activeBlockEl.getAttribute('data-block') === 'table';
+      const resizeTable = isTableBlock ? (activeBlockEl as HTMLTableElement) : null;
       if (resizeTable) {
         resizeTable.style.width = widthStr;
         resizeTable.style.maxWidth = '100%';
@@ -12532,8 +12550,9 @@ export function RichDocumentEditor({
         setActiveButtonEl(null);
         setActiveSpacerEl(null);
         setActiveTableEl(null);
-        setActiveTableCellEl(null);
-        activeTableCellRef.current = null;
+        const cell = imageTextBlock.closest('td, th') as HTMLTableCellElement | null;
+        setActiveTableCellEl(cell);
+        activeTableCellRef.current = cell;
         setSelectedImageEl(null);
         setImageOverlayRect(null);
         updateElementSelectionAttrs(null, null, imageTextBlock);
@@ -12559,8 +12578,9 @@ export function RichDocumentEditor({
         setActiveButtonEl(null);
         setActiveSpacerEl(null);
         setActiveTableEl(null);
-        setActiveTableCellEl(null);
-        activeTableCellRef.current = null;
+        const cell = targetPlaceholder.closest('td, th') as HTMLTableCellElement | null;
+        setActiveTableCellEl(cell);
+        activeTableCellRef.current = cell;
         setSelectedImageEl(null);
         setImageOverlayRect(null);
         updateElementSelectionAttrs(null, null, targetPlaceholder);
@@ -12747,8 +12767,8 @@ export function RichDocumentEditor({
     // 3.95 Check if clicked inside a nested component within a table cell (e.g. text component, heading, columns)
     const cell = target.closest('td, th') as HTMLTableCellElement | null;
     if (cell && editableRef.current?.contains(cell)) {
-      // 1. Check if target is inside an explicitly dropped component (text, heading, title, columns)
-      const nestedBlock = target.closest('[data-block="text"], [data-block="heading"], [data-block="title"], [data-block^="h"], [data-block="columns"]') as HTMLElement | null;
+      // 1. Check if target is inside an explicitly dropped component (text, heading, title, columns, image-text, image, button, spacer)
+      const nestedBlock = target.closest('[data-block]:not([data-block="table"]):not([data-block="line-items"])') as HTMLElement | null;
       // 2. Also check if target is an inner heading or non-empty paragraph within the cell
       const headingOrPara = !nestedBlock
         ? (target.closest('h1, h2, h3, h4, h5, h6, blockquote, [data-block="text"]') as HTMLElement | null)
@@ -12875,8 +12895,9 @@ export function RichDocumentEditor({
         setActiveButtonEl(null);
         setActiveSpacerEl(null);
         setActiveTableEl(null);
-        setActiveTableCellEl(null);
-        activeTableCellRef.current = null;
+        const cell = targetBlock.closest('td, th') as HTMLTableCellElement | null;
+        setActiveTableCellEl(cell);
+        activeTableCellRef.current = cell;
         setSelectedImageEl(null);
         setImageOverlayRect(null);
         updateElementSelectionAttrs(null, null, targetBlock);
@@ -12891,8 +12912,9 @@ export function RichDocumentEditor({
         setActiveButtonEl(null);
         setActiveSpacerEl(null);
         setActiveTableEl(null);
-        setActiveTableCellEl(null);
-        activeTableCellRef.current = null;
+        const cell = flexRow.closest('td, th') as HTMLTableCellElement | null;
+        setActiveTableCellEl(cell);
+        activeTableCellRef.current = cell;
         setSelectedImageEl(null);
         setImageOverlayRect(null);
         updateElementSelectionAttrs(null, null, flexRow);
@@ -18828,7 +18850,7 @@ export function RichDocumentEditor({
                   const firstRowCells = Array.from(refRow.cells);
                   const effectiveRect = currentTableRect;
 
-                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || componentPaddingMenuOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen || tablePaddingMenuOpen || lineItemMarginMenuOpen;
+                  const isAnyPopoverOpen = blockSpacingOpen || tableHeightMenuOpen || floatingImageAlignOpen || componentPaddingMenuOpen || floatingImageSizeOpen || floatingImageLayoutOpen || floatingWidthDropdownOpen || floatingAlignDropdownOpen || tableBorderMenuOpen || tableMergeMenuOpen || tablePaddingMenuOpen || cellBgMenuOpen || lineItemMarginMenuOpen;
                   const isAnyFloatingDropdownOpen = isAnyPopoverOpen;
 
                   return (
@@ -19231,15 +19253,37 @@ export function RichDocumentEditor({
                       const targetPaperLeft = Math.max(minPaperLeft, Math.min(maxPaperLeft, blockOverlayRect.left));
                       const barLeft = targetPaperLeft - (blockOverlayRect.left - 2);
 
-                      const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
+                      const isExplicitComponent = Boolean(
+                        activeBlockEl && (
+                          activeBlockType === 'image-text' ||
+                          activeBlockType === 'image' ||
+                          activeBlockType === 'image-placeholder' ||
+                          activeBlockType === 'text' ||
+                          activeBlockType === 'button' ||
+                          activeBlockType === 'columns' ||
+                          activeBlockType === 'spacer' ||
+                          /^h[1-6]$/i.test(activeBlockType) ||
+                          activeBlockType === 'p' ||
+                          (activeBlockEl.hasAttribute('data-block') &&
+                           activeBlockEl.getAttribute('data-block') !== 'table' &&
+                           activeBlockEl.getAttribute('data-block') !== 'line-items')
+                        )
+                      );
+
+                      const tableTarget = isExplicitComponent
+                        ? null
+                        : ((activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl);
+
                       const isLineItems = activeBlockType === 'line-items' || (
-                        activeBlockType !== 'table' && !!(
+                        activeBlockType !== 'table' && !isExplicitComponent && !!(
                           (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]')))
                         )
                       );
+
                       const isTable = activeBlockType === 'table' || (
                         !isLineItems && (activeBlockEl?.tagName === 'TABLE' || !!tableTarget)
                       );
+
                       const isTableComponent = isTable || isLineItems;
 
                       // For table components, toolbar comes at the bottom side as column customization option is at the top
@@ -19297,8 +19341,33 @@ export function RichDocumentEditor({
                             </div>
 
                             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1">
-                              {isLineItems ? 'Line Items' : (isTable ? 'Table' : /^h[1-6]$/i.test(activeBlockType) ? activeBlockType.toUpperCase() : activeBlockType)}
+                              {isLineItems ? 'Line Items' : (isTable ? (activeTableCellEl ? 'Table Cell' : 'Table') : /^h[1-6]$/i.test(activeBlockType) ? activeBlockType.toUpperCase() : activeBlockType)}
                             </span>
+
+                            {activeTableCellEl && !isTable && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const parentTable = activeTableCellEl.closest('table');
+                                  if (parentTable) {
+                                    setActiveTableEl(parentTable);
+                                    setActiveTableCellEl(activeTableCellEl);
+                                    activeTableCellRef.current = activeTableCellEl;
+                                    setActiveBlockEl(parentTable);
+                                    setActiveBlockType('table');
+                                    updateElementSelectionAttrs(null, null, parentTable);
+                                    const freshRect = getRelativeRect(parentTable);
+                                    setBlockOverlayRect(freshRect);
+                                    setTableOverlayRect(freshRect);
+                                  }
+                                }}
+                                title="Select parent Table Cell for cell-level customization"
+                                className="px-1.5 py-0.5 rounded text-[8.5px] font-bold bg-slate-200 hover:bg-blue-600 hover:text-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                              >
+                                Cell
+                              </button>
+                            )}
                           </div>
 
                           {/* Unified Settings Icon Button (Replaces 'Table Properties', 'Line Items', etc. text buttons) */}
@@ -19313,6 +19382,10 @@ export function RichDocumentEditor({
                                   const t = tableTarget || activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null));
                                   if (t) openTableSettingsForElement(t);
                                   else openNewTableModal();
+                                } else if (activeBlockType === 'image-text') {
+                                  const img = activeBlockEl?.querySelector('img') as HTMLImageElement | null;
+                                  if (img) openImageSettingsForElement(img);
+                                  else openTextSettingsForElement(activeBlockEl);
                                 } else if (activeBlockType === 'columns') {
                                   openColumnsModalForEdit(activeBlockEl);
                                 } else if (activeBlockType === 'button') {
@@ -19329,7 +19402,7 @@ export function RichDocumentEditor({
                                   openTextSettingsForElement(activeBlockEl);
                                 }
                               }}
-                              title={isLineItems ? "Line Items Settings" : isTable ? "Table Settings" : `${activeBlockType.toUpperCase()} Settings`}
+                              title={isLineItems ? "Line Items Settings" : isTable ? (activeTableCellEl ? "Table & Cell Settings" : "Table Settings") : `${activeBlockType.toUpperCase()} Settings`}
                               className="h-5.5 w-5.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center justify-center cursor-pointer transition-colors"
                             >
                               <Settings className="h-3 w-3" />
@@ -19962,6 +20035,148 @@ export function RichDocumentEditor({
                                   </div>
                                 )}
                               </div>
+
+                              {/* Cell Background Fill Dropdown (Only when a cell is active in table mode) */}
+                              {activeTableCellEl && (
+                                <div className="relative shrink-0" data-toolbar-dropdown="cell-bg">
+                                  <button
+                                    type="button"
+                                    onClick={() => setCellBgMenuOpen(!cellBgMenuOpen)}
+                                    title="Cell Background Color / Fill"
+                                    className={`h-5.5 px-2 rounded-md flex items-center gap-1.5 text-[10px] font-semibold cursor-pointer transition-colors border ${
+                                      cellBgMenuOpen
+                                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                        : 'border-transparent hover:bg-white dark:hover:bg-slate-700 text-purple-600 dark:text-purple-400'
+                                    }`}
+                                  >
+                                    <PaintBucket className={cellBgMenuOpen ? "h-2.5 w-2.5 text-white" : "h-2.5 w-2.5 text-purple-600 dark:text-purple-400"} />
+                                    <span>Cell Fill</span>
+                                    <ChevronDown className="h-2 w-2 opacity-60" />
+                                  </button>
+
+                                  {cellBgMenuOpen && (
+                                    <div
+                                      className="absolute top-full left-0 mt-1.5 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl p-2.5 z-70 text-xs space-y-2 animate-in fade-in-50 duration-100 select-none cursor-default"
+                                      onClick={(e) => e.stopPropagation()}
+                                      onPointerDown={(e) => e.stopPropagation()}
+                                      onMouseMove={(e) => e.stopPropagation()}
+                                      onMouseEnter={(e) => {
+                                        e.stopPropagation();
+                                        setHoveredColIndex(null);
+                                        setHoveredRowIndex(null);
+                                        setHoveredTableEl(null);
+                                      }}
+                                    >
+                                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+                                        <span>Cell Background</span>
+                                        <span className="font-mono text-blue-600 dark:text-blue-400 text-[10px]">
+                                          {activeTableCellEl.style.backgroundColor || 'transparent'}
+                                        </span>
+                                      </div>
+
+                                      {/* Color Presets */}
+                                      <div className="grid grid-cols-5 gap-1.5 pt-1">
+                                        {[
+                                          { label: 'None', val: 'transparent', bg: 'bg-transparent border-dashed border-slate-300' },
+                                          { label: 'White', val: '#ffffff', bg: 'bg-white border-slate-300' },
+                                          { label: 'Slate', val: '#f8fafc', bg: 'bg-slate-50' },
+                                          { label: 'Gray', val: '#f1f5f9', bg: 'bg-slate-100' },
+                                          { label: 'Zinc', val: '#e2e8f0', bg: 'bg-slate-200' },
+                                          { label: 'Blue', val: '#eff6ff', bg: 'bg-blue-50' },
+                                          { label: 'Sky', val: '#f0f9ff', bg: 'bg-sky-50' },
+                                          { label: 'Green', val: '#f0fdf4', bg: 'bg-emerald-50' },
+                                          { label: 'Amber', val: '#fffbeb', bg: 'bg-amber-50' },
+                                          { label: 'Red', val: '#fef2f2', bg: 'bg-rose-50' },
+                                          { label: 'Purple', val: '#faf5ff', bg: 'bg-purple-50' },
+                                          { label: 'Indigo', val: '#eef2ff', bg: 'bg-indigo-50' },
+                                          { label: 'Dark', val: '#0f172a', bg: 'bg-slate-900' },
+                                          { label: 'Navy', val: '#1e293b', bg: 'bg-slate-800' },
+                                          { label: 'Blue Dark', val: '#1e40af', bg: 'bg-blue-800' },
+                                        ].map((c) => (
+                                          <button
+                                            key={c.val}
+                                            type="button"
+                                            onClick={() => {
+                                              if (activeTableCellEl) {
+                                                activeTableCellEl.style.backgroundColor = c.val;
+                                                syncDomContent();
+                                                showEditorToast('Cell fill updated!', true);
+                                              }
+                                              setCellBgMenuOpen(false);
+                                            }}
+                                            title={c.label}
+                                            className={`h-6 w-full rounded border border-slate-200 dark:border-slate-600 ${c.bg} hover:scale-110 transition-transform cursor-pointer shadow-2xs flex items-center justify-center`}
+                                          >
+                                            {c.val === 'transparent' && <Ban className="h-2.5 w-2.5 text-slate-400" />}
+                                          </button>
+                                        ))}
+                                      </div>
+
+                                      {/* Custom Color Input */}
+                                      <div className="pt-2 border-t border-slate-100 dark:border-slate-700/60 flex items-center gap-1.5">
+                                        <input
+                                          type="color"
+                                          value={activeTableCellEl.style.backgroundColor && activeTableCellEl.style.backgroundColor.startsWith('#') ? activeTableCellEl.style.backgroundColor : '#ffffff'}
+                                          onChange={(e) => {
+                                            if (activeTableCellEl) {
+                                              activeTableCellEl.style.backgroundColor = e.target.value;
+                                              syncDomContent();
+                                            }
+                                          }}
+                                          className="w-7 h-7 rounded border border-slate-200 cursor-pointer p-0.5"
+                                          title="Custom Color"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (activeTableCellEl) {
+                                              activeTableCellEl.style.removeProperty('background-color');
+                                              activeTableCellEl.style.backgroundColor = 'transparent';
+                                              syncDomContent();
+                                              showEditorToast('Cell fill cleared!', true);
+                                            }
+                                            setCellBgMenuOpen(false);
+                                          }}
+                                          className="flex-1 py-1 rounded-md text-[10px] text-slate-600 dark:text-slate-400 hover:text-red-600 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center justify-center gap-1 border border-dashed border-slate-200 dark:border-slate-700 cursor-pointer"
+                                        >
+                                          <RotateCcw className="h-2.5 w-2.5" />
+                                          <span>Reset Fill</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {activeBlockType === 'image-text' && (
+                            <div className="inline-flex items-center rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-slate-100/70 dark:bg-slate-800/70 p-0.5 gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const img = activeBlockEl?.querySelector('img') as HTMLImageElement | null;
+                                  if (img) openImageSettingsForElement(img);
+                                  else {
+                                    const uploader = resolveImagePlaceholderTarget(activeBlockEl) || (activeBlockEl?.querySelector('[data-image-uploader="true"]') as HTMLElement | null) || activeBlockEl;
+                                    openImageModalForInsert(uploader);
+                                  }
+                                }}
+                                title="Image Settings & Upload"
+                                className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 font-semibold flex items-center gap-1 cursor-pointer text-[10px] transition-colors"
+                              >
+                                <ImageIcon className="h-3 w-3" />
+                                <span>Image</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openTextSettingsForElement(activeBlockEl)}
+                                title="Text Typography & Content Settings"
+                                className="h-5.5 px-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 font-semibold flex items-center gap-1 cursor-pointer text-[10px] transition-colors"
+                              >
+                                <Type className="h-3 w-3" />
+                                <span>Text</span>
+                              </button>
                             </div>
                           )}
 
