@@ -2,7 +2,7 @@ import React from 'react';
 
 export type WatermarkType = 'text' | 'image';
 
-export type WatermarkPosition = 'center' | 'top-center' | string;
+export type WatermarkPosition = 'center' | 'mid' | 'top-center' | '10%' | '20%' | '30%' | string;
 
 export type WatermarkLayer = 'behind';
 
@@ -52,7 +52,7 @@ export const DEFAULT_WATERMARK_CONFIG: Required<DocumentWatermarkConfig> = {
   watermarkGrayscale: false,
   watermarkOpacity: 18,
   watermarkRotation: -35,
-  watermarkPosition: 'center',
+  watermarkPosition: 'mid',
   watermarkLayer: 'behind',
 };
 
@@ -84,8 +84,20 @@ export function resolveWatermarkConfig(raw?: any): Required<DocumentWatermarkCon
     resolvedOpacity = Math.max(0, Math.min(100, Math.round(Number(b.watermarkOpacity))));
   }
 
-  // Only 'center' or 'top-center' are supported
-  const pos = b.watermarkPosition === 'top-center' ? 'top-center' : 'center';
+  // Support 'mid' (Center 50%), or top offset options: '10%', '20%', '30%'
+  const rawPos = String(b.watermarkPosition || 'mid').toLowerCase().trim();
+  let pos = 'mid';
+  if (rawPos === '10%' || rawPos === '10' || rawPos === 'top-10') {
+    pos = '10%';
+  } else if (rawPos === '20%' || rawPos === '20' || rawPos === 'top-20' || rawPos === 'top-center' || rawPos === 'top') {
+    pos = '20%';
+  } else if (rawPos === '30%' || rawPos === '30' || rawPos === 'top-30') {
+    pos = '30%';
+  } else if (/^\d{1,2}%$/.test(rawPos)) {
+    pos = rawPos;
+  } else {
+    pos = 'mid';
+  }
 
   // Minimal rotation: default to -35 if undefined
   const rot = typeof b.watermarkRotation === 'number' ? b.watermarkRotation : DEFAULT_WATERMARK_CONFIG.watermarkRotation;
@@ -133,6 +145,13 @@ export function saveModuleDocumentSettings(moduleKey: string, settings: any) {
     const serialized = JSON.stringify(settings);
     localStorage.setItem(`module_document_settings_${normKey}`, serialized);
     localStorage.setItem(`module_document_settings_${upperKey}`, serialized);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('module_document_settings_updated', {
+          detail: { moduleKey, settings },
+        })
+      );
+    }
   } catch {}
 }
 
@@ -152,23 +171,29 @@ export function loadModuleDocumentSettings(moduleKey?: string): any | null {
 }
 
 /**
- * Returns CSS position styles based on position mode ('center' or 'top-center') and rotation angle.
+ * Returns CSS position styles placed at horizontal mid (left: 50%) with customizable
+ * top vertical coordinate ('mid' / 50%, or top options '10%', '20%', '30%').
  */
 export function getWatermarkPlacementStyles(
   position: WatermarkPosition | string,
   rotation: number
 ): React.CSSProperties {
-  const normPos = String(position || 'center').toLowerCase().replace('_', '-');
-  if (normPos === 'top-center' || normPos === 'top') {
-    return {
-      top: '18%',
-      left: '50%',
-      transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-      transformOrigin: 'center center',
-    };
+  const normPos = String(position || 'mid').toLowerCase().trim();
+  let topVal = '50%';
+  if (normPos === '10%' || normPos === '10' || normPos === 'top-10') {
+    topVal = '10%';
+  } else if (normPos === '20%' || normPos === '20' || normPos === 'top-20' || normPos === 'top-center' || normPos === 'top') {
+    topVal = '20%';
+  } else if (normPos === '30%' || normPos === '30' || normPos === 'top-30') {
+    topVal = '30%';
+  } else if (/^\d{1,2}%$/.test(normPos)) {
+    topVal = normPos;
+  } else if (normPos === 'mid' || normPos === 'center' || normPos === '50%') {
+    topVal = '50%';
   }
+
   return {
-    top: '50%',
+    top: topVal,
     left: '50%',
     transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
     transformOrigin: 'center center',

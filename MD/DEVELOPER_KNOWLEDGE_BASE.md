@@ -6132,3 +6132,51 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
   - `tests/module_document_settings.test.js` passed (4/4 tests).
   - Overall test suite passed 23/23 tests.
 - Backend API verified healthy on port 3000 (`/api/v1/health` 200 OK).
+
+
+## [2026-11-24] Document Watermark Relocation to Document Settings & Vertical Placement Options (Mid 50%, Top 10%, 20%, 30%)
+
+### Problem & User Request
+- *User report*:
+  1. `"Move water mark option inside document settings> not in the template"`
+  2. `"instead of top center and center. Place them at mid and give option set top  : 10% or 20% or 30% as and option"`
+
+### Root Cause & User Intent
+- Watermarks previously had an entry point in the Template Editor sidebar (`WATERMARK` component tile in `RichDocumentEditor.tsx`), which gave the confusing impression that watermarks were a template block. Watermark settings logically belong to the module's Document Settings (alongside Margins, Page Size, Header/Footer, File Naming).
+- For positioning, the previous binary options (`center` and `top-center`) were rigid and did not offer predictable vertical offsets. The user requested watermarks to be positioned horizontally at mid (`left: 50%`) with selectable vertical offset options: **Mid (50%)**, **Top: 10%**, **Top: 20%**, and **Top: 30%**.
+
+### Solution & Engineering Implementation
+1. **Document Settings Modal (`DocumentSettingsModal.tsx`)**:
+   - Promoted Watermark to a dedicated primary tab: `Tab 2: Watermark` with `Stamp` icon (`activeTab === 'watermark'`).
+   - Integrated tab search routing: searching for `"watermark"` activates the Watermark tab directly.
+   - Refactored Placement options into a 4-button selector:
+     - `Mid (50%)` (`watermarkPosition: 'mid'`)
+     - `Top: 10%` (`watermarkPosition: '10%'`)
+     - `Top: 20%` (`watermarkPosition: '20%'`)
+     - `Top: 30%` (`watermarkPosition: '30%'`)
+   - Maintained all existing watermark controls (Type, Text presets/custom, Image/Logo, Width %, Height %, Opacity %, Rotation) and live mini sheet preview.
+
+2. **Template Editor Simplification (`RichDocumentEditor.tsx`)**:
+   - Removed the `WATERMARK` tile from the Components sidebar palette.
+   - Removed `handleInsertComponentTile('WATERMARK')` handler and `watermarkModalOpen` state.
+   - Removed `<WatermarkEditorModal ... />` markup and its import.
+   - Preserved `<DocumentWatermarkDisplay config={editorWatermarkConfig} />` behind the template canvas so that whatever watermark is configured in Document Settings displays faithfully behind the document blocks in real-time.
+   - Added `module_document_settings_updated` event listener to immediately re-sync `editorWatermarkConfig` without page reload when document settings are saved.
+
+3. **Watermark Helper & Server Engine Alignment (`src/lib/watermarkHelper.tsx` & `server/services/documentEngine.js`)**:
+   - Extended `WatermarkPosition` type and resolution logic to support `'mid'`, `'10%'`, `'20%'`, `'30%'` (with backwards compatibility mapping `'top-center'`/`'top'` to `'20%'` and `'center'` to `'mid'`).
+   - Standardized `getWatermarkPlacementStyles` and `generateServerWatermarkHtml`:
+     - Horizontal position: `left: 50%` with `transform: translate(-50%, -50%) rotate(${rotation}deg)`.
+     - Vertical position: `top: 50%` (for `'mid'`), `top: 10%`, `top: 20%`, `top: 30%`.
+   - Updated `saveModuleDocumentSettings` to dispatch `module_document_settings_updated` CustomEvent on `window`.
+
+4. **Watermark Studio Modal (`WatermarkEditorModal.tsx`)**:
+   - Updated placement controls to match the exact 4-button options: `Mid (50%)`, `Top: 10%`, `Top: 20%`, `Top: 30%`.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) passed with zero errors.
+- Vitest tests:
+  - `tests/watermark_customization.test.ts` (16/16 tests passed).
+  - `tests/watermark_transparency.test.ts` (3/3 tests passed).
+  - `tests/module_document_settings.test.js` (4/4 tests passed).
+  - Full suite passed 23/23 tests.

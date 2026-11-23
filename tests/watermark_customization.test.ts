@@ -20,13 +20,13 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       expect(cfg.watermarkText).toBe('ORIGINAL');
       expect(cfg.watermarkOpacity).toBe(18);
       expect(cfg.watermarkRotation).toBe(-35);
-      expect(cfg.watermarkPosition).toBe('center');
+      expect(cfg.watermarkPosition).toBe('mid');
       expect(cfg.watermarkLayer).toBe('behind');
       expect(cfg.watermarkWidth).toBe('60%');
       expect(cfg.watermarkHeight).toBe('auto');
     });
 
-    it('resolves nested branding object and restricts placement to center or top-center', () => {
+    it('resolves nested branding object with mid and top offset options (10%, 20%, 30%)', () => {
       const raw = {
         branding: {
           showWatermark: true,
@@ -34,7 +34,7 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
           watermarkText: 'CONFIDENTIAL',
           watermarkOpacity: 30,
           watermarkRotation: -45,
-          watermarkPosition: 'top-center',
+          watermarkPosition: '20%',
           watermarkLayer: 'behind',
           watermarkWidth: '80%',
           watermarkHeight: '50%',
@@ -45,22 +45,18 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       expect(cfg.watermarkText).toBe('CONFIDENTIAL');
       expect(cfg.watermarkOpacity).toBe(30);
       expect(cfg.watermarkRotation).toBe(-45);
-      expect(cfg.watermarkPosition).toBe('top-center');
+      expect(cfg.watermarkPosition).toBe('20%');
       expect(cfg.watermarkLayer).toBe('behind');
       expect(cfg.watermarkWidth).toBe('80%');
       expect(cfg.watermarkHeight).toBe('50%');
     });
 
-    it('normalizes unsupported legacy placements to center', () => {
-      const raw = {
-        branding: {
-          showWatermark: true,
-          watermarkPosition: 'bottom-right',
-        },
-      };
-      const cfg = resolveWatermarkConfig(raw);
-      expect(cfg.watermarkPosition).toBe('center');
-      expect(cfg.watermarkLayer).toBe('behind');
+    it('normalizes legacy top-center to 20% and unsupported values to mid', () => {
+      const legacyTop = resolveWatermarkConfig({ branding: { watermarkPosition: 'top-center' } });
+      expect(legacyTop.watermarkPosition).toBe('20%');
+
+      const unsupported = resolveWatermarkConfig({ branding: { watermarkPosition: 'bottom-right' } });
+      expect(unsupported.watermarkPosition).toBe('mid');
     });
 
     it('resolves image watermark settings with percentage dimensions', () => {
@@ -70,7 +66,7 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
         watermarkImageUrl: 'https://example.com/logo.png',
         watermarkWidth: '70%',
         watermarkGrayscale: true,
-        watermarkPosition: 'top-center',
+        watermarkPosition: '10%',
       };
       const cfg = resolveWatermarkConfig(raw);
       expect(cfg.showWatermark).toBe(true);
@@ -78,7 +74,7 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       expect(cfg.watermarkImageUrl).toBe('https://example.com/logo.png');
       expect(cfg.watermarkWidth).toBe('70%');
       expect(cfg.watermarkGrayscale).toBe(true);
-      expect(cfg.watermarkPosition).toBe('top-center');
+      expect(cfg.watermarkPosition).toBe('10%');
       expect(cfg.watermarkLayer).toBe('behind');
     });
   });
@@ -96,20 +92,30 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
   });
 
   describe('getWatermarkPlacementStyles', () => {
-    it('returns centered coordinates for center placement', () => {
-      const center = getWatermarkPlacementStyles('center', -35);
+    it('returns centered coordinates for mid and center placement', () => {
+      const mid = getWatermarkPlacementStyles('mid', -35);
+      expect(mid.top).toBe('50%');
+      expect(mid.left).toBe('50%');
+      expect(mid.transform).toBe('translate(-50%, -50%) rotate(-35deg)');
+      expect(mid.transformOrigin).toBe('center center');
+
+      const center = getWatermarkPlacementStyles('center', 0);
       expect(center.top).toBe('50%');
       expect(center.left).toBe('50%');
-      expect(center.transform).toBe('translate(-50%, -50%) rotate(-35deg)');
-      expect(center.transformOrigin).toBe('center center');
     });
 
-    it('returns top-centered coordinates for top-center placement', () => {
-      const topCenter = getWatermarkPlacementStyles('top-center', 0);
-      expect(topCenter.top).toBe('18%');
-      expect(topCenter.left).toBe('50%');
-      expect(topCenter.transform).toBe('translate(-50%, -50%) rotate(0deg)');
-      expect(topCenter.transformOrigin).toBe('center center');
+    it('returns top offset coordinates for top 10%, 20%, 30% placements', () => {
+      const top10 = getWatermarkPlacementStyles('10%', 0);
+      expect(top10.top).toBe('10%');
+      expect(top10.left).toBe('50%');
+
+      const top20 = getWatermarkPlacementStyles('20%', -20);
+      expect(top20.top).toBe('20%');
+      expect(top20.left).toBe('50%');
+
+      const top30 = getWatermarkPlacementStyles('30%', 15);
+      expect(top30.top).toBe('30%');
+      expect(top30.left).toBe('50%');
     });
   });
 
@@ -160,7 +166,7 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
         watermarkGrayscale: true,
         watermarkOpacity: 15,
         watermarkRotation: 0,
-        watermarkPosition: 'top-center',
+        watermarkPosition: '20%',
       });
 
       expect(html).toContain('data-watermark="image"');
@@ -170,7 +176,7 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       expect(html).toContain('width: 60%');
       expect(html).toContain('height: 40%');
       expect(html).toContain('filter: grayscale(100%)');
-      expect(html).toContain('top: 18%');
+      expect(html).toContain('top: 20%');
       expect(html).toContain('left: 50%');
     });
   });

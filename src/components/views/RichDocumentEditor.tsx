@@ -105,7 +105,6 @@ import {
   saveModuleDocumentSettings,
   loadModuleDocumentSettings,
 } from '@/lib/watermarkHelper';
-import { WatermarkEditorModal } from '@/components/common/WatermarkEditorModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -4308,8 +4307,7 @@ export function RichDocumentEditor({
   const editingLineItemTableElRef = useRef<HTMLElement | null>(null);
   const pendingLineItemDropRef = useRef<any>(null);
 
-  // Watermark Studio Modal State & Config
-  const [watermarkModalOpen, setWatermarkModalOpen] = useState(false);
+  // Editor Watermark Config: synchronized directly with Document Settings
   const [editorWatermarkConfig, setEditorWatermarkConfig] = useState<Required<DocumentWatermarkConfig>>(() => {
     try {
       const parsed = loadModuleDocumentSettings(currentModule);
@@ -4320,43 +4318,24 @@ export function RichDocumentEditor({
     return resolveWatermarkConfig(null);
   });
 
-  // Keep editor watermark config in sync when module changes
+  // Keep editor watermark config in sync when module changes or document settings are updated
   useEffect(() => {
-    try {
-      const parsed = loadModuleDocumentSettings(currentModule);
-      if (parsed?.branding) {
-        setEditorWatermarkConfig(resolveWatermarkConfig(parsed.branding));
-      }
-    } catch { }
+    const syncWatermark = () => {
+      try {
+        const parsed = loadModuleDocumentSettings(currentModule);
+        if (parsed?.branding) {
+          setEditorWatermarkConfig(resolveWatermarkConfig(parsed.branding));
+        } else {
+          setEditorWatermarkConfig(resolveWatermarkConfig(null));
+        }
+      } catch { }
+    };
+    syncWatermark();
+    window.addEventListener('module_document_settings_updated', syncWatermark);
+    return () => {
+      window.removeEventListener('module_document_settings_updated', syncWatermark);
+    };
   }, [currentModule]);
-
-  const handleApplyWatermark = (newConfig: DocumentWatermarkConfig) => {
-    const resolved = resolveWatermarkConfig(newConfig);
-    setEditorWatermarkConfig(resolved);
-    try {
-      let parsed = loadModuleDocumentSettings(currentModule) || {};
-      parsed.branding = {
-        ...(parsed.branding || {}),
-        ...resolved,
-      };
-      saveModuleDocumentSettings(currentModule, parsed);
-      if (token) {
-        const upperMod = (currentModule || 'INVOICES').toUpperCase();
-        fetch(`/api/v1/layouts`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({
-            entityType: upperMod,
-            layoutType: 'DOCUMENT_SETTINGS',
-            name: `${upperMod} Document Settings`,
-            settings: parsed,
-          }),
-        }).catch(() => {});
-      }
-    } catch {}
-    setWatermarkModalOpen(false);
-    showEditorToast(resolved.showWatermark ? 'Watermark applied to document!' : 'Watermark disabled', true);
-  };
 
   const applyLineItemsBorderPreset = (preset: Exclude<LineItemsBorderPreset, 'custom'>) => {
     const cfg = LINE_ITEMS_BORDER_PRESETS[preset];
@@ -14388,10 +14367,6 @@ export function RichDocumentEditor({
       handleSelectBgTargetScope('document');
       return;
     }
-    if (type === 'WATERMARK') {
-      setWatermarkModalOpen(true);
-      return;
-    }
     if (type === 'TABLE') {
       const currentTable = activeTableEl || (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || (activeTableCellEl?.closest('table') as HTMLTableElement | null);
       if (currentTable && editableRef.current?.contains(currentTable)) {
@@ -17507,21 +17482,6 @@ export function RichDocumentEditor({
                       <Split className="h-5 w-5 text-slate-700 dark:text-slate-200 group-hover:text-blue-600 transition-colors" />
                     </div>
                     <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-slate-700 dark:text-slate-300">PAGE BREAK</span>
-                  </div>
-
-                  {/* 11. WATERMARK */}
-                  <div
-                    draggable
-                    onDragStart={(e) => handleComponentDragStart(e, 'WATERMARK')}
-                    onDragEnd={() => { setDraggedComponent(null); setDropTargetInfo(null); }}
-                    onClick={() => handleInsertComponentTile('WATERMARK')}
-                    className="relative group min-w-0 overflow-hidden border border-indigo-200/90 dark:border-indigo-900/60 rounded-xl bg-indigo-50/40 dark:bg-indigo-950/20 hover:border-indigo-500 hover:shadow-md transition-all px-2 py-3 flex flex-col items-center justify-center cursor-pointer shadow-2xs select-none"
-                    title="Add or customize watermark (Text or Image with different styles and positions)"
-                  >
-                    <div className="h-8 flex items-center justify-center mb-1">
-                      <Stamp className="h-5 w-5 text-indigo-600 dark:text-indigo-400 group-hover:scale-110 transition-transform" />
-                    </div>
-                    <span className="text-[11px] sm:text-xs font-bold tracking-tight text-center truncate w-full text-indigo-700 dark:text-indigo-300">WATERMARK</span>
                   </div>
                 </div>
               </div>
@@ -26348,17 +26308,6 @@ export function RichDocumentEditor({
             </div>
           </div>
         </div>
-      )}
-
-      {/* Watermark Studio Modal */}
-      {watermarkModalOpen && (
-        <WatermarkEditorModal
-          isOpen={watermarkModalOpen}
-          initialConfig={editorWatermarkConfig}
-          onClose={() => setWatermarkModalOpen(false)}
-          onApply={handleApplyWatermark}
-          companyLogoUrl="/ak-millet-snacks-logo.png"
-        />
       )}
     </div>
   );

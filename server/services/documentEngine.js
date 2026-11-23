@@ -1212,13 +1212,23 @@ export function generateServerWatermarkHtml(branding = {}) {
   const rawOpacity = branding.watermarkOpacity !== undefined ? Number(branding.watermarkOpacity) : 18;
   const opacity = Math.max(0, Math.min(100, isNaN(rawOpacity) ? 18 : rawOpacity)) / 100;
   const rotation = Number(branding.watermarkRotation !== undefined ? branding.watermarkRotation : -35);
-  const posNorm = String(branding.watermarkPosition || 'center').toLowerCase().replace('_', '-');
+  const posNorm = String(branding.watermarkPosition || 'mid').toLowerCase().trim();
   const zIndex = 0; // Layer Order: always behind document content
 
-  let posCss = 'top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(' + rotation + 'deg); transform-origin: center center;';
-  if (posNorm === 'top-center' || posNorm === 'top') {
-    posCss = 'top: 18%; left: 50%; transform: translate(-50%, -50%) rotate(' + rotation + 'deg); transform-origin: center center;';
+  let topVal = '50%';
+  if (posNorm === '10%' || posNorm === '10' || posNorm === 'top-10') {
+    topVal = '10%';
+  } else if (posNorm === '20%' || posNorm === '20' || posNorm === 'top-20' || posNorm === 'top-center' || posNorm === 'top') {
+    topVal = '20%';
+  } else if (posNorm === '30%' || posNorm === '30' || posNorm === 'top-30') {
+    topVal = '30%';
+  } else if (/^\d{1,2}%$/.test(posNorm)) {
+    topVal = posNorm;
+  } else if (posNorm === 'mid' || posNorm === 'center' || posNorm === '50%') {
+    topVal = '50%';
   }
+
+  const posCss = `top: ${topVal}; left: 50%; transform: translate(-50%, -50%) rotate(${rotation}deg); transform-origin: center center;`;
 
   const widthVal = formatServerPercentDimension(type === 'image' ? (branding.watermarkImageWidth || branding.watermarkWidth) : branding.watermarkWidth, '60%');
   const rawHeight = type === 'image' ? (branding.watermarkImageHeight || branding.watermarkHeight) : branding.watermarkHeight;

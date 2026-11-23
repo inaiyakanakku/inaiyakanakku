@@ -219,7 +219,7 @@ export function getDefaultSettingsForModule(moduleId: string, companyName = 'AK 
       watermarkType: 'text',
       watermarkImageUrl: '',
       watermarkRotation: -35,
-      watermarkPosition: 'center',
+      watermarkPosition: 'mid',
       watermarkFontSize: 110,
       watermarkFontFamily: 'monospace',
       watermarkFontWeight: '900',
@@ -290,14 +290,12 @@ function ToggleSwitch({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-        checked ? 'bg-blue-600' : 'bg-muted-foreground/30'
-      }`}
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${checked ? 'bg-blue-600' : 'bg-muted-foreground/30'
+        }`}
     >
       <span
-        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-          checked ? 'translate-x-4' : 'translate-x-0'
-        }`}
+        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${checked ? 'translate-x-4' : 'translate-x-0'
+          }`}
       />
     </button>
   );
@@ -319,7 +317,7 @@ export function DocumentLayoutSettingsContent({
   const [internalModule, setInternalModule] = useState<string>(moduleKey);
   const activeModuleKey = controlledModule || internalModule;
 
-  const [activeTab, setActiveTab] = useState<'display' | 'print' | 'email'>('display');
+  const [activeTab, setActiveTab] = useState<'display' | 'watermark' | 'print' | 'email'>('display');
   const [searchQuery, setSearchQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
@@ -331,7 +329,7 @@ export function DocumentLayoutSettingsContent({
 
   useEffect(() => {
     if (searchQuery.toLowerCase().includes('watermark')) {
-      setActiveTab('display');
+      setActiveTab('watermark');
     }
   }, [searchQuery]);
 
@@ -582,7 +580,8 @@ export function DocumentLayoutSettingsContent({
       <div className="px-6 border-b border-border bg-card flex items-center justify-between overflow-x-auto gap-4">
         <div className="flex items-center gap-1 sm:gap-2">
           {[
-            { id: 'display', label: 'File Naming & Watermark', icon: Tag },
+            { id: 'display', label: 'File Naming & Formula', icon: Tag },
+            { id: 'watermark', label: 'Watermark', icon: Stamp },
             { id: 'print', label: 'POS & Hardware Printing', icon: Printer },
             { id: 'email', label: 'Email & WhatsApp Sharing', icon: Mail },
           ].map((tab) => {
@@ -593,11 +592,10 @@ export function DocumentLayoutSettingsContent({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`py-3 px-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  isActive
-                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
-                    : 'border-transparent text-muted-foreground dark:text-muted-foreground hover:text-foreground dark:hover:text-foreground'
-                }`}
+                className={`py-3 px-3 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${isActive
+                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
+                  : 'border-transparent text-muted-foreground dark:text-muted-foreground hover:text-foreground dark:hover:text-foreground'
+                  }`}
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{tab.label}</span>
@@ -684,11 +682,10 @@ export function DocumentLayoutSettingsContent({
                       key={p.id || p.name}
                       type="button"
                       onClick={() => handleApplyPreset(p.formula, p.dateFormat)}
-                      className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
-                        isSelected
-                          ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 shadow-xs ring-1 ring-blue-600'
-                          : 'border-border hover:border-primary/50 bg-card'
-                      }`}
+                      className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${isSelected
+                        ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 shadow-xs ring-1 ring-blue-600'
+                        : 'border-border hover:border-primary/50 bg-card'
+                        }`}
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-xs text-foreground">{p.name}</span>
@@ -769,11 +766,10 @@ export function DocumentLayoutSettingsContent({
                 {DATE_FORMAT_OPTIONS.map((opt) => (
                   <label
                     key={opt.key}
-                    className={`flex items-center gap-2 p-2 rounded-xl border cursor-pointer ${
-                      settings.display.dateFormat === opt.key
-                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
-                        : 'border-border'
-                    }`}
+                    className={`flex items-center gap-2 p-2 rounded-xl border cursor-pointer ${settings.display.dateFormat === opt.key
+                      ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
+                      : 'border-border'
+                      }`}
                   >
                     <input
                       type="radio"
@@ -832,9 +828,14 @@ export function DocumentLayoutSettingsContent({
                 </p>
               </div>
             </div>
+          </div>
+        )}
 
+        {/* TAB 2: DOCUMENT WATERMARK */}
+        {activeTab === 'watermark' && (
+          <div className="space-y-6 animate-in fade-in duration-150">
             {/* Document Watermark Section */}
-            <div className="space-y-4 pt-4 border-t border-border" id="section-watermark">
+            <div className="space-y-4" id="section-watermark">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-start gap-2.5">
                   <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 mt-0.5 shrink-0">
@@ -878,11 +879,10 @@ export function DocumentLayoutSettingsContent({
                             branding: { ...prev.branding, watermarkType: 'text' },
                           }))
                         }
-                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                          settings.branding.watermarkType !== 'image'
-                            ? 'bg-indigo-600 text-white shadow-2xs font-bold'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
+                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${settings.branding.watermarkType !== 'image'
+                          ? 'bg-indigo-600 text-white shadow-2xs font-bold'
+                          : 'text-muted-foreground hover:text-foreground'
+                          }`}
                       >
                         <Type className="h-3.5 w-3.5" />
                         <span>Text Watermark</span>
@@ -899,11 +899,10 @@ export function DocumentLayoutSettingsContent({
                             },
                           }))
                         }
-                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                          settings.branding.watermarkType === 'image'
-                            ? 'bg-indigo-600 text-white shadow-2xs font-bold'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
+                        className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${settings.branding.watermarkType === 'image'
+                          ? 'bg-indigo-600 text-white shadow-2xs font-bold'
+                          : 'text-muted-foreground hover:text-foreground'
+                          }`}
                       >
                         <ImageIcon className="h-3.5 w-3.5" />
                         <span>Image Watermark</span>
@@ -970,11 +969,10 @@ export function DocumentLayoutSettingsContent({
                                   branding: { ...prev.branding, watermarkText: preset.label },
                                 }))
                               }
-                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold font-mono border bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all cursor-pointer shadow-2xs ${
-                                settings.branding.watermarkText?.toUpperCase() === preset.label
-                                  ? 'ring-2 ring-indigo-500 bg-indigo-50/60 dark:bg-indigo-950/40 border-indigo-400'
-                                  : preset.color
-                              }`}
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold font-mono border bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 transition-all cursor-pointer shadow-2xs ${settings.branding.watermarkText?.toUpperCase() === preset.label
+                                ? 'ring-2 ring-indigo-500 bg-indigo-50/60 dark:bg-indigo-950/40 border-indigo-400'
+                                : preset.color
+                                }`}
                             >
                               {preset.label}
                             </button>
@@ -1008,11 +1006,10 @@ export function DocumentLayoutSettingsContent({
                                     branding: { ...prev.branding, watermarkColor: c.color },
                                   }))
                                 }
-                                className={`h-7 px-2 rounded-md border text-[10.5px] font-medium flex items-center gap-1 transition-all cursor-pointer ${
-                                  isSel
-                                    ? 'ring-2 ring-indigo-500 border-indigo-500 bg-white dark:bg-slate-800 font-bold'
-                                    : 'border-border bg-white dark:bg-slate-800 opacity-80 hover:opacity-100'
-                                }`}
+                                className={`h-7 px-2 rounded-md border text-[10.5px] font-medium flex items-center gap-1 transition-all cursor-pointer ${isSel
+                                  ? 'ring-2 ring-indigo-500 border-indigo-500 bg-white dark:bg-slate-800 font-bold'
+                                  : 'border-border bg-white dark:bg-slate-800 opacity-80 hover:opacity-100'
+                                  }`}
                               >
                                 <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
                                 <span>{c.name}</span>
@@ -1105,15 +1102,23 @@ export function DocumentLayoutSettingsContent({
                     </div>
                   )}
 
-                  {/* Placement: Center of Page vs Top Center */}
+                  {/* Placement: Mid vs Top 10%, 20%, 30% */}
                   <div className="space-y-1.5 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">
-                    <label className="text-[11px] font-semibold text-foreground">Placement on Page</label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <label className="text-[11px] font-semibold text-foreground">Placement on Page (Vertical Position)</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {[
-                        { pos: 'center', label: 'Center of Page' },
-                        { pos: 'top-center', label: 'Top Center' },
+                        { pos: 'mid', label: 'Mid (50%)' },
+                        { pos: '10%', label: 'Top: 10%' },
+                        { pos: '20%', label: 'Top: 20%' },
+                        { pos: '30%', label: 'Top: 30%' },
                       ].map((p) => {
-                        const curPos = settings.branding.watermarkPosition === 'top-center' ? 'top-center' : 'center';
+                        const rawPos = String(settings.branding.watermarkPosition || 'mid').toLowerCase().trim();
+                        let curPos = 'mid';
+                        if (rawPos === '10%' || rawPos === '10' || rawPos === 'top-10') curPos = '10%';
+                        else if (rawPos === '20%' || rawPos === '20' || rawPos === 'top-20' || rawPos === 'top-center' || rawPos === 'top') curPos = '20%';
+                        else if (rawPos === '30%' || rawPos === '30' || rawPos === 'top-30') curPos = '30%';
+                        else curPos = 'mid';
+
                         const isSel = curPos === p.pos;
                         return (
                           <button
@@ -1128,7 +1133,7 @@ export function DocumentLayoutSettingsContent({
                             className={`py-1.5 text-xs font-semibold rounded-lg border text-center transition-all cursor-pointer ${
                               isSel
                                 ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs font-bold'
-                                : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                                : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100 dark:hover:bg-slate-700'
                             }`}
                           >
                             {p.label}
@@ -1195,11 +1200,10 @@ export function DocumentLayoutSettingsContent({
                                     },
                                   }))
                                 }
-                                className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                  widthPercentNum === w
-                                    ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                    : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                }`}
+                                className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${widthPercentNum === w
+                                  ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                  : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                                  }`}
                               >
                                 {w}%
                               </button>
@@ -1256,11 +1260,10 @@ export function DocumentLayoutSettingsContent({
                                       },
                                     }))
                                   }
-                                  className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                                    isSel
-                                      ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                      : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                                  }`}
+                                  className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${isSel
+                                    ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                                    : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                                    }`}
                                 >
                                   {h.label}
                                 </button>
@@ -1292,11 +1295,10 @@ export function DocumentLayoutSettingsContent({
                                 branding: { ...prev.branding, watermarkRotation: r.val },
                               }))
                             }
-                            className={`py-1 text-[10.5px] font-medium rounded-lg border text-center transition-all cursor-pointer ${
-                              isSel
-                                ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                            }`}
+                            className={`py-1 text-[10.5px] font-medium rounded-lg border text-center transition-all cursor-pointer ${isSel
+                              ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                              : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                              }`}
                           >
                             {r.label}
                           </button>
@@ -1367,11 +1369,10 @@ export function DocumentLayoutSettingsContent({
                                 branding: { ...prev.branding, watermarkOpacity: op.val },
                               }))
                             }
-                            className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${
-                              isSel
-                                ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
-                            }`}
+                            className={`py-1 text-[10px] font-medium rounded-md border text-center transition-colors cursor-pointer ${isSel
+                              ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
+                              : 'bg-white dark:bg-slate-800 border-border text-foreground hover:bg-slate-100'
+                              }`}
                           >
                             {op.label}
                           </button>
@@ -1434,11 +1435,10 @@ export function DocumentLayoutSettingsContent({
                     onClick={() =>
                       setSettings((prev) => ({ ...prev, print: { ...prev.print, pageSize: fmt.id } }))
                     }
-                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                      settings.print.pageSize === fmt.id
-                        ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 ring-1 ring-blue-600'
-                        : 'border-border hover:bg-accent'
-                    }`}
+                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${settings.print.pageSize === fmt.id
+                      ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 ring-1 ring-blue-600'
+                      : 'border-border hover:bg-accent'
+                      }`}
                   >
                     <div className="font-bold text-xs">{fmt.label}</div>
                     <div className="text-[10px] text-muted-foreground mt-0.5">{fmt.desc}</div>

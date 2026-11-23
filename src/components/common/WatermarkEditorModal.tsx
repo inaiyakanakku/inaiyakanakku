@@ -277,15 +277,24 @@ export function WatermarkEditorModal({
                 </div>
               )}
 
-              {/* Placement: Center vs Top Center */}
+              {/* Placement: Mid vs Top 10%, 20%, 30% */}
               <div className="space-y-1.5 pt-2 border-t border-border">
-                <label className="text-[11px] font-semibold text-foreground">Placement</label>
-                <div className="grid grid-cols-2 gap-2">
+                <label className="text-[11px] font-semibold text-foreground">Placement (Vertical Position)</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { id: 'center', label: 'Center of Page' },
-                    { id: 'top-center', label: 'Top Center' },
+                    { id: 'mid', label: 'Mid (50%)' },
+                    { id: '10%', label: 'Top: 10%' },
+                    { id: '20%', label: 'Top: 20%' },
+                    { id: '30%', label: 'Top: 30%' },
                   ].map((p) => {
-                    const isSel = (config.watermarkPosition === 'top-center' ? 'top-center' : 'center') === p.id;
+                    const rawPos = String(config.watermarkPosition || 'mid').toLowerCase().trim();
+                    let curPos = 'mid';
+                    if (rawPos === '10%' || rawPos === '10' || rawPos === 'top-10') curPos = '10%';
+                    else if (rawPos === '20%' || rawPos === '20' || rawPos === 'top-20' || rawPos === 'top-center' || rawPos === 'top') curPos = '20%';
+                    else if (rawPos === '30%' || rawPos === '30' || rawPos === 'top-30') curPos = '30%';
+                    else curPos = 'mid';
+
+                    const isSel = curPos === p.id;
                     return (
                       <button
                         key={p.id}
