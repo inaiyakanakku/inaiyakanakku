@@ -1014,6 +1014,19 @@ export function getCleanHtml(el: HTMLElement): string {
   clone.querySelectorAll('[data-selected-spacer]').forEach((e) => e.removeAttribute('data-selected-spacer'));
   clone.querySelectorAll('[data-selected-block]').forEach((e) => e.removeAttribute('data-selected-block'));
 
+  // Strip any onerror and accidental display: none on payment QR code wrappers
+  clone.querySelectorAll('img[src*="payment_qr"], img.payment-qr-img, img.payment-qr-code, img[alt*="Scan to Pay"]').forEach((qrImg) => {
+    qrImg.removeAttribute('onerror');
+    (qrImg as HTMLElement).style.display = 'block';
+    const parent = qrImg.parentElement;
+    if (parent && parent.style.display === 'none') {
+      parent.style.display = '';
+      if (!parent.getAttribute('style')?.trim()) {
+        parent.removeAttribute('style');
+      }
+    }
+  });
+
   // Ensure root .swipe-invoice-sheet does not carry rogue data-block="text" and wraps all blocks
   const sheet = clone.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
   if (sheet) {
@@ -1039,6 +1052,8 @@ export function getCleanHtml(el: HTMLElement): string {
     /(?:<p\b[^>]*>)?(?:\s|&nbsp;|<br\s*\/?>)*\{\{#(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*\{\{\/(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*(?:<\/p>)?/gi,
     ''
   );
+  html = html.replace(/(<div\b[^>]*?style=["'][^"']*?)display\s*:\s*none;?([^"']*["'][^>]*>[\s\S]*?<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?>)/gi, '$1$2');
+  html = html.replace(/(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)\bonerror=["'][^"']*?["']/gi, '$1');
   return html;
 }
 
@@ -7611,11 +7626,12 @@ export function RichDocumentEditor({
           <p style="margin: 2px 0;"><strong>Account #:</strong> \${company.bank_account_no}</p>
           <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
           <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+          <p style="margin: 2px 0;" class="bank-entry bank-upi-row"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
           <p style="margin: 2px 0;">\${company.bank_account_type}</p>
           <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
         </div>
         <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
-          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
+          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
         </div>
       </div>
     </div>`
@@ -16211,11 +16227,12 @@ export function RichDocumentEditor({
         <p style="margin: 2px 0;"><strong>Account #:</strong> \${company.bank_account_no}</p>
         <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
         <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+        <p style="margin: 2px 0;" class="bank-entry bank-upi-row"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
         <p style="margin: 2px 0;">\${company.bank_account_type}</p>
         <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
       </div>
       <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
-        <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
+        <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
       </div>
     </div>
   </div>
@@ -16240,12 +16257,13 @@ export function RichDocumentEditor({
       <p style="margin: 0; line-height: 1.5;"><strong>Account #:</strong> \${company.bank_account_no}</p>
       <p style="margin: 0; line-height: 1.5;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
       <p style="margin: 0; line-height: 1.5;"><strong>Branch:</strong> \${company.bank_branch}</p>
+      <p style="margin: 0; line-height: 1.5;" class="bank-entry bank-upi-row"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
       <p style="margin: 0; line-height: 1.5;">\${company.bank_account_type}</p>
       <p style="margin: 0; line-height: 1.5;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
     </div>
   </div>
   <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
-    <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
+    <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
   </div>
 </div>`;
     } else if (sectionType === 'SIGNATURE_BLOCK') {

@@ -550,11 +550,23 @@ export function InvoicePreviewModal({
               `.bank-subgrid { display: flex; flex-direction: column; gap: 2.5px; font-size: 10px; } .bank-entry { display: flex; align-items: baseline; gap: 4px; } .b-lbl { font-weight: 600; color: #1e293b; min-width: 95px; } .b-val { color: #334155; }`
             );
             scoped = scoped.replace(
+              /(<div\b[^>]*?style=["'][^"']*?)display\s*:\s*none;?([^"']*["'][^>]*>[\s\S]*?<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?>)/gi,
+              '$1$2'
+            );
+            scoped = scoped.replace(
               /(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi,
               '$1'
             );
             scoped = scoped.replace(
+              /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?style=["'][^"']*?)display\s*:\s*none;?/gi,
+              '$1'
+            );
+            scoped = scoped.replace(
               /(<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*?)\bonerror=["'][^"']*?["']/gi,
+              '$1'
+            );
+            scoped = scoped.replace(
+              /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)\bonerror=["'][^"']*?["']/gi,
               '$1'
             );
 

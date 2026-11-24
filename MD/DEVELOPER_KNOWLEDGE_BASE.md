@@ -6504,3 +6504,49 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 ### Verification
 - `npx vitest run tests/alternative_row_color.test.ts tests/watermark_transparency.test.ts tests/upi_verification_and_dynamic_qr.test.ts`: 18/18 tests passed.
 - `npm run build`: built clean in 2.81s with 0 errors.
+
+
+## [2026-11-24] UPI ID Mention Rule for Payment QR Display & Editor Persistence Fix
+
+### Problem & User Request
+- *User instruction*: `"after editing template and saving QR not coming. Can we have rule like, If UPIID is mentioned in the content we need to show rhe QR or no QR will be shown"`
+- *Root Cause for QR Not Coming After Save*:
+  1. In `RichDocumentEditor.tsx`, predefined snippets contained `onerror="this.parentElement.style.display='none'"`. In editor mode, `src="${company.payment_qr_url}"` is uncompiled template syntax. When the browser failed to load this raw string, the inline `onerror` fired in the live DOM and permanently set `style="display: none;"` on the parent wrapper.
+  2. When the user saved the template, `editableRef.current.innerHTML` was saved to the database with `display: none;`.
+  3. `compileTemplateHtml` only checked `class="bank-qr-col"` to unhide QR wrappers. When templates lacked this specific class name, the `display: none;` was never removed, hiding the QR code in preview and PDF.
+
+### Solution & Engineering Implementation
+1. **Rule Enforcement: UPI ID Mention Controls QR Generation & Display**:
+   - In `compileTemplateHtml` (`server/services/documentEngine.js`):
+     ```javascript
+     const hasUpiTokenInContent = /\$\{(?:company\.)?(?:bank_)?(?:upi(?:_id)?|gpay)\}/i.test(html) ||
+                                  /\b(?:UPI(?:\s*ID)?|Gpay|Google\s*Pay)\b/i.test(html) ||
+                                  /bank-upi-row/i.test(html);
+     const hasQrTokenInContent = /\$\{(?:company\.|document\.)?(?:payment_qr|payment_qr_code|payment_qr_url|qr_code_url)\}/i.test(html) ||
+                                 /class=["'][^"']*(?:bank-qr-col|payment-qr-img|payment-qr-code)[^"']*["']/i.test(html) ||
+                                 /alt=["']Scan to Pay["']/i.test(html);
+     const shouldShowQr = Boolean(hasUpiTokenInContent || hasQrTokenInContent);
+     ```
+   - **When UPI ID (or QR token) is mentioned**:
+     - Dynamic payment QR code is generated for the exact bill amount using the company's verified UPI ID.
+     - Any `display: none` and `onerror` on the QR element or its parent container is stripped.
+     - If the template mentioned UPI ID without an existing QR element, the QR code column is automatically injected alongside the bank details.
+     - The raw technical UPI ID string value is suppressed in preview/PDF to keep the invoice layout clean.
+   - **When UPI ID is NOT mentioned**:
+     - No QR code is generated or shown.
+     - Any leftover QR container is stripped from the rendered output.
+2. **Editor Cleanup & Snippets (`src/components/views/RichDocumentEditor.tsx`)**:
+   - Removed all `onerror="this.parentElement.style.display='none'"` attributes from `TOTALS_BLOCK`, `BANK_DETAILS_QR`, `getLineItemsSnippet`, and `defaultInvoiceTemplate.ts`.
+   - Updated `getCleanHtml`: automatically unhides any QR container and removes any `onerror` before saving or writing to history.
+   - Restored `UPI ID: ${company.bank_upi_id}` to Bank Details predefined sections so adding bank details automatically activates the payment QR code.
+3. **Database Migration & Template Healing (`scripts/update_bank_details_db.js`)**:
+   - Stripped `display: none` and `onerror` from all stored templates across both remote PostgreSQL and local PGlite.
+   - Re-injected `UPI ID: ${company.bank_upi_id}` into templates that contain bank details.
+
+### Verification
+- `tests/upi_verification_and_dynamic_qr.test.ts` (11/11 passed, including new test for UPI mention vs non-mention rule).
+- `tests/alternative_row_color.test.ts` (5/5 passed).
+- `tests/watermark_transparency.test.ts` (3/3 passed).
+- All 19 tests passed cleanly.
+- `npm run build` compiled with 0 errors in 2.73s.
+

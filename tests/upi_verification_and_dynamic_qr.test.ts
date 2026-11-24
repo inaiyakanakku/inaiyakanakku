@@ -5,6 +5,8 @@ import { createApp } from '../server/app.js';
 import { validateUpiId, buildUpiUri, COMMON_PSP_HANDLES } from '../src/lib/qrCodeHelper';
 // @ts-ignore
 import { validateUpiId as serverValidateUpiId, buildUpiUri as serverBuildUpiUri } from '../server/lib/upiHelper.js';
+// @ts-ignore
+import { compileTemplateHtml } from '../server/services/documentEngine.js';
 
 let db: any;
 let app: any;
@@ -371,6 +373,70 @@ describe('UPI ID Verification & Dynamic Bill Payment QR Generation', () => {
       expect(banking.qr_code_data).toContain('upi://pay?pa=9841788855@upi');
       expect(banking.qr_code_data).toContain('am=1260.00');
       expect(banking.qr_code_data).toContain(`tn=Bill%20${invData.invoice_number}`);
+    });
+
+    it('enforces rule: shows QR when UPI ID is mentioned in content, and shows NO QR when UPI ID is not mentioned', () => {
+      // 1. Template mentioning UPI ID -> Must show QR
+      const templateWithUpi = `
+        <div class="bank-details-box">
+          <p>Bank: HDFC Bank</p>
+          <p>Account #: 123456789</p>
+          <p class="bank-upi-row"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
+        </div>
+      `;
+      const compiledWithUpi = compileTemplateHtml(templateWithUpi, '', {
+        company: {
+          bank_name: 'HDFC Bank',
+          bank_upi_id: 'merchant@hdfc',
+          bank_account_holder: 'Merchant Name',
+        },
+        document: {
+          amount_payable: '750.00',
+          document_number: 'INV-101',
+        },
+      });
+      // QR must be generated and rendered
+      expect(compiledWithUpi).toContain('Scan to Pay');
+      expect(compiledWithUpi).toContain('data:image');
+      // Raw UPI ID text must be suppressed since QR is shown
+      expect(compiledWithUpi).not.toContain('merchant@hdfc');
+
+      // 2. Template with existing uncompiled payment_qr_url that had display: none from editor -> Must unhide and show QR
+      const templateWithHiddenQr = `
+        <div style="flex-shrink: 0; text-align: center; margin-left: auto; display: none;">
+          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; display: block;" onerror="this.parentElement.style.display='none'" />
+        </div>
+      `;
+      const compiledUnhidden = compileTemplateHtml(templateWithHiddenQr, '', {
+        company: {
+          bank_upi_id: 'merchant@hdfc',
+        },
+        document: {
+          amount_payable: '750.00',
+        },
+      });
+      expect(compiledUnhidden).toContain('data:image');
+      expect(compiledUnhidden).not.toContain('display: none');
+      expect(compiledUnhidden).not.toContain('onerror=');
+
+      // 3. Template NOT mentioning UPI ID or QR -> Must show NO QR
+      const templateWithoutUpi = `
+        <div class="bank-details-box">
+          <p>Bank: Indian Bank</p>
+          <p>Account #: 987654321</p>
+          <p>IFSC Code: IDIB0001</p>
+        </div>
+      `;
+      const compiledWithoutUpi = compileTemplateHtml(templateWithoutUpi, '', {
+        company: {
+          bank_name: 'Indian Bank',
+          bank_upi_id: 'merchant@indianbank',
+          payment_qr_url: 'data:image/png;base64,sampleQrData',
+        },
+      });
+      expect(compiledWithoutUpi).not.toContain('data:image');
+      expect(compiledWithoutUpi).not.toContain('Scan to Pay');
+      expect(compiledWithoutUpi).not.toContain('payment-qr');
     });
   });
 });

@@ -13,11 +13,12 @@ const newBankHtml = `
             <div class="bank-entry"><span class="b-lbl">Account #:</span> <span class="b-val">\${company.bank_account_no}</span></div>
             <div class="bank-entry"><span class="b-lbl">IFSC Code:</span> <span class="b-val">\${company.bank_ifsc}</span></div>
             <div class="bank-entry"><span class="b-lbl">Branch:</span> <span class="b-val">\${company.bank_branch}</span></div>
+            <div class="bank-entry bank-upi-row"><span class="b-lbl">UPI ID:</span> <span class="b-val">\${company.bank_upi_id}</span></div>
             <div class="bank-entry bank-type-row"><span class="b-val" style="font-weight: 500;">\${company.bank_account_type}</span></div>
             <div class="bank-entry bank-gpay-row"><span class="b-lbl">Gpay :</span> <span class="b-val">\${company.bank_gpay}</span></div>
           </div>
           <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
-            <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
+            <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
           </div>
         </div>
       </div>
@@ -113,18 +114,38 @@ async function updateDatabase(db, dbLabel) {
       changed = true;
     }
 
-    // Also unhide any display: none on bank-qr-col
+    // Unhide any display: none on bank-qr-col or any container wrapping payment QR
+    const unhideRegex = /(<div\b[^>]*?style=["'][^"']*?)display\s*:\s*none;?([^"']*["'][^>]*>[\s\S]*?<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?>)/gi;
+    if (unhideRegex.test(html)) {
+      html = html.replace(unhideRegex, "$1$2");
+      changed = true;
+    }
     if (html.includes("bank-qr-col")) {
       html = html.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, "$1");
       changed = true;
     }
-
-    // Strip UPI ID row from existing templates
-    if (html.includes("bank-upi-row") || html.includes("UPI ID:")) {
-      html = html.replace(/<div\b[^>]*class=["'][^"']*(?:bank-upi-row)[^"']*["'][\s\S]*?<\/div>/gi, "");
-      html = html.replace(/<div\b[^>]*class=["'][^"']*bank-entry[^"']*["']>\s*<span\b[^>]*class=["'][^"']*b-lbl[^"']*["']>\s*UPI ID:\s*<\/span>[\s\S]*?<\/div>/gi, "");
-      html = html.replace(/<p\b[^>]*>\s*(?:<strong>)?\s*UPI ID:\s*(?:<\/strong>)?[\s\S]*?<\/p>/gi, "");
+    if (/onerror=["'][^"']*display\s*=\s*['"]none['"][^"']*["']/i.test(html)) {
+      html = html.replace(/(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)\bonerror=["'][^"']*?["']/gi, "$1");
       changed = true;
+    }
+
+    // Ensure templates with Bank Details include the UPI ID row so that payment QR is activated
+    if (html.includes("bank_name") || html.includes("Bank Details")) {
+      if (!html.includes("bank_upi_id") && !html.includes("bank-upi-row") && !html.includes("UPI ID:")) {
+        if (html.includes("${company.bank_branch}</p>")) {
+          html = html.replace(
+            "${company.bank_branch}</p>",
+            "${company.bank_branch}</p>\n          <p style=\"margin: 2px 0;\" class=\"bank-entry bank-upi-row\"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>"
+          );
+          changed = true;
+        } else if (html.includes("${company.bank_branch}</span></div>")) {
+          html = html.replace(
+            "${company.bank_branch}</span></div>",
+            "${company.bank_branch}</span></div>\n            <div class=\"bank-entry bank-upi-row\"><span class=\"b-lbl\">UPI ID:</span> <span class=\"b-val\">\${company.bank_upi_id}</span></div>"
+          );
+          changed = true;
+        }
+      }
     }
 
     // Update sample_data with centralBankData
