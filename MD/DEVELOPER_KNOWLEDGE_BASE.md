@@ -6272,3 +6272,76 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 - `npm run build` (`tsc -b && vite build`) succeeded with 0 errors.
 - Vitest test suite `tests/watermark_customization.test.ts` passed 16/16 tests.
 - Template editor verified plain with zero watermark rendering.
+
+
+## [2026-11-24] UPI ID Verification in Payment Settings & Dynamic Bill Payment QR Generation on Invoices
+
+### Problem & User Request
+- *User instructions*:
+  1. `"have an option to enter UPI ID in the payment options along with bank details."`
+  2. `"verify the upi id before saving."`
+  3. `"Once saved, When generating invoice, genereate QR to pay the bill along with bank details for that amount."`
+- *Observations from User Screenshots*:
+  - User template editor (`RichDocumentEditor.tsx`) displayed bank detail tokens (`${company.bank_account_no}`, `${company.bank_ifsc}`, `${company.bank_gpay}`).
+  - User invoice preview modal (`InvoicePreviewModal.tsx`) for `INV-2026-001` (Amount: ₹1260.00) displayed bank details (Indian Bank, Karunakaran Srinivasan, Account # 788368647, IFSC IDIB000R053, Branch RAJAKILPAKKAM, Gpay 9841788855), but the payment QR code was completely missing.
+
+### Solution & Engineering Implementation
+
+1. **UPI Helper & NPCI Payment URI Standard (`server/lib/upiHelper.js` & `src/lib/qrCodeHelper.ts`)**:
+   - Implemented strict NPCI UPI ID format validation: `/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/`.
+   - Added recognized Payment Service Provider (PSP) handle dictionary:
+     - `@upi` (NPCI BHIM)
+     - `@okhdfcbank`, `@okaxis`, `@okicici`, `@oksbi` (Google Pay)
+     - `@ybl`, `@ibl`, `@axl` (PhonePe)
+     - `@paytm` (Paytm)
+     - Bank-direct handles: `@sbi`, `@hdfcbank`, `@icici`, `@axisbank`, `@barodampay`, `@pnb`, `@canarabank`, `@idfcbank`, `@kotak`, etc.
+   - Built `buildUpiUri({ upiId, payeeName, amount, invoiceNumber, currency = 'INR' })`:
+     - Standard: `upi://pay?pa={upiId}&pn={payeeName}&cu=INR&am={amount}&tn={note}`
+     - **Critical NPCI Standard Fix**: Standard `URLSearchParams` percent-encodes `@` as `%40` in `pa=`, causing mobile UPI apps (GPay, PhonePe, Paytm) to fail resolving the VPA. Formatted URI maintains raw literal `pa=${upiId}` while safely encoding `pn` and `tn`.
+     - Automatically rounds amounts to two decimal places (e.g. `1260.00`).
+   - Implemented `generatePaymentQrCode(upiUri)` using `qrcode` module to produce crisp base64 data URLs.
+
+2. **Backend Validation (`server/routes/companies.js`)**:
+   - In `PUT /api/v1/companies/current` and `PATCH /api/v1/companies/current/settings`:
+     - Scans `payment_methods` array.
+     - Validates any non-empty `upi_id` using `validateUpiId`.
+     - Rejects malformed UPI IDs immediately with HTTP 400 (`code: 'INVALID_UPI_ID'`).
+
+3. **Settings UI Enhancement (`src/components/views/SettingsView.tsx`)**:
+   - Added dedicated UPI ID input field to both `BANK` and `UPI` payment method modal forms.
+   - Added live validation feedback badge (`✓ Verified (Google Pay - HDFC)`, `✓ Verified (NPCI BHIM)`, or `⚠ Format check needed`).
+   - Added inline "Verify" button and quick-append handle chips (`@upi`, `@okhdfcbank`, `@okaxis`, `@paytm`, `@ybl`).
+   - Enforced client-side save blocking in `handleSavePaymentMethodModalForm` if the UPI ID fails syntax validation.
+
+4. **Dynamic Bill Payment QR Generation Across Endpoints**:
+   - **Template Preview Route (`server/routes/templates.js`)**:
+     - `POST /api/v1/templates/:id/preview` resolves invoice total (`previewDocAmount`) and number (`previewDocNumber`).
+     - Extracts primary configured company payment method (`upi_id` or `gpay_number`).
+     - Generates dynamic bill payment QR code containing `am=${previewDocAmount}` and `tn=Bill ${previewDocNumber}`.
+     - Ensures company's configured bank details take precedence over static template sample data.
+   - **Document Generation Route (`server/routes/documents.js`)**:
+     - `POST /api/v1/documents/generate` dynamically compiles the QR code for exact `invoiceAmount` and `docNum`.
+     - Injects `payment_qr_url` and `bank_upi_id` into the rendering context.
+   - **Invoice Snapshot Engine (`server/routes/invoices.js`)**:
+     - When creating or updating invoices, calculates exact grand total and generates an embedded dynamic QR code in the snapshot.
+
+5. **Document Engine & Template Synchronization (`server/services/documentEngine.js` & `src/lib/defaultInvoiceTemplate.ts`)**:
+   - Added `${company.bank_upi_id}` token resolution.
+   - Synchronized reciprocal defaults: if only `bank_upi_id` is set, `bank_gpay` mirrors it (and vice-versa).
+   - If `payment_qr_url` is present, the template engine unhides `.bank-qr-col` (removing `display: none !important`), updates `src=""` with the generated QR code, and adds an explicit "SCAN TO PAY" label.
+   - Updated template `a3333333-3333-3333-3333-333333333333` in PostgreSQL to display `UPI / GPay : ${company.bank_upi_id || company.bank_gpay}`.
+
+### Verification
+- **Automated Tests**:
+  - `tests/upi_verification_and_dynamic_qr.test.ts` (14/14 tests passed):
+    - Client & server validation parity.
+    - NPCI URI formatting with literal `@` and exact 2-decimal amount.
+    - Dynamic QR data URL generation.
+    - Company settings 400 rejection on invalid UPI ID.
+    - Dynamic bill QR preview endpoint rendering.
+  - `tests/payment_methods_settings.test.js` (3/3 tests passed).
+- **TypeScript & Build**:
+  - `npm run build` executed with 0 errors.
+- **Live Server Test**:
+  - Saved company bank method with `9841788855@upi`.
+  - Previewed `INV-2026-001` (Amount: ₹1260.00). Verified bank details, UPI ID, and dynamic QR code generated with exact `am=1260.00&tn=Bill%20INV-2026-001`.

@@ -1,5 +1,6 @@
 import express from 'express';
 import QRCode from 'qrcode';
+import { buildUpiUri } from '../lib/upiHelper.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
   escapeHtml,
@@ -313,13 +314,22 @@ export function createDocumentsRouter(db, authenticate) {
       const resolvedAccountNo = invBanking.accountNumber || activeBankMethod.account_number || '50200012345678';
       const resolvedIfsc = invBanking.ifsc || activeBankMethod.ifsc_code || 'HDFC0001234';
       const resolvedBranch = invBanking.branch || activeBankMethod.branch || 'Anna Nagar';
-      const resolvedGpay = invBanking.upiId || activeBankMethod.upi_id || '9841788855';
-
       let resolvedQrCodeUrl = invBanking.qrCodeUrl || invBanking.qr_code_url || activeBankMethod.qr_code_url || '';
+      let resolvedQrCodeData = invBanking.qrCodeData || invBanking.qr_code_data || activeBankMethod.qr_code_data || '';
+      const resolvedGpay = (invBanking.upiId || invBanking.upi_id || activeBankMethod.upi_id || '9841788855@upi').trim();
+      const invoiceAmount = Number(dbInvoice?.amount_payable ?? dbInvoice?.grand_total ?? 0).toFixed(2);
+      const invoiceDocNum = documentNumber || dbInvoice?.invoice_number || 'INV';
+
       if (!resolvedQrCodeUrl && resolvedGpay) {
         try {
-          const upiPayload = `upi://pay?pa=${resolvedGpay}&pn=${encodeURIComponent(resolvedAccountHolder || companyProfile.legal_name || 'Merchant')}&cu=INR`;
-          resolvedQrCodeUrl = await QRCode.toDataURL(upiPayload, { margin: 2, width: 256 });
+          const payee = resolvedAccountHolder || companyProfile.legal_name || companyProfile.display_name || 'Merchant';
+          resolvedQrCodeData = buildUpiUri({
+            upiId: resolvedGpay,
+            payeeName: payee,
+            amount: invoiceAmount,
+            note: `Bill ${invoiceDocNum}`,
+          });
+          resolvedQrCodeUrl = await QRCode.toDataURL(resolvedQrCodeData, { margin: 2, width: 256 });
         } catch (_) {}
       }
 
@@ -443,6 +453,7 @@ export function createDocumentsRouter(db, authenticate) {
           bank_branch: resolvedBranch,
           bank_branch_name: resolvedBranch,
           bank_gpay: resolvedGpay,
+          bank_upi_id: resolvedGpay,
           payment_qr: resolvedQrCodeUrl,
           payment_qr_url: resolvedQrCodeUrl,
           qr_code_url: resolvedQrCodeUrl,

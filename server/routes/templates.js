@@ -1,5 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
+import QRCode from 'qrcode';
+import { buildUpiUri } from '../lib/upiHelper.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
   allocateOrgRecordId,
@@ -1110,6 +1112,7 @@ export function createTemplatesRouter(db, authenticate) {
                 bank_ifsc: bankMethod.ifsc_code || '',
                 bank_branch: bankMethod.branch || '',
                 bank_gpay: bankMethod.upi_id || '',
+                bank_upi_id: bankMethod.upi_id || '',
                 payment_qr_url: bankMethod.qr_code_url || '',
                 qr_code_url: bankMethod.qr_code_url || '',
               };
@@ -1117,6 +1120,54 @@ export function createTemplatesRouter(db, authenticate) {
           }
         }
       } catch (_) { }
+
+      // Generate dynamic QR code to pay the bill along with bank details for that specific amount
+      const previewDocAmount = Number(
+        payloadData?.document?.amount_payable ??
+        payloadData?.document?.grand_total ??
+        defaultSampleContext?.document?.amount_payable ??
+        0
+      ).toFixed(2);
+      const previewDocNumber =
+        payloadData?.document?.document_number ??
+        payloadData?.document?.invoice_number ??
+        defaultSampleContext?.document?.document_number ??
+        'INV';
+
+      const targetUpiId = (
+        resolvedPreviewBank.bank_upi_id ||
+        resolvedPreviewBank.bank_gpay ||
+        payloadData?.company?.bank_upi_id ||
+        payloadData?.company?.bank_gpay ||
+        payloadData?.banking?.upiId ||
+        payloadData?.banking?.upi_id ||
+        ''
+      ).trim();
+
+      if (targetUpiId) {
+        const payee =
+          resolvedPreviewBank.bank_account_holder ||
+          resolvedPreviewBank.bank_person_name ||
+          companyProfile.legal_name ||
+          companyProfile.display_name ||
+          'Merchant';
+        const dynamicUpiUri = buildUpiUri({
+          upiId: targetUpiId,
+          payeeName: payee,
+          amount: previewDocAmount,
+          note: `Bill ${previewDocNumber}`,
+        });
+        try {
+          const qrDataUrl = await QRCode.toDataURL(dynamicUpiUri, { margin: 2, width: 256 });
+          resolvedPreviewBank.payment_qr_url = qrDataUrl;
+          resolvedPreviewBank.qr_code_url = qrDataUrl;
+          resolvedPreviewBank.payment_qr_data = dynamicUpiUri;
+          resolvedPreviewBank.bank_gpay = targetUpiId;
+          resolvedPreviewBank.bank_upi_id = targetUpiId;
+        } catch (err) {
+          console.warn('[TemplatePreview] Error generating dynamic payment QR:', err.message);
+        }
+      }
 
       // Merge context cleanly (deep merge nested sections so partial overrides preserve base values)
       const baseCompanyCtx = {
@@ -1141,8 +1192,9 @@ export function createTemplatesRouter(db, authenticate) {
         ...sampleData,
         ...payloadData,
         company: {
-          ...baseCompanyCtx,
           ...(sampleData.company || {}),
+          ...baseCompanyCtx,
+          ...Object.fromEntries(Object.entries(resolvedPreviewBank).filter(([, v]) => Boolean(v))),
           ...(payloadData.company || {}),
         },
         current_user: {

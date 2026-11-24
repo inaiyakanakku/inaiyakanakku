@@ -55,6 +55,7 @@ import {
   Star,
   Download,
   GitFork,
+  AlertCircle,
 } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -69,7 +70,7 @@ import { CopyCustomizationsSection } from './settings/CopyCustomizationsSection'
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
 import { notifySuccess, notifyError } from '@/lib/notify';
-import { generatePaymentQrCode } from '@/lib/qrCodeHelper';
+import { generatePaymentQrCode, validateUpiId, type UpiValidationResult } from '@/lib/qrCodeHelper';
 
 export interface PaymentMethodSetting {
   id: string;
@@ -557,6 +558,7 @@ export function SettingsView({
     payeeName?: string;
   } | null>(null);
   const [pmFormError, setPmFormError] = useState<string | null>(null);
+  const [upiValidationStatus, setUpiValidationStatus] = useState<UpiValidationResult | null>(null);
 
   const isPaymentMethodsDirty = useMemo(() => {
     return JSON.stringify(paymentMethods) !== initialPaymentMethodsSnapshot;
@@ -690,6 +692,7 @@ export function SettingsView({
     setPmFormEnabled(true);
     setPmFormIsDefault(paymentMethods.length === 0);
     setPmFormError(null);
+    setUpiValidationStatus(null);
     setIsPaymentMethodModalOpen(true);
     if (typeof window !== 'undefined') {
       const targetHash = '#/settings/payment_methods/create';
@@ -715,6 +718,7 @@ export function SettingsView({
     setPmFormEnabled(pm.enabled);
     setPmFormIsDefault(pm.is_default);
     setPmFormError(null);
+    setUpiValidationStatus(pm.upi_id?.trim() ? validateUpiId(pm.upi_id.trim()) : null);
     setIsPaymentMethodModalOpen(true);
     if (typeof window !== 'undefined') {
       const targetHash = `#/settings/payment_methods/${pm.id}/edit`;
@@ -797,6 +801,29 @@ export function SettingsView({
     const newUpiId = pmFormUpiId.trim();
     const newQrCodeUrl = pmFormQrCodeUrl.trim();
     const newQrCodeData = pmFormQrCodeData.trim();
+
+    // Verify UPI ID before saving
+    if (pmFormType === 'UPI') {
+      if (!newUpiId) {
+        setPmFormError('UPI ID / VPA is required for UPI payment method.');
+        return;
+      }
+      const v = validateUpiId(newUpiId);
+      if (!v.isValid) {
+        setPmFormError(v.message);
+        setUpiValidationStatus(v);
+        return;
+      }
+      setUpiValidationStatus(v);
+    } else if (newUpiId) {
+      const v = validateUpiId(newUpiId);
+      if (!v.isValid) {
+        setPmFormError(v.message);
+        setUpiValidationStatus(v);
+        return;
+      }
+      setUpiValidationStatus(v);
+    }
 
     let updated: PaymentMethodSetting[];
     if (editingPaymentMethod) {
@@ -3440,16 +3467,93 @@ export function SettingsView({
                               />
                             </div>
 
-                            <div className="sm:col-span-2">
-                              <label className="text-[11px] font-medium text-foreground block mb-1">
-                                Linked UPI / GPay ID (Optional)
-                              </label>
-                              <Input
-                                value={pmFormUpiId}
-                                onChange={(e) => setPmFormUpiId(e.target.value)}
-                                placeholder="e.g. 9841788855@upi or 9841788855"
-                                className="h-8 text-xs font-mono bg-background"
-                              />
+                            <div className="sm:col-span-2 space-y-1.5 pt-1 border-t border-border/50">
+                              <div className="flex items-center justify-between">
+                                <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                                  <span>UPI ID / VPA</span>
+                                  <span className="text-[10px] font-normal text-muted-foreground">(for Bill Payment QR)</span>
+                                </label>
+                                {upiValidationStatus && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                                      upiValidationStatus.isValid
+                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                                        : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                                    }`}
+                                  >
+                                    {upiValidationStatus.isValid ? (
+                                      <>
+                                        <CheckCircle2 className="h-3 w-3" />
+                                        <span>{upiValidationStatus.pspName ? `Verified (${upiValidationStatus.pspName})` : 'Verified UPI ID'}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <AlertCircle className="h-3 w-3" />
+                                        <span>Format check needed</span>
+                                      </>
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex gap-2">
+                                <Input
+                                  value={pmFormUpiId}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setPmFormUpiId(val);
+                                    setPmFormError(null);
+                                    if (val.trim()) {
+                                      setUpiValidationStatus(validateUpiId(val));
+                                    } else {
+                                      setUpiValidationStatus(null);
+                                    }
+                                  }}
+                                  placeholder="e.g. 9841788855@upi or akmillets@okhdfcbank"
+                                  className="h-8 text-xs font-mono bg-background flex-1"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    const v = validateUpiId(pmFormUpiId);
+                                    setUpiValidationStatus(v);
+                                    if (v.isValid) {
+                                      notifySuccess(v.message);
+                                      setPmFormError(null);
+                                    } else {
+                                      setPmFormError(v.message);
+                                    }
+                                  }}
+                                  className="h-8 text-xs px-2.5 shrink-0"
+                                >
+                                  Verify
+                                </Button>
+                              </div>
+                              {/* Quick handle suggestions if digits are entered without handle */}
+                              {pmFormUpiId.trim().length >= 8 && !pmFormUpiId.includes('@') && /^\d+$/.test(pmFormUpiId.trim()) && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                  <span className="text-[10px] text-muted-foreground">Quick handle:</span>
+                                  {['@upi', '@okhdfcbank', '@okaxis', '@paytm', '@ybl'].map((h) => (
+                                    <button
+                                      key={h}
+                                      type="button"
+                                      onClick={() => {
+                                        const full = `${pmFormUpiId.trim()}${h}`;
+                                        setPmFormUpiId(full);
+                                        setUpiValidationStatus(validateUpiId(full));
+                                        setPmFormError(null);
+                                      }}
+                                      className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted hover:bg-primary/10 hover:text-primary transition-colors border border-border/60"
+                                    >
+                                      {h}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              <p className="text-[10px] text-muted-foreground leading-normal">
+                                Once verified and saved, invoices generated with this payment method will include a dynamic QR code for the exact bill amount.
+                              </p>
                             </div>
                           </div>
                         </div>
@@ -3465,18 +3569,92 @@ export function SettingsView({
                             </span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            <div>
-                              <label className="text-[11px] font-medium text-foreground block mb-1">
-                                UPI ID / VPA
-                              </label>
-                              <Input
-                                value={pmFormUpiId}
-                                onChange={(e) => setPmFormUpiId(e.target.value)}
-                                placeholder="e.g. akmillet@okhdfcbank"
-                                className="h-8 text-xs font-mono bg-background"
-                              />
+                            <div className="sm:col-span-2 space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                                  <span>UPI ID / VPA</span>
+                                  <span className="text-red-500">*</span>
+                                </label>
+                                {upiValidationStatus && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                                      upiValidationStatus.isValid
+                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                                        : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                                    }`}
+                                  >
+                                    {upiValidationStatus.isValid ? (
+                                      <>
+                                        <CheckCircle2 className="h-3 w-3" />
+                                        <span>{upiValidationStatus.pspName ? `Verified (${upiValidationStatus.pspName})` : 'Verified UPI ID'}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <AlertCircle className="h-3 w-3" />
+                                        <span>Format check needed</span>
+                                      </>
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex gap-2">
+                                <Input
+                                  value={pmFormUpiId}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setPmFormUpiId(val);
+                                    setPmFormError(null);
+                                    if (val.trim()) {
+                                      setUpiValidationStatus(validateUpiId(val));
+                                    } else {
+                                      setUpiValidationStatus(null);
+                                    }
+                                  }}
+                                  placeholder="e.g. akmillet@okhdfcbank"
+                                  className="h-8 text-xs font-mono bg-background flex-1"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    const v = validateUpiId(pmFormUpiId);
+                                    setUpiValidationStatus(v);
+                                    if (v.isValid) {
+                                      notifySuccess(v.message);
+                                      setPmFormError(null);
+                                    } else {
+                                      setPmFormError(v.message);
+                                    }
+                                  }}
+                                  className="h-8 text-xs px-2.5 shrink-0"
+                                >
+                                  Verify
+                                </Button>
+                              </div>
+                              {/* Quick handle suggestions if digits are entered without handle */}
+                              {pmFormUpiId.trim().length >= 8 && !pmFormUpiId.includes('@') && /^\d+$/.test(pmFormUpiId.trim()) && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                  <span className="text-[10px] text-muted-foreground">Quick handle:</span>
+                                  {['@upi', '@okhdfcbank', '@okaxis', '@paytm', '@ybl'].map((h) => (
+                                    <button
+                                      key={h}
+                                      type="button"
+                                      onClick={() => {
+                                        const full = `${pmFormUpiId.trim()}${h}`;
+                                        setPmFormUpiId(full);
+                                        setUpiValidationStatus(validateUpiId(full));
+                                        setPmFormError(null);
+                                      }}
+                                      className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted hover:bg-primary/10 hover:text-primary transition-colors border border-border/60"
+                                    >
+                                      {h}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                            <div>
+                            <div className="sm:col-span-2">
                               <label className="text-[11px] font-medium text-foreground block mb-1">
                                 Person / Payee Name
                               </label>

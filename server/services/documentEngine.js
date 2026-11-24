@@ -125,6 +125,7 @@ export async function getMergeFieldsForModule(db, companyId, moduleApiName) {
     { token: '${company.bank_ifsc}', label: 'Bank IFSC Code', example: 'HDFC0001234' },
     { token: '${company.bank_branch}', label: 'Bank Branch', example: 'Anna Nagar' },
     { token: '${company.bank_gpay}', label: 'Gpay Number', example: '9841788855' },
+    { token: '${company.bank_upi_id}', label: 'UPI ID / VPA', example: '9841788855@upi' },
   ];
 
   // 2. User Context Tokens
@@ -652,7 +653,8 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   if (!ctx.company.bank_ifsc_code) ctx.company.bank_ifsc_code = ctx.company.bank_ifsc;
   if (!ctx.company.bank_branch) ctx.company.bank_branch = ctx.company.bank_branch_name || 'Anna Nagar';
   if (!ctx.company.bank_branch_name) ctx.company.bank_branch_name = ctx.company.bank_branch;
-  if (!ctx.company.bank_gpay) ctx.company.bank_gpay = '9841788855';
+  if (!ctx.company.bank_gpay) ctx.company.bank_gpay = ctx.company.bank_upi_id || '9841788855@upi';
+  if (!ctx.company.bank_upi_id) ctx.company.bank_upi_id = ctx.company.bank_gpay;
 
   // Helper to render a template block (like a table row) for a specific line item
   function renderLineBlock(templateBlock, line, idx) {
@@ -1118,30 +1120,40 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
 
   // 3b. Automatic payment QR code rendering alongside bank details if present
   const qrUrl = ctx.company.payment_qr_url || ctx.company.payment_qr || ctx.company.qr_code_url;
-  if (qrUrl && compiled.includes('bank-subgrid') && !compiled.includes(qrUrl) && !compiled.includes('bank-qr-col')) {
-    const subgridIdx = compiled.indexOf('<div class="bank-subgrid"');
-    if (subgridIdx !== -1) {
-      let depth = 0;
-      let endIdx = -1;
-      const tagRegex = /<\/?div\b[^>]*>/gi;
-      tagRegex.lastIndex = subgridIdx;
-      let match;
-      while ((match = tagRegex.exec(compiled)) !== null) {
-        if (match[0].startsWith('</')) {
-          depth--;
-          if (depth === 0) {
-            endIdx = match.index + match[0].length;
-            break;
+  if (qrUrl) {
+    if (compiled.includes('bank-subgrid') && !compiled.includes(qrUrl) && !compiled.includes('bank-qr-col')) {
+      const subgridIdx = compiled.indexOf('<div class="bank-subgrid"');
+      if (subgridIdx !== -1) {
+        let depth = 0;
+        let endIdx = -1;
+        const tagRegex = /<\/?div\b[^>]*>/gi;
+        tagRegex.lastIndex = subgridIdx;
+        let match;
+        while ((match = tagRegex.exec(compiled)) !== null) {
+          if (match[0].startsWith('</')) {
+            depth--;
+            if (depth === 0) {
+              endIdx = match.index + match[0].length;
+              break;
+            }
+          } else {
+            depth++;
           }
-        } else {
-          depth++;
+        }
+        if (endIdx !== -1) {
+          const fullSubgrid = compiled.slice(subgridIdx, endIdx);
+          const wrapped = `<div class="bank-content-flex" style="display: flex; gap: 14px; align-items: flex-start;"><div style="flex: 1;">${fullSubgrid}</div><div class="bank-qr-col" style="flex-shrink: 0; text-align: center;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /><span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span></div></div>`;
+          compiled = compiled.slice(0, subgridIdx) + wrapped + compiled.slice(endIdx);
         }
       }
-      if (endIdx !== -1) {
-        const fullSubgrid = compiled.slice(subgridIdx, endIdx);
-        const wrapped = `<div class="bank-content-flex" style="display: flex; gap: 14px; align-items: flex-start;"><div style="flex: 1;">${fullSubgrid}</div><div class="bank-qr-col" style="flex-shrink: 0; text-align: center;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /><span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span></div></div>`;
-        compiled = compiled.slice(0, subgridIdx) + wrapped + compiled.slice(endIdx);
-      }
+    } else if (compiled.includes('bank-qr-col')) {
+      // Unhide bank-qr-col if it had display: none
+      compiled = compiled.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
+      // If the img inside bank-qr-col had an empty src, fill it with qrUrl
+      compiled = compiled.replace(
+        /(<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*?\bsrc=["'])\s*(["'])/gi,
+        `$1${escapeHtml(qrUrl)}$2`
+      );
     }
   }
   // Remove orphaned QR wrapper + "SCAN TO PAY" label whenever QR image src is blank

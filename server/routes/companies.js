@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { validateGSTIN } from '../lib/gst.js';
+import { validateUpiId } from '../lib/upiHelper.js';
 
 export function createCompaniesRouter(db, authenticate) {
   const router = express.Router();
@@ -908,6 +909,20 @@ export function createCompaniesRouter(db, authenticate) {
 
       const payMethodsVal = payment_methods !== undefined ? payment_methods : paymentMethods;
       if (payMethodsVal !== undefined && Array.isArray(payMethodsVal)) {
+        for (const method of payMethodsVal) {
+          if (method && typeof method.upi_id === 'string' && method.upi_id.trim()) {
+            const vRes = validateUpiId(method.upi_id.trim());
+            if (!vRes.isValid) {
+              return res.status(400).json({
+                error: {
+                  code: 'INVALID_UPI_ID',
+                  message: `Invalid UPI ID for "${method.name || 'Payment Method'}": ${vRes.message}`,
+                },
+              });
+            }
+          }
+        }
+
         await db.query(
           `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
            VALUES ($1, 'payment_methods', $2, 'JSON', now())

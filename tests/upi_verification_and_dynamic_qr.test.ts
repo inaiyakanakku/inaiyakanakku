@@ -1,0 +1,266 @@
+import { describe, it, expect, beforeAll } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { runMigrations } from '../server/db/migrate.js';
+import { createApp } from '../server/app.js';
+import { validateUpiId, buildUpiUri, COMMON_PSP_HANDLES } from '../src/lib/qrCodeHelper';
+// @ts-ignore
+import { validateUpiId as serverValidateUpiId, buildUpiUri as serverBuildUpiUri } from '../server/lib/upiHelper.js';
+
+let db: any;
+let app: any;
+let token: string;
+let companyId: string;
+
+async function request(app: any, method: string, url: string, { body, headers = {} }: any = {}) {
+  const normalizedHeaders = Object.fromEntries(
+    Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])
+  );
+
+  const req: any = {
+    method,
+    url,
+    originalUrl: url,
+    path: url.split('?')[0],
+    headers: { 'content-type': 'application/json', ...normalizedHeaders },
+    body: body || {},
+    query: Object.fromEntries(new URLSearchParams(url.includes('?') ? url.split('?')[1] : '')),
+    ip: '127.0.0.1',
+  };
+
+  let statusCode = 200;
+  let responseHeaders: any = {};
+  let responseData: any = null;
+
+  return new Promise<any>((resolve, reject) => {
+    const res: any = {
+      setHeader(k: string, v: any) { responseHeaders[k.toLowerCase()] = v; },
+      status(code: number) { statusCode = code; return this; },
+      json(data: any) { responseData = data; resolve({ status: statusCode, headers: responseHeaders, body: responseData }); },
+      send(data: any) { responseData = data; resolve({ status: statusCode, headers: responseHeaders, body: responseData }); },
+      end(data: any) { responseData = data; resolve({ status: statusCode, headers: responseHeaders, body: responseData }); },
+    };
+
+    app.handle(req, res, (err: any) => {
+      if (err) reject(err);
+      else resolve({ status: 404, headers: responseHeaders, body: { error: 'Not Found' } });
+    });
+  });
+}
+
+describe('UPI ID Verification & Dynamic Bill Payment QR Generation', () => {
+  beforeAll(async () => {
+    db = new PGlite();
+    await db.waitReady;
+    await runMigrations(db);
+    app = createApp(db);
+
+    const loginRes = await request(app, 'POST', '/api/v1/auth/login', {
+      body: { email: 'admin@akmillets.com', password: 'Password123!' },
+    });
+
+    token = loginRes.body.data.token;
+    companyId = loginRes.body.data.activeCompany.id;
+  });
+
+  describe('UPI ID Validation Logic (Client & Server Parity)', () => {
+    it('accepts valid NPCI UPI formats with diverse handles', () => {
+      const validCases = [
+        '9841788855@upi',
+        'akmillets@okhdfcbank',
+        'payment.store@okaxis',
+        'user-123@oksbi',
+        'sundar_billing@paytm',
+        'merchant@ybl',
+        'bill@barodampay',
+        'store@postbank',
+      ];
+
+      for (const upi of validCases) {
+        const clientRes = validateUpiId(upi);
+        const serverRes = serverValidateUpiId(upi);
+
+        expect(clientRes.isValid).toBe(true);
+        expect(serverRes.isValid).toBe(true);
+        expect(clientRes.handle).toBeDefined();
+        expect(serverRes.handle).toBeDefined();
+      }
+    });
+
+    it('identifies recognized bank PSP handles accurately', () => {
+      const gpayCheck = validateUpiId('billing@okhdfcbank');
+      expect(gpayCheck.isValid).toBe(true);
+      expect(gpayCheck.pspName).toBe('Google Pay (HDFC Bank)');
+
+      const phonePeCheck = validateUpiId('billing@ybl');
+      expect(phonePeCheck.isValid).toBe(true);
+      expect(phonePeCheck.pspName).toBe('PhonePe (Yes Bank)');
+
+      const paytmCheck = validateUpiId('billing@paytm');
+      expect(paytmCheck.isValid).toBe(true);
+      expect(paytmCheck.pspName).toBe('Paytm Payments Bank');
+    });
+
+    it('rejects invalid UPI formats and provides guidance for 10-digit mobile numbers', () => {
+      // 10-digit number without handle
+      const phoneOnly = validateUpiId('9841788855');
+      expect(phoneOnly.isValid).toBe(false);
+      expect(phoneOnly.message).toContain('10-digit mobile number detected');
+      expect(phoneOnly.message).toContain('Please append your bank handle');
+
+      // Empty or invalid formats
+      expect(validateUpiId('').isValid).toBe(false);
+      expect(validateUpiId('   ').isValid).toBe(false);
+      expect(validateUpiId('plainstring').isValid).toBe(false);
+      expect(validateUpiId('@okhdfcbank').isValid).toBe(false);
+      expect(validateUpiId('user@').isValid).toBe(false);
+      expect(validateUpiId('user@bank@extra').isValid).toBe(false);
+      expect(validateUpiId('user with space@upi').isValid).toBe(false);
+    });
+  });
+
+  describe('UPI Payment URI Scheme (NPCI Compliance)', () => {
+    it('builds standard upi://pay URI preserving unencoded @ for pa parameter', () => {
+      const uri = buildUpiUri({
+        upiId: 'akmillets@okhdfcbank',
+        payeeName: 'AK Millet Snacks',
+        amount: 1260,
+        note: 'Bill INV-2026-001',
+      });
+
+      expect(uri).toContain('upi://pay?pa=akmillets@okhdfcbank');
+      expect(uri).toContain('pn=AK%20Millet%20Snacks');
+      expect(uri).toContain('cu=INR');
+      expect(uri).toContain('am=1260.00');
+      expect(uri).toContain('tn=Bill%20INV-2026-001');
+    });
+  });
+
+  describe('Company Settings API - UPI Verification on Save', () => {
+    it('rejects saving payment methods with invalid UPI ID format (HTTP 400)', async () => {
+      const res = await request(app, 'PUT', `/api/v1/companies/${companyId}/settings`, {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          payment_methods: [
+            {
+              id: 'bank-test',
+              name: 'Invalid Bank Method',
+              type: 'BANK',
+              enabled: true,
+              is_default: true,
+              bank_name: 'Indian Bank',
+              account_number: '788368647',
+              ifsc_code: 'IDIB000R053',
+              upi_id: '9841788855', // Missing handle
+            },
+          ],
+        },
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('INVALID_UPI_ID');
+      expect(res.body.error?.message).toContain('Invalid UPI ID');
+    });
+
+    it('successfully saves payment methods with verified UPI ID (HTTP 200)', async () => {
+      const res = await request(app, 'PUT', `/api/v1/companies/${companyId}/settings`, {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          payment_methods: [
+            {
+              id: 'bank-verified',
+              name: 'Indian Bank',
+              type: 'BANK',
+              enabled: true,
+              is_default: true,
+              bank_name: 'Indian Bank',
+              account_holder: 'Karunakaran Srinivasan',
+              account_number: '788368647',
+              ifsc_code: 'IDIB000R053',
+              branch: 'RAJAKILPAKKAM',
+              upi_id: '9841788855@upi', // Verified UPI ID
+            },
+          ],
+        },
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      const savedBank = res.body.data.payment_methods.find((m: any) => m.id === 'bank-verified');
+      expect(savedBank).toBeDefined();
+      expect(savedBank.upi_id).toBe('9841788855@upi');
+    });
+  });
+
+  describe('Invoice Generation & Preview - Dynamic QR Code for Bill Amount', () => {
+    it('generates dynamic payment QR code with exact amount when previewing template', async () => {
+      const previewRes = await request(app, 'POST', '/api/v1/templates/a3333333-3333-3333-3333-333333333333/preview', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          data: {
+            document: {
+              document_number: 'INV-2026-001',
+              amount_payable: '1260.00',
+              grand_total: '1260.00',
+            },
+          },
+        },
+      });
+
+      expect(previewRes.status).toBe(200);
+      const html = previewRes.body.data?.rendered_html || previewRes.body.data?.html;
+      expect(html).toBeDefined();
+
+      // Must contain QR Code image data
+      expect(html).toContain('data:image/png;base64,');
+      // Must contain SCAN TO PAY indicator
+      expect(html).toContain('SCAN TO PAY');
+      // Must contain bank details
+      expect(html).toContain('Indian Bank');
+      expect(html).toContain('788368647');
+      expect(html).toContain('IDIB000R053');
+    });
+
+    it('creates an invoice with verified UPI and generates dynamic QR code for exact bill amount', async () => {
+      const invRes = await request(app, 'POST', '/api/v1/invoices', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          customerName: 'Aarav Patel',
+          placeOfSupply: '33-Tamil Nadu',
+          paymentMode: 'Bank',
+          bankDetails: {
+            bankName: 'Indian Bank',
+            accountHolder: 'Karunakaran Srinivasan',
+            accountNumber: '788368647',
+            ifsc: 'IDIB000R053',
+            branch: 'RAJAKILPAKKAM',
+            upiId: '9841788855@upi',
+          },
+          items: [
+            {
+              productName: 'Millet Cookies Pack',
+              quantity: 7,
+              unitPrice: 180,
+              discountPercent: 0,
+              taxPercent: 0,
+            },
+          ],
+        },
+      });
+
+      expect(invRes.status).toBe(201);
+      const invData = invRes.body.data;
+      expect(Number(invData.grand_total)).toBe(1260);
+
+      const banking = invData.issue_snapshot?.banking;
+      expect(banking).toBeDefined();
+      expect(banking.upi_id).toBe('9841788855@upi');
+      expect(banking.qr_code_url).toBeDefined();
+      expect(banking.qr_code_url.startsWith('data:image/png;base64,')).toBe(true);
+
+      // Verify the QR payload includes exact amount 1260.00 and invoice number
+      expect(banking.qr_code_data).toContain('upi://pay?pa=9841788855@upi');
+      expect(banking.qr_code_data).toContain('am=1260.00');
+      expect(banking.qr_code_data).toContain(`tn=Bill%20${invData.invoice_number}`);
+    });
+  });
+});

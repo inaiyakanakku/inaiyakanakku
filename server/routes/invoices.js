@@ -1,5 +1,6 @@
 import express from 'express';
 import QRCode from 'qrcode';
+import { buildUpiUri } from '../lib/upiHelper.js';
 import { calculateInvoiceTaxes, extractStateCode } from '../services/taxEngine.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord, resolveCustomerId } from '../services/idAllocator.js';
 
@@ -247,13 +248,19 @@ export function createInvoicesRouter(db, authenticate) {
       // 3. Generate Immutable Issue Snapshot
       let issueSnapshot = null;
       if (status === 'ISSUED' || status === 'PAID' || status === 'PARTIALLY_PAID') {
-        const rawUpiId = bankDetails?.upiId || bankDetails?.upi_id || '';
+        const rawUpiId = (bankDetails?.upiId || bankDetails?.upi_id || '').trim();
         let effectiveQrUrl = bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '';
         let effectiveQrData = bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '';
         if (!effectiveQrUrl && rawUpiId) {
           try {
             const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
-            effectiveQrData = `upi://pay?pa=${rawUpiId}&pn=${encodeURIComponent(payee)}&cu=INR`;
+            const invTotal = Number(calcResult.grandTotal || calcResult.amountPayable || total || 0);
+            effectiveQrData = buildUpiUri({
+              upiId: rawUpiId,
+              payeeName: payee,
+              amount: invTotal,
+              note: `Bill ${invoiceNumber}`,
+            });
             effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
           } catch (_) { }
         }
@@ -698,13 +705,19 @@ export function createInvoicesRouter(db, authenticate) {
           try { issueSnapshot = JSON.parse(issueSnapshot); } catch (_) { issueSnapshot = null; }
         }
 
-        const rawUpiId = bankDetails?.upiId || bankDetails?.upi_id || '';
+        const rawUpiId = (bankDetails?.upiId || bankDetails?.upi_id || '').trim();
         let effectiveQrUrl = bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '';
         let effectiveQrData = bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '';
         if (!effectiveQrUrl && rawUpiId) {
           try {
             const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
-            effectiveQrData = `upi://pay?pa=${rawUpiId}&pn=${encodeURIComponent(payee)}&cu=INR`;
+            const invTotal = Number(calcResult.grandTotal || calcResult.amountPayable || total || 0);
+            effectiveQrData = buildUpiUri({
+              upiId: rawUpiId,
+              payeeName: payee,
+              amount: invTotal,
+              note: `Bill ${invoiceNumber}`,
+            });
             effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
           } catch (_) { }
         }
