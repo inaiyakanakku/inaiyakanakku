@@ -6588,5 +6588,34 @@ Addresses user feedback on visual polish and UX clarity in [`CreateInvoiceView.t
    - Introduced a dedicated, sleek Quick View icon button using Lucide `<Eye className="h-3.5 w-3.5" />` positioned beside the product name.
    - Added interactive hover states, `aria-label="Quick View"`, tooltip `title="Quick View product glance"`, and active highlight state when the floating glance popover is open.
 
+---
+
+## 46. Mobile Settings Responsive Layout & Shell Navigation Drawer
+
+### Problem
+1. **Settings View Zero-Height Collapse on Mobile**:
+   - On viewports `< 1024px` (`< lg`), `SettingsView.tsx` stacked the left navigation panel (`<nav>`) and the right content area (`<div>`) inside a `flex-col` container.
+   - Because `<nav>` had `h-full` and `shrink-0`, it consumed 100% of the viewport height (e.g. 740px), starving the content container to `height: 0px` pushed below the viewport (`top: 844px`) and hidden by `overflow-hidden`.
+   - On mobile phones, users were stuck on the navigation list with no settings form visible upon tapping any setting category.
+2. **Desktop Sidebar Incursion on Mobile**:
+   - In `App.tsx`, the 64px persistent sidebar rail consumed valuable mobile screen width without providing a mobile-friendly slide-over drawer or hamburger menu button.
+3. **Universal Select Dropdown Arrow Alignment**:
+   - WebKit and Chromium rendered default OS select chevrons flush against the right boundary on any `<select>` element without custom styling.
+
+### Solution
+1. **Master-Detail Responsive Controller in `SettingsView.tsx`**:
+   - Introduced `mobileView: 'menu' | 'content'` state with hash-aware initialization (direct deep links like `#/settings/appearance` initialize in `content` mode).
+   - On mobile screens (`< lg`), `<nav>` is visible when `mobileView === 'menu'` and hidden (`hidden lg:flex`) when `mobileView === 'content'`.
+   - Content containers (`modules`, `templates`, `logo`, and standard settings forms) are visible when `mobileView === 'content'` and hidden when `mobileView === 'menu'`.
+   - Clicking any settings category triggers `selectSection(id)`, switching `mobileView` to `'content'` and auto-scrolling the viewport to top.
+   - Pinned a responsive `← All Settings` button in the sticky header for mobile viewports, allowing users to return to the full category menu with one tap.
+2. **Mobile App Navigation Drawer (`SidebarDrawer`)**:
+   - Integrated `SidebarDrawer` with Radix Dialog in `src/App.tsx`.
+   - Wrapped the desktop `<Sidebar>` with `hidden md:flex`, freeing 100% of the screen width for mobile users.
+   - Added a clean mobile hamburger button (`<Menu className="h-5 w-5" />`) in the top application header to open the slide-out navigation drawer.
+3. **Universal CSS Dropdown Styling in `src/index.css`**:
+   - Defined universal SVG chevron dropdown rules for all unstyled `select:not([multiple]):not([size]):not(.appearance-none)` elements with standard `padding-right: 2.25rem` and centered background position `right 0.65rem center` (with light and dark mode SVG support).
+
+
 
 

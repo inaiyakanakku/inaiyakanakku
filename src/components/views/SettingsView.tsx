@@ -56,7 +56,10 @@ import {
   Download,
   GitFork,
   AlertCircle,
+  LayoutDashboard,
+  Menu,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Badge } from '../ui/badge';
@@ -354,6 +357,27 @@ export function SettingsView({
   const [gstFetchLoading, setGstFetchLoading] = useState(false);
   const [gstSuccessNotice, setGstSuccessNotice] = useState<string | null>(null);
 
+  // Mobile responsive view: on small screens (< 1024px / lg), toggle between 'menu' and 'content'
+  const [mobileView, setMobileView] = useState<'menu' | 'content'>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      const hash = window.location.hash.toLowerCase();
+      const isSubSection = hash.startsWith('#/settings/') && hash !== '#/settings' && hash !== '#/settings/';
+      return isSubSection ? 'content' : 'menu';
+    }
+    return 'content';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleResize = () => {
+      if (window.innerWidth >= 1024) {
+        setMobileView('content');
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   // Sync settings sub-views with browser history / URL hash changes
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -384,6 +408,9 @@ export function SettingsView({
       } else if (lower === '#/settings/templates') {
         setCurrentSection('templates');
         setTemplateStudioMode('manager');
+      }
+      if (lower.startsWith('#/settings/')) {
+        setMobileView('content');
       }
     };
 
@@ -924,6 +951,7 @@ export function SettingsView({
     if (activeTab && activeTab !== currentSection) {
       setCurrentSection(activeTab);
       setPreviousNormalSection(activeTab);
+      setMobileView('content');
       if (activeTab === 'templates') {
         setTemplateStudioMode('manager');
       }
@@ -941,6 +969,7 @@ export function SettingsView({
       setIsTemplateDirty(false);
     }
     setPreviousNormalSection(id);
+    setMobileView('content');
     if (id === 'templates') {
       setTemplateStudioMode('manager');
     }
@@ -1960,65 +1989,81 @@ export function SettingsView({
       {/* 1. TOP BAR: Back to Home + Breadcrumb OR Back to Settings */}
       <header className="h-12 sm:h-13 px-4 sm:px-6 border-b border-border bg-card shrink-0 flex items-center justify-between gap-4 z-10">
         <div className="flex items-center gap-3">
-          {isFullScreenSection ? (
+          {/* Mobile Back to Menu button when viewing content on small screens */}
+          {mobileView === 'content' && !isFullScreenSection && (
             <button
               type="button"
-              onClick={() => {
-                if (currentSection === 'modules' && moduleStudioMode === 'builder') {
-                  setModuleStudioMode('list');
-                  if (typeof window !== 'undefined' && window.location.hash.startsWith('#/settings/modules/')) {
-                    if (window.history.length > 1) {
-                      window.history.back();
-                    } else {
-                      window.history.replaceState({ tab: 'settings', subTab: 'modules' }, '', '#/settings/modules');
-                    }
-                  }
-                } else if (currentSection === 'templates' && templateStudioMode !== 'manager') {
-                  if (isTemplateDirty) {
-                    const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
-                    if (!confirmLeave) return;
-                  }
-                  setIsTemplateDirty(false);
-                  setTemplateStudioMode('manager');
-                  if (typeof window !== 'undefined') {
-                    window.history.replaceState({ tab: 'settings', subTab: 'templates' }, '', '#/settings/templates');
-                  }
-                } else {
-                  selectSection(previousNormalSection || 'company_details');
-                }
-              }}
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer py-1 px-2.5 -ml-2 rounded-lg hover:bg-primary/10"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>
-                {currentSection === 'modules' && moduleStudioMode === 'builder'
-                  ? 'Back to Modules'
-                  : currentSection === 'templates' && templateStudioMode !== 'manager'
-                  ? 'Back to Templates'
-                  : 'Back to Settings'}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                if (currentSection === 'templates' && templateStudioMode !== 'manager' && isTemplateDirty) {
-                  const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
-                  if (!confirmLeave) return;
-                  setIsTemplateDirty(false);
-                }
-                onBackToHome();
-              }}
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1 px-2.5 -ml-2 rounded-lg hover:bg-muted"
+              onClick={() => setMobileView('menu')}
+              className="inline-flex lg:hidden items-center gap-1 text-xs sm:text-sm font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer py-1 px-2 -ml-2 rounded-lg hover:bg-primary/10 shrink-0"
+              title="Back to all settings"
             >
               <ChevronLeft className="h-4 w-4" />
-              <span>Back to Home</span>
+              <span>All Settings</span>
             </button>
           )}
+
+          {/* Desktop Back button or fullscreen back button */}
+          <div className={cn("items-center gap-3", mobileView === 'content' && !isFullScreenSection ? "hidden lg:flex" : "flex")}>
+            {isFullScreenSection ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentSection === 'modules' && moduleStudioMode === 'builder') {
+                    setModuleStudioMode('list');
+                    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/settings/modules/')) {
+                      if (window.history.length > 1) {
+                        window.history.back();
+                      } else {
+                        window.history.replaceState({ tab: 'settings', subTab: 'modules' }, '', '#/settings/modules');
+                      }
+                    }
+                  } else if (currentSection === 'templates' && templateStudioMode !== 'manager') {
+                    if (isTemplateDirty) {
+                      const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+                      if (!confirmLeave) return;
+                    }
+                    setIsTemplateDirty(false);
+                    setTemplateStudioMode('manager');
+                    if (typeof window !== 'undefined') {
+                      window.history.replaceState({ tab: 'settings', subTab: 'templates' }, '', '#/settings/templates');
+                    }
+                  } else {
+                    selectSection(previousNormalSection || 'company_details');
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer py-1 px-2.5 -ml-2 rounded-lg hover:bg-primary/10"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>
+                  {currentSection === 'modules' && moduleStudioMode === 'builder'
+                    ? 'Back to Modules'
+                    : currentSection === 'templates' && templateStudioMode !== 'manager'
+                    ? 'Back to Templates'
+                    : 'Back to Settings'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentSection === 'templates' && templateStudioMode !== 'manager' && isTemplateDirty) {
+                    const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+                    if (!confirmLeave) return;
+                    setIsTemplateDirty(false);
+                  }
+                  onBackToHome();
+                }}
+                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-foreground hover:text-primary transition-colors cursor-pointer py-1 px-2.5 -ml-2 rounded-lg hover:bg-muted"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span>Back to Home</span>
+              </button>
+            )}
+          </div>
           <div className="h-4 w-px bg-border hidden sm:block" />
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider hidden sm:inline">Settings</span>
           <span className="text-xs text-muted-foreground hidden sm:inline">/</span>
-          <span className="text-xs font-semibold text-foreground hidden sm:inline">
+          <span className="text-xs font-semibold text-foreground truncate max-w-[150px] sm:max-w-none">
             {currentSection === 'modules'
               ? moduleStudioMode === 'builder'
                 ? 'Modules / Visual Builder'
@@ -2040,7 +2085,10 @@ export function SettingsView({
         {!isFullScreenSection && (
           <nav
             aria-label="Settings navigation"
-            className="w-full lg:w-56 xl:w-60 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden"
+            className={cn(
+              "w-full lg:w-56 xl:w-60 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden",
+              mobileView === 'menu' ? "flex" : "hidden lg:flex"
+            )}
           >
             {/* Search box and Tag/Keywords customization button */}
             <div className="p-2.5 border-b border-border/80 shrink-0 bg-card space-y-1.5">
@@ -2209,7 +2257,7 @@ export function SettingsView({
 
         {/* CONTENT PANEL: Fullscreen if isFullScreenSection, else Right Content Panel with Fixed Header */}
         {currentSection === 'modules' ? (
-          <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
+          <div className={cn("flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
             {activeCompany && token && (
               <ModuleBuilderView
                 token={token}
@@ -2224,7 +2272,7 @@ export function SettingsView({
             )}
           </div>
         ) : currentSection === 'templates' ? (
-          <div className="flex-1 w-full h-full min-h-0 min-w-0 overflow-hidden flex flex-col bg-background">
+          <div className={cn("flex-1 w-full h-full min-h-0 min-w-0 overflow-hidden flex flex-col bg-background", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
             {activeCompany && token && (
               <TemplateBuilderView
                 token={token}
@@ -2241,7 +2289,7 @@ export function SettingsView({
             )}
           </div>
         ) : currentSection === 'logo' ? (
-          <div className="flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background">
+          <div className={cn("flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
             {activeCompany && token && (
               <CompanyLogoSettingsView
                 activeCompany={activeCompany}
@@ -2260,7 +2308,7 @@ export function SettingsView({
             )}
           </div>
         ) : (
-          <div className="flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden">
+          <div className={cn("flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
             {/* FIXED HEADER: Permanently pinned at top for all setting pages */}
             {renderFixedHeader()}
 
