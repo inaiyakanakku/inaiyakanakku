@@ -6550,3 +6550,21 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 - All 19 tests passed cleanly.
 - `npm run build` compiled with 0 errors in 2.73s.
 
+---
+
+## 44. Template Save Persistence & Synchronous Editor DOM Flush
+
+### Problem
+When editing a template in `TemplateBuilderView` and clicking "Save Template" or "Preview", the parent component saved whatever was in `editorData.content_html`. Because user typing or block insertions were debounced by 250ms (`debouncedOnChange`), clicking "Save Template" immediately could persist stale HTML without the latest canvas changes. Furthermore, inline `onerror` attribute removal regex was prematurely stopping at single quotes (`[^"']*?`), leaving malformed fragments like `none'"` in HTML.
+
+### Solution
+1. **Imperative Editor Handle (`RichDocumentEditorHandle`)**:
+   - `RichDocumentEditor` accepts `editorRef` and exposes `flushSync()`: cancels any pending debounce timers, extracts pristine HTML directly from `editableRef.current` via `getCleanHtml()`, and synchronously returns `{ html, css }`.
+   - `TemplateBuilderView` queries `editorRef.current?.flushSync()` on click of "Save Template" and "Preview", ensuring that the exact visual canvas state is passed directly to the save payload.
+2. **Canvas DOM Preparation (`prepareHtmlForCanvas`)**:
+   - Sanitizes `initialHtml` before assigning to `editableRef.current.innerHTML` on mount and external updates, stripping any rogue `onerror` scripts and unhiding payment QR containers.
+   - Fixed attribute removal regex across `documentEngine.js`, `InvoicePreviewModal.tsx`, `RichDocumentEditor.tsx`, and `update_bank_details_db.js` using `/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi`.
+3. **Fallback QR Injection**:
+   - In `compileTemplateHtml`, expanded QR injection to support templates with `.bank-content-flex`, `Bank Details` text containers, and `.bank-upi-row`.
+
+

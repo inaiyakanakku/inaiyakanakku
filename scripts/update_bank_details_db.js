@@ -124,8 +124,12 @@ async function updateDatabase(db, dbLabel) {
       html = html.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, "$1");
       changed = true;
     }
-    if (/onerror=["'][^"']*display\s*=\s*['"]none['"][^"']*["']/i.test(html)) {
-      html = html.replace(/(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)\bonerror=["'][^"']*?["']/gi, "$1");
+    if (/onerror/i.test(html)) {
+      html = html.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, "");
+      changed = true;
+    }
+    if (/\bnone['"]+\s*(?=\/?>)/i.test(html)) {
+      html = html.replace(/\bnone['"]+\s*(?=\/?>)/gi, "");
       changed = true;
     }
 

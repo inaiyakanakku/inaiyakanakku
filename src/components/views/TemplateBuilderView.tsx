@@ -26,7 +26,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { RichDocumentEditor, optimizeHtmlImages } from './RichDocumentEditor';
+import { RichDocumentEditor, RichDocumentEditorHandle, optimizeHtmlImages } from './RichDocumentEditor';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { sanitizeDocumentHtml } from '@/lib/clientPdfDownload';
 import {
@@ -358,6 +358,9 @@ export function TemplateBuilderView({
 
   // Custom Modules
   const [customModules, setCustomModules] = useState<Array<{ id: string; api_name: string; label_singular: string; label_plural: string }>>([]);
+
+  // Direct imperative handle to visual canvas editor
+  const editorRef = useRef<RichDocumentEditorHandle | null>(null);
 
   // Editor State
   const [editorData, setEditorData] = useState<{
@@ -793,9 +796,10 @@ export function TemplateBuilderView({
       const resolvedModule = (editorData.module_api_name || galleryModule || selectedTemplate?.module_api_name || 'invoices').trim();
       const resolvedName = (editorData.name || activeNewTemplateName || 'Untitled Template').trim();
 
-      // Ensure fresh content HTML and CSS
-      const rawHtml = directHtml !== undefined ? directHtml : (editorData.content_html || '<p></p>');
-      const currentCss = directCss !== undefined ? directCss : (editorData.content_css || '');
+      // Ensure fresh content HTML and CSS directly flushed from visual canvas DOM
+      const flushed = editorRef.current?.flushSync();
+      const rawHtml = directHtml !== undefined ? directHtml : (flushed?.html ?? editorData.content_html ?? '<p></p>');
+      const currentCss = directCss !== undefined ? directCss : (flushed?.css ?? editorData.content_css ?? '');
 
       // Optimize embedded images before persistence with safety timeout (max 6s total, non-blocking fallback)
       let sanitizedHtml = rawHtml;
@@ -1496,7 +1500,10 @@ export function TemplateBuilderView({
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  loadPreview(selectedTemplate?.id || editorData.id || 'default', editorData.content_html, editorData.content_css);
+                  const flushed = editorRef.current?.flushSync();
+                  const htmlToPreview = flushed?.html ?? editorData.content_html;
+                  const cssToPreview = flushed?.css ?? editorData.content_css;
+                  loadPreview(selectedTemplate?.id || editorData.id || 'default', htmlToPreview, cssToPreview);
                   setPdfPreviewModalOpen(true);
                 }}
                 className="h-9 px-3.5 text-xs cursor-pointer"
@@ -1530,6 +1537,7 @@ export function TemplateBuilderView({
           {/* Full WYSIWYG Visual Canvas Studio with Components Sidebar & Canvas */}
           <RichDocumentEditor
             key={selectedTemplate?.id || 'new-template'}
+            editorRef={editorRef}
             hideTopBar={true}
             showAllComponentsSidebar={true}
             templateName={editorData.name}

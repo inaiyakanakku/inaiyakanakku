@@ -566,6 +566,12 @@ export async function getMergeFieldsForModule(db, companyId, moduleApiName) {
  * Replaces tokens and executes repeating blocks without evaluating arbitrary code.
  */
 export function compileTemplateHtml(html, css, dataContext = {}) {
+  let actualCss = css;
+  let actualContext = dataContext;
+  if (css && typeof css === 'object' && !Array.isArray(css)) {
+    actualContext = css;
+    actualCss = '';
+  }
   let compiled = html || '';
 
   // Self-heal template structure: Ensure line-items tables are never closed outside .swipe-invoice-sheet
@@ -595,7 +601,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   }
 
   // Enrich context with defaults if missing
-  const ctx = { ...dataContext };
+  const ctx = { ...actualContext };
   if (!ctx.document) ctx.document = {};
   if (!ctx.company) ctx.company = {};
   if (!ctx.invoices) ctx.invoices = {};
@@ -983,9 +989,10 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
 
   // 1c. Payment QR Code Merge Fields
   // Rule: If UPI ID (or GPay / QR token) is mentioned in the content we show the QR, otherwise no QR will be shown.
-  const hasUpiTokenInContent = /\$\{(?:company\.)?(?:bank_)?(?:upi(?:_id)?|gpay)\}/i.test(html) ||
-                               /\b(?:UPI(?:\s*ID)?|Gpay|Google\s*Pay)\b/i.test(html) ||
-                               /bank-upi-row/i.test(html);
+  const hasUpiTokenInContent = /\$\{(?:company\.|document\.)?(?:bank_)?(?:upi(?:_id)?|gpay|vpa)\}/i.test(html) ||
+                               /\b(?:UPI(?:\s*ID)?|UPI-ID|VPA|Gpay|Google\s*Pay|PhonePe|Paytm|BHIM)\b/i.test(html) ||
+                               /bank-upi-row/i.test(html) ||
+                               /[a-zA-Z0-9.\-_]{2,256}@(cbin|okaxis|okhdfcbank|okicici|oksbi|upi|paytm|ybl|ibl|axl)/i.test(html);
   const hasQrTokenInContent = /\$\{(?:company\.|document\.)?(?:payment_qr|payment_qr_code|payment_qr_url|qr_code_url)\}/i.test(html) ||
                               /class=["'][^"']*(?:bank-qr-col|payment-qr-img|payment-qr-code)[^"']*["']/i.test(html) ||
                               /alt=["']Scan to Pay["']/i.test(html);
@@ -1259,6 +1266,21 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
           /(<(?:div)\b[^>]*?(?:bank-details-box|data-block=["']bank-details["'])[^>]*>[\s\S]*?)(<\/(?:div)>)/i,
           `$1  ${qrImgBlock}\n$2`
         );
+      } else if (compiled.includes('bank-content-flex')) {
+        compiled = compiled.replace(
+          /(<div\b[^>]*class=["'][^"']*bank-content-flex[^"']*["'][^>]*>[\s\S]*?)(<\/div>)/i,
+          `$1  ${qrImgBlock}\n$2`
+        );
+      } else if (/Bank Details:?/i.test(compiled)) {
+        compiled = compiled.replace(
+          /(<div\b[^>]*>(?:(?!<\/div>)[\s\S])*?Bank Details:?[\s\S]*?)(<\/div>)/i,
+          `$1  ${qrImgBlock}\n$2`
+        );
+      } else if (/class=["'][^"']*bank-upi-row[^"']*["']/i.test(compiled)) {
+        compiled = compiled.replace(
+          /(<div\b[^>]*class=["'][^"']*bank-upi-row[^"']*["'][\s\S]*?<\/div>)/i,
+          `$1\n${qrImgBlock}`
+        );
       }
     }
 
@@ -1275,11 +1297,8 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?style=["'][^"']*?)display\s*:\s*none;?/gi,
       '$1'
     );
-    // Remove any hiding onerror
-    compiled = compiled.replace(
-      /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)\bonerror=["'][^"']*?["']/gi,
-      '$1'
-    );
+    // Remove any hiding onerror cleanly
+    compiled = compiled.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
     // If the img inside QR container had an empty or placeholder src, fill it with qrUrl
     compiled = compiled.replace(
       /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,

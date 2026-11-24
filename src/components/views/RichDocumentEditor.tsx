@@ -99,6 +99,12 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import type { MergeFieldGroup } from './TemplateBuilderView';
 
+export interface RichDocumentEditorHandle {
+  getCleanHtml: () => string;
+  getCss: () => string;
+  flushSync: () => { html: string; css: string };
+}
+
 interface RichDocumentEditorProps {
   initialHtml: string;
   initialCss: string;
@@ -108,6 +114,7 @@ interface RichDocumentEditorProps {
   mergeGroups: MergeFieldGroup[];
   onChange: (html: string, css: string) => void;
   onSave?: (html?: string, css?: string) => void;
+  editorRef?: React.MutableRefObject<RichDocumentEditorHandle | null>;
   isSaving?: boolean;
   templateName?: string;
   onNameChange?: (name: string) => void;
@@ -1005,37 +1012,65 @@ export class EditorHistoryStack {
 }
 
 /**
+ * Prepares raw template HTML for visual canvas display by stripping any accidental
+ * inline onerror scripts or display: none hiding styles on payment QR wrappers.
+ */
+export function prepareHtmlForCanvas(raw: string): string {
+  if (!raw) return '';
+  let cleaned = raw;
+  cleaned = cleaned.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
+  cleaned = cleaned.replace(
+    /(<div\b[^>]*?style=["'][^"']*?)display\s*:\s*none;?([^"']*["'][^>]*>[\s\S]*?<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?>)/gi,
+    '$1$2'
+  );
+  cleaned = cleaned.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
+  cleaned = cleaned.replace(/(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
+  return cleaned;
+}
+
+/**
  * Strips temporary selection outlines and editing attributes from cloned DOM tree
  * so that clean, pristine HTML is saved to history and output.
  */
 export function getCleanHtml(el: HTMLElement): string {
   const clone = el.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('[data-selected-button]').forEach((e) => e.removeAttribute('data-selected-button'));
-  clone.querySelectorAll('[data-selected-spacer]').forEach((e) => e.removeAttribute('data-selected-spacer'));
-  clone.querySelectorAll('[data-selected-block]').forEach((e) => e.removeAttribute('data-selected-block'));
+  clone.querySelectorAll?.('[data-selected-button]')?.forEach((e) => e.removeAttribute('data-selected-button'));
+  clone.querySelectorAll?.('[data-selected-spacer]')?.forEach((e) => e.removeAttribute('data-selected-spacer'));
+  clone.querySelectorAll?.('[data-selected-block]')?.forEach((e) => e.removeAttribute('data-selected-block'));
 
   // Strip any onerror and accidental display: none on payment QR code wrappers
-  clone.querySelectorAll('img[src*="payment_qr"], img.payment-qr-img, img.payment-qr-code, img[alt*="Scan to Pay"]').forEach((qrImg) => {
+  clone.querySelectorAll?.('img[src*="payment_qr"], img.payment-qr-img, img.payment-qr-code, img[alt*="Scan to Pay"]')?.forEach((qrImg) => {
     qrImg.removeAttribute('onerror');
     (qrImg as HTMLElement).style.display = 'block';
-    const parent = qrImg.parentElement;
-    if (parent && parent.style.display === 'none') {
-      parent.style.display = '';
-      if (!parent.getAttribute('style')?.trim()) {
-        parent.removeAttribute('style');
+    let cur: HTMLElement | null = qrImg.parentElement;
+    while (cur && cur !== clone) {
+      if (cur.style.display === 'none') {
+        cur.style.display = '';
+        cur.style.removeProperty('display');
+        if (!cur.getAttribute('style')?.trim()) {
+          cur.removeAttribute('style');
+        }
       }
+      cur = cur.parentElement;
     }
+  });
+  clone.querySelectorAll?.('.bank-qr-col')?.forEach((col) => {
+    (col as HTMLElement).style.display = '';
+    (col as HTMLElement).style.removeProperty('display');
+  });
+  clone.querySelectorAll?.('img')?.forEach((img) => {
+    img.removeAttribute('onerror');
   });
 
   // Ensure root .swipe-invoice-sheet does not carry rogue data-block="text" and wraps all blocks
-  const sheet = clone.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
+  const sheet = clone.querySelector?.('.swipe-invoice-sheet') as HTMLElement | null;
   if (sheet) {
     sheet.removeAttribute('data-block');
     // If any sibling blocks were moved outside the sheet, reparent them inside before totals or footer
-    const siblings = Array.from(clone.children).filter((c) => c !== sheet);
+    const siblings = Array.from(clone.children || []).filter((c) => c !== sheet);
     if (siblings.length > 0) {
-      const totalsGrid = sheet.querySelector('.totals-bank-grid, [data-block="totals"]');
-      const footerRow = sheet.querySelector('.footer-sign-row, [data-block="columns"]');
+      const totalsGrid = sheet.querySelector?.('.totals-bank-grid, [data-block="totals"]');
+      const footerRow = sheet.querySelector?.('.footer-sign-row, [data-block="columns"]');
       const targetBefore = totalsGrid || footerRow;
       for (const sib of siblings) {
         if (targetBefore) {
@@ -1053,7 +1088,8 @@ export function getCleanHtml(el: HTMLElement): string {
     ''
   );
   html = html.replace(/(<div\b[^>]*?style=["'][^"']*?)display\s*:\s*none;?([^"']*["'][^>]*>[\s\S]*?<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?>)/gi, '$1$2');
-  html = html.replace(/(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)\bonerror=["'][^"']*?["']/gi, '$1');
+  html = html.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
+  html = html.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
   return html;
 }
 
@@ -3660,6 +3696,7 @@ export function RichDocumentEditor({
   mergeGroups,
   onChange,
   onSave,
+  editorRef,
   isSaving = false,
   templateName,
   onNameChange,
@@ -5219,10 +5256,38 @@ export function RichDocumentEditor({
     onChange(html, css);
   }, [onChange]);
 
+  // Expose imperative handle so parent (e.g. TemplateBuilderView) can flush & read fresh clean HTML before saving
+  useEffect(() => {
+    if (editorRef) {
+      editorRef.current = {
+        getCleanHtml: () => {
+          if (viewMode === 'code') return htmlContent;
+          if (editableRef.current) return getCleanHtml(editableRef.current);
+          return htmlContent;
+        },
+        getCss: () => cssContent,
+        flushSync: () => {
+          if (debounceTimerRef.current) {
+            clearTimeout(debounceTimerRef.current);
+            debounceTimerRef.current = null;
+          }
+          let clean = htmlContent;
+          if (viewMode === 'visual' && editableRef.current) {
+            clean = getCleanHtml(editableRef.current);
+            setHtmlContent(clean);
+            lastLoadedHtmlRef.current = clean;
+          }
+          emitChange(clean, cssContent);
+          return { html: clean, css: cssContent };
+        },
+      };
+    }
+  }, [editorRef, viewMode, htmlContent, cssContent, emitChange]);
+
   // Setup initial content safely without reset loop
   useEffect(() => {
     if (editableRef.current) {
-      editableRef.current.innerHTML = initialHtml || '';
+      editableRef.current.innerHTML = prepareHtmlForCanvas(initialHtml || '');
       separateEmbeddedTables(editableRef.current);
       lastLoadedHtmlRef.current = initialHtml || '';
       lastEmittedHtmlRef.current = initialHtml || '';
@@ -5268,7 +5333,7 @@ export function RichDocumentEditor({
     setHtmlContent(initialHtml || '');
     setCssContent(initialCss || '');
     if (editableRef.current) {
-      editableRef.current.innerHTML = initialHtml || '';
+      editableRef.current.innerHTML = prepareHtmlForCanvas(initialHtml || '');
       separateEmbeddedTables(editableRef.current);
       const rootChild = editableRef.current.firstElementChild as HTMLElement | null;
       if (rootChild && rootChild.style.padding) {
@@ -7630,8 +7695,8 @@ export function RichDocumentEditor({
           <p style="margin: 2px 0;">\${company.bank_account_type}</p>
           <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
         </div>
-        <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
-          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
+        <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
+          <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
         </div>
       </div>
     </div>`
@@ -16231,8 +16296,8 @@ export function RichDocumentEditor({
         <p style="margin: 2px 0;">\${company.bank_account_type}</p>
         <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
       </div>
-      <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
-        <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
+      <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
+        <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
       </div>
     </div>
   </div>
@@ -16262,7 +16327,7 @@ export function RichDocumentEditor({
       <p style="margin: 0; line-height: 1.5;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
     </div>
   </div>
-  <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
+  <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
     <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
   </div>
 </div>`;

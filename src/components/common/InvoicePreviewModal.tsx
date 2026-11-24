@@ -561,14 +561,7 @@ export function InvoicePreviewModal({
               /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?style=["'][^"']*?)display\s*:\s*none;?/gi,
               '$1'
             );
-            scoped = scoped.replace(
-              /(<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*?)\bonerror=["'][^"']*?["']/gi,
-              '$1'
-            );
-            scoped = scoped.replace(
-              /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)\bonerror=["'][^"']*?["']/gi,
-              '$1'
-            );
+            scoped = scoped.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
 
             // 5c. When QR code is generated/rendered, no need to show raw UPI ID value
             const hasQrInPreview = /class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*src=["']data:image/i.test(scoped) || Boolean(generatedQrUrl || rawQrUrl);
