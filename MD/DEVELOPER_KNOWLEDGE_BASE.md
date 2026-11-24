@@ -6641,3 +6641,45 @@ Addresses user feedback on visual polish and UX clarity in [`CreateInvoiceView.t
 3. **Universal Preview and Engine Safety Net**:
    - In [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), substituted any uncompiled or empty QR tokens with `/sample-payment-qr.png`.
    - In [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), ensured `finalQrUrl` defaults to `/sample-payment-qr.png` whenever `shouldShowQr` is true and dynamic SVG generation is not configured, preventing empty `src=""`.
+
+---
+
+## 48. Page Layout Content Width Customization — Multi-Preset & Custom Slider Architecture
+
+### Overview
+Addresses user feedback on expanding the Page Layout Content Width preference beyond the original binary choices (`full` and `contained`). Users now have six thoughtfully crafted width presets plus a fully interactive pixel-precise Custom Width slider.
+
+### Presets & Capabilities
+1. **Compact Boxed (`compact`)**:
+   - `max-width: 1024px` (`64rem`).
+   - Narrower, distraction-free reading/entry container, ideal for standard laptop screens, single-column forms, or compact viewports.
+2. **Standard Contained (`contained`)**:
+   - `max-width: 1280px` (`80rem`).
+   - Balanced, comfortable boxed layout with centered margins on wide screens. Classic traditional desktop reading width.
+3. **Wide Desktop (`wide`)**:
+   - `max-width: 1440px` (`90rem`).
+   - Spacious layout providing generous room for multi-column invoices, item tables, and side-by-side cards.
+4. **Large Desktop (`extra-wide`)**:
+   - `max-width: 1600px` (`100rem`).
+   - Optimized for high-resolution 1080p and 1440p displays, reducing excessive dead margins without extreme stretching.
+5. **Ultra-Wide (`ultrawide`)**:
+   - `max-width: 1800px` (`112.5rem`).
+   - Tailored for 2K, 4K, and 21:9 curved ultrawide monitors so massive data grids remain comfortably accessible without edge loss.
+6. **Expanded (100% Fluid) (`full`)**:
+   - `max-width: 100% !important; width: 100% !important;`
+   - Expands all views across the full available screen width without restriction.
+7. **Custom Width (`custom`)**:
+   - Dial in an exact pixel width (800px to 3200px) with an interactive slider, numeric input, and quick jump buttons (`1100px`, `1366px`, `1440px`, `1600px`, `1720px`, `1920px`, `2160px`).
+   - Utilizes CSS custom property `--app-content-custom-width` dynamically set on document root.
+
+### Implementation Details
+- **CSS Rules in [`src/index.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css)**:
+  - Scoped rules matching `[data-content-width="..."]` targeting `main .max-w-4xl.mx-auto`, `main .max-w-5xl`, `main .max-w-6xl`, `main .max-w-7xl`, `.content-width-responsive`, and `main > div.space-y-4`.
+  - Automatically isolates modal dialogs rendered outside `main` so modal overlays retain their natural dimensions.
+- **Settings UI in [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx)**:
+  - **Preferences Tab**: Roomy visual grid of option cards with title, badge (e.g. `1024px`, `1440px`), description, checkmark, and a visual width preview bar, with live slider controls for Custom mode.
+  - **Appearance Tab**: Compact segmented pill buttons with embedded badges under Page Layout & Corner Rounding, with live expandable fine-tuning slider.
+- **Backend Sync in [`server/routes/layouts.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/layouts.js)**:
+  - Persists `contentWidthMode` and `customContentWidth` within tenant `extra_settings` JSONB in `company_theme_settings`.
+- **Application Shell in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx)**:
+  - Manages `contentWidthMode` and `customContentWidth` with `localStorage` fallback and synchronization to `data-content-width` and `--app-content-custom-width`.

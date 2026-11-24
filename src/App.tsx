@@ -91,6 +91,8 @@ import {
   SIDEBAR_ACTIVE_STYLE_OPTIONS,
   SIDEBAR_HOVER_STYLE_OPTIONS,
 } from '@/components/ui/sidebar';
+
+export type ContentWidthMode = 'compact' | 'contained' | 'wide' | 'extra-wide' | 'ultrawide' | 'full' | 'custom';
 import { SidebarCustomizerModal } from '@/components/common/SidebarCustomizerModal';
 import { Button } from '@/components/ui/button';
 import { Avatar } from '@/components/ui/avatar';
@@ -785,8 +787,13 @@ export default function App() {
   const [freezeScreenBlur, setFreezeScreenBlur] = useState<string>(() => {
     return localStorage.getItem('app-freeze-blur') || 'medium';
   });
-  const [contentWidthMode, setContentWidthMode] = useState<'full' | 'contained'>(() => {
-    return (localStorage.getItem('app-content-width') as 'full' | 'contained') || 'full';
+  const [contentWidthMode, setContentWidthMode] = useState<ContentWidthMode>(() => {
+    return (localStorage.getItem('app-content-width') as ContentWidthMode) || 'full';
+  });
+  const [customContentWidth, setCustomContentWidth] = useState<number>(() => {
+    const saved = localStorage.getItem('app-content-custom-width');
+    const parsed = saved ? parseInt(saved, 10) : 1440;
+    return Number.isFinite(parsed) && parsed >= 800 && parsed <= 3200 ? parsed : 1440;
   });
   const [sidebarStyle, setSidebarStyle] = useState<string>(() => {
     const raw = localStorage.getItem('app-sidebar-style') || 'lyte-canvas';
@@ -1062,10 +1069,12 @@ export default function App() {
     localStorage.setItem('app-freeze-opacity', freezeScreenOpacity.toString());
     localStorage.setItem('app-freeze-blur', freezeScreenBlur);
 
-    // 8. Content Width Mode (Full Available Width vs Contained Centered)
+    // 8. Content Width Mode & Custom Width (Full, Ultrawide, Large, Wide, Contained, Compact, Custom)
     document.documentElement.setAttribute('data-content-width', contentWidthMode);
+    document.documentElement.style.setProperty('--app-content-custom-width', `${customContentWidth}px`);
     localStorage.setItem('app-content-width', contentWidthMode);
-  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, fontSizePreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur, contentWidthMode]);
+    localStorage.setItem('app-content-custom-width', String(customContentWidth));
+  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, fontSizePreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur, contentWidthMode, customContentWidth]);
   // SPA Browser History & Navigation
   const navigateToTab = useCallback(
     (tab: AppTab, subTab?: SettingsSubTab, options?: { replace?: boolean }) => {
@@ -1618,6 +1627,12 @@ export default function App() {
           if (d.sidebarShowGroupLabels !== undefined) setSidebarShowGroupLabels(d.sidebarShowGroupLabels);
           if (d.sidebarHeaderStyle) setSidebarHeaderStyle(d.sidebarHeaderStyle);
           if (d.contentWidthMode || d.content_width_mode) setContentWidthMode(d.contentWidthMode || d.content_width_mode);
+          if (d.customContentWidth || d.custom_content_width) {
+            const parsed = parseInt(d.customContentWidth || d.custom_content_width, 10);
+            if (Number.isFinite(parsed) && parsed >= 800 && parsed <= 3200) {
+              setCustomContentWidth(parsed);
+            }
+          }
         }
       }
     } catch (e) {
@@ -2995,6 +3010,8 @@ export default function App() {
                 }}
                 contentWidthMode={contentWidthMode}
                 setContentWidthMode={setContentWidthMode}
+                customContentWidth={customContentWidth}
+                setCustomContentWidth={setCustomContentWidth}
                 setShowSidebarCustomizer={setShowSidebarCustomizer}
                 defaultCustomerMode={defaultCustomerMode}
                 setDefaultCustomerMode={setDefaultCustomerMode}

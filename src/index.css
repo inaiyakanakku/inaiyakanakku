@@ -147,7 +147,7 @@
   background-color: var(--btn-cancel-hover) !important;
 }
 
-/* User-Configurable Content Width Modes: Expanded (Full Available Width) vs Contained (Centered Boxed) */
+/* User-Configurable Content Width Modes: Expanded (Full Available Width), Ultrawide, Extra-Wide, Wide, Contained, Compact, and Custom */
 [data-content-width="full"] main .max-w-4xl.mx-auto,
 [data-content-width="full"] main .max-w-5xl,
 [data-content-width="full"] main .max-w-6xl,
@@ -155,5 +155,77 @@
 [data-content-width="full"] .content-width-responsive {
   max-width: 100% !important;
   width: 100% !important;
+}
+
+[data-content-width="ultrawide"] main .max-w-4xl.mx-auto,
+[data-content-width="ultrawide"] main .max-w-5xl,
+[data-content-width="ultrawide"] main .max-w-6xl,
+[data-content-width="ultrawide"] main .max-w-7xl,
+[data-content-width="ultrawide"] .content-width-responsive,
+[data-content-width="ultrawide"] main > div.space-y-4 {
+  max-width: 1800px !important;
+  width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+[data-content-width="extra-wide"] main .max-w-4xl.mx-auto,
+[data-content-width="extra-wide"] main .max-w-5xl,
+[data-content-width="extra-wide"] main .max-w-6xl,
+[data-content-width="extra-wide"] main .max-w-7xl,
+[data-content-width="extra-wide"] .content-width-responsive,
+[data-content-width="extra-wide"] main > div.space-y-4 {
+  max-width: 1600px !important;
+  width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+[data-content-width="wide"] main .max-w-4xl.mx-auto,
+[data-content-width="wide"] main .max-w-5xl,
+[data-content-width="wide"] main .max-w-6xl,
+[data-content-width="wide"] main .max-w-7xl,
+[data-content-width="wide"] .content-width-responsive,
+[data-content-width="wide"] main > div.space-y-4 {
+  max-width: 1440px !important;
+  width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+[data-content-width="contained"] main .max-w-4xl.mx-auto,
+[data-content-width="contained"] main .max-w-5xl,
+[data-content-width="contained"] main .max-w-6xl,
+[data-content-width="contained"] main .max-w-7xl,
+[data-content-width="contained"] .content-width-responsive,
+[data-content-width="contained"] main > div.space-y-4 {
+  max-width: 1280px !important;
+  width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+[data-content-width="compact"] main .max-w-4xl.mx-auto,
+[data-content-width="compact"] main .max-w-5xl,
+[data-content-width="compact"] main .max-w-6xl,
+[data-content-width="compact"] main .max-w-7xl,
+[data-content-width="compact"] .content-width-responsive,
+[data-content-width="compact"] main > div.space-y-4 {
+  max-width: 1024px !important;
+  width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+[data-content-width="custom"] main .max-w-4xl.mx-auto,
+[data-content-width="custom"] main .max-w-5xl,
+[data-content-width="custom"] main .max-w-6xl,
+[data-content-width="custom"] main .max-w-7xl,
+[data-content-width="custom"] .content-width-responsive,
+[data-content-width="custom"] main > div.space-y-4 {
+  max-width: var(--app-content-custom-width, 1440px) !important;
+  width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
 }
 

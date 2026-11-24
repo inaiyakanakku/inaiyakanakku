@@ -125,6 +125,68 @@ export const THEME_PRESETS = [
   { id: 'obsidian', name: 'Layro Obsidian', primaryHex: '#09090b', accentHex: '#71717a', badge: 'Minimal' },
 ];
 
+export type ContentWidthMode = 'compact' | 'contained' | 'wide' | 'extra-wide' | 'ultrawide' | 'full' | 'custom';
+
+export interface ContentWidthOption {
+  id: ContentWidthMode;
+  name: string;
+  badge: string;
+  widthDesc: string;
+  desc: string;
+}
+
+export const CONTENT_WIDTH_OPTIONS: ContentWidthOption[] = [
+  {
+    id: 'compact',
+    name: 'Compact Boxed',
+    badge: '1024px',
+    widthDesc: 'Narrow container (64rem)',
+    desc: 'Tight, distraction-free layout ideal for standard laptops, single-column reading, or compact viewports.',
+  },
+  {
+    id: 'contained',
+    name: 'Standard Contained',
+    badge: '1280px',
+    widthDesc: 'Standard boxed (80rem)',
+    desc: 'Balanced, comfortable boxed layout with centered margins. Traditional desktop reading width.',
+  },
+  {
+    id: 'wide',
+    name: 'Wide Desktop',
+    badge: '1440px',
+    widthDesc: 'Roomy container (90rem)',
+    desc: 'Spacious layout with ample room for multi-column invoices, item tables, and side-by-side cards.',
+  },
+  {
+    id: 'extra-wide',
+    name: 'Large Desktop',
+    badge: '1600px',
+    widthDesc: 'Expanded container (100rem)',
+    desc: 'Optimized for high-resolution 1080p and 1440p displays, reducing dead margins without extreme stretching.',
+  },
+  {
+    id: 'ultrawide',
+    name: 'Ultra-Wide',
+    badge: '1800px',
+    widthDesc: 'Cinema container (112.5rem)',
+    desc: 'Tailored for 2K, 4K, and 21:9 curved ultrawide monitors so massive data grids remain comfortably accessible.',
+  },
+  {
+    id: 'full',
+    name: 'Expanded (100% Fluid)',
+    badge: '100% Fluid',
+    widthDesc: 'Edge-to-edge (100%)',
+    desc: 'Expands all views across the full available screen width without restriction. Great for extensive tables.',
+  },
+  {
+    id: 'custom',
+    name: 'Custom Width',
+    badge: 'Pixel Precise',
+    widthDesc: 'User specified slider',
+    desc: 'Dial in an exact pixel width (900px to 2500px) customized to your monitor resolution or multi-window tiling.',
+  },
+];
+
 export interface SettingsViewProps {
   permissions?: string[];
   activeTab?: string;
@@ -210,8 +272,10 @@ export interface SettingsViewProps {
   sidebarHeaderStyle?: any;
   setSidebarHeaderStyle?: (style: any) => void;
   setShowSidebarCustomizer?: (show: boolean) => void;
-  contentWidthMode?: 'full' | 'contained';
-  setContentWidthMode?: (mode: 'full' | 'contained') => void;
+  contentWidthMode?: ContentWidthMode;
+  setContentWidthMode?: (mode: ContentWidthMode) => void;
+  customContentWidth?: number;
+  setCustomContentWidth?: (width: number) => void;
   // Customer Default Preference
   defaultCustomerMode?: string;
   setDefaultCustomerMode?: (mode: 'EMPTY' | 'COUNTER_LOGIN') => void;
@@ -310,6 +374,8 @@ export function SettingsView({
   setShowSidebarCustomizer,
   contentWidthMode = 'full',
   setContentWidthMode,
+  customContentWidth = 1440,
+  setCustomContentWidth,
   defaultCustomerMode = 'EMPTY',
   setDefaultCustomerMode,
   handleSaveCustomerSetting,
@@ -1170,6 +1236,7 @@ export function SettingsView({
     sidebarShowGroupLabels,
     sidebarHeaderStyle,
     contentWidthMode,
+    customContentWidth,
   }), [
     theme,
     themePreset,
@@ -1194,6 +1261,7 @@ export function SettingsView({
     sidebarShowGroupLabels,
     sidebarHeaderStyle,
     contentWidthMode,
+    customContentWidth,
   ]);
 
   const [initialThemeSnapshot, setInitialThemeSnapshot] = useState(currentThemeSnapshot);
@@ -1236,6 +1304,7 @@ export function SettingsView({
             const nextSidebarLabels = d.sidebarShowGroupLabels !== false;
             const nextSidebarHeader = d.sidebarHeaderStyle || 'line';
             const nextContentWidth = d.contentWidthMode || d.content_width_mode || 'full';
+            const nextCustomContentWidth = Number(d.customContentWidth || d.custom_content_width) || 1440;
 
             if (setTheme) setTheme(nextMode);
             if (setThemePreset) setThemePreset(nextPreset);
@@ -1260,6 +1329,7 @@ export function SettingsView({
             if (setSidebarShowGroupLabels) setSidebarShowGroupLabels(nextSidebarLabels);
             if (setSidebarHeaderStyle) setSidebarHeaderStyle(nextSidebarHeader);
             if (setContentWidthMode) setContentWidthMode(nextContentWidth);
+            if (setCustomContentWidth) setCustomContentWidth(nextCustomContentWidth);
 
             const serverSnapshot = JSON.stringify({
               theme: nextMode,
@@ -1285,6 +1355,7 @@ export function SettingsView({
               sidebarShowGroupLabels: nextSidebarLabels,
               sidebarHeaderStyle: nextSidebarHeader,
               contentWidthMode: nextContentWidth,
+              customContentWidth: nextCustomContentWidth,
             });
             setInitialThemeSnapshot(serverSnapshot);
           }
@@ -1327,6 +1398,7 @@ export function SettingsView({
           sidebarShowGroupLabels,
           sidebarHeaderStyle,
           contentWidthMode,
+          customContentWidth,
         };
 
         const res = await fetch('/api/v1/layouts/theme', {
@@ -3013,53 +3085,149 @@ export function SettingsView({
                     </span>
                   </div>
                   <Badge tone="primary" size="sm">
-                    {contentWidthMode === 'full' ? 'Expanded' : 'Contained'}
+                    {CONTENT_WIDTH_OPTIONS.find((o) => o.id === contentWidthMode)?.badge || (contentWidthMode === 'custom' ? `${customContentWidth}px` : 'Expanded')}
                   </Badge>
                 </div>
 
                 <div className="p-5 sm:p-6 space-y-4">
                   <p className="text-xs text-muted-foreground">
-                    Choose whether records, forms, and settings pages should expand to the full width of the screen or remain in a centered boxed container.
+                    Choose whether records, forms, and settings pages should expand to the full width of the screen, adjust to standard desktop widths, or use a custom pixel width.
                   </p>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div
-                      onClick={() => setContentWidthMode && setContentWidthMode('full')}
-                      className={`p-4 rounded-xl border text-left cursor-pointer transition-all space-y-2.5 ${
-                        contentWidthMode === 'full'
-                          ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                          : 'border-border/70 hover:border-border hover:bg-muted/30'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-xs text-foreground">Expanded (Full Width)</span>
-                          <Badge tone="primary" size="sm">Recommended</Badge>
-                        </div>
-                        {contentWidthMode === 'full' && <Check className="h-4 w-4 text-primary" />}
-                      </div>
-                      <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        Expands settings and module content across the full available screen width. Optimal for widescreen monitors, detailed invoices, and multi-column forms.
-                      </p>
-                    </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {CONTENT_WIDTH_OPTIONS.map((opt) => {
+                      const isSelected = contentWidthMode === opt.id;
+                      return (
+                        <div
+                          key={opt.id}
+                          onClick={() => setContentWidthMode && setContentWidthMode(opt.id)}
+                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all space-y-2 flex flex-col justify-between ${
+                            isSelected
+                              ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
+                              : 'border-border/70 hover:border-border hover:bg-muted/30'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="font-bold text-xs text-foreground flex items-center gap-1.5">
+                                {opt.name}
+                              </span>
+                              {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
+                            </div>
+                            <div className="flex items-center gap-1.5 mb-1.5">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 font-mono">
+                                {opt.id === 'custom' ? `${customContentWidth}px` : opt.badge}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground">{opt.widthDesc}</span>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground leading-relaxed">
+                              {opt.desc}
+                            </p>
+                          </div>
 
-                    <div
-                      onClick={() => setContentWidthMode && setContentWidthMode('contained')}
-                      className={`p-4 rounded-xl border text-left cursor-pointer transition-all space-y-2.5 ${
-                        contentWidthMode === 'contained'
-                          ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                          : 'border-border/70 hover:border-border hover:bg-muted/30'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-xs text-foreground">Contained (Centered Boxed)</span>
-                        {contentWidthMode === 'contained' && <Check className="h-4 w-4 text-primary" />}
-                      </div>
-                      <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        Constrains content to a standard centered container with margins on both sides. Traditional boxed layout for compact reading.
-                      </p>
-                    </div>
+                          {/* Mini Layout Width Preview Bar */}
+                          <div className="pt-2 border-t border-border/40">
+                            <div className="w-full h-2 rounded-full bg-muted/70 overflow-hidden flex items-center justify-center p-0.5">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  isSelected ? 'bg-primary' : 'bg-muted-foreground/30'
+                                }`}
+                                style={{
+                                  width:
+                                    opt.id === 'compact'
+                                      ? '45%'
+                                      : opt.id === 'contained'
+                                      ? '60%'
+                                      : opt.id === 'wide'
+                                      ? '72%'
+                                      : opt.id === 'extra-wide'
+                                      ? '82%'
+                                      : opt.id === 'ultrawide'
+                                      ? '92%'
+                                      : opt.id === 'full'
+                                      ? '100%'
+                                      : `${Math.min(100, Math.max(35, Math.round((customContentWidth / 2200) * 100)))}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
+
+                  {/* Interactive Custom Width Slider & Pixel Control */}
+                  {contentWidthMode === 'custom' && (
+                    <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 space-y-3.5 animate-in fade-in duration-150">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <Sliders className="h-4 w-4 text-primary" />
+                            <span className="font-semibold text-xs text-foreground">Custom Pixel Width Fine-Tuning</span>
+                          </div>
+                          <span className="text-[11px] text-muted-foreground">
+                            Drag the slider or type an exact pixel value (800px to 3200px)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground font-medium">Exact Width:</span>
+                          <div className="flex items-center rounded-lg border border-border bg-background px-2.5 py-1">
+                            <input
+                              type="number"
+                              min={800}
+                              max={3200}
+                              step={20}
+                              value={customContentWidth}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10);
+                                if (Number.isFinite(val) && setCustomContentWidth) {
+                                  setCustomContentWidth(Math.min(3200, Math.max(800, val)));
+                                }
+                              }}
+                              className="w-16 text-xs font-bold text-foreground bg-transparent focus:outline-none"
+                            />
+                            <span className="text-[11px] font-semibold text-muted-foreground">px</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Slider Control */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-3">
+                          <span className="text-[10px] text-muted-foreground font-mono">800px</span>
+                          <input
+                            type="range"
+                            min={800}
+                            max={3200}
+                            step={20}
+                            value={customContentWidth}
+                            onChange={(e) => setCustomContentWidth && setCustomContentWidth(Number(e.target.value))}
+                            className="flex-1 accent-primary h-2 bg-muted rounded-lg appearance-none cursor-pointer"
+                          />
+                          <span className="text-[10px] text-muted-foreground font-mono">3200px</span>
+                        </div>
+                      </div>
+
+                      {/* Quick preset buttons */}
+                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/40">
+                        <span className="text-[11px] font-medium text-muted-foreground">Quick Presets:</span>
+                        {[1100, 1366, 1440, 1600, 1720, 1920, 2160].map((px) => (
+                          <button
+                            key={px}
+                            type="button"
+                            onClick={() => setCustomContentWidth && setCustomContentWidth(px)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition-all cursor-pointer ${
+                              customContentWidth === px
+                                ? 'bg-primary text-primary-foreground border-primary'
+                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                            }`}
+                          >
+                            {px}px
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -4493,30 +4661,68 @@ export function SettingsView({
 
                 <div className="divide-y divide-border/50">
                   {/* Content Width */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
-                    <label className="text-xs font-semibold text-foreground">Content Width</label>
-                    <div className="flex items-center gap-1.5">
-                      {[
-                        { id: 'full', label: 'Expanded (Full Width)' },
-                        { id: 'contained', label: 'Contained (Boxed)' },
-                      ].map((wMode) => {
-                        const isSelected = contentWidthMode === wMode.id;
-                        return (
-                          <button
-                            key={wMode.id}
-                            type="button"
-                            onClick={() => setContentWidthMode && setContentWidthMode(wMode.id as any)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
-                              isSelected
-                                ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
-                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
-                            }`}
-                          >
-                            {wMode.label}
-                          </button>
-                        );
-                      })}
+                  <div className="py-2.5 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <label className="text-xs font-semibold text-foreground block">Content Width</label>
+                        <span className="text-[11px] text-muted-foreground">
+                          Control how widely views and tables expand across monitors
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {CONTENT_WIDTH_OPTIONS.map((wMode) => {
+                          const isSelected = contentWidthMode === wMode.id;
+                          return (
+                            <button
+                              key={wMode.id}
+                              type="button"
+                              onClick={() => setContentWidthMode && setContentWidthMode(wMode.id)}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer flex items-center gap-1.5 ${
+                                isSelected
+                                  ? 'bg-primary text-primary-foreground border-primary shadow-2xs font-bold'
+                                  : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                              }`}
+                            >
+                              <span>{wMode.name}</span>
+                              <span
+                                className={`text-[10px] px-1 py-0.5 rounded font-mono ${
+                                  isSelected
+                                    ? 'bg-primary-foreground/20 text-primary-foreground'
+                                    : 'bg-muted text-muted-foreground'
+                                }`}
+                              >
+                                {wMode.id === 'custom' ? `${customContentWidth}px` : wMode.badge}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
+
+                    {/* Expandable slider if custom is selected */}
+                    {contentWidthMode === 'custom' && (
+                      <div className="p-3 bg-muted/40 rounded-xl border border-border/70 space-y-2 animate-in fade-in duration-150">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground font-medium flex items-center gap-1.5">
+                            <Sliders className="h-3.5 w-3.5 text-primary" /> Fine-tune Custom Width:
+                          </span>
+                          <span className="font-bold text-primary font-mono">{customContentWidth}px</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-[10px] text-muted-foreground font-mono">800px</span>
+                          <input
+                            type="range"
+                            min={800}
+                            max={3200}
+                            step={20}
+                            value={customContentWidth}
+                            onChange={(e) => setCustomContentWidth && setCustomContentWidth(Number(e.target.value))}
+                            className="flex-1 accent-primary h-1.5 bg-muted rounded-lg appearance-none cursor-pointer"
+                          />
+                          <span className="text-[10px] text-muted-foreground font-mono">3200px</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Corner Rounding */}

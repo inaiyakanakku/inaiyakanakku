@@ -191,6 +191,7 @@ export function createLayoutsRouter(db, authenticate) {
           sidebarHeaderStyle: 'line',
           fontSizePreset: 'normal',
           contentWidthMode: 'full',
+          customContentWidth: 1440,
           extra_settings: {},
         },
       });
@@ -235,6 +236,9 @@ export function createLayoutsRouter(db, authenticate) {
           : (req.body.extra_settings?.sidebarShowGroupLabels !== false),
         sidebarHeaderStyle: req.body.sidebarHeaderStyle ?? req.body.extra_settings?.sidebarHeaderStyle ?? 'line',
         contentWidthMode: req.body.contentWidthMode ?? req.body.extra_settings?.contentWidthMode ?? 'full',
+        customContentWidth: typeof req.body.customContentWidth === 'number'
+          ? req.body.customContentWidth
+          : (req.body.extra_settings?.customContentWidth ?? 1440),
         ...(req.body.extra_settings || {}),
       };
 
