@@ -6567,4 +6567,26 @@ When editing a template in `TemplateBuilderView` and clicking "Save Template" or
 3. **Fallback QR Injection**:
    - In `compileTemplateHtml`, expanded QR injection to support templates with `.bank-content-flex`, `Bank Details` text containers, and `.bank-upi-row`.
 
+---
+
+## 45. Invoice Creation UI/UX Refinement — Dropdown Arrows, Save Buttons & Quick View Icon
+
+### Overview
+Addresses user feedback on visual polish and UX clarity in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx):
+
+1. **Custom Dropdown Arrows Alignment**:
+   - Native unstyled `<select>` inputs pushed OS dropdown chevrons against the extreme right border edge without padding.
+   - Standardized all 14 `<select>` dropdowns across the invoice creation workflow (Sales Person, Invoice Type, Category Filter, Payment Method, Deposit Bank Account, Payment Mode, Authorized Signature, Customer Type, and Product drawer fields).
+   - Wrapped each select in a relative flex container with `appearance-none`, `pr-8`, and an aligned Lucide `<ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />`.
+
+2. **Save Button Literal Entity Fix**:
+   - Fixed `'Save Invoice &rarr;'` rendering literal `&rarr;` text in the header and footer action bars because HTML entities inside JavaScript string literals are not parsed by JSX.
+   - Standardized buttons to use Unicode arrow string `'Save Invoice \u2192'` and updated accompanying layout assertions in [`create_invoice_layout.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/create_invoice_layout.test.ts) and [`edit_invoice_full_page.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/edit_invoice_full_page.test.ts).
+
+3. **Product Line Items Quick View Action Redesign**:
+   - Removed the confusing `ExternalLink` (`↗`) icon and redundant `[ Quickview ]` text button that cluttered each table row.
+   - Introduced a dedicated, sleek Quick View icon button using Lucide `<Eye className="h-3.5 w-3.5" />` positioned beside the product name.
+   - Added interactive hover states, `aria-label="Quick View"`, tooltip `title="Quick View product glance"`, and active highlight state when the floating glance popover is open.
+
+
 

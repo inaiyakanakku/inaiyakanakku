@@ -78,7 +78,7 @@ describe('Edit Invoice Full Page Flow', () => {
     expect(createInvoiceCode).toContain('initialInvoice?: any;');
     expect(createInvoiceCode).toContain('const isEditMode = Boolean(initialInvoice);');
     expect(createInvoiceCode).toContain("isEditMode ? 'Edit Invoice' : 'Create Invoice'");
-    expect(createInvoiceCode).toContain("isEditMode ? 'Update Invoice \\u2192' : 'Save Invoice &rarr;'");
+    expect(createInvoiceCode).toContain("isEditMode ? 'Update Invoice \\u2192' : 'Save Invoice \\u2192'");
     expect(createInvoiceCode).toContain("const url = isEditMode ? `/api/v1/invoices/${initialInvoice.id}` : '/api/v1/invoices';");
     expect(createInvoiceCode).toContain("const method = isEditMode ? 'PUT' : 'POST';");
   });

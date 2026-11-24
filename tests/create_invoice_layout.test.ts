@@ -23,7 +23,7 @@ describe('CreateInvoiceView Action Bar Layout', () => {
     );
 
     expect(headerSection).toContain('Total payable:');
-    expect(headerSection).toContain('Save Invoice &rarr;');
+    expect(headerSection).toContain('Save Invoice \\u2192');
     expect(headerSection).toContain('Cancel');
   });
 

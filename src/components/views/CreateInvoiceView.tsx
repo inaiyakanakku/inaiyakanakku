@@ -30,6 +30,7 @@ import {
   ExternalLink,
   Edit2,
   QrCode,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1458,7 +1459,7 @@ export function CreateInvoiceView({
             disabled={saving || items.length === 0}
             className="text-xs px-4 shadow-xs"
           >
-            {isEditMode ? 'Update Invoice \u2192' : 'Save Invoice &rarr;'}
+            {isEditMode ? 'Update Invoice \u2192' : 'Save Invoice \u2192'}
           </Button>
         </div>
       </header>
@@ -1503,15 +1504,18 @@ export function CreateInvoiceView({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-card border border-border rounded-lg px-3 py-1.5 shadow-2xs">
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground font-medium">Type:</span>
-            <select
-              value={invoiceType}
-              onChange={(e: any) => setInvoiceType(e.target.value)}
-              className="h-7 px-2 rounded-md border border-border bg-muted/50 font-semibold text-foreground text-xs focus:outline-none"
-            >
-              <option value="Regular">Regular Tax Invoice</option>
-              <option value="Bill of Supply">Bill of Supply</option>
-              <option value="Export">Export Invoice</option>
-            </select>
+            <div className="relative inline-flex items-center">
+              <select
+                value={invoiceType}
+                onChange={(e: any) => setInvoiceType(e.target.value)}
+                className="h-7 pl-2.5 pr-7 appearance-none rounded-md border border-border bg-muted/50 font-semibold text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+              >
+                <option value="Regular">Regular Tax Invoice</option>
+                <option value="Bill of Supply">Bill of Supply</option>
+                <option value="Export">Export Invoice</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            </div>
           </div>
         </div>
 
@@ -1727,38 +1731,41 @@ export function CreateInvoiceView({
                 <label className="text-[11px] font-semibold text-muted-foreground block mb-1">
                   Sales Person (User)
                 </label>
-                <select
-                  value={salesPerson}
-                  onChange={(e) => setSalesPerson(e.target.value)}
-                  className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs focus:bg-white focus:outline-none cursor-pointer"
-                >
-                  <option value="">Select Sales Person (User)...</option>
-                  {salesPersonsList.map((sp) => {
-                    const name = (sp.displayName || sp.name || sp.email || '').trim();
-                    const email = (sp.email || '').trim();
-                    const role = typeof sp.role_name === 'string'
-                      ? sp.role_name.trim()
-                      : (typeof sp.role?.name === 'string' ? sp.role.name.trim() : '');
+                <div className="relative flex items-center">
+                  <select
+                    value={salesPerson}
+                    onChange={(e) => setSalesPerson(e.target.value)}
+                    className="w-full h-8 pl-2.5 pr-8 appearance-none rounded-md border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  >
+                    <option value="">Select Sales Person (User)...</option>
+                    {salesPersonsList.map((sp) => {
+                      const name = (sp.displayName || sp.name || sp.email || '').trim();
+                      const email = (sp.email || '').trim();
+                      const role = typeof sp.role_name === 'string'
+                        ? sp.role_name.trim()
+                        : (typeof sp.role?.name === 'string' ? sp.role.name.trim() : '');
 
-                    let label = name || email || 'User';
-                    if (role) {
-                      const nameLower = label.toLowerCase();
-                      const roleLower = role.toLowerCase();
-                      if (!nameLower.includes(roleLower)) {
-                        label = `${label} (${role})`;
+                      let label = name || email || 'User';
+                      if (role) {
+                        const nameLower = label.toLowerCase();
+                        const roleLower = role.toLowerCase();
+                        if (!nameLower.includes(roleLower)) {
+                          label = `${label} (${role})`;
+                        }
                       }
-                    }
 
-                    return (
-                      <option key={sp.id || sp.email || sp.name} value={sp.name}>
-                        {label}
-                      </option>
-                    );
-                  })}
-                  {salesPerson && !salesPersonsList.some((s) => s.name === salesPerson) && (
-                    <option value={salesPerson}>{salesPerson}</option>
-                  )}
-                </select>
+                      return (
+                        <option key={sp.id || sp.email || sp.name} value={sp.name}>
+                          {label}
+                        </option>
+                      );
+                    })}
+                    {salesPerson && !salesPersonsList.some((s) => s.name === salesPerson) && (
+                      <option value={salesPerson}>{salesPerson}</option>
+                    )}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                </div>
               </div>
             </div>
           </div>
@@ -1775,16 +1782,19 @@ export function CreateInvoiceView({
 
           {/* Product Fast Search & Autocomplete Bar - Compact & Smaller */}
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-32 h-8 px-2 rounded-md border border-border bg-muted/50 text-xs text-foreground focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">All Categories</option>
-              <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
-              <option value="Raw Millets & Grains">Millets &amp; Grains</option>
-              <option value="Beverages">Beverages</option>
-            </select>
+            <div className="relative inline-flex items-center">
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-36 h-8 pl-2.5 pr-8 appearance-none rounded-md border border-border bg-muted/50 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+              >
+                <option value="ALL">All Categories</option>
+                <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
+                <option value="Raw Millets & Grains">Millets &amp; Grains</option>
+                <option value="Beverages">Beverages</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            </div>
 
             {/* Smaller, constrained search box + Create Product link */}
             <div className="relative w-64 sm:w-80">
@@ -1857,7 +1867,7 @@ export function CreateInvoiceView({
                       }}
                       className="p-2 text-center text-blue-600 font-bold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-t border-border rounded-b-lg flex items-center justify-center gap-1 mt-1"
                     >
-                      <Plus className="h-3 w-3" /> Create New Product &rarr;
+                      <Plus className="h-3 w-3" /> Create New Product →
                     </div>
                   </div>
                 </>
@@ -1930,8 +1940,8 @@ export function CreateInvoiceView({
                 {items.map((item, idx) => (
                   <tr key={item.id} className="hover:bg-accent/50 dark:hover:bg-muted/20">
                     <td className="py-2 px-2.5">
-                      {/* Product Name - Link + Quickview Button */}
-                      <div className="flex items-center gap-2">
+                      {/* Product Name & Quick View Icon */}
+                      <div className="flex items-center gap-1.5">
                         {(() => {
                           const matched = products.find(
                             (p) => p.id === item.productId || (p.product_name || p.name) === item.productName
@@ -1947,23 +1957,23 @@ export function CreateInvoiceView({
                         <button
                           type="button"
                           onClick={(e) => handleToggleInlineQuickView(idx, e)}
-                          className="font-semibold text-xs text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 hover:underline inline-flex items-center gap-1.5 cursor-pointer text-left focus:outline-none group"
-                          title="Click to view product quick view"
+                          className="font-semibold text-xs text-foreground hover:text-primary transition-colors cursor-pointer text-left focus:outline-none"
+                          title="Click to view product details"
                         >
-                          <span>{item.productName || 'Select Product'}</span>
-                          <ExternalLink className="h-3 w-3 opacity-60 group-hover:opacity-100 transition-opacity shrink-0" />
+                          {item.productName || 'Select Product'}
                         </button>
                         <button
                           type="button"
                           onClick={(e) => handleToggleInlineQuickView(idx, e)}
-                          className={`text-[10px] px-2 py-0.5 rounded font-medium border transition-colors cursor-pointer ${
+                          className={`p-1 rounded-md transition-all cursor-pointer inline-flex items-center justify-center ${
                             quickViewItemIndex === idx
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                              : 'bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-blue-200/60 dark:border-blue-800/60'
+                              ? 'bg-primary text-primary-foreground shadow-2xs ring-1 ring-primary'
+                              : 'text-muted-foreground hover:text-primary hover:bg-primary/10'
                           }`}
-                          title="Open Quick View on top"
+                          title="Quick View product glance"
+                          aria-label="Quick View"
                         >
-                          Quickview
+                          <Eye className="h-3.5 w-3.5" />
                         </button>
                       </div>
 
@@ -2281,19 +2291,22 @@ export function CreateInvoiceView({
                   </Badge>
                 )}
               </div>
-              <select
-                value={selectedPaymentMethodId}
-                onChange={(e) => handleSelectPaymentMethod(e.target.value)}
-                className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs font-medium focus:bg-white focus:outline-none"
-              >
-                {paymentMethods
-                  .filter((m) => m.enabled !== false)
-                  .map((method) => (
-                    <option key={method.id} value={method.id}>
-                      {method.name} {method.is_default ? '★ (Default)' : ''}
-                    </option>
-                  ))}
-              </select>
+              <div className="relative flex items-center">
+                <select
+                  value={selectedPaymentMethodId}
+                  onChange={(e) => handleSelectPaymentMethod(e.target.value)}
+                  className="w-full h-8 pl-2.5 pr-8 appearance-none rounded-md border border-border bg-muted/50 text-xs font-medium text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                >
+                  {paymentMethods
+                    .filter((m) => m.enabled !== false)
+                    .map((method) => (
+                      <option key={method.id} value={method.id}>
+                        {method.name} {method.is_default ? '★ (Default)' : ''}
+                      </option>
+                    ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              </div>
 
               {activePaymentMethod?.details && (
                 <div className="text-[11px] text-muted-foreground bg-muted/30 p-2 rounded border border-border/50">
@@ -2360,17 +2373,20 @@ export function CreateInvoiceView({
                   <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide block">
                     Deposit Bank Account
                   </label>
-                  <select
-                    value={selectedBankId}
-                    onChange={(e) => setSelectedBankId(e.target.value)}
-                    className="w-full h-7 px-2 rounded border border-border bg-muted/40 text-xs font-medium"
-                  >
-                    {accounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.account_name} &bull; {acc.account_code}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative flex items-center">
+                    <select
+                      value={selectedBankId}
+                      onChange={(e) => setSelectedBankId(e.target.value)}
+                      className="w-full h-7 pl-2 pr-7 appearance-none rounded border border-border bg-muted/40 text-xs font-medium text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                    >
+                      {accounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.account_name} &bull; {acc.account_code}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  </div>
                 </div>
               )}
             </div>
@@ -2427,22 +2443,25 @@ export function CreateInvoiceView({
 
                 <div>
                   <label className="text-[10px] text-muted-foreground block mb-0.5">Payment Mode</label>
-                  <select
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value)}
-                    className="w-full h-7 px-2 rounded border border-border bg-muted/40 text-xs font-medium"
-                  >
-                    {paymentMethods
-                      .filter((m) => m.enabled !== false)
-                      .map((m) => (
-                        <option key={m.id} value={m.name}>
-                          {m.name}
-                        </option>
-                      ))}
-                    {!paymentMethods.some((m) => m.name.toLowerCase() === paymentMode.toLowerCase()) && (
-                      <option value={paymentMode}>{paymentMode}</option>
-                    )}
-                  </select>
+                  <div className="relative flex items-center">
+                    <select
+                      value={paymentMode}
+                      onChange={(e) => setPaymentMode(e.target.value)}
+                      className="w-full h-7 pl-2 pr-7 appearance-none rounded border border-border bg-muted/40 text-xs font-medium text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                    >
+                      {paymentMethods
+                        .filter((m) => m.enabled !== false)
+                        .map((m) => (
+                          <option key={m.id} value={m.name}>
+                            {m.name}
+                          </option>
+                        ))}
+                      {!paymentMethods.some((m) => m.name.toLowerCase() === paymentMode.toLowerCase()) && (
+                        <option value={paymentMode}>{paymentMode}</option>
+                      )}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  </div>
                 </div>
               </div>
             </div>
@@ -2454,17 +2473,20 @@ export function CreateInvoiceView({
                   <PenTool className="h-3.5 w-3.5 text-purple-600" /> Authorized Signature
                 </span>
               </div>
-              <select
-                value={selectedSignatureId}
-                onChange={(e) => setSelectedSignatureId(e.target.value)}
-                className="w-full h-8 px-2.5 rounded-md border border-border bg-muted/50 text-xs font-medium focus:bg-white focus:outline-none"
-              >
-                {signatures.map((sig) => (
-                  <option key={sig.id} value={sig.id}>
-                    {sig.signer_name} &bull; {sig.signer_title || 'Authorized Signatory'}
-                  </option>
-                ))}
-              </select>
+              <div className="relative flex items-center">
+                <select
+                  value={selectedSignatureId}
+                  onChange={(e) => setSelectedSignatureId(e.target.value)}
+                  className="w-full h-8 pl-2.5 pr-8 appearance-none rounded-md border border-border bg-muted/50 text-xs font-medium text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                >
+                  {signatures.map((sig) => (
+                    <option key={sig.id} value={sig.id}>
+                      {sig.signer_name} &bull; {sig.signer_title || 'Authorized Signatory'}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              </div>
 
               {/* Visual signature preview card */}
               <div className="rounded-md border border-purple-200/60 bg-purple-50/40 dark:bg-purple-950/20 dark:border-purple-900/30 p-2 text-right">
@@ -2500,7 +2522,7 @@ export function CreateInvoiceView({
               disabled={saving || items.length === 0}
               className="text-xs px-5 shadow-xs"
             >
-              Save Invoice &rarr;
+              {isEditMode ? 'Update Invoice \u2192' : 'Save Invoice \u2192'}
             </Button>
           </div>
         </div>
@@ -2605,7 +2627,7 @@ export function CreateInvoiceView({
                 <h3 className="font-bold text-sm text-foreground">Add Customer</h3>
               </div>
               <Button size="sm" onClick={handleCreateCustomerSubmit} className="btn-save text-xs cursor-pointer">
-                Save &rarr;
+                Save →
               </Button>
             </div>
 
@@ -2662,14 +2684,17 @@ export function CreateInvoiceView({
 
               <div>
                 <label className="font-semibold text-foreground block mb-1">Customer Type</label>
-                <select
-                  value={newCustomerForm.customerType}
-                  onChange={(e) => setNewCustomerForm({ ...newCustomerForm, customerType: e.target.value })}
-                  className="w-full h-9 px-3 rounded-lg border border-border bg-muted/50 text-xs"
-                >
-                  <option value="RETAIL">Retail Customer</option>
-                  <option value="WHOLESALE">Wholesale / Trade Client</option>
-                </select>
+                <div className="relative flex items-center">
+                  <select
+                    value={newCustomerForm.customerType}
+                    onChange={(e) => setNewCustomerForm({ ...newCustomerForm, customerType: e.target.value })}
+                    className="w-full h-9 pl-3 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  >
+                    <option value="RETAIL">Retail Customer</option>
+                    <option value="WHOLESALE">Wholesale / Trade Client</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                </div>
               </div>
 
               <div>
@@ -2767,7 +2792,7 @@ export function CreateInvoiceView({
                 disabled={!newCustomerForm.name.trim()}
                 className="btn-save cursor-pointer"
               >
-                Save &rarr;
+                Save →
               </Button>
               <Button variant="outline" size="sm" onClick={() => setCustomerDrawerOpen(false)}>
                 Cancel
@@ -2853,17 +2878,20 @@ export function CreateInvoiceView({
                 {isRegisteredGst && (
                   <div>
                     <label className="font-semibold text-foreground block mb-1">Tax Rate (%)</label>
-                    <select
-                      value={newItemForm.taxPercent}
-                      onChange={(e) => setNewItemForm({ ...newItemForm, taxPercent: e.target.value })}
-                      className="w-full h-9 px-2 rounded-lg border border-border bg-muted/50 text-xs"
-                    >
-                      <option value="0">0% (Zero Rated)</option>
-                      <option value="5">5% GST</option>
-                      <option value="12">12% GST</option>
-                      <option value="18">18% GST</option>
-                      <option value="28">28% GST</option>
-                    </select>
+                    <div className="relative flex items-center">
+                      <select
+                        value={newItemForm.taxPercent}
+                        onChange={(e) => setNewItemForm({ ...newItemForm, taxPercent: e.target.value })}
+                        className="w-full h-9 pl-2.5 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                      >
+                        <option value="0">0% (Zero Rated)</option>
+                        <option value="5">5% GST</option>
+                        <option value="12">12% GST</option>
+                        <option value="18">18% GST</option>
+                        <option value="28">28% GST</option>
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                    </div>
                   </div>
                 )}
               </div>
@@ -2871,16 +2899,19 @@ export function CreateInvoiceView({
               <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
                 <div>
                   <label className="font-semibold text-foreground block mb-1">Primary Unit</label>
-                  <select
-                    value={newItemForm.unit}
-                    onChange={(e) => setNewItemForm({ ...newItemForm, unit: e.target.value })}
-                    className="w-full h-9 px-2 rounded-lg border border-border bg-muted/50 text-xs"
-                  >
-                    <option value="BOX">BOX</option>
-                    <option value="PAC">PAC (Packet)</option>
-                    <option value="KG">KG (Kilogram)</option>
-                    <option value="NOS">NOS (Pieces)</option>
-                  </select>
+                  <div className="relative flex items-center">
+                    <select
+                      value={newItemForm.unit}
+                      onChange={(e) => setNewItemForm({ ...newItemForm, unit: e.target.value })}
+                      className="w-full h-9 pl-2.5 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                    >
+                      <option value="BOX">BOX</option>
+                      <option value="PAC">PAC (Packet)</option>
+                      <option value="KG">KG (Kilogram)</option>
+                      <option value="NOS">NOS (Pieces)</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  </div>
                 </div>
                 {isRegisteredGst && (
                   <div>
@@ -2896,16 +2927,19 @@ export function CreateInvoiceView({
 
               <div>
                 <label className="font-semibold text-foreground block mb-1">Category</label>
-                <select
-                  value={newItemForm.category}
-                  onChange={(e) => setNewItemForm({ ...newItemForm, category: e.target.value })}
-                  className="w-full h-9 px-2 rounded-lg border border-border bg-muted/50 text-xs"
-                >
-                  <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
-                  <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
-                  <option value="Beverages">Beverages</option>
-                  <option value="Bakery">Bakery</option>
-                </select>
+                <div className="relative flex items-center">
+                  <select
+                    value={newItemForm.category}
+                    onChange={(e) => setNewItemForm({ ...newItemForm, category: e.target.value })}
+                    className="w-full h-9 pl-2.5 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                  >
+                    <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
+                    <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
+                    <option value="Beverages">Beverages</option>
+                    <option value="Bakery">Bakery</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                </div>
               </div>
 
               <div>
@@ -3010,17 +3044,20 @@ export function CreateInvoiceView({
                     <label className="font-semibold text-foreground block mb-1">
                       GST Rate (%)
                     </label>
-                    <select
-                      value={String(editProductForm.taxPercent)}
-                      onChange={(e) => setEditProductForm({ ...editProductForm, taxPercent: e.target.value })}
-                      className="w-full h-9 px-2.5 rounded-lg border border-border bg-muted/50 text-xs"
-                    >
-                      <option value="0">0% (Zero Rated)</option>
-                      <option value="5">5% GST</option>
-                      <option value="12">12% GST</option>
-                      <option value="18">18% GST</option>
-                      <option value="28">28% GST</option>
-                    </select>
+                    <div className="relative flex items-center">
+                      <select
+                        value={String(editProductForm.taxPercent)}
+                        onChange={(e) => setEditProductForm({ ...editProductForm, taxPercent: e.target.value })}
+                        className="w-full h-9 pl-2.5 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                      >
+                        <option value="0">0% (Zero Rated)</option>
+                        <option value="5">5% GST</option>
+                        <option value="12">12% GST</option>
+                        <option value="18">18% GST</option>
+                        <option value="28">28% GST</option>
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                    </div>
                   </div>
                 )}
               </div>
@@ -3030,18 +3067,21 @@ export function CreateInvoiceView({
                   <label className="font-semibold text-foreground block mb-1">
                     Primary Unit
                   </label>
-                  <select
-                    value={editProductForm.unit}
-                    onChange={(e) => setEditProductForm({ ...editProductForm, unit: e.target.value })}
-                    className="w-full h-9 px-2.5 rounded-lg border border-border bg-muted/50 text-xs"
-                  >
-                    <option value="BOX">BOX</option>
-                    <option value="PAC">PAC (Packet)</option>
-                    <option value="KG">KG (Kilogram)</option>
-                    <option value="NOS">NOS (Pieces)</option>
-                    <option value="GM">GM (Gram)</option>
-                    <option value="LTR">LTR (Litre)</option>
-                  </select>
+                  <div className="relative flex items-center">
+                    <select
+                      value={editProductForm.unit}
+                      onChange={(e) => setEditProductForm({ ...editProductForm, unit: e.target.value })}
+                      className="w-full h-9 pl-2.5 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                    >
+                      <option value="BOX">BOX</option>
+                      <option value="PAC">PAC (Packet)</option>
+                      <option value="KG">KG (Kilogram)</option>
+                      <option value="NOS">NOS (Pieces)</option>
+                      <option value="GM">GM (Gram)</option>
+                      <option value="LTR">LTR (Litre)</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  </div>
                 </div>
                 {isRegisteredGst && (
                   <div>
@@ -3072,16 +3112,19 @@ export function CreateInvoiceView({
                   <label className="font-semibold text-foreground block mb-1">
                     Category
                   </label>
-                  <select
-                    value={editProductForm.category}
-                    onChange={(e) => setEditProductForm({ ...editProductForm, category: e.target.value })}
-                    className="w-full h-9 px-2.5 rounded-lg border border-border bg-muted/50 text-xs"
-                  >
-                    <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
-                    <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
-                    <option value="Beverages">Beverages</option>
-                    <option value="Bakery">Bakery</option>
-                  </select>
+                  <div className="relative flex items-center">
+                    <select
+                      value={editProductForm.category}
+                      onChange={(e) => setEditProductForm({ ...editProductForm, category: e.target.value })}
+                      className="w-full h-9 pl-2.5 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                    >
+                      <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
+                      <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
+                      <option value="Beverages">Beverages</option>
+                      <option value="Bakery">Bakery</option>
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  </div>
                 </div>
               </div>
 

@@ -33,4 +33,11 @@ describe('Quick View Popover & Layout Mode', () => {
     // No white input mock boxes
     expect(fileContent).not.toContain('bg-white/80 dark:bg-background/80 p-1.5 rounded border border-slate-200/60');
   });
+
+  it('uses clean Eye icon button for Quick View without redundant text button or external link', () => {
+    // Redundant text button and external link removed
+    expect(fileContent).not.toContain('>Quickview</button>');
+    expect(fileContent).toContain('aria-label="Quick View"');
+    expect(fileContent).toContain('<Eye className="h-3.5 w-3.5" />');
+  });
 });
