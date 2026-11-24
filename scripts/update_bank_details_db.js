@@ -18,7 +18,7 @@ const newBankHtml = `
             <div class="bank-entry bank-gpay-row"><span class="b-lbl">Gpay :</span> <span class="b-val">\${company.bank_gpay}</span></div>
           </div>
           <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
-            <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
+            <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />
           </div>
         </div>
       </div>

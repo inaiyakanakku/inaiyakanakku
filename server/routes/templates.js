@@ -1172,6 +1172,10 @@ export function createTemplatesRouter(db, authenticate) {
           console.warn('[TemplatePreview] Error generating dynamic payment QR:', err.message);
         }
       }
+      if (!resolvedPreviewBank.payment_qr_url) {
+        resolvedPreviewBank.payment_qr_url = '/sample-payment-qr.png';
+        resolvedPreviewBank.qr_code_url = '/sample-payment-qr.png';
+      }
 
       // Merge context cleanly (deep merge nested sections so partial overrides preserve base values)
       const baseCompanyCtx = {

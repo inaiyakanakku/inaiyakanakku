@@ -1019,6 +1019,11 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
         } catch (_) {}
       }
     }
+    // Clean fallback sample QR code representation so templates and previews never display broken images
+    if (!rawPaymentQr) {
+      rawPaymentQr = '/sample-payment-qr.png';
+      if (ctx.company) ctx.company.payment_qr_url = rawPaymentQr;
+    }
   }
 
   // A. Replace inside attribute: src="${company.payment_qr_url}" or src="${company.payment_qr_code}" or src="${document.payment_qr_code}"
@@ -1027,7 +1032,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
 
   // B. Replace freestanding in HTML text: render visual <img> element rather than dumping raw data URI string
   const qrImgHtml = rawPaymentQr
-    ? `<img src="${escapeHtml(rawPaymentQr)}" alt="Scan to Pay" class="payment-qr-code" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: inline-block; vertical-align: middle;" />`
+    ? `<img src="${escapeHtml(rawPaymentQr)}" alt="Scan to Pay" class="payment-qr-code" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: inline-block; vertical-align: middle;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />`
     : '';
   compiled = compiled.replace(/\$\{(?:company|document)\.(?:payment_qr_code|payment_qr_url|payment_qr|qr_code_url)\}/gi, qrImgHtml);
   compiled = compiled.replace(/\$\{(?:payment_qr_code|payment_qr)\}/gi, qrImgHtml);
@@ -1231,9 +1236,10 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
 
   // 3b. Automatic payment QR code rendering alongside bank details if present
   const qrUrl = ctx.company?.payment_qr_url || ctx.company?.payment_qr || ctx.company?.payment_qr_code || ctx.company?.qr_code_url || rawPaymentQr;
-  const hasQr = Boolean(qrUrl);
+  const finalQrUrl = qrUrl || rawPaymentQr || '/sample-payment-qr.png';
+  const hasQr = Boolean(qrUrl || (shouldShowQr && finalQrUrl));
   if (shouldShowQr && hasQr) {
-    const qrImgBlock = `<div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /></div>`;
+    const qrImgBlock = `<div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;"><img src="${escapeHtml(finalQrUrl)}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" /></div>`;
 
     if (!compiled.includes(qrUrl) && !compiled.includes('bank-qr-col') && !compiled.includes('alt="Scan to Pay"')) {
       if (compiled.includes('bank-subgrid')) {
@@ -1299,10 +1305,10 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     );
     // Remove any hiding onerror cleanly
     compiled = compiled.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
-    // If the img inside QR container had an empty or placeholder src, fill it with qrUrl
+    // If the img inside QR container had an empty or placeholder src, fill it with finalQrUrl
     compiled = compiled.replace(
       /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
-      `$1${escapeHtml(qrUrl)}$2`
+      `$1${escapeHtml(finalQrUrl)}$2`
     );
   } else if (!shouldShowQr) {
     // Rule: If UPI ID is not mentioned in the content, no QR will be shown

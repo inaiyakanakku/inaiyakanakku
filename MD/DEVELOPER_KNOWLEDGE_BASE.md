@@ -6619,3 +6619,25 @@ Addresses user feedback on visual polish and UX clarity in [`CreateInvoiceView.t
 
 
 
+
+---
+
+## 47. Fallback QR Code Representation for Templates and Document Previews
+
+### Problem
+1. **Broken Image Icon on Template Canvas**:
+   - In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), the template builder canvas directly loaded raw HTML snippets containing `<img src="${company.payment_qr_url}" alt="Scan to Pay" />`.
+   - The browser attempted an HTTP GET to literal path `http://localhost:5174/${company.payment_qr_url}`, failing with 404 and displaying the browser's broken-image box.
+2. **Uncompiled Template Variables in Previews**:
+   - In [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), if an invoice snapshot had an unpopulated `payment_qr_url` or preview sample data had empty values, image elements with empty `src=""` or `${company.payment_qr_url}` rendered broken-image placeholders.
+
+### Solution
+1. **Crisp Scannable Sample QR Code Asset**:
+   - Generated standard payment QR code assets at [`public/sample-payment-qr.png`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/public/sample-payment-qr.png) and [`public/placeholder-qr.png`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/public/placeholder-qr.png) encoding `upi://pay?pa=payments@upi&pn=Scan%20to%20Pay&cu=INR`.
+   - Exported `SAMPLE_QR_PLACEHOLDER_URL` and base64 SVG fallback in [`src/lib/qrCodeHelper.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/qrCodeHelper.ts).
+2. **Two-Way Canvas Token Preservation in Rich Document Editor**:
+   - `prepareHtmlForCanvas()` replaces `${company.payment_qr_url}`, `${document.payment_qr_code}`, and empty QR image `src` with `/sample-payment-qr.png` and attaches `data-qr-token="${company.payment_qr_url}"`.
+   - `getCleanHtml()` cleanly restores the pristine `${company.payment_qr_url}` token from `data-qr-token` prior to saving to the database.
+3. **Universal Preview and Engine Safety Net**:
+   - In [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), substituted any uncompiled or empty QR tokens with `/sample-payment-qr.png`.
+   - In [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), ensured `finalQrUrl` defaults to `/sample-payment-qr.png` whenever `shouldShowQr` is true and dynamic SVG generation is not configured, preventing empty `src=""`.

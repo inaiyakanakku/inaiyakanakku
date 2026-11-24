@@ -116,6 +116,11 @@ const GALLERY_SAMPLE_DATA: Record<string, string> = {
   '${Organization.Phone}': '+91 9841788855',
   '${Organization.Email}': 'akmilletsnacks@gmail.com',
   '${Organization.Contact Person}': 'Karunakaran Srinivasan',
+  '${company.payment_qr_url}': '/sample-payment-qr.png',
+  '${company.payment_qr_code}': '<img src="/sample-payment-qr.png" alt="Scan to Pay" class="payment-qr-code" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: inline-block; vertical-align: middle;" />',
+  '${company.payment_qr}': '<img src="/sample-payment-qr.png" alt="Scan to Pay" class="payment-qr-code" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: inline-block; vertical-align: middle;" />',
+  '${document.payment_qr_code}': '<img src="/sample-payment-qr.png" alt="Scan to Pay" class="payment-qr-code" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: inline-block; vertical-align: middle;" />',
+  '${document.payment_qr_url}': '/sample-payment-qr.png',
 };
 
 function generatePresetPreviewHtml(preset: GalleryTemplatePreset): string {
@@ -140,6 +145,14 @@ function generatePresetPreviewHtml(preset: GalleryTemplatePreset): string {
   }
 
   let html = preset.html || '';
+  html = html.replace(
+    /src=["']\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}["']/gi,
+    'src="/sample-payment-qr.png"'
+  );
+  html = html.replace(
+    /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
+    '$1/sample-payment-qr.png$2'
+  );
   for (const [token, val] of Object.entries(GALLERY_SAMPLE_DATA)) {
     html = html.replaceAll(token, val);
   }
@@ -1822,10 +1835,29 @@ export function TemplateBuilderView({
                   : (previewHtml || actualContent || '<p>No content</p>');
                 const rawCss = editorData.content_css || selectedTemplate?.content_css || '';
 
+                let processedHtml = rawHtml;
+                // Replace uncompiled QR tokens and empty QR src with clean sample QR representation
+                processedHtml = processedHtml.replace(
+                  /src=["']\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}["']/gi,
+                  'src="/sample-payment-qr.png"'
+                );
+                processedHtml = processedHtml.replace(
+                  /src=["']\$\{(?:payment_qr_code|payment_qr)\}["']/gi,
+                  'src="/sample-payment-qr.png"'
+                );
+                processedHtml = processedHtml.replace(
+                  /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
+                  '$1/sample-payment-qr.png$2'
+                );
+                processedHtml = processedHtml.replace(
+                  /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)(?:\s*\/?>)/gi,
+                  '$1 onerror="this.onerror=null;this.src=\'/sample-payment-qr.png\';" />'
+                );
+
                 const marginMatch = rawCss.match(/--document-margin:\s*([^;}]+)/i) || rawCss.match(/@page\s*\{[^}]*?margin:\s*([^;}]+)/i);
                 const paddingStyle = marginMatch ? (marginMatch[1].includes('px') || marginMatch[1].includes('mm') ? marginMatch[1].trim() : `${marginMatch[1].trim()}px`) : '24px';
 
-                const sanitizedBody = sanitizeDocumentHtml(rawHtml);
+                const sanitizedBody = sanitizeDocumentHtml(processedHtml);
 
                 const scopedCustomCss = rawCss
                   ? rawCss

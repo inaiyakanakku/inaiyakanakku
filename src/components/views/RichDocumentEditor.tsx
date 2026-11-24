@@ -1025,6 +1025,12 @@ export function prepareHtmlForCanvas(raw: string): string {
   );
   cleaned = cleaned.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
   cleaned = cleaned.replace(/(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
+
+  // Replace uncompiled QR template tokens with clean sample QR placeholder so canvas never renders a broken image box
+  cleaned = cleaned.replace(
+    /(<img\b[^>]*?\bsrc=["'])(?:\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}|(?:\$\{(?:payment_qr_code|payment_qr)\}))(["'][^>]*?>)/gi,
+    `$1/sample-payment-qr.png$2 data-qr-token="\${company.payment_qr_url}"`
+  );
   return cleaned;
 }
 
@@ -1038,8 +1044,15 @@ export function getCleanHtml(el: HTMLElement): string {
   clone.querySelectorAll?.('[data-selected-spacer]')?.forEach((e) => e.removeAttribute('data-selected-spacer'));
   clone.querySelectorAll?.('[data-selected-block]')?.forEach((e) => e.removeAttribute('data-selected-block'));
 
-  // Strip any onerror and accidental display: none on payment QR code wrappers
-  clone.querySelectorAll?.('img[src*="payment_qr"], img.payment-qr-img, img.payment-qr-code, img[alt*="Scan to Pay"]')?.forEach((qrImg) => {
+  // Strip any onerror, restore original template token for QR code, and unhide payment QR wrappers
+  clone.querySelectorAll?.('img[data-qr-token], img[src*="payment_qr"], img[src*="sample-payment-qr"], img.payment-qr-img, img.payment-qr-code, img[alt*="Scan to Pay"]')?.forEach((qrImg) => {
+    const origToken = qrImg.getAttribute('data-qr-token');
+    if (origToken) {
+      qrImg.setAttribute('src', origToken);
+      qrImg.removeAttribute('data-qr-token');
+    } else if (qrImg.getAttribute('src')?.includes('sample-payment-qr.png') || qrImg.getAttribute('src')?.includes('placeholder-qr.png')) {
+      qrImg.setAttribute('src', '${company.payment_qr_url}');
+    }
     qrImg.removeAttribute('onerror');
     (qrImg as HTMLElement).style.display = 'block';
     let cur: HTMLElement | null = qrImg.parentElement;
@@ -7696,7 +7709,7 @@ export function RichDocumentEditor({
           <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
         </div>
         <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
-          <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
+          <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />
         </div>
       </div>
     </div>`
@@ -16297,7 +16310,7 @@ export function RichDocumentEditor({
         <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
       </div>
       <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
-        <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
+        <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />
       </div>
     </div>
   </div>
@@ -16328,7 +16341,7 @@ export function RichDocumentEditor({
     </div>
   </div>
   <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
-    <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
+    <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />
   </div>
 </div>`;
     } else if (sectionType === 'SIGNATURE_BLOCK') {

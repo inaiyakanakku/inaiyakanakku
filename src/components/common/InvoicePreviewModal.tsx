@@ -563,6 +563,25 @@ export function InvoicePreviewModal({
             );
             scoped = scoped.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
 
+            // Replace uncompiled payment_qr tokens or broken/empty src in preview with generatedQrUrl or fallback sample QR
+            const fallbackQr = generatedQrUrl || rawQrUrl || '/sample-payment-qr.png';
+            scoped = scoped.replace(
+              /src=["']\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}["']/gi,
+              `src="${fallbackQr}"`
+            );
+            scoped = scoped.replace(
+              /src=["']\$\{(?:payment_qr_code|payment_qr)\}["']/gi,
+              `src="${fallbackQr}"`
+            );
+            scoped = scoped.replace(
+              /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
+              `$1${fallbackQr}$2`
+            );
+            scoped = scoped.replace(
+              /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)(?:\s*\/?>)/gi,
+              `$1 onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />`
+            );
+
             // 5c. When QR code is generated/rendered, no need to show raw UPI ID value
             const hasQrInPreview = /class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*src=["']data:image/i.test(scoped) || Boolean(generatedQrUrl || rawQrUrl);
             if (hasQrInPreview) {
@@ -1128,7 +1147,7 @@ export function InvoicePreviewModal({
                   </div>
                   ${(generatedQrUrl || rawQrUrl) ? `
                     <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
-                      <img src="${generatedQrUrl || rawQrUrl}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
+                      <img src="${generatedQrUrl || rawQrUrl}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />
                     </div>
                   ` : ''}
                 </div>
@@ -1992,7 +2011,15 @@ export function InvoicePreviewModal({
                               </div>
                               {(generatedQrUrl || rawQrUrl) && (
                                 <div className="shrink-0 text-center ml-auto">
-                                  <img src={generatedQrUrl || rawQrUrl} alt="Scan to Pay" className="w-[78px] h-[78px] object-contain border border-slate-300 rounded p-0.5 bg-white shadow-xs block" />
+                                  <img
+                                    src={generatedQrUrl || rawQrUrl}
+                                    alt="Scan to Pay"
+                                    className="w-[78px] h-[78px] object-contain border border-slate-300 rounded p-0.5 bg-white shadow-xs block"
+                                    onError={(e) => {
+                                      (e.target as HTMLImageElement).onerror = null;
+                                      (e.target as HTMLImageElement).src = '/sample-payment-qr.png';
+                                    }}
+                                  />
                                 </div>
                               )}
                             </div>
