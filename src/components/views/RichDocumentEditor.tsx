@@ -7604,7 +7604,6 @@ export function RichDocumentEditor({
           <p style="margin: 2px 0;"><strong>Account #:</strong> \${company.bank_account_no}</p>
           <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
           <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
-          <p style="margin: 2px 0;"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
           <p style="margin: 2px 0;">\${company.bank_account_type}</p>
           <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
         </div>
@@ -16157,7 +16156,6 @@ export function RichDocumentEditor({
         <p style="margin: 2px 0;"><strong>Account #:</strong> \${company.bank_account_no}</p>
         <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
         <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
-        <p style="margin: 2px 0;"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
         <p style="margin: 2px 0;">\${company.bank_account_type}</p>
         <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
       </div>
@@ -16187,7 +16185,6 @@ export function RichDocumentEditor({
       <p style="margin: 0; line-height: 1.5;"><strong>Account #:</strong> \${company.bank_account_no}</p>
       <p style="margin: 0; line-height: 1.5;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
       <p style="margin: 0; line-height: 1.5;"><strong>Branch:</strong> \${company.bank_branch}</p>
-      <p style="margin: 0; line-height: 1.5;"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
       <p style="margin: 0; line-height: 1.5;">\${company.bank_account_type}</p>
       <p style="margin: 0; line-height: 1.5;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
     </div>

@@ -112,7 +112,6 @@ export const SWIPE_GRID_TEMPLATE_HTML = `<div class="swipe-invoice-sheet">
             <div class="bank-entry"><span class="b-lbl">Account #:</span> <span class="b-val">\${company.bank_account_no}</span></div>
             <div class="bank-entry"><span class="b-lbl">IFSC Code:</span> <span class="b-val">\${company.bank_ifsc}</span></div>
             <div class="bank-entry"><span class="b-lbl">Branch:</span> <span class="b-val">\${company.bank_branch}</span></div>
-            <div class="bank-entry bank-upi-row"><span class="b-lbl">UPI ID:</span> <span class="b-val">\${company.bank_upi_id}</span></div>
             <div class="bank-entry bank-type-row"><span class="b-val" style="font-weight: 500;">\${company.bank_account_type}</span></div>
             <div class="bank-entry bank-gpay-row"><span class="b-lbl">Gpay :</span> <span class="b-val">\${company.bank_gpay}</span></div>
           </div>

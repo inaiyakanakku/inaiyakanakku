@@ -1189,6 +1189,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
 
   // 3b. Automatic payment QR code rendering alongside bank details if present
   const qrUrl = ctx.company?.payment_qr_url || ctx.company?.payment_qr || ctx.company?.payment_qr_code || ctx.company?.qr_code_url || rawPaymentQr;
+  const hasQr = Boolean(qrUrl);
   if (qrUrl) {
     if (compiled.includes('bank-subgrid') && !compiled.includes(qrUrl) && !compiled.includes('bank-qr-col')) {
       const subgridIdx = compiled.indexOf('<div class="bank-subgrid"');
@@ -1233,8 +1234,8 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   const gpayVal = (ctx.company?.bank_gpay || '').trim();
   const accTypeVal = (ctx.company?.bank_account_type || '').trim();
 
-  // If template has bank-subgrid but missing UPI ID row, inject it if upiVal exists
-  if (upiVal && compiled.includes('bank-subgrid') && !compiled.includes('bank-upi-row') && !compiled.includes(upiVal)) {
+  // If template has bank-subgrid but missing UPI ID row, inject it ONLY if upiVal exists and no QR code is generated
+  if (upiVal && !hasQr && compiled.includes('bank-subgrid') && !compiled.includes('bank-upi-row') && !compiled.includes(upiVal)) {
     compiled = compiled.replace(
       /(<div class=["']bank-subgrid["'][^>]*>[\s\S]*?)(<\/div>)/i,
       `$1  <div class="bank-entry bank-upi-row"><span class="b-lbl">UPI ID:</span> <span class="b-val">${escapeHtml(upiVal)}</span></div>\n$2`
@@ -1249,8 +1250,12 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     );
   }
 
-  if (!upiVal) {
-    compiled = compiled.replace(/<div\b[^>]*class=["'][^"']*bank-upi-row[^"']*["'][\s\S]*?<\/div>/gi, '');
+  // When QR code is present/generated, there is no need to show the UPI ID value in preview and PDF
+  if (hasQr || !upiVal) {
+    compiled = compiled.replace(/<div\b[^>]*class=["'][^"']*(?:bank-upi-row)[^"']*["'][\s\S]*?<\/div>/gi, '');
+    compiled = compiled.replace(/<div\b[^>]*class=["'][^"']*bank-entry[^"']*["']>\s*<span\b[^>]*class=["'][^"']*b-lbl[^"']*["']>\s*UPI ID:\s*<\/span>[\s\S]*?<\/div>/gi, '');
+    compiled = compiled.replace(/<p\b[^>]*>\s*(?:<strong>)?\s*UPI ID:\s*(?:<\/strong>)?[\s\S]*?<\/p>/gi, '');
+    compiled = compiled.replace(/<div\b[^>]*>\s*(?:<strong>)?\s*UPI ID:\s*(?:<\/strong>)?[\s\S]*?<\/div>/gi, '');
   }
   if (!accTypeVal) {
     compiled = compiled.replace(/<div\b[^>]*class=["'][^"']*bank-type-row[^"']*["'][\s\S]*?<\/div>/gi, '');

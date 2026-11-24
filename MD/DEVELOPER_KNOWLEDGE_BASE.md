@@ -6422,3 +6422,30 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
     - Verified single vertical column layout (zero `grid-template-columns`).
     - Verified Bank: Central Bank of India, Account Holder: AK MILLET SNACKS, Account #: 4174825560, IFSC Code: CBIN0283692, Branch: TAMBARAM ,SELIAYUR, UPI ID: 202611prtvvsy4lwa9npstqrsbrp@cbin, Current Account, Gpay : 9025978855.
     - Verified dynamic 78px QR code rendered with exact amount ₹1260.00 (`am=1260.00&tn=Bill%20INV-2026-001`).
+
+
+## [2026-11-24] UPI ID Redundancy Elimination in Preview and PDF When Payment QR Is Generated
+
+### Problem & User Request
+- *User instruction*: `"When we have upiid we are generating QR, then no need to show the UPI ID value in the preview and PDF"`
+- *Context*: Because the dynamic payment QR code encodes the verified UPI ID along with the invoice amount and note (`upi://pay?pa=...`), displaying the long technical UPI ID string (`202611prtvvsy4lwa9npstqrsbrp@cbin`) inside the bank details list is redundant and clutters the vertical bank stack.
+
+### Solution & Engineering Implementation
+1. **Document Compilation Engine (`server/services/documentEngine.js`)**:
+   - In `compileTemplateHtml`, when `hasQr` is true (either pre-computed `qrUrl` or dynamically generated UPI QR SVG):
+     - Strips any `<div class="bank-entry bank-upi-row">...</div>`.
+     - Strips any `<div class="bank-entry"><span>UPI ID:</span>...</div>`.
+     - Strips any `<p><strong>UPI ID:</strong>...</p>` and `<div><strong>UPI ID:</strong>...</div>`.
+     - Only injects `bank-upi-row` if `upiVal` exists AND `!hasQr`.
+2. **Template Predefined Sections & Defaults (`src/lib/defaultInvoiceTemplate.ts` & `src/components/views/RichDocumentEditor.tsx`)**:
+   - Removed the `UPI ID:` line from `SWIPE_GRID_TEMPLATE_HTML`.
+   - Removed the `UPI ID:` line from `BANK_DETAILS_QR`, `TOTALS_BLOCK`, and `bankCardHtml` in `RichDocumentEditor.tsx`.
+3. **Invoice Preview Modal Parity (`src/components/common/InvoicePreviewModal.tsx`)**:
+   - In `fetchTemplatePreview`, added sanitization to strip `bank-upi-row` and `UPI ID:` entries whenever `hasQrInPreview` is true.
+   - In JSX fallback and print window fallback, conditioned rendering on `{bankUpiId && !(generatedQrUrl || rawQrUrl) && ...}`.
+4. **Database Stored Template Cleanup (`scripts/update_bank_details_db.js`)**:
+   - Ran migration script against remote PostgreSQL (`db.prisma.io`) and local PGlite (`./data/postgres`) to strip `bank-upi-row` from all stored templates.
+
+### Verification
+- `tests/upi_verification_and_dynamic_qr.test.ts` (10/10 passed) verifying QR is rendered and raw UPI ID is suppressed.
+- `npm run build` compiled with 0 errors.

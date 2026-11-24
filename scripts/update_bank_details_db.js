@@ -13,7 +13,6 @@ const newBankHtml = `
             <div class="bank-entry"><span class="b-lbl">Account #:</span> <span class="b-val">\${company.bank_account_no}</span></div>
             <div class="bank-entry"><span class="b-lbl">IFSC Code:</span> <span class="b-val">\${company.bank_ifsc}</span></div>
             <div class="bank-entry"><span class="b-lbl">Branch:</span> <span class="b-val">\${company.bank_branch}</span></div>
-            <div class="bank-entry bank-upi-row"><span class="b-lbl">UPI ID:</span> <span class="b-val">\${company.bank_upi_id}</span></div>
             <div class="bank-entry bank-type-row"><span class="b-val" style="font-weight: 500;">\${company.bank_account_type}</span></div>
             <div class="bank-entry bank-gpay-row"><span class="b-lbl">Gpay :</span> <span class="b-val">\${company.bank_gpay}</span></div>
           </div>
@@ -117,6 +116,14 @@ async function updateDatabase(db, dbLabel) {
     // Also unhide any display: none on bank-qr-col
     if (html.includes("bank-qr-col")) {
       html = html.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, "$1");
+      changed = true;
+    }
+
+    // Strip UPI ID row from existing templates
+    if (html.includes("bank-upi-row") || html.includes("UPI ID:")) {
+      html = html.replace(/<div\b[^>]*class=["'][^"']*(?:bank-upi-row)[^"']*["'][\s\S]*?<\/div>/gi, "");
+      html = html.replace(/<div\b[^>]*class=["'][^"']*bank-entry[^"']*["']>\s*<span\b[^>]*class=["'][^"']*b-lbl[^"']*["']>\s*UPI ID:\s*<\/span>[\s\S]*?<\/div>/gi, "");
+      html = html.replace(/<p\b[^>]*>\s*(?:<strong>)?\s*UPI ID:\s*(?:<\/strong>)?[\s\S]*?<\/p>/gi, "");
       changed = true;
     }
 

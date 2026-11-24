@@ -298,18 +298,36 @@ describe('UPI ID Verification & Dynamic Bill Payment QR Generation', () => {
 
       const compiled = compileTemplateHtml(SWIPE_GRID_TEMPLATE_HTML, SWIPE_GRID_TEMPLATE_CSS, ctx);
 
-      // Verify all required fields from user screenshot are rendered
+      // Verify required bank details are rendered
       expect(compiled).toContain('Central Bank of India');
       expect(compiled).toContain('AK MILLET SNACKS');
       expect(compiled).toContain('4174825560');
       expect(compiled).toContain('CBIN0283692');
       expect(compiled).toContain('TAMBARAM ,SELIAYUR');
-      expect(compiled).toContain('202611prtvvsy4lwa9npstqrsbrp@cbin');
       expect(compiled).toContain('Current Account');
       expect(compiled).toContain('9025978855');
+      // When QR code is generated, the raw UPI ID value must NOT be displayed in preview/PDF
+      expect(compiled).not.toContain('202611prtvvsy4lwa9npstqrsbrp@cbin');
+      expect(compiled).not.toContain('UPI ID:');
       // Verify QR is present with width: 78px
       expect(compiled).toContain('width: 78px; height: 78px');
       expect(compiled).toContain('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIA...');
+
+      // Also verify that when bank_upi_id is provided without pre-computed QR, documentEngine auto-generates QR and suppresses raw UPI ID
+      const ctxAutoQr = {
+        ...ctx,
+        company: {
+          ...ctx.company,
+          payment_qr_url: '',
+          payment_qr: '',
+          payment_qr_code: '',
+          qr_code_url: '',
+        },
+      };
+      const compiledAutoQr = compileTemplateHtml(SWIPE_GRID_TEMPLATE_HTML, SWIPE_GRID_TEMPLATE_CSS, ctxAutoQr);
+      expect(compiledAutoQr).toContain('width: 78px; height: 78px');
+      expect(compiledAutoQr).not.toContain('202611prtvvsy4lwa9npstqrsbrp@cbin');
+      expect(compiledAutoQr).not.toContain('UPI ID:');
     });
 
     it('creates an invoice with verified UPI and generates dynamic QR code for exact bill amount', async () => {

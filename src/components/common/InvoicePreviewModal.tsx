@@ -558,6 +558,15 @@ export function InvoicePreviewModal({
               '$1'
             );
 
+            // 5c. When QR code is generated/rendered, no need to show raw UPI ID value
+            const hasQrInPreview = /class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*src=["']data:image/i.test(scoped) || Boolean(generatedQrUrl || rawQrUrl);
+            if (hasQrInPreview) {
+              scoped = scoped.replace(/<div\b[^>]*class=["'][^"']*(?:bank-upi-row)[^"']*["'][\s\S]*?<\/div>/gi, '');
+              scoped = scoped.replace(/<div\b[^>]*class=["'][^"']*bank-entry[^"']*["']>\s*<span\b[^>]*class=["'][^"']*b-lbl[^"']*["']>\s*UPI ID:\s*<\/span>[\s\S]*?<\/div>/gi, '');
+              scoped = scoped.replace(/<p\b[^>]*>\s*(?:<strong>)?\s*UPI ID:\s*(?:<\/strong>)?[\s\S]*?<\/p>/gi, '');
+              scoped = scoped.replace(/<div\b[^>]*>\s*(?:<strong>)?\s*UPI ID:\s*(?:<\/strong>)?[\s\S]*?<\/div>/gi, '');
+            }
+
             // 6. Clean up empty spans, normalize fixed desktop tables, and size image-text layouts
             scoped = sanitizeDocumentHtml(scoped);
 
@@ -1098,7 +1107,7 @@ export function InvoicePreviewModal({
                     <div><strong>Account #:</strong> ${bankAccountNo}</div>
                     <div><strong>IFSC Code:</strong> ${bankIfsc}</div>
                     <div><strong>Branch:</strong> ${bankBranch}</div>
-                    ${bankUpiId ? `<div><strong>UPI ID:</strong> <span style="font-family: monospace; color: #7e22ce;">${bankUpiId}</span></div>` : ''}
+                    ${bankUpiId && !(generatedQrUrl || rawQrUrl) ? `<div><strong>UPI ID:</strong> <span style="font-family: monospace; color: #7e22ce;">${bankUpiId}</span></div>` : ''}
                     ${bankAccountType ? `<div>${bankAccountType}</div>` : ''}
                     ${bankGpay && bankGpay !== bankUpiId ? `<div><strong>Gpay :</strong> ${bankGpay}</div>` : ''}
                   </div>
@@ -1956,7 +1965,7 @@ export function InvoicePreviewModal({
                                 <div><span className="font-semibold text-slate-900 inline-block w-24">Account #:</span> {bankAccountNo}</div>
                                 <div><span className="font-semibold text-slate-900 inline-block w-24">IFSC Code:</span> {bankIfsc}</div>
                                 <div><span className="font-semibold text-slate-900 inline-block w-24">Branch:</span> {bankBranch}</div>
-                                {bankUpiId && (
+                                {bankUpiId && !(generatedQrUrl || rawQrUrl) && (
                                   <div><span className="font-semibold text-slate-900 inline-block w-24">UPI ID:</span> <span className="font-mono text-purple-700 font-medium">{bankUpiId}</span></div>
                                 )}
                                 {bankAccountType && (
