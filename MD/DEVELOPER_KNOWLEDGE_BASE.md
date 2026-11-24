@@ -6246,3 +6246,29 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 - `npm run build` (`tsc -b && vite build`) passed with zero errors.
 - Vitest suite `tests/watermark_customization.test.ts` passed (16/16 tests).
 - Verified `/api/v1/templates/a3333333-3333-3333-3333-333333333333/preview` with invoice `INV-2026-001`: Watermark, Header, Line Items Table, Totals & Bank Details, and Signatures all render in correct order and with proper transparency.
+
+
+## [2026-11-24] Default Watermark Disablement & Plain Template Editor Canvas Enforcement
+
+### Problem & User Request
+- *User instructions*:
+  1. `"By default there should not be any water mark."`
+  2. `"In template editor there should not have any water mark, it should be plain"`
+
+### Solution & Engineering Implementation
+1. **Plain Template Editor Canvas (`RichDocumentEditor.tsx`)**:
+   - Removed `<DocumentWatermarkDisplay config={editorWatermarkConfig} />` from the canvas paper wrapper.
+   - Removed `editorWatermarkConfig` state, `syncWatermark` effect, and all watermark helper imports.
+   - The template designer canvas is now completely plain and uncluttered, showing only document blocks and line items.
+2. **Default Watermark Disablement Across System**:
+   - Ensured default `showWatermark` is strictly `false` across all layers:
+     - `DEFAULT_WATERMARK_CONFIG` in `src/lib/watermarkHelper.tsx` (`showWatermark: false`).
+     - `getDefaultSettingsForModule` in `src/components/common/DocumentSettingsModal.tsx` (`showWatermark: false`).
+     - `getDefaultLayoutForEntity` in `server/routes/layouts.js` (`showWatermark: false`).
+   - Updated existing `page_layouts` records in PostgreSQL so `settings.branding.showWatermark` is `false` by default.
+   - Watermarks now only activate when the user explicitly enables them in Document Settings > Watermark tab.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) succeeded with 0 errors.
+- Vitest test suite `tests/watermark_customization.test.ts` passed 16/16 tests.
+- Template editor verified plain with zero watermark rendering.

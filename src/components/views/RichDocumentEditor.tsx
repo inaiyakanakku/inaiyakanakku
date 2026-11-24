@@ -94,17 +94,6 @@ import {
   Pipette,
   Stamp,
 } from 'lucide-react';
-import {
-  DocumentWatermarkConfig,
-  WatermarkPosition,
-  WatermarkType,
-  WatermarkLayer,
-  DocumentWatermarkDisplay,
-  resolveWatermarkConfig,
-  DEFAULT_WATERMARK_CONFIG,
-  saveModuleDocumentSettings,
-  loadModuleDocumentSettings,
-} from '@/lib/watermarkHelper';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -4327,36 +4316,6 @@ export function RichDocumentEditor({
   const [lineItemsActivePreset, setLineItemsActivePreset] = useState<'gst' | 'simple' | 'detailed' | 'service' | 'non-gst' | 'without-table' | 'custom'>('gst');
   const editingLineItemTableElRef = useRef<HTMLElement | null>(null);
   const pendingLineItemDropRef = useRef<any>(null);
-
-  // Editor Watermark Config: synchronized directly with Document Settings
-  const [editorWatermarkConfig, setEditorWatermarkConfig] = useState<Required<DocumentWatermarkConfig>>(() => {
-    try {
-      const parsed = loadModuleDocumentSettings(currentModule);
-      if (parsed?.branding) {
-        return resolveWatermarkConfig(parsed.branding);
-      }
-    } catch { }
-    return resolveWatermarkConfig(null);
-  });
-
-  // Keep editor watermark config in sync when module changes or document settings are updated
-  useEffect(() => {
-    const syncWatermark = () => {
-      try {
-        const parsed = loadModuleDocumentSettings(currentModule);
-        if (parsed?.branding) {
-          setEditorWatermarkConfig(resolveWatermarkConfig(parsed.branding));
-        } else {
-          setEditorWatermarkConfig(resolveWatermarkConfig(null));
-        }
-      } catch { }
-    };
-    syncWatermark();
-    window.addEventListener('module_document_settings_updated', syncWatermark);
-    return () => {
-      window.removeEventListener('module_document_settings_updated', syncWatermark);
-    };
-  }, [currentModule]);
 
   const applyLineItemsBorderPreset = (preset: Exclude<LineItemsBorderPreset, 'custom'>) => {
     const cfg = LINE_ITEMS_BORDER_PRESETS[preset];
@@ -18274,9 +18233,6 @@ export function RichDocumentEditor({
                     color: inherit !important;
                   }
                 `}</style>
-
-                {/* Live Document Watermark Display directly on Canvas Paper */}
-                <DocumentWatermarkDisplay config={editorWatermarkConfig} />
 
                 {/* 
                   THE WYSIWYG EDITABLE ROOT
