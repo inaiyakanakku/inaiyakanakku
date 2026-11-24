@@ -6345,3 +6345,80 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 - **Live Server Test**:
   - Saved company bank method with `9841788855@upi`.
   - Previewed `INV-2026-001` (Amount: ₹1260.00). Verified bank details, UPI ID, and dynamic QR code generated with exact `am=1260.00&tn=Bill%20INV-2026-001`.
+
+
+## [2026-11-24] Bank Details Single Vertical Stack with Dynamic Payment QR Code & Merge Fields
+
+### Problem & User Request
+- *User report & reference image*:
+  1. `"If i have banki details along with upi id in then my bank details section should come this way. [image: Bank Details single vertical column with 78px Payment QR on the right]"`
+  2. `"also add QR along with bank details in the predefined sections bank sections."`
+  3. `"also Give me a merge field of adding the payment QR for the amount."`
+- *Observations from Prior State*:
+  - Bank details were displayed in an awkward 2-column grid (`display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px;`) splitting Bank and Account Holder across two columns, missing the UPI ID and Account Type rows, and hiding the dynamic Payment QR code with `display: none`.
+  - Predefined template sections lacked a standalone Bank Details & QR block and merge field tokens for dynamic payment QR codes were not documented or exposed in the editor module picker.
+
+### Solution & Engineering Implementation
+
+1. **Single Vertical Stack Bank Layout & Dynamic Payment QR (`src/lib/defaultInvoiceTemplate.ts`)**:
+   - Replaced legacy 2-column subgrid with a clean vertical flex stack:
+     ```css
+     .bank-subgrid { display: flex; flex-direction: column; gap: 2.5px; font-size: 10px; }
+     .bank-entry { display: flex; align-items: baseline; gap: 4px; }
+     .b-lbl { font-weight: 600; color: #1e293b; min-width: 95px; }
+     .b-val { color: #334155; }
+     ```
+   - Standardized order of bank attributes:
+     - `Bank: ${company.bank_name}`
+     - `Account Holder: ${company.bank_account_holder}`
+     - `Account #: ${company.bank_account_no}`
+     - `IFSC Code: ${company.bank_ifsc}`
+     - `Branch: ${company.bank_branch}`
+     - `UPI ID: ${company.bank_upi_id}`
+     - `${company.bank_account_type}` (e.g. *Current Account*)
+     - `Gpay : ${company.bank_gpay}`
+   - Placed dynamic bill payment QR code (`.bank-qr-col`) on the right side of the vertical stack with fixed dimensions (`width: 78px; height: 78px; object-fit: contain;`).
+
+2. **Predefined Sections in Template Editor (`src/components/views/RichDocumentEditor.tsx`)**:
+   - **`TOTALS_BLOCK` ("Totals & Bank Details")**: Updated split layout block to render the single vertical bank stack with right-aligned 78px payment QR alongside GST breakdown and grand total.
+   - **`BANK_DETAILS_QR` ("Bank Details & Payment QR")**: Added dedicated predefined section under Block Library to insert the exact bank details vertical stack with dynamic bill amount QR code anywhere in a template.
+   - Updated `bankCardHtml` in column block insertion helper to maintain identical layout parity.
+
+3. **Merge Fields for Dynamic Bill Payment QR (`RichDocumentEditor.tsx`)**:
+   - Added merge tokens to the Merge Fields picker in the Template Editor:
+     - `${company.payment_qr_code}` / `${document.payment_qr_code}`: Renders dynamic bill amount payment QR code image (`[QR Code Image]`).
+     - `${company.payment_qr_url}` / `${document.payment_qr_url}`: Raw Data URL string (`data:image/png;base64,...` or SVG) for custom image tags or custom CSS background styling.
+     - `${company.bank_upi_id}`: Company's verified UPI ID / VPA.
+     - `${company.bank_account_type}`: Company's bank account type (e.g. *Current Account*, *Savings Account*).
+     - `${company.bank_gpay}`: Dedicated GPay number or UPI handle.
+
+4. **Document Engine Auto-Repair & Fallback QR Generation (`server/services/documentEngine.js`)**:
+   - Added `generateQrSvgSync` using `QRCode.create` for 100% synchronous fallback generation of UPI payment QR SVGs if `payment_qr_url` was not pre-computed by the caller.
+   - In `compileTemplateHtml`:
+     - Automatically replaces legacy `.bank-subgrid` containing `grid-template-columns` with the modern flex-column vertical stack.
+     - Detects and injects missing `bank-upi-row` and `bank-type-row` into existing templates when present in context.
+     - Automatically unhides `.bank-qr-col` (removes `display: none` and hiding `onerror`) when a payment QR code is available.
+
+5. **Invoice Preview Modal Hardening (`src/components/common/InvoicePreviewModal.tsx`)**:
+   - Added CSS sanitization in `fetchTemplatePreview` to replace `grid-template-columns` in `.bank-subgrid` with flex column layout.
+   - Stripped `display: none` and hiding `onerror` from `.bank-qr-col`.
+   - Updated fallback JSX and print HTML to render `Current Account` line cleanly.
+
+6. **Database Stored Templates & Company Settings Migration (`scripts/update_bank_details_db.js`)**:
+   - Executed against both remote PostgreSQL (`db.prisma.io`) and local PGlite databases.
+   - Updated `company_settings` for company `11111111-1111-1111-1111-111111111111` and `82aa7c25-e382-46e1-b6ac-7d748520923a` with verified `Central Bank of India`, account `4174825560`, IFSC `CBIN0283692`, UPI ID `202611prtvvsy4lwa9npstqrsbrp@cbin`, `Current Account`, and `9025978855`.
+   - Updated all `document_templates` records to replace legacy 2-column styles and inject UPI / Account Type / 78px QR code.
+
+### Verification
+- **Automated Tests**:
+  - `tests/upi_verification_and_dynamic_qr.test.ts` (10/10 tests passed).
+  - `tests/payment_methods_settings.test.js` (9/9 tests passed).
+  - All 19 tests passed.
+- **TypeScript & Build**:
+  - `npm run build` compiled with 0 errors in 2.75s.
+- **Live Preview Endpoint Verification**:
+  - `POST /api/v1/templates/default/preview` tested with invoice `INV-2026-001` (₹1260.00):
+    - Status: 200 OK.
+    - Verified single vertical column layout (zero `grid-template-columns`).
+    - Verified Bank: Central Bank of India, Account Holder: AK MILLET SNACKS, Account #: 4174825560, IFSC Code: CBIN0283692, Branch: TAMBARAM ,SELIAYUR, UPI ID: 202611prtvvsy4lwa9npstqrsbrp@cbin, Current Account, Gpay : 9025978855.
+    - Verified dynamic 78px QR code rendered with exact amount ₹1260.00 (`am=1260.00&tn=Bill%20INV-2026-001`).

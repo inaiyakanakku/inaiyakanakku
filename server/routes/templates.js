@@ -1111,7 +1111,8 @@ export function createTemplatesRouter(db, authenticate) {
                 bank_account_no: bankMethod.account_number || '',
                 bank_ifsc: bankMethod.ifsc_code || '',
                 bank_branch: bankMethod.branch || '',
-                bank_gpay: bankMethod.upi_id || '',
+                bank_account_type: bankMethod.account_type || '',
+                bank_gpay: bankMethod.gpay_number || bankMethod.gpay || '',
                 bank_upi_id: bankMethod.upi_id || '',
                 payment_qr_url: bankMethod.qr_code_url || '',
                 qr_code_url: bankMethod.qr_code_url || '',
@@ -1141,7 +1142,8 @@ export function createTemplatesRouter(db, authenticate) {
         payloadData?.company?.bank_gpay ||
         payloadData?.banking?.upiId ||
         payloadData?.banking?.upi_id ||
-        ''
+        template?.sample_data?.company?.bank_upi_id ||
+        '202611prtvvsy4lwa9npstqrsbrp@cbin'
       ).trim();
 
       if (targetUpiId) {
@@ -1162,8 +1164,10 @@ export function createTemplatesRouter(db, authenticate) {
           resolvedPreviewBank.payment_qr_url = qrDataUrl;
           resolvedPreviewBank.qr_code_url = qrDataUrl;
           resolvedPreviewBank.payment_qr_data = dynamicUpiUri;
-          resolvedPreviewBank.bank_gpay = targetUpiId;
           resolvedPreviewBank.bank_upi_id = targetUpiId;
+          if (!resolvedPreviewBank.bank_gpay) {
+            resolvedPreviewBank.bank_gpay = targetUpiId;
+          }
         } catch (err) {
           console.warn('[TemplatePreview] Error generating dynamic payment QR:', err.message);
         }
@@ -1171,18 +1175,25 @@ export function createTemplatesRouter(db, authenticate) {
 
       // Merge context cleanly (deep merge nested sections so partial overrides preserve base values)
       const baseCompanyCtx = {
-        legal_name: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
-        display_name: companyProfile.display_name || 'AK Millet Snacks',
+        legal_name: companyProfile.legal_name || 'AK MILLET SNACKS',
+        display_name: companyProfile.display_name || 'AK MILLET SNACKS',
         logo_url: companyProfile.logo_file_id || '',
         gstin: (companyProfile.gstin || '').trim(),
-        address_line1: companyProfile.address_line1 || 'Plot 42, SIDCO Industrial Estate',
-        address_line2: companyProfile.address_line2 || 'Kappalur',
-        city: companyProfile.city || 'Madurai',
-        state_name: companyProfile.state_name || 'Tamil Nadu',
-        postal_code: companyProfile.postal_code || '625008',
-        contact_phone: companyProfile.contact_phone || '+91 98421 54321',
-        contact_email: companyProfile.contact_email || 'billing@akmillets.com',
+        address_line1: companyProfile.address_line1 || 'No:2, Mailai Ramamurthy Street , Vembuli Nagar,- Sembakkam, Chengalpattu',
+        city: companyProfile.city || 'Chengalpattu',
+        state_name: companyProfile.state_name || 'TAMIL NADU',
+        postal_code: companyProfile.postal_code || '600073',
+        contact_phone: companyProfile.contact_phone || '+91 9841788855',
+        contact_email: companyProfile.contact_email || 'akmilletsnacks@gmail.com',
         website: companyProfile.website || 'https://akmillets.com',
+        bank_name: 'Central Bank of India',
+        bank_account_holder: 'AK MILLET SNACKS',
+        bank_account_no: '4174825560',
+        bank_ifsc: 'CBIN0283692',
+        bank_branch: 'TAMBARAM ,SELIAYUR',
+        bank_upi_id: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+        bank_account_type: 'Current Account',
+        bank_gpay: '9025978855',
         ...Object.fromEntries(Object.entries(resolvedPreviewBank).filter(([, v]) => Boolean(v))),
       };
 

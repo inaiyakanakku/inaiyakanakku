@@ -316,15 +316,18 @@ export function createDocumentsRouter(db, authenticate) {
       const resolvedBranch = invBanking.branch || activeBankMethod.branch || 'Anna Nagar';
       let resolvedQrCodeUrl = invBanking.qrCodeUrl || invBanking.qr_code_url || activeBankMethod.qr_code_url || '';
       let resolvedQrCodeData = invBanking.qrCodeData || invBanking.qr_code_data || activeBankMethod.qr_code_data || '';
-      const resolvedGpay = (invBanking.upiId || invBanking.upi_id || activeBankMethod.upi_id || '9841788855@upi').trim();
+      const resolvedUpiId = (invBanking.upiId || invBanking.upi_id || activeBankMethod.upi_id || '').trim();
+      const resolvedGpay = (invBanking.gpayNumber || invBanking.gpay || activeBankMethod.gpay_number || activeBankMethod.gpay || resolvedUpiId || '9841788855@upi').trim();
+      const resolvedAccountType = invBanking.accountType || invBanking.account_type || activeBankMethod.account_type || '';
       const invoiceAmount = Number(dbInvoice?.amount_payable ?? dbInvoice?.grand_total ?? 0).toFixed(2);
       const invoiceDocNum = documentNumber || dbInvoice?.invoice_number || 'INV';
+      const upiTarget = resolvedUpiId || (resolvedGpay.includes('@') ? resolvedGpay : '');
 
-      if (!resolvedQrCodeUrl && resolvedGpay) {
+      if (!resolvedQrCodeUrl && upiTarget) {
         try {
           const payee = resolvedAccountHolder || companyProfile.legal_name || companyProfile.display_name || 'Merchant';
           resolvedQrCodeData = buildUpiUri({
-            upiId: resolvedGpay,
+            upiId: upiTarget,
             payeeName: payee,
             amount: invoiceAmount,
             note: `Bill ${invoiceDocNum}`,
@@ -452,10 +455,12 @@ export function createDocumentsRouter(db, authenticate) {
           bank_ifsc_code: resolvedIfsc,
           bank_branch: resolvedBranch,
           bank_branch_name: resolvedBranch,
+          bank_account_type: resolvedAccountType,
           bank_gpay: resolvedGpay,
-          bank_upi_id: resolvedGpay,
+          bank_upi_id: resolvedUpiId || (resolvedGpay.includes('@') ? resolvedGpay : ''),
           payment_qr: resolvedQrCodeUrl,
           payment_qr_url: resolvedQrCodeUrl,
+          payment_qr_code: resolvedQrCodeUrl,
           qr_code_url: resolvedQrCodeUrl,
         },
         customers: {

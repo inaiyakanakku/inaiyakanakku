@@ -105,18 +105,19 @@ export const SWIPE_GRID_TEMPLATE_HTML = `<div class="swipe-invoice-sheet">
       </div>
       <div class="bank-details-box">
         <div class="bank-title bold">Bank Details:</div>
-        <div class="bank-content-flex" style="display: flex; gap: 12px; align-items: flex-start;">
-          <div class="bank-subgrid" style="flex: 1;">
+        <div class="bank-content-flex" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;">
+          <div class="bank-subgrid" style="flex: 1; min-width: 0;">
             <div class="bank-entry"><span class="b-lbl">Bank:</span> <span class="b-val">\${company.bank_name}</span></div>
             <div class="bank-entry"><span class="b-lbl">Account Holder:</span> <span class="b-val">\${company.bank_account_holder}</span></div>
             <div class="bank-entry"><span class="b-lbl">Account #:</span> <span class="b-val">\${company.bank_account_no}</span></div>
             <div class="bank-entry"><span class="b-lbl">IFSC Code:</span> <span class="b-val">\${company.bank_ifsc}</span></div>
             <div class="bank-entry"><span class="b-lbl">Branch:</span> <span class="b-val">\${company.bank_branch}</span></div>
-            <div class="bank-entry"><span class="b-lbl">UPI / GPay :</span> <span class="b-val">\${company.bank_upi_id || company.bank_gpay}</span></div>
+            <div class="bank-entry bank-upi-row"><span class="b-lbl">UPI ID:</span> <span class="b-val">\${company.bank_upi_id}</span></div>
+            <div class="bank-entry bank-type-row"><span class="b-val" style="font-weight: 500;">\${company.bank_account_type}</span></div>
+            <div class="bank-entry bank-gpay-row"><span class="b-lbl">Gpay :</span> <span class="b-val">\${company.bank_gpay}</span></div>
           </div>
-          <div class="bank-qr-col" style="flex-shrink: 0; text-align: center;">
-            <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
-            <span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span>
+          <div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;">
+            <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
           </div>
         </div>
       </div>
@@ -265,8 +266,9 @@ body {
 .bold { font-weight: 700; color: #000000; }
 .bank-details-box { margin-top: 8px; }
 .bank-title { font-size: 10.5px; margin-bottom: 4px; }
-.bank-subgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; font-size: 10px; }
-.b-lbl { font-weight: 600; color: #1e293b; }
+.bank-subgrid { display: flex; flex-direction: column; gap: 2.5px; font-size: 10px; }
+.bank-entry { display: flex; align-items: baseline; gap: 4px; }
+.b-lbl { font-weight: 600; color: #1e293b; min-width: 95px; }
 .b-val { color: #334155; }
 .right-pane { width: 38%; display: flex; flex-direction: column; }
 .calc-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 14px; border-bottom: 1px solid #000000; font-size: 11px; }
@@ -296,12 +298,14 @@ export const SWIPE_GRID_SAMPLE_DATA = {
     postal_code: '600073',
     contact_phone: '+91 9841788855',
     contact_email: 'akmilletsnacks@gmail.com',
-    bank_name: 'Indian Bank',
-    bank_account_holder: 'Karunakaran Srinivasan',
-    bank_account_no: '788368647',
-    bank_ifsc: 'IDIB000R053',
-    bank_branch: 'RAJAKILPAKKAM',
-    bank_gpay: '9841788855',
+    bank_name: 'Central Bank of India',
+    bank_account_holder: 'AK MILLET SNACKS',
+    bank_account_no: '4174825560',
+    bank_ifsc: 'CBIN0283692',
+    bank_branch: 'TAMBARAM ,SELIAYUR',
+    bank_upi_id: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+    bank_account_type: 'Current Account',
+    bank_gpay: '9025978855',
     payment_qr_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAA=',
   },
   customers: {

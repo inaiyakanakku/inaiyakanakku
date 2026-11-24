@@ -7,8 +7,32 @@ import { fileURLToPath } from 'url';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import PDFDocument from 'pdfkit';
+import QRCode from 'qrcode';
+import { buildUpiUri } from '../lib/upiHelper.js';
 
 const execFileAsync = promisify(execFile);
+
+/**
+ * Synchronously generates an SVG string for a UPI QR code using official QRCode modules.
+ */
+export function generateQrSvgSync(text, margin = 1) {
+  try {
+    const qr = QRCode.create(text, { margin });
+    const size = qr.modules.size;
+    const data = qr.modules.data;
+    let path = '';
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (data[r * size + c]) {
+          path += `M${c},${r}h1v1h-1z `;
+        }
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><path fill="#000" d="${path.trim()}"/></svg>`;
+  } catch (err) {
+    return '';
+  }
+}
 
 /**
  * Escapes characters for safe HTML injection.
@@ -124,8 +148,11 @@ export async function getMergeFieldsForModule(db, companyId, moduleApiName) {
     { token: '${company.bank_account_no}', label: 'Bank Account Number', example: '50200012345678' },
     { token: '${company.bank_ifsc}', label: 'Bank IFSC Code', example: 'HDFC0001234' },
     { token: '${company.bank_branch}', label: 'Bank Branch', example: 'Anna Nagar' },
-    { token: '${company.bank_gpay}', label: 'Gpay Number', example: '9841788855' },
-    { token: '${company.bank_upi_id}', label: 'UPI ID / VPA', example: '9841788855@upi' },
+    { token: '${company.bank_account_type}', label: 'Bank Account Type', example: 'Current Account' },
+    { token: '${company.bank_gpay}', label: 'Gpay Number', example: '9025978855' },
+    { token: '${company.bank_upi_id}', label: 'UPI ID / VPA', example: '202611prtvvsy4lwa9npstqrsbrp@cbin' },
+    { token: '${company.payment_qr_code}', label: 'Payment QR Code (Amount-specific)', example: '[QR Code Image]' },
+    { token: '${company.payment_qr_url}', label: 'Payment QR Code URL', example: 'data:image/png;base64,...' },
   ];
 
   // 2. User Context Tokens
@@ -644,17 +671,21 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   }
 
   // Company bank defaults & aliases
-  if (!ctx.company.bank_name) ctx.company.bank_name = 'HDFC Bank';
-  if (!ctx.company.bank_account_holder) ctx.company.bank_account_holder = ctx.company.bank_person_name || 'Karunakaran Srinivasan';
+  if (!ctx.company.bank_name) ctx.company.bank_name = 'Central Bank of India';
+  if (!ctx.company.bank_account_holder) ctx.company.bank_account_holder = ctx.company.bank_person_name || 'AK MILLET SNACKS';
   if (!ctx.company.bank_person_name) ctx.company.bank_person_name = ctx.company.bank_account_holder;
-  if (!ctx.company.bank_account_no) ctx.company.bank_account_no = ctx.company.bank_account_number || '50200012345678';
+  if (!ctx.company.bank_account_no) ctx.company.bank_account_no = ctx.company.bank_account_number || '4174825560';
   if (!ctx.company.bank_account_number) ctx.company.bank_account_number = ctx.company.bank_account_no;
-  if (!ctx.company.bank_ifsc) ctx.company.bank_ifsc = ctx.company.bank_ifsc_code || 'HDFC0001234';
+  if (!ctx.company.bank_ifsc) ctx.company.bank_ifsc = ctx.company.bank_ifsc_code || 'CBIN0283692';
   if (!ctx.company.bank_ifsc_code) ctx.company.bank_ifsc_code = ctx.company.bank_ifsc;
-  if (!ctx.company.bank_branch) ctx.company.bank_branch = ctx.company.bank_branch_name || 'Anna Nagar';
+  if (!ctx.company.bank_branch) ctx.company.bank_branch = ctx.company.bank_branch_name || 'TAMBARAM ,SELIAYUR';
   if (!ctx.company.bank_branch_name) ctx.company.bank_branch_name = ctx.company.bank_branch;
-  if (!ctx.company.bank_gpay) ctx.company.bank_gpay = ctx.company.bank_upi_id || '9841788855@upi';
-  if (!ctx.company.bank_upi_id) ctx.company.bank_upi_id = ctx.company.bank_gpay;
+  if (!ctx.company.bank_account_type) ctx.company.bank_account_type = ctx.company.account_type || 'Current Account';
+  if (!ctx.company.bank_upi_id && ctx.company.bank_gpay && ctx.company.bank_gpay.includes('@')) {
+    ctx.company.bank_upi_id = ctx.company.bank_gpay;
+  }
+  if (!ctx.company.bank_gpay) ctx.company.bank_gpay = ctx.company.gpay_number || '9025978855';
+  if (!ctx.company.bank_upi_id) ctx.company.bank_upi_id = ctx.company.upi_id || '202611prtvvsy4lwa9npstqrsbrp@cbin';
 
   // Helper to render a template block (like a table row) for a specific line item
   function renderLineBlock(templateBlock, line, idx) {
@@ -927,6 +958,38 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     : '';
   compiled = compiled.replace(/\$\{signature\.image_url\}/g, sigImgHtml);
 
+  // 1c. Payment QR Code Merge Fields
+  let rawPaymentQr = ctx.company?.payment_qr_url || ctx.company?.payment_qr || ctx.company?.payment_qr_code || ctx.company?.qr_code_url || '';
+  if (!rawPaymentQr && (ctx.company?.bank_upi_id || ctx.company?.bank_gpay)) {
+    const fallbackUpi = (ctx.company?.bank_upi_id || ctx.company?.bank_gpay || '').trim();
+    if (fallbackUpi && (fallbackUpi.includes('@') || /^\d{10}$/.test(fallbackUpi))) {
+      try {
+        const dynamicUri = buildUpiUri({
+          upiId: fallbackUpi.includes('@') ? fallbackUpi : `${fallbackUpi}@upi`,
+          payeeName: ctx.company?.bank_account_holder || ctx.company?.display_name || 'Merchant',
+          amount: ctx.document?.amount_payable || ctx.document?.grand_total || '0.00',
+          note: `Bill ${ctx.document?.document_number || 'INV'}`,
+        });
+        const svg = generateQrSvgSync(dynamicUri, 1);
+        if (svg) {
+          rawPaymentQr = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+          if (ctx.company) ctx.company.payment_qr_url = rawPaymentQr;
+        }
+      } catch (_) {}
+    }
+  }
+
+  // A. Replace inside attribute: src="${company.payment_qr_url}" or src="${company.payment_qr_code}" or src="${document.payment_qr_code}"
+  compiled = compiled.replace(/src=["']\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}["']/gi, `src="${escapeHtml(rawPaymentQr)}"`);
+  compiled = compiled.replace(/src=["']\$\{(?:payment_qr_code|payment_qr)\}["']/gi, `src="${escapeHtml(rawPaymentQr)}"`);
+
+  // B. Replace freestanding in HTML text: render visual <img> element rather than dumping raw data URI string
+  const qrImgHtml = rawPaymentQr
+    ? `<img src="${escapeHtml(rawPaymentQr)}" alt="Scan to Pay" class="payment-qr-code" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: inline-block; vertical-align: middle;" />`
+    : '';
+  compiled = compiled.replace(/\$\{(?:company|document)\.(?:payment_qr_code|payment_qr_url|payment_qr|qr_code_url)\}/gi, qrImgHtml);
+  compiled = compiled.replace(/\$\{(?:payment_qr_code|payment_qr)\}/gi, qrImgHtml);
+
   // 2. Flatten ctx into dot-notation dictionary
   const flatDict = {};
   function flatten(obj, prefix = '') {
@@ -1118,8 +1181,14 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     compiled = compiled.replace(/\u0000/g, '');
   }
 
+  // 3a. Force bank details layout to single clean vertical stack: fix legacy 2-column grid-template-columns
+  compiled = compiled.replace(
+    /\.bank-subgrid\s*\{[^}]*grid-template-columns:[^;]+;?[^}]*\}/gi,
+    `.bank-subgrid { display: flex; flex-direction: column; gap: 2.5px; font-size: 10px; }\n.bank-entry { display: flex; align-items: baseline; gap: 4px; }\n.b-lbl { font-weight: 600; color: #1e293b; min-width: 95px; }\n.b-val { color: #334155; }`
+  );
+
   // 3b. Automatic payment QR code rendering alongside bank details if present
-  const qrUrl = ctx.company.payment_qr_url || ctx.company.payment_qr || ctx.company.qr_code_url;
+  const qrUrl = ctx.company?.payment_qr_url || ctx.company?.payment_qr || ctx.company?.payment_qr_code || ctx.company?.qr_code_url || rawPaymentQr;
   if (qrUrl) {
     if (compiled.includes('bank-subgrid') && !compiled.includes(qrUrl) && !compiled.includes('bank-qr-col')) {
       const subgridIdx = compiled.indexOf('<div class="bank-subgrid"');
@@ -1142,7 +1211,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
         }
         if (endIdx !== -1) {
           const fullSubgrid = compiled.slice(subgridIdx, endIdx);
-          const wrapped = `<div class="bank-content-flex" style="display: flex; gap: 14px; align-items: flex-start;"><div style="flex: 1;">${fullSubgrid}</div><div class="bank-qr-col" style="flex-shrink: 0; text-align: center;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" style="width: 58px; height: 58px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /><span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span></div></div>`;
+          const wrapped = `<div class="bank-content-flex" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;"><div style="flex: 1; min-width: 0;">${fullSubgrid}</div><div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;"><img src="${escapeHtml(qrUrl)}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /></div></div>`;
           compiled = compiled.slice(0, subgridIdx) + wrapped + compiled.slice(endIdx);
         }
       }
@@ -1151,15 +1220,53 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       compiled = compiled.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
       // If the img inside bank-qr-col had an empty src, fill it with qrUrl
       compiled = compiled.replace(
-        /(<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*?\bsrc=["'])\s*(["'])/gi,
+        /(<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
         `$1${escapeHtml(qrUrl)}$2`
       );
+      // Remove any hiding onerror
+      compiled = compiled.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*?)\bonerror=["'][^"']*?["']/gi, '$1');
     }
   }
-  // Remove orphaned QR wrapper + "SCAN TO PAY" label whenever QR image src is blank
+
+  // 3c. Clean up optional bank rows (UPI ID, Account Type, GPay) if their values are empty or duplicate
+  const upiVal = (ctx.company?.bank_upi_id || '').trim();
+  const gpayVal = (ctx.company?.bank_gpay || '').trim();
+  const accTypeVal = (ctx.company?.bank_account_type || '').trim();
+
+  // If template has bank-subgrid but missing UPI ID row, inject it if upiVal exists
+  if (upiVal && compiled.includes('bank-subgrid') && !compiled.includes('bank-upi-row') && !compiled.includes(upiVal)) {
+    compiled = compiled.replace(
+      /(<div class=["']bank-subgrid["'][^>]*>[\s\S]*?)(<\/div>)/i,
+      `$1  <div class="bank-entry bank-upi-row"><span class="b-lbl">UPI ID:</span> <span class="b-val">${escapeHtml(upiVal)}</span></div>\n$2`
+    );
+  }
+
+  // If template has bank-subgrid but missing Account Type row, inject it if accTypeVal exists
+  if (accTypeVal && compiled.includes('bank-subgrid') && !compiled.includes('bank-type-row') && !compiled.includes(accTypeVal)) {
+    compiled = compiled.replace(
+      /(<div class=["']bank-subgrid["'][^>]*>[\s\S]*?)(<\/div>)/i,
+      `$1  <div class="bank-entry bank-type-row"><span class="b-val" style="font-weight: 500;">${escapeHtml(accTypeVal)}</span></div>\n$2`
+    );
+  }
+
+  if (!upiVal) {
+    compiled = compiled.replace(/<div\b[^>]*class=["'][^"']*bank-upi-row[^"']*["'][\s\S]*?<\/div>/gi, '');
+  }
+  if (!accTypeVal) {
+    compiled = compiled.replace(/<div\b[^>]*class=["'][^"']*bank-type-row[^"']*["'][\s\S]*?<\/div>/gi, '');
+  }
+  if (!gpayVal || gpayVal === upiVal) {
+    compiled = compiled.replace(/<div\b[^>]*class=["'][^"']*bank-gpay-row[^"']*["'][\s\S]*?<\/div>/gi, '');
+  }
+
+  // Remove orphaned QR wrapper whenever QR image src is blank
   compiled = compiled.replace(
-    /<div\b[^>]*>(?:(?!<\/div>)[\s\S])*?<img\b[^>]*src=["']\s*["'][^>]*>(?:(?!<\/div>)[\s\S])*?SCAN TO PAY(?:(?!<\/div>)[\s\S])*?<\/div>/gi,
+    /<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][^>]*>(?:(?!<\/div>)[\s\S])*?<img\b[^>]*src=["']\s*["'][^>]*>(?:(?!<\/div>)[\s\S])*?<\/div>/gi,
     ''
+  );
+  compiled = compiled.replace(
+    /<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][^>]*>(?:(?!<\/div>)[\s\S])*?SCAN TO PAY(?:(?!<\/div>)[\s\S])*?<\/div>/gi,
+    (m) => m.replace(/<span\b[^>]*>SCAN TO PAY<\/span>/gi, '')
   );
 
   // 3c. Clean, modern totals presentation

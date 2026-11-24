@@ -817,6 +817,8 @@ export function createCompaniesRouter(db, authenticate) {
       ifsc_code: 'HDFC0001234',
       branch: 'Anna Nagar',
       account_holder: 'Karunakaran Srinivasan',
+      account_type: 'Current Account',
+      gpay_number: '9025978855',
       upi_id: '9841788855@upi',
     },
     { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },

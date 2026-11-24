@@ -212,12 +212,104 @@ describe('UPI ID Verification & Dynamic Bill Payment QR Generation', () => {
 
       // Must contain QR Code image data
       expect(html).toContain('data:image/png;base64,');
-      // Must contain SCAN TO PAY indicator
-      expect(html).toContain('SCAN TO PAY');
+      // Must contain Scan to Pay indicator (alt or text)
+      expect(html.toLowerCase()).toContain('scan to pay');
       // Must contain bank details
       expect(html).toContain('Indian Bank');
       expect(html).toContain('788368647');
       expect(html).toContain('IDIB000R053');
+    });
+
+    it('replaces freestanding ${company.payment_qr_code} and ${document.payment_qr_code} with dynamic visual QR code', async () => {
+      // @ts-ignore
+      const { compileTemplateHtml } = await import('../server/services/documentEngine.js');
+      const sampleTemplate = `
+        <div class="test-doc">
+          <h1>Invoice \${document.document_number}</h1>
+          <p>Total: ₹\${document.grand_total}</p>
+          <div class="custom-qr-spot">
+            \${company.payment_qr_code}
+          </div>
+          <div class="doc-qr-spot">
+            \${document.payment_qr_code}
+          </div>
+          <p>UPI: \${company.bank_upi_id}</p>
+          <p>Account Type: \${company.bank_account_type}</p>
+          <p>GPay: \${company.bank_gpay}</p>
+        </div>
+      `;
+
+      const ctx = {
+        document: {
+          document_number: 'INV-2026-999',
+          grand_total: '2450.00',
+        },
+        company: {
+          bank_name: 'Central Bank of India',
+          bank_account_holder: 'AK MILLET SNACKS',
+          bank_account_no: '4174825560',
+          bank_ifsc: 'CBIN0283692',
+          bank_branch: 'TAMBARAM, SELIAYUR',
+          bank_upi_id: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+          bank_account_type: 'Current Account',
+          bank_gpay: '9025978855',
+          payment_qr_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIA...',
+        },
+      };
+
+      const compiled = compileTemplateHtml(sampleTemplate, '', ctx);
+
+      // Verify freestanding merge fields were transformed into visual <img> tags
+      expect(compiled).toContain('<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIA..."');
+      expect(compiled).toContain('class="payment-qr-code"');
+      expect(compiled).toContain('202611prtvvsy4lwa9npstqrsbrp@cbin');
+      expect(compiled).toContain('Current Account');
+      expect(compiled).toContain('9025978855');
+    });
+
+    it('renders bank details along with upi id, account type, gpay and QR side-by-side', async () => {
+      // @ts-ignore
+      const { compileTemplateHtml } = await import('../server/services/documentEngine.js');
+      // @ts-ignore
+      const { SWIPE_GRID_TEMPLATE_HTML, SWIPE_GRID_TEMPLATE_CSS } = await import('../src/lib/defaultInvoiceTemplate.ts');
+
+      const ctx = {
+        document: {
+          document_number: 'INV-2026-777',
+          grand_total: '1260.00',
+          amount_payable: '1260.00',
+          amount_in_words: 'One Thousand Two Hundred Sixty Rupees Only',
+          total_items: '3',
+          total_qty: '7',
+        },
+        company: {
+          legal_name: 'AK MILLET SNACKS',
+          bank_name: 'Central Bank of India',
+          bank_account_holder: 'AK MILLET SNACKS',
+          bank_account_no: '4174825560',
+          bank_ifsc: 'CBIN0283692',
+          bank_branch: 'TAMBARAM ,SELIAYUR',
+          bank_upi_id: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+          bank_account_type: 'Current Account',
+          bank_gpay: '9025978855',
+          payment_qr_url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIA...',
+        },
+      };
+
+      const compiled = compileTemplateHtml(SWIPE_GRID_TEMPLATE_HTML, SWIPE_GRID_TEMPLATE_CSS, ctx);
+
+      // Verify all required fields from user screenshot are rendered
+      expect(compiled).toContain('Central Bank of India');
+      expect(compiled).toContain('AK MILLET SNACKS');
+      expect(compiled).toContain('4174825560');
+      expect(compiled).toContain('CBIN0283692');
+      expect(compiled).toContain('TAMBARAM ,SELIAYUR');
+      expect(compiled).toContain('202611prtvvsy4lwa9npstqrsbrp@cbin');
+      expect(compiled).toContain('Current Account');
+      expect(compiled).toContain('9025978855');
+      // Verify QR is present with width: 78px
+      expect(compiled).toContain('width: 78px; height: 78px');
+      expect(compiled).toContain('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIA...');
     });
 
     it('creates an invoice with verified UPI and generates dynamic QR code for exact bill amount', async () => {

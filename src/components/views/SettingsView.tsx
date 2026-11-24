@@ -84,6 +84,8 @@ export interface PaymentMethodSetting {
   ifsc_code?: string;
   branch?: string;
   account_holder?: string;
+  account_type?: string;
+  gpay_number?: string;
   upi_id?: string;
   qr_code_url?: string;
   qr_code_data?: string;
@@ -102,6 +104,8 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethodSetting[] = [
     ifsc_code: 'HDFC0001234',
     branch: 'Anna Nagar',
     account_holder: 'Karunakaran Srinivasan',
+    account_type: 'Current Account',
+    gpay_number: '9025978855',
     upi_id: '9841788855@upi',
   },
   { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
@@ -545,6 +549,8 @@ export function SettingsView({
   const [pmFormIfscCode, setPmFormIfscCode] = useState('');
   const [pmFormBranch, setPmFormBranch] = useState('');
   const [pmFormAccountHolder, setPmFormAccountHolder] = useState('');
+  const [pmFormAccountType, setPmFormAccountType] = useState('');
+  const [pmFormGpayNumber, setPmFormGpayNumber] = useState('');
   const [pmFormUpiId, setPmFormUpiId] = useState('');
   const [pmFormEnabled, setPmFormEnabled] = useState(true);
   const [pmFormIsDefault, setPmFormIsDefault] = useState(false);
@@ -686,6 +692,8 @@ export function SettingsView({
     setPmFormIfscCode('');
     setPmFormBranch('');
     setPmFormAccountHolder('');
+    setPmFormAccountType('Current Account');
+    setPmFormGpayNumber('');
     setPmFormUpiId('');
     setPmFormQrCodeUrl('');
     setPmFormQrCodeData('');
@@ -712,6 +720,8 @@ export function SettingsView({
     setPmFormIfscCode(pm.ifsc_code || '');
     setPmFormBranch(pm.branch || '');
     setPmFormAccountHolder(pm.account_holder || '');
+    setPmFormAccountType(pm.account_type || '');
+    setPmFormGpayNumber(pm.gpay_number || '');
     setPmFormUpiId(pm.upi_id || '');
     setPmFormQrCodeUrl(pm.qr_code_url || '');
     setPmFormQrCodeData(pm.qr_code_data || '');
@@ -798,6 +808,8 @@ export function SettingsView({
     const newIfscCode = pmFormIfscCode.trim().toUpperCase();
     const newBranch = pmFormBranch.trim();
     const newAccountHolder = pmFormAccountHolder.trim();
+    const newAccountType = pmFormAccountType.trim();
+    const newGpayNumber = pmFormGpayNumber.trim();
     const newUpiId = pmFormUpiId.trim();
     const newQrCodeUrl = pmFormQrCodeUrl.trim();
     const newQrCodeData = pmFormQrCodeData.trim();
@@ -839,6 +851,8 @@ export function SettingsView({
             ifsc_code: newIfscCode,
             branch: newBranch,
             account_holder: newAccountHolder,
+            account_type: newAccountType || undefined,
+            gpay_number: newGpayNumber || undefined,
             upi_id: newUpiId,
             qr_code_url: newQrCodeUrl || undefined,
             qr_code_data: newQrCodeData || undefined,
@@ -859,6 +873,8 @@ export function SettingsView({
         ifsc_code: newIfscCode,
         branch: newBranch,
         account_holder: newAccountHolder,
+        account_type: newAccountType || undefined,
+        gpay_number: newGpayNumber || undefined,
         upi_id: newUpiId,
         qr_code_url: newQrCodeUrl || undefined,
         qr_code_data: newQrCodeData || undefined,
@@ -3220,10 +3236,22 @@ export function SettingsView({
                                         <span className="font-medium text-foreground">{method.account_holder}</span>
                                       </div>
                                     )}
+                                    {method.account_type && (
+                                      <div>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Account Type:</span>
+                                        <span className="font-medium text-foreground">{method.account_type}</span>
+                                      </div>
+                                    )}
                                     {method.upi_id && (
                                       <div>
-                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">UPI / GPay ID:</span>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">UPI ID:</span>
                                         <span className="font-mono text-purple-600 dark:text-purple-400 font-semibold">{method.upi_id}</span>
+                                      </div>
+                                    )}
+                                    {method.gpay_number && (
+                                      <div>
+                                        <span className="text-[10px] text-muted-foreground font-semibold uppercase block">GPay Number:</span>
+                                        <span className="font-mono text-foreground">{method.gpay_number}</span>
                                       </div>
                                     )}
                                   </div>
@@ -3455,7 +3483,7 @@ export function SettingsView({
                               />
                             </div>
 
-                            <div className="sm:col-span-2">
+                            <div>
                               <label className="text-[11px] font-medium text-foreground block mb-1">
                                 Person Name / Account Holder
                               </label>
@@ -3463,6 +3491,18 @@ export function SettingsView({
                                 value={pmFormAccountHolder}
                                 onChange={(e) => setPmFormAccountHolder(e.target.value)}
                                 placeholder="e.g. Sundar (or Karunakaran Srinivasan)"
+                                className="h-8 text-xs bg-background"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-medium text-foreground block mb-1">
+                                Account Type <span className="text-muted-foreground font-normal">(e.g. Current Account)</span>
+                              </label>
+                              <Input
+                                value={pmFormAccountType}
+                                onChange={(e) => setPmFormAccountType(e.target.value)}
+                                placeholder="e.g. Current Account / Savings Account"
                                 className="h-8 text-xs bg-background"
                               />
                             </div>
@@ -3551,6 +3591,17 @@ export function SettingsView({
                                   ))}
                                 </div>
                               )}
+                              <div className="pt-2 border-t border-border/40 space-y-1">
+                                <label className="text-[11px] font-medium text-foreground block">
+                                  GPay / Phone Number <span className="text-muted-foreground font-normal">(optional, if different from UPI ID)</span>
+                                </label>
+                                <Input
+                                  value={pmFormGpayNumber}
+                                  onChange={(e) => setPmFormGpayNumber(e.target.value)}
+                                  placeholder="e.g. 9025978855"
+                                  className="h-8 text-xs font-mono bg-background"
+                                />
+                              </div>
                               <p className="text-[10px] text-muted-foreground leading-normal">
                                 Once verified and saved, invoices generated with this payment method will include a dynamic QR code for the exact bill amount.
                               </p>

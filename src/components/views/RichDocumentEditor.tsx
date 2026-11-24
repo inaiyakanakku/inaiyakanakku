@@ -335,6 +335,8 @@ export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
       { token: '${document.total_items}', field: 'total_items', label: 'Total Items Count', example: '7' },
       { token: '${document.total_qty}', field: 'total_qty', label: 'Total Quantity Sum', example: '10' },
       { token: '${document.copy_title}', field: 'copy_title', label: 'Copy Designation', example: 'ORIGINAL FOR RECIPIENT' },
+      { token: '${document.payment_qr_code}', field: 'payment_qr_code', label: 'Payment QR Code (Dynamic Bill Amount)', example: '[QR Code Image]' },
+      { token: '${document.payment_qr_url}', field: 'payment_qr_url', label: 'Payment QR Code URL', example: 'data:image/png;base64,...' },
     ],
   },
   {
@@ -399,7 +401,10 @@ export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
       { token: '${company.bank_account_no}', field: 'bank_account_no', label: 'Bank Account Number', example: '50200012345678' },
       { token: '${company.bank_ifsc}', field: 'bank_ifsc', label: 'Bank IFSC Code', example: 'HDFC0001234' },
       { token: '${company.bank_branch}', field: 'bank_branch', label: 'Bank Branch', example: 'Anna Nagar' },
-      { token: '${company.bank_gpay}', field: 'bank_gpay', label: 'GPay Number', example: '9841788855' },
+      { token: '${company.bank_upi_id}', field: 'bank_upi_id', label: 'UPI ID / VPA', example: '202611prtvvsy4lwa9npstqrsbrp@cbin' },
+      { token: '${company.bank_account_type}', field: 'bank_account_type', label: 'Bank Account Type', example: 'Current Account' },
+      { token: '${company.bank_gpay}', field: 'bank_gpay', label: 'GPay Number', example: '9025978855' },
+      { token: '${company.payment_qr_code}', field: 'payment_qr_code', label: 'Payment QR Code (Dynamic Bill Amount)', example: '[QR Code Image]' },
       { token: '${company.payment_qr_url}', field: 'payment_qr_url', label: 'Payment QR Code URL', example: 'data:image/png;base64,...' },
     ],
   },
@@ -7591,18 +7596,20 @@ export function RichDocumentEditor({
     if (includeTotals) {
       const bankCardHtml = includeBank
         ? `<div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
-      <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+      <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details:</h4>
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
         <div style="flex: 1; min-width: 0;">
           <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
-          <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
+          <p style="margin: 2px 0;"><strong>Account Holder:</strong> \${company.bank_account_holder}</p>
+          <p style="margin: 2px 0;"><strong>Account #:</strong> \${company.bank_account_no}</p>
           <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
           <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
-          <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
+          <p style="margin: 2px 0;"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
+          <p style="margin: 2px 0;">\${company.bank_account_type}</p>
+          <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
         </div>
-        <div style="flex-shrink: 0; text-align: center;">
-          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 54px; height: 54px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
-          <span style="font-size: 8px; color: #64748b; font-weight: 600; display: block; margin-top: 2px;">SCAN TO PAY</span>
+        <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
+          <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
         </div>
       </div>
     </div>`
@@ -16142,12 +16149,22 @@ export function RichDocumentEditor({
       sectionHtml = `
 <div data-block="totals" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
   <div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
-    <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details for Payment:</h4>
-    <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
-    <p style="margin: 2px 0;"><strong>Account No:</strong> \${company.bank_account_no}</p>
-    <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
-    <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
-    <p style="margin: 2px 0;"><strong>A/C Holder:</strong> \${company.bank_account_holder}</p>
+    <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details:</h4>
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
+      <div style="flex: 1; min-width: 0;">
+        <p style="margin: 2px 0;"><strong>Bank:</strong> \${company.bank_name}</p>
+        <p style="margin: 2px 0;"><strong>Account Holder:</strong> \${company.bank_account_holder}</p>
+        <p style="margin: 2px 0;"><strong>Account #:</strong> \${company.bank_account_no}</p>
+        <p style="margin: 2px 0;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
+        <p style="margin: 2px 0;"><strong>Branch:</strong> \${company.bank_branch}</p>
+        <p style="margin: 2px 0;"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
+        <p style="margin: 2px 0;">\${company.bank_account_type}</p>
+        <p style="margin: 2px 0;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
+      </div>
+      <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
+        <img src="\${company.payment_qr_url}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
+      </div>
+    </div>
   </div>
   <div style="flex: 0 0 48%; width: 48%; max-width: 48%; box-sizing: border-box; margin-left: auto;">
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Value:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
@@ -16157,6 +16174,26 @@ export function RichDocumentEditor({
       <span>Grand Total:</span><span style="font-size: 16px;">₹\${document.grand_total}</span>
     </div>
     <div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>
+  </div>
+</div>`;
+    } else if (sectionType === 'BANK_DETAILS_QR') {
+      sectionHtml = `
+<div data-block="bank-details" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; width: 100%; box-sizing: border-box; margin-bottom: 20px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px 18px; border-radius: 6px; font-size: 11px;">
+  <div style="flex: 1; min-width: 0;">
+    <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details:</h4>
+    <div style="display: flex; flex-direction: column; gap: 2.5px;">
+      <p style="margin: 0; line-height: 1.5;"><strong>Bank:</strong> \${company.bank_name}</p>
+      <p style="margin: 0; line-height: 1.5;"><strong>Account Holder:</strong> \${company.bank_account_holder}</p>
+      <p style="margin: 0; line-height: 1.5;"><strong>Account #:</strong> \${company.bank_account_no}</p>
+      <p style="margin: 0; line-height: 1.5;"><strong>IFSC Code:</strong> \${company.bank_ifsc}</p>
+      <p style="margin: 0; line-height: 1.5;"><strong>Branch:</strong> \${company.bank_branch}</p>
+      <p style="margin: 0; line-height: 1.5;"><strong>UPI ID:</strong> \${company.bank_upi_id}</p>
+      <p style="margin: 0; line-height: 1.5;">\${company.bank_account_type}</p>
+      <p style="margin: 0; line-height: 1.5;"><strong>Gpay :</strong> \${company.bank_gpay}</p>
+    </div>
+  </div>
+  <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
+    <img src="\${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.parentElement.style.display='none'" />
   </div>
 </div>`;
     } else if (sectionType === 'SIGNATURE_BLOCK') {
@@ -26016,7 +26053,12 @@ export function RichDocumentEditor({
                 {
                   id: 'TOTALS_BLOCK',
                   title: 'Totals & Bank Details',
-                  desc: 'Split summary with NEFT/RTGS bank box and CGST/SGST total.',
+                  desc: 'Split summary with bank details, UPI ID, payment QR and totals.',
+                },
+                {
+                  id: 'BANK_DETAILS_QR',
+                  title: 'Bank Details & Payment QR',
+                  desc: 'Bank account info, UPI ID, GPay number and dynamic bill payment QR code.',
                 },
                 {
                   id: 'SIGNATURE_BLOCK',

@@ -44,6 +44,7 @@ import {
   InvoiceContext,
 } from '@/lib/filenameFormula';
 import { numberToWords } from '@/lib/numberToWords';
+import { generatePaymentQrCode } from '@/lib/qrCodeHelper';
 import { getDefaultSettingsForModule, ModuleSettingsState } from '@/components/common/DocumentSettingsModal';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import {
@@ -95,6 +96,7 @@ export function InvoicePreviewModal({
   const [sheetHeight, setSheetHeight] = useState<number>(1123);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [companyLogo, setCompanyLogo] = useState<string>('/ak-millet-snacks-logo.png');
+  const [generatedQrUrl, setGeneratedQrUrl] = useState<string>('');
   const [docSettings, setDocSettings] = useState<ModuleSettingsState>(() => {
     const defaults = getDefaultSettingsForModule(moduleKey, companyName);
     const stored = loadModuleDocumentSettings(moduleKey);
@@ -364,7 +366,10 @@ export function InvoicePreviewModal({
   const bankAccountHolder = invBanking.accountHolder || invoice?.bank_account_holder || 'Karunakaran Srinivasan';
   const bankIfsc = invBanking.ifsc || invoice?.bank_ifsc || 'IDIB000R053';
   const bankBranch = invBanking.branch || invoice?.bank_branch || 'RAJAKILPAKKAM';
-  const bankGpay = invBanking.upiId || invoice?.bank_gpay || '9841788855';
+  const bankUpiId = invBanking.upiId || invBanking.upi_id || invoice?.bank_upi_id || '';
+  const bankGpay = invBanking.gpayNumber || invBanking.gpay || invoice?.bank_gpay || '9025978855';
+  const bankAccountType = invBanking.accountType || invBanking.account_type || invoice?.bank_account_type || '';
+  const rawQrUrl = invBanking.qrCodeUrl || invBanking.qr_code_url || invoice?.payment_qr_url || '';
 
   // Normalize line items across differing field naming conventions
   const normalizedItems = itemsList.map((it: any, idx: number) => {
@@ -411,6 +416,27 @@ export function InvoicePreviewModal({
   const grandTotal = Number(invoice.grand_total || (calculatedGross - totalDiscount) || 744.0);
   const subtotalAmount = Number(invoice.subtotal || (totalDiscount > 0 ? (grandTotal + totalDiscount) : grandTotal) || grandTotal);
   const wordsAmount = numberToWords(grandTotal).replace(/^(₹|INR\s*)/, '');
+
+  // Generate dynamic QR code if raw QR URL is not pre-populated in invoice snapshot
+  useEffect(() => {
+    if (rawQrUrl) {
+      setGeneratedQrUrl(rawQrUrl);
+      return;
+    }
+    const upiTarget = (bankUpiId || (bankGpay.includes('@') ? bankGpay : '')).trim();
+    if (upiTarget) {
+      const billAmount = Number(grandTotal || 0).toFixed(2);
+      const billNum = invoice?.invoice_number || invoice?.document_number || 'INV';
+      generatePaymentQrCode({
+        upiId: upiTarget,
+        payeeName: bankAccountHolder || 'Merchant',
+        amount: billAmount,
+        note: `Bill ${billNum}`,
+      })
+        .then((res) => setGeneratedQrUrl(res.dataUrl))
+        .catch(() => {});
+    }
+  }, [rawQrUrl, bankUpiId, bankGpay, bankAccountHolder, grandTotal, invoice]);
 
   // Fetch selected template (or module default) compiled with live invoice context
   useEffect(() => {
@@ -517,6 +543,20 @@ export function InvoicePreviewModal({
             );
             // 5. Ensure legacy .td-item doesn't force font-weight: 600 when user unbolded product names
             scoped = scoped.replace(/\.td-item\s*\{([^}]*?)font-weight:\s*600;?/gi, '.td-item {$1font-weight: inherit;');
+
+            // 5b. Force Bank Details to single vertical column and unhide QR
+            scoped = scoped.replace(
+              /\.bank-subgrid\s*\{[^}]*grid-template-columns:[^;]+;?[^}]*\}/gi,
+              `.bank-subgrid { display: flex; flex-direction: column; gap: 2.5px; font-size: 10px; } .bank-entry { display: flex; align-items: baseline; gap: 4px; } .b-lbl { font-weight: 600; color: #1e293b; min-width: 95px; } .b-val { color: #334155; }`
+            );
+            scoped = scoped.replace(
+              /(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi,
+              '$1'
+            );
+            scoped = scoped.replace(
+              /(<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<img\b[^>]*?)\bonerror=["'][^"']*?["']/gi,
+              '$1'
+            );
 
             // 6. Clean up empty spans, normalize fixed desktop tables, and size image-text layouts
             scoped = sanitizeDocumentHtml(scoped);
@@ -1051,13 +1091,22 @@ export function InvoicePreviewModal({
               </div>
               <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #e2e8f0;">
                 <div style="font-weight: bold; margin-bottom: 4px;">Bank Details:</div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px; font-size: 10px;">
-                  <div><strong>Bank:</strong> ${bankName}</div>
-                  <div><strong>Account #:</strong> ${bankAccountNo}</div>
-                  <div><strong>Account Holder:</strong> ${bankAccountHolder}</div>
-                  <div><strong>IFSC Code:</strong> ${bankIfsc}</div>
-                  <div><strong>Branch:</strong> ${bankBranch}</div>
-                  <div><strong>Gpay:</strong> ${bankGpay}</div>
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+                  <div style="flex: 1; min-width: 0; font-size: 10px; line-height: 1.5;">
+                    <div><strong>Bank:</strong> ${bankName}</div>
+                    <div><strong>Account Holder:</strong> ${bankAccountHolder}</div>
+                    <div><strong>Account #:</strong> ${bankAccountNo}</div>
+                    <div><strong>IFSC Code:</strong> ${bankIfsc}</div>
+                    <div><strong>Branch:</strong> ${bankBranch}</div>
+                    ${bankUpiId ? `<div><strong>UPI ID:</strong> <span style="font-family: monospace; color: #7e22ce;">${bankUpiId}</span></div>` : ''}
+                    ${bankAccountType ? `<div>${bankAccountType}</div>` : ''}
+                    ${bankGpay && bankGpay !== bankUpiId ? `<div><strong>Gpay :</strong> ${bankGpay}</div>` : ''}
+                  </div>
+                  ${(generatedQrUrl || rawQrUrl) ? `
+                    <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
+                      <img src="${generatedQrUrl || rawQrUrl}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
+                    </div>
+                  ` : ''}
                 </div>
               </div>
             </div>
@@ -1900,25 +1949,28 @@ export function InvoicePreviewModal({
                           </div>
                           <div className="pt-2 border-t border-slate-200">
                             <div className="font-bold text-slate-900 mb-1">Bank Details:</div>
-                            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-slate-700">
-                              <div>
-                                <span className="font-semibold">Bank:</span> {bankName}
+                            <div className="flex justify-between items-start gap-3">
+                              <div className="flex-1 min-w-0 space-y-0.5 text-slate-700 text-[10px] leading-relaxed">
+                                <div><span className="font-semibold text-slate-900 inline-block w-24">Bank:</span> {bankName}</div>
+                                <div><span className="font-semibold text-slate-900 inline-block w-24">Account Holder:</span> {bankAccountHolder}</div>
+                                <div><span className="font-semibold text-slate-900 inline-block w-24">Account #:</span> {bankAccountNo}</div>
+                                <div><span className="font-semibold text-slate-900 inline-block w-24">IFSC Code:</span> {bankIfsc}</div>
+                                <div><span className="font-semibold text-slate-900 inline-block w-24">Branch:</span> {bankBranch}</div>
+                                {bankUpiId && (
+                                  <div><span className="font-semibold text-slate-900 inline-block w-24">UPI ID:</span> <span className="font-mono text-purple-700 font-medium">{bankUpiId}</span></div>
+                                )}
+                                {bankAccountType && (
+                                  <div className="font-medium text-slate-800">{bankAccountType}</div>
+                                )}
+                                {bankGpay && bankGpay !== bankUpiId && (
+                                  <div><span className="font-semibold text-slate-900 inline-block w-24">Gpay :</span> {bankGpay}</div>
+                                )}
                               </div>
-                              <div>
-                                <span className="font-semibold">Account #:</span> {bankAccountNo}
-                              </div>
-                              <div>
-                                <span className="font-semibold">Account Holder:</span> {bankAccountHolder}
-                              </div>
-                              <div>
-                                <span className="font-semibold">IFSC Code:</span> {bankIfsc}
-                              </div>
-                              <div>
-                                <span className="font-semibold">Branch:</span> {bankBranch}
-                              </div>
-                              <div>
-                                <span className="font-semibold">Gpay :</span> {bankGpay}
-                              </div>
+                              {(generatedQrUrl || rawQrUrl) && (
+                                <div className="shrink-0 text-center ml-auto">
+                                  <img src={generatedQrUrl || rawQrUrl} alt="Scan to Pay" className="w-[78px] h-[78px] object-contain border border-slate-300 rounded p-0.5 bg-white shadow-xs block" />
+                                </div>
+                              )}
                             </div>
                           </div>
                         </div>
