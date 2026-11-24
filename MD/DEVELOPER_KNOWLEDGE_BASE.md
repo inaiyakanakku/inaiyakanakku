@@ -6214,3 +6214,35 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
   - `tests/module_document_settings.test.js` (4/4 tests passed).
   - Full suite passed 23/23 tests.
 - Backend API verified healthy on port 3000 (`/api/v1/health` 200 OK).
+
+
+## [2026-11-24] Invoice Preview Line Items Restoration, Sheet Wrapper Reparenting & Watermark Server Parity
+
+### Problem & User Report
+- *User Screenshot 1*: Template canvas in `RichDocumentEditor.tsx` showed the line items table placed below the Bank Details, Notes, and Signature row. Watermark ("AK MILLET SNACKS - சுவையோடு ஆரோக்கியம்") was visible in the editor canvas.
+- *User Screenshot 2*: Invoice Preview Modal (`InvoicePreviewModal.tsx`) for `INV-2026-001` displayed the header and totals & bank details, but the entire lower half of the page was a blank white box — the line items table, notes, signatures, and watermark were all missing or clipped.
+- *Root Causes*:
+  1. **Premature Sheet Wrapper Closure in PostgreSQL**: In template `a3333333-3333-3333-3333-333333333333` ("Default Invoice for orders"), `<div class="swipe-invoice-sheet">` was closed with `</div>` before `<table class="items-grid-table">`. Because `.swipe-invoice-sheet` in CSS has `min-height: 1123px !important;` and `.footer-sign-row` has `margin-top: auto !important;`, the entire sheet expanded to fill 1123px, leaving a ~700px empty gap where the table was missing, and the table itself was placed outside the sheet beyond 1123px, where it was clipped by `overflow: hidden`.
+  2. **Editor Block Reparenting & Rogue Attributes**: In `RichDocumentEditor.tsx`, dragging blocks had appended the table as a sibling to `.swipe-invoice-sheet` and marked the sheet with `data-block="text"`, preventing drop candidate unwrapping.
+  3. **Watermark Missing in Template Preview Route**: `POST /api/v1/templates/:id/preview` in `server/routes/templates.js` compiled the template without querying `DOCUMENT_SETTINGS` from `page_layouts` or injecting `generateServerWatermarkHtml`, unlike `server/routes/documents.js`.
+  4. **Client-Side State Synchronization Delay**: `InvoicePreviewModal.tsx` initialized `docSettings` with `showWatermark: false` and relied solely on an asynchronous network fetch that required `companyId`.
+
+### Solution & Engineering Implementation
+1. **Template Structure Healing & Repair**:
+   - Repaired template `a3333333-3333-3333-3333-333333333333` in PostgreSQL: moved `<table class="items-grid-table">` back into its proper position inside `<div class="swipe-invoice-sheet">` between `header-grid` and `totals-bank-grid`.
+   - Removed rogue `data-block="text"` on `<div class="swipe-invoice-sheet">`.
+   - Added auto-healing logic in `compileTemplateHtml` (`server/services/documentEngine.js`) to automatically detect and reparent any items table placed outside `.swipe-invoice-sheet` before `totals-bank-grid`.
+2. **Editor Clean HTML Normalization (`RichDocumentEditor.tsx`)**:
+   - In `getCleanHtml`, if `.swipe-invoice-sheet` is present, any sibling blocks placed outside `.swipe-invoice-sheet` are automatically reparented inside the sheet before `totals-bank-grid` or `footer-sign-row`, and `data-block` is removed from `.swipe-invoice-sheet`.
+3. **Template Preview Watermark Parity (`server/routes/templates.js`)**:
+   - Updated `POST /api/v1/templates/:id/preview` to fetch `DOCUMENT_SETTINGS` for the module from `page_layouts` and inject `generateServerWatermarkHtml(moduleDocSettings.branding)` into `renderedHtml` if watermark is enabled.
+4. **Instant Preview Watermark State Sync (`InvoicePreviewModal.tsx`)**:
+   - Initialized `docSettings` state directly from `loadModuleDocumentSettings(moduleKey)` to eliminate first-render blank watermark flicker.
+   - Added `module_document_settings_updated` event listener to immediately re-sync watermark styling and placement without requiring a page refresh.
+   - Updated layout fetch to execute whenever `token` is available, without blocking on optional `companyId`.
+   - Guarded `<DocumentWatermarkDisplay>` to avoid duplicate rendering when server-injected watermark markup (`data-watermark=`) is already present.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) passed with zero errors.
+- Vitest suite `tests/watermark_customization.test.ts` passed (16/16 tests).
+- Verified `/api/v1/templates/a3333333-3333-3333-3333-333333333333/preview` with invoice `INV-2026-001`: Watermark, Header, Line Items Table, Totals & Bank Details, and Signatures all render in correct order and with proper transparency.

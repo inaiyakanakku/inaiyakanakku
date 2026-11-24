@@ -95,9 +95,13 @@ export function InvoicePreviewModal({
   const [sheetHeight, setSheetHeight] = useState<number>(1123);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [companyLogo, setCompanyLogo] = useState<string>('/ak-millet-snacks-logo.png');
-  const [docSettings, setDocSettings] = useState<ModuleSettingsState>(() =>
-    getDefaultSettingsForModule(moduleKey, companyName)
-  );
+  const [docSettings, setDocSettings] = useState<ModuleSettingsState>(() => {
+    const defaults = getDefaultSettingsForModule(moduleKey, companyName);
+    const stored = loadModuleDocumentSettings(moduleKey);
+    return stored
+      ? { ...defaults, ...stored, branding: { ...defaults.branding, ...(stored.branding || {}) } }
+      : defaults;
+  });
   const documentSheetRef = useRef<HTMLDivElement>(null);
 
   // ResizeObserver to track dynamic sheet height for stage wrapper
@@ -204,7 +208,7 @@ export function InvoicePreviewModal({
         }
       } catch { }
 
-      if (token && companyId) {
+      if (token) {
         const upperEntity = String(moduleKey || 'INVOICES').toUpperCase();
         fetch(`/api/v1/layouts?entityType=${upperEntity}&layoutType=DOCUMENT_SETTINGS`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -222,6 +226,28 @@ export function InvoicePreviewModal({
           })
           .catch(() => {});
       }
+
+      const handleSettingsUpdated = (e: Event) => {
+        const customEvt = e as CustomEvent;
+        const updatedMod = customEvt.detail?.moduleKey;
+        const updatedSettings = customEvt.detail?.settings;
+        if (
+          !updatedMod ||
+          String(updatedMod).toLowerCase() === String(moduleKey || 'invoices').toLowerCase()
+        ) {
+          if (updatedSettings) {
+            setDocSettings((prev) => ({
+              ...prev,
+              ...updatedSettings,
+              branding: { ...prev.branding, ...(updatedSettings.branding || {}) },
+            }));
+          }
+        }
+      };
+      window.addEventListener('module_document_settings_updated', handleSettingsUpdated);
+      return () => {
+        window.removeEventListener('module_document_settings_updated', handleSettingsUpdated);
+      };
     }
   }, [isOpen, initialInvoice, token, companyId, moduleKey]);
 
@@ -1710,7 +1736,9 @@ export function InvoicePreviewModal({
                   className="bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 flex flex-col justify-start overflow-hidden relative"
                 >
               {/* Document Watermark (Controlled by Document Layout Settings: Image or Text, with custom styles & placement) */}
-              <DocumentWatermarkDisplay config={docSettings?.branding} />
+              {!templateHtml?.includes('data-watermark=') && (
+                <DocumentWatermarkDisplay config={docSettings?.branding} />
+              )}
 
               {loadingTemplate ? (
                 <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[500px] my-auto relative z-10">

@@ -14,6 +14,7 @@ import {
   getMergeFieldsForModule,
   numberToWords,
   formatLineDiscount,
+  generateServerWatermarkHtml,
 } from '../services/documentEngine.js';
 
 // Extracts large Base64 data URIs from template HTML and replaces them with clean server asset URLs (/api/v1/templates/images/:id)
@@ -1179,7 +1180,39 @@ export function createTemplatesRouter(db, authenticate) {
 
       const htmlToRender = req.body.content_html !== undefined ? req.body.content_html : (template ? template.content_html : '');
       const cssToRender = req.body.content_css !== undefined ? req.body.content_css : (template ? template.content_css : '');
-      const renderedHtml = compileTemplateHtml(htmlToRender, cssToRender, context);
+      let renderedHtml = compileTemplateHtml(htmlToRender, cssToRender, context);
+
+      // Fetch module document layout settings (watermark, branding) and inject if configured
+      try {
+        const modApiName = template?.module_api_name || req.query.module || 'invoices';
+        const layoutRes = await db.query(
+          `SELECT settings FROM page_layouts 
+           WHERE company_id = $1 AND (UPPER(entity_type) = UPPER($2) OR LOWER(entity_type) = LOWER($2)) AND layout_type = 'DOCUMENT_SETTINGS'
+           ORDER BY updated_at DESC LIMIT 1`,
+          [companyId, modApiName]
+        );
+        if (layoutRes.rows[0]?.settings) {
+          const moduleDocSettings = typeof layoutRes.rows[0].settings === 'string'
+            ? JSON.parse(layoutRes.rows[0].settings)
+            : layoutRes.rows[0].settings;
+
+          if (moduleDocSettings?.branding?.showWatermark && !renderedHtml.includes('data-watermark=') && !renderedHtml.includes('data-document-watermark=')) {
+            const wmHtml = generateServerWatermarkHtml(moduleDocSettings.branding);
+            if (wmHtml) {
+              if (renderedHtml.includes('class="swipe-invoice-sheet"')) {
+                renderedHtml = renderedHtml.replace(/class="swipe-invoice-sheet"([^>]*)>/i, `class="swipe-invoice-sheet"$1>\n${wmHtml}`);
+              } else if (renderedHtml.includes('</body>')) {
+                renderedHtml = renderedHtml.replace('</body>', `${wmHtml}\n</body>`);
+              } else {
+                renderedHtml = `<div style="position: relative;">\n${wmHtml}\n${renderedHtml}</div>`;
+              }
+            }
+          }
+        }
+      } catch (layoutErr) {
+        console.warn('[TemplatesRoute] Could not inject watermark into preview:', layoutErr.message);
+      }
+
       const checksum = computeChecksum(renderedHtml);
 
       return res.status(200).json({

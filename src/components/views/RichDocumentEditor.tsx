@@ -1019,6 +1019,27 @@ export function getCleanHtml(el: HTMLElement): string {
   clone.querySelectorAll('[data-selected-button]').forEach((e) => e.removeAttribute('data-selected-button'));
   clone.querySelectorAll('[data-selected-spacer]').forEach((e) => e.removeAttribute('data-selected-spacer'));
   clone.querySelectorAll('[data-selected-block]').forEach((e) => e.removeAttribute('data-selected-block'));
+
+  // Ensure root .swipe-invoice-sheet does not carry rogue data-block="text" and wraps all blocks
+  const sheet = clone.querySelector('.swipe-invoice-sheet') as HTMLElement | null;
+  if (sheet) {
+    sheet.removeAttribute('data-block');
+    // If any sibling blocks were moved outside the sheet, reparent them inside before totals or footer
+    const siblings = Array.from(clone.children).filter((c) => c !== sheet);
+    if (siblings.length > 0) {
+      const totalsGrid = sheet.querySelector('.totals-bank-grid, [data-block="totals"]');
+      const footerRow = sheet.querySelector('.footer-sign-row, [data-block="columns"]');
+      const targetBefore = totalsGrid || footerRow;
+      for (const sib of siblings) {
+        if (targetBefore) {
+          sheet.insertBefore(sib, targetBefore);
+        } else {
+          sheet.appendChild(sib);
+        }
+      }
+    }
+  }
+
   let html = clone.innerHTML;
   html = html.replace(
     /(?:<p\b[^>]*>)?(?:\s|&nbsp;|<br\s*\/?>)*\{\{#(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*\{\{\/(?:lines|items)\}\}(?:\s|&nbsp;|<br\s*\/?>)*(?:<\/p>)?/gi,

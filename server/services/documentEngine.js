@@ -540,6 +540,32 @@ export async function getMergeFieldsForModule(db, companyId, moduleApiName) {
 export function compileTemplateHtml(html, css, dataContext = {}) {
   let compiled = html || '';
 
+  // Self-heal template structure: Ensure line-items tables are never closed outside .swipe-invoice-sheet
+  if (compiled.includes('swipe-invoice-sheet')) {
+    // 1. Remove rogue data-block="text" from the root sheet wrapper if it was accidentally applied
+    compiled = compiled.replace(/(<div\b[^>]*class=["'][^"']*swipe-invoice-sheet[^"']*["'])([^>]*?)data-block=["']text["']/gi, '$1$2');
+
+    // 2. If table is outside the closing </div> of swipe-invoice-sheet, reposition it inside before totals or footer
+    if (/<\/div>\s*<table\b[^>]*class=["'][^"']*items-grid-table/i.test(compiled) || /<\/div>\s*<table\b[^>]*data-block=["']table["']/i.test(compiled)) {
+      const tableMatch = compiled.match(/<table\b(?:[^>]*class=["'][^"']*items-grid-table[^"']*["']|[^>]*data-block=["']table["'])[\s\S]*?<\/table>/i);
+      if (tableMatch) {
+        const tableHtml = tableMatch[0];
+        // Remove table from current position
+        compiled = compiled.replace(tableHtml, '');
+        // Clean any duplicate trailing </div>
+        compiled = compiled.replace(/<\/div>\s*<\/div>\s*$/i, '</div>');
+        // Insert table into swipe-invoice-sheet before totals-bank-grid or before footer-sign-row or before last </div>
+        if (compiled.includes('totals-bank-grid')) {
+          compiled = compiled.replace(/(<!-- Totals & Bank Details Row -->|<div\b[^>]*class=["'][^"']*totals-bank-grid)/i, `${tableHtml}\n\n  $1`);
+        } else if (compiled.includes('footer-sign-row')) {
+          compiled = compiled.replace(/(<!-- Bottom Row: Signatory|<div\b[^>]*class=["'][^"']*footer-sign-row)/i, `${tableHtml}\n\n  $1`);
+        } else {
+          compiled = compiled.replace(/<\/div>\s*$/i, `\n  ${tableHtml}\n</div>`);
+        }
+      }
+    }
+  }
+
   // Enrich context with defaults if missing
   const ctx = { ...dataContext };
   if (!ctx.document) ctx.document = {};
