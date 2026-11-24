@@ -752,15 +752,20 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   }
 
   function resolveZebraConfigBeforeOffset(htmlStr, offset) {
-    const before = htmlStr.slice(Math.max(0, offset - 4000), offset);
+    const before = htmlStr.slice(Math.max(0, offset - 5000), offset);
     const lastTableIdx = before.lastIndexOf('<table');
-    const lastTableCloseIdx = before.lastIndexOf('</table');
     let targetTagStr = '';
-    if (lastTableIdx > lastTableCloseIdx) {
+    if (lastTableIdx !== -1) {
       const tagEnd = before.indexOf('>', lastTableIdx);
-      if (tagEnd !== -1) targetTagStr = before.slice(lastTableIdx, tagEnd + 1);
-    } else {
-      const zebraMatches = [...before.matchAll(/<div\b[^>]*data-zebra=["']true["'][^>]*>/gi)];
+      if (tagEnd !== -1) {
+        const candidate = before.slice(lastTableIdx, tagEnd + 1);
+        if (/data-zebra=["']true["']/i.test(candidate)) {
+          targetTagStr = candidate;
+        }
+      }
+    }
+    if (!targetTagStr) {
+      const zebraMatches = [...before.matchAll(/<(?:div|table)\b[^>]*data-zebra=["']true["'][^>]*>/gi)];
       if (zebraMatches.length > 0) {
         targetTagStr = zebraMatches[zebraMatches.length - 1][0];
       }
@@ -771,7 +776,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     const rowBgMatch = targetTagStr.match(/data-row-bg=["']([^"']+)["']/i);
     const altBgMatch = targetTagStr.match(/data-alt-bg=["']([^"']+)["']/i);
     return {
-      rowBg: rowBgMatch ? rowBgMatch[1] : '#ffffff',
+      rowBg: rowBgMatch ? rowBgMatch[1] : 'transparent',
       altBg: altBgMatch ? altBgMatch[1] : '#f1f5f9',
     };
   }
@@ -785,18 +790,36 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       .map((line, idx) => {
         let rowHtml = renderLineBlock(templateBlock, line, idx);
         if (zebraCfg) {
-          const rowBg = idx % 2 === 1 ? zebraCfg.altBg : zebraCfg.rowBg;
+          const isAlt = idx % 2 === 1;
+          const rowBg = isAlt ? zebraCfg.altBg : zebraCfg.rowBg;
+          const isCustom = isAlt || (rowBg && rowBg !== 'transparent' && rowBg !== '#ffffff');
+
           rowHtml = rowHtml.replace(/<(tr|div)\b([^>]*)>/i, (_, tagName, attrs) => {
-            if (/style\s*=\s*["']/i.test(attrs)) {
-              const updatedAttrs = attrs.replace(/style\s*=\s*(["'])([\s\S]*?)\1/i, (__, q, styleBody) => {
+            let updatedAttrs = attrs;
+            if (isCustom) {
+              if (!/data-custom-bg/i.test(updatedAttrs)) updatedAttrs += ' data-custom-bg="true"';
+              if (isAlt && !/data-alt-row/i.test(updatedAttrs)) updatedAttrs += ' data-alt-row="true"';
+            }
+            if (/style\s*=\s*["']/i.test(updatedAttrs)) {
+              updatedAttrs = updatedAttrs.replace(/style\s*=\s*(["'])([\s\S]*?)\1/i, (__, q, styleBody) => {
                 const cleaned = styleBody.replace(/background-color\s*:\s*[^;]+;?/gi, '').trim();
                 const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
-                return `style=${q}${cleaned}${sep}background-color: ${rowBg};${q}`;
+                return `style=${q}${cleaned}${sep}background-color: ${rowBg}; -webkit-print-color-adjust: exact; print-color-adjust: exact;${q}`;
               });
               return `<${tagName}${updatedAttrs}>`;
             }
-            return `<${tagName}${attrs} style="background-color: ${rowBg};">`;
+            return `<${tagName}${updatedAttrs} style="background-color: ${rowBg}; -webkit-print-color-adjust: exact; print-color-adjust: exact;">`;
           });
+
+          // Also mark child td cells with data-alt-row and data-custom-bg if isAlt
+          if (isAlt) {
+            rowHtml = rowHtml.replace(/<td\b([^>]*)>/gi, (tdTag, tdAttrs) => {
+              let updatedTd = tdAttrs;
+              if (!/data-alt-row/i.test(updatedTd)) updatedTd += ' data-alt-row="true"';
+              if (!/data-custom-bg/i.test(updatedTd)) updatedTd += ' data-custom-bg="true"';
+              return `<td${updatedTd}>`;
+            });
+          }
         }
         return rowHtml;
       })
@@ -1585,7 +1608,7 @@ export function sanitizeDocumentHtml(rawHtml) {
   // 2. Sanitize td/th cells: ensure overflow: visible (to prevent clipping cell borders) and word-break: break-word
   s = s.replace(/<(td|th)\b([^>]*)>/gi, (match, tag, attrs) => {
     let cleanAttrs = attrs;
-    const isCustomBg = /data-custom-bg=["']true["']/i.test(attrs);
+    const isCustomBg = /data-custom-bg=["']true["']/i.test(attrs) || /data-alt-row=["']true["']/i.test(attrs);
     if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
       cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (m, q, styleBody) => {
         let cleaned = styleBody
@@ -1593,7 +1616,7 @@ export function sanitizeDocumentHtml(rawHtml) {
           .replace(/word-break\s*:\s*[^;]+;?/gi, '')
           .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '');
         if (!isCustomBg) {
-          cleaned = cleaned.replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent');
+          cleaned = cleaned.replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\))\s*(?:!important)?/gi, '; background-color: transparent');
         }
         cleaned = cleaned.trim();
         const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
@@ -1606,14 +1629,14 @@ export function sanitizeDocumentHtml(rawHtml) {
     return `<${tag} ${cleanAttrs}>`;
   });
 
-  // 2b. Sanitize tr rows: ensure transparent background unless marked with data-custom-bg="true"
+  // 2b. Sanitize tr rows: ensure transparent background unless marked with data-custom-bg="true" or data-alt-row="true"
   s = s.replace(/<tr\b([^>]*)>/gi, (match, attrs) => {
-    if (/data-custom-bg=["']true["']/i.test(attrs)) return match;
+    if (/data-custom-bg=["']true["']/i.test(attrs) || /data-alt-row=["']true["']/i.test(attrs)) return match;
     let cleanAttrs = attrs;
     if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
       cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m, q, styleBody) => {
         const cleaned = styleBody
-          .replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent')
+          .replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\))\s*(?:!important)?/gi, '; background-color: transparent')
           .trim();
         return ` style=${q}${cleaned}${q}`;
       });
@@ -2280,8 +2303,8 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       thead:not([data-custom-bg="true"]),
       tbody:not([data-custom-bg="true"]),
       tfoot:not([data-custom-bg="true"]),
-      tr:not([data-custom-bg="true"]),
-      td:not([data-custom-bg="true"]),
+      tr:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      td:not([data-custom-bg="true"]):not([data-alt-row="true"]),
       th:not([data-custom-bg="true"]):not([data-header-theme]),
       [data-block="table"]:not([data-custom-bg="true"]),
       [data-block="totals"],
@@ -2323,13 +2346,23 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:white"]:not([data-custom-bg="true"]),
       *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
       *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
-      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #f8fafc"]:not([data-custom-bg="true"]),
-      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#f8fafc"]:not([data-custom-bg="true"]),
-      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]),
-      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]),
-      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]) {
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background: #f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background:#f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]):not([data-alt-row="true"]) {
         background-color: transparent !important;
         background: transparent !important;
+      }
+
+      /* Explicit Alternative Row Color preservation in PDF */
+      tr[data-alt-row="true"],
+      td[data-alt-row="true"],
+      tr[data-custom-bg="true"],
+      td[data-custom-bg="true"],
+      table[data-zebra="true"] tbody tr:nth-child(even) {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
       }
     </style>
   `;

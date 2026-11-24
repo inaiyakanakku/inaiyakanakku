@@ -4025,8 +4025,8 @@ export function RichDocumentEditor({
 [data-canvas-paper] thead:not([data-custom-bg="true"]),
 [data-canvas-paper] tbody:not([data-custom-bg="true"]),
 [data-canvas-paper] tfoot:not([data-custom-bg="true"]),
-[data-canvas-paper] tr:not([data-custom-bg="true"]),
-[data-canvas-paper] td:not([data-custom-bg="true"]),
+[data-canvas-paper] tr:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+[data-canvas-paper] td:not([data-custom-bg="true"]):not([data-alt-row="true"]),
 [data-canvas-paper] th:not([data-custom-bg="true"]):not([data-header-theme]),
 [data-canvas-paper] [data-block="table"]:not([data-custom-bg="true"]),
 [data-canvas-paper] [data-block="totals"],
@@ -4069,13 +4069,20 @@ export function RichDocumentEditor({
 [data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:white"]:not([data-custom-bg="true"]),
 [data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
 [data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
-[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #f8fafc"]:not([data-custom-bg="true"]),
-[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#f8fafc"]:not([data-custom-bg="true"]),
-[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]),
-[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]),
-[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]) {
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td):not([data-alt-row="true"])[style*="background: #f8fafc"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td):not([data-alt-row="true"])[style*="background:#f8fafc"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td):not([data-alt-row="true"])[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td):not([data-alt-row="true"])[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]),
+[data-canvas-paper] *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td):not([data-alt-row="true"])[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]) {
   background-color: transparent !important;
   background: transparent !important;
+}
+
+[data-canvas-paper] tr[data-alt-row="true"],
+[data-canvas-paper] td[data-alt-row="true"],
+[data-canvas-paper] table[data-zebra="true"] tbody tr:nth-child(even) {
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
 }
 @media print {
   [data-block="image-placeholder"], [data-image-uploader="true"] {
@@ -13987,6 +13994,14 @@ export function RichDocumentEditor({
       table.setAttribute('data-border-radius', String(tableBorderRadius));
       table.setAttribute('data-h-lines', String(tableShowHorizontalBorder));
       table.setAttribute('data-v-lines', String(tableShowVerticalBorder));
+      if (tableApplyAltRows) {
+        table.setAttribute('data-zebra', 'true');
+        table.setAttribute('data-alt-bg', tableAltRowBgColor);
+        table.setAttribute('data-row-bg', tableRowBgColor);
+      } else {
+        table.removeAttribute('data-zebra');
+        table.removeAttribute('data-alt-bg');
+      }
 
       if (tableShowOuterBorder) {
         table.style.border = `${bWidthStr} ${tableBorderLineStyle} ${tableBorderColor}`;
@@ -14109,6 +14124,17 @@ export function RichDocumentEditor({
           const isAlt = tableApplyAltRows && r % 2 === 1;
           const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
           tr.style.backgroundColor = rowBg;
+          if (isAlt) {
+            tr.setAttribute('data-alt-row', 'true');
+            tr.setAttribute('data-custom-bg', 'true');
+          } else {
+            tr.removeAttribute('data-alt-row');
+            if (rowBg && rowBg !== 'transparent' && rowBg !== '#ffffff' && rowBg !== 'rgb(255, 255, 255)') {
+              tr.setAttribute('data-custom-bg', 'true');
+            } else {
+              tr.removeAttribute('data-custom-bg');
+            }
+          }
 
           const logicalCells = getTableRowLogicalCells(tr);
           logicalCells.forEach(({ cell, startCol, endCol }) => {
@@ -14134,7 +14160,21 @@ export function RichDocumentEditor({
 
             activeCell.style.padding = padValue;
             activeCell.style.backgroundColor = cellBg;
-            if (isLeftHeader) activeCell.style.fontWeight = '600';
+            if (isLeftHeader) {
+              activeCell.style.fontWeight = '600';
+              activeCell.setAttribute('data-custom-bg', 'true');
+              activeCell.removeAttribute('data-alt-row');
+            } else if (isAlt) {
+              activeCell.setAttribute('data-alt-row', 'true');
+              activeCell.setAttribute('data-custom-bg', 'true');
+            } else {
+              activeCell.removeAttribute('data-alt-row');
+              if (cellBg && cellBg !== 'transparent' && cellBg !== '#ffffff' && cellBg !== 'rgb(255, 255, 255)') {
+                activeCell.setAttribute('data-custom-bg', 'true');
+              } else {
+                activeCell.removeAttribute('data-custom-bg');
+              }
+            }
             activeCell.style.borderTop = hBorder;
             activeCell.style.borderBottom = hBorder;
             activeCell.style.borderLeft = vBorder;
@@ -14151,6 +14191,10 @@ export function RichDocumentEditor({
           const isAlt = tableApplyAltRows && r % 2 === 1;
           const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
           tr.style.backgroundColor = rowBg;
+          if (isAlt) {
+            tr.setAttribute('data-alt-row', 'true');
+            tr.setAttribute('data-custom-bg', 'true');
+          }
 
           for (let c = 0; c < cols; c++) {
             const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
@@ -14161,7 +14205,13 @@ export function RichDocumentEditor({
             const isPadZero = padValue === '0px' || padValue === '0';
             cell.style.padding = padValue;
             cell.style.backgroundColor = cellBg;
-            if (isLeftHeader) cell.style.fontWeight = '600';
+            if (isLeftHeader) {
+              cell.style.fontWeight = '600';
+              cell.setAttribute('data-custom-bg', 'true');
+            } else if (isAlt) {
+              cell.setAttribute('data-alt-row', 'true');
+              cell.setAttribute('data-custom-bg', 'true');
+            }
             cell.style.borderTop = hBorder;
             cell.style.borderBottom = hBorder;
             cell.style.borderLeft = vBorder;
@@ -14208,13 +14258,16 @@ export function RichDocumentEditor({
     const isZeroPad = effectivePad === '0px' || effectivePad === '0';
     const cellPadAttr = isZeroPad ? ' data-cell-padding="0"' : '';
     const cellPadCss = `padding: ${effectivePad};`;
-    let tableHtml = `<table data-block="table"${cellPadAttr} data-outer-border="${tableShowOuterBorder}" data-border-width="${tableBorderWidth}" data-border-line-style="${tableBorderLineStyle}" data-border-radius="${tableBorderRadius}" data-h-lines="${tableShowHorizontalBorder}" data-v-lines="${tableShowVerticalBorder}" data-margin-top="${tableMarginTop}" data-margin-bottom="${tableMarginBottom}" style="width: ${widthStr}; table-layout: fixed; ${collapseCss} ${radiusCss} border: ${outerBorderCss}; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
+    const zebraAttrs = tableApplyAltRows
+      ? ` data-zebra="true" data-alt-bg="${tableAltRowBgColor}" data-row-bg="${tableRowBgColor}"`
+      : '';
+    let tableHtml = `<table data-block="table"${cellPadAttr}${zebraAttrs} data-outer-border="${tableShowOuterBorder}" data-border-width="${tableBorderWidth}" data-border-line-style="${tableBorderLineStyle}" data-border-radius="${tableBorderRadius}" data-h-lines="${tableShowHorizontalBorder}" data-v-lines="${tableShowVerticalBorder}" data-margin-top="${tableMarginTop}" data-margin-bottom="${tableMarginBottom}" style="width: ${widthStr}; table-layout: fixed; ${collapseCss} ${radiusCss} border: ${outerBorderCss}; ${marginStyle} font-size: 12px; box-sizing: border-box;">\n`;
 
     if (needHeaderRow) {
       tableHtml += `  <thead>\n    <tr style="background-color: ${tableHeaderBgColor};">\n`;
       for (let c = 0; c < cols; c++) {
         const cPct = c === cols - 1 ? `${(100 - (parseFloat(equalColPct) * (cols - 1))).toFixed(2)}%` : `${equalColPct}%`;
-        tableHtml += `      <th${cellPadAttr} style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
+        tableHtml += `      <th${cellPadAttr} data-custom-bg="true" style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} font-weight: 600; text-align: left; background-color: ${tableHeaderBgColor}; ${cellBorderCss} ${rowHeightCss}">&nbsp;</th>\n`;
       }
       tableHtml += `    </tr>\n  </thead>\n`;
     }
@@ -14224,15 +14277,17 @@ export function RichDocumentEditor({
     for (let r = 0; r < bodyRowCount; r++) {
       const isAlt = tableApplyAltRows && r % 2 === 1;
       const rowBg = isAlt ? tableAltRowBgColor : tableRowBgColor;
-      tableHtml += `    <tr style="background-color: ${rowBg}; ${rowHeightCss}">\n`;
+      const altAttrs = isAlt ? ' data-alt-row="true" data-custom-bg="true"' : '';
+      tableHtml += `    <tr${altAttrs} style="background-color: ${rowBg}; ${rowHeightCss}">\n`;
       for (let c = 0; c < cols; c++) {
         const cPct = c === cols - 1 ? `${(100 - (parseFloat(equalColPct) * (cols - 1))).toFixed(2)}%` : `${equalColPct}%`;
         const isLeftHeader = (tableHeaderMode === 'left' || tableHeaderMode === 'both') && c === 0;
         const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
+        const cellCustomAttrs = isLeftHeader ? ' data-custom-bg="true"' : altAttrs;
         if (isLeftHeader) {
-          tableHtml += `      <th${cellPadAttr} style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}"><p><br/></p></th>\n`;
+          tableHtml += `      <th${cellPadAttr}${cellCustomAttrs} style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} font-weight: 600; text-align: left; background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}"><p><br/></p></th>\n`;
         } else {
-          tableHtml += `      <td${cellPadAttr} style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}"><p><br/></p></td>\n`;
+          tableHtml += `      <td${cellPadAttr}${cellCustomAttrs} style="width: ${cPct}; box-sizing: border-box; ${cellPadCss} background-color: ${cellBg}; ${cellBorderCss} ${rowHeightCss}"><p><br/></p></td>\n`;
         }
       }
       tableHtml += `    </tr>\n`;

@@ -126,7 +126,7 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
   // 2. Sanitize td/th cells: ensure overflow: visible (to prevent clipping cell borders) and word-break: break-word
   s = s.replace(/<(td|th)\b([^>]*)>/gi, (_match: string, tag: string, attrs: string) => {
     let cleanAttrs = attrs;
-    const isCustomBg = /data-custom-bg=["']true["']/i.test(attrs);
+    const isCustomBg = /data-custom-bg=["']true["']/i.test(attrs) || /data-alt-row=["']true["']/i.test(attrs);
     if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
       cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
         let cleaned = styleBody
@@ -134,7 +134,7 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
           .replace(/word-break\s*:\s*[^;]+;?/gi, '')
           .replace(/overflow-wrap\s*:\s*[^;]+;?/gi, '');
         if (!isCustomBg) {
-          cleaned = cleaned.replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent');
+          cleaned = cleaned.replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\))\s*(?:!important)?/gi, '; background-color: transparent');
         }
         cleaned = cleaned.trim();
         const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
@@ -147,14 +147,14 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
     return `<${tag} ${cleanAttrs}>`;
   });
 
-  // 2b. Sanitize tr rows: ensure transparent background unless marked with data-custom-bg="true"
+  // 2b. Sanitize tr rows: ensure transparent background unless marked with data-custom-bg="true" or data-alt-row="true"
   s = s.replace(/<tr\b([^>]*)>/gi, (match: string, attrs: string) => {
-    if (/data-custom-bg=["']true["']/i.test(attrs)) return match;
+    if (/data-custom-bg=["']true["']/i.test(attrs) || /data-alt-row=["']true["']/i.test(attrs)) return match;
     let cleanAttrs = attrs;
     if (/(?:^|\s)style\s*=\s*(["\x27])/i.test(cleanAttrs)) {
       cleanAttrs = cleanAttrs.replace(/(?:^|\s)style\s*=\s*(["\x27])([\s\S]*?)\1/i, (_m: string, q: string, styleBody: string) => {
         const cleaned = styleBody
-          .replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\)|#f8fafc|rgb\(250,\s*250,\s*250\))\s*(?:!important)?/gi, '; background-color: transparent')
+          .replace(/(?:^|;)\s*background(?:-color)?\s*:\s*(?:#ffffff|#fff|white|rgb\(255,\s*255,\s*255\))\s*(?:!important)?/gi, '; background-color: transparent')
           .trim();
         return ` style=${q}${cleaned}${q}`;
       });

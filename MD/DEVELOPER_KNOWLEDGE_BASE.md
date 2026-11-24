@@ -6449,3 +6449,58 @@ When setting overall cell padding (e.g. 4px), users observed the Total row or To
 ### Verification
 - `tests/upi_verification_and_dynamic_qr.test.ts` (10/10 passed) verifying QR is rendered and raw UPI ID is suppressed.
 - `npm run build` compiled with 0 errors.
+
+
+## [2026-11-24] Alternative Row Color (Zebra Striping) Preservation in Preview and PDF
+
+### Problem & User Request
+- *User instruction*: `"Alternative row color not applied in the PDF and preview. Fix this"`
+- *Context*: When alternating row color (zebra striping) was enabled on tables or line-items blocks (e.g. `lineItemsZebra`, `data-zebra="true"`, `data-alt-bg="#f5f5f5"` or `#f8fafc`), alternating rows appeared completely plain/white in the invoice preview modal (`InvoicePreviewModal.tsx`), client PDF downloads (`clientPdfDownload.ts`), and server Puppeteer PDF exports (`documentEngine.js`).
+
+### Root Causes
+1. **Watermark Transparency CSS Overrides**:
+   - In `pdfPrintCss` (`server/services/documentEngine.js`) and `extraA4Css` (`src/components/common/InvoicePreviewModal.tsx` and `RichDocumentEditor.tsx`), watermark visibility rules enforced:
+     ```css
+     tr:not([data-custom-bg="true"]), td:not([data-custom-bg="true"]) { background-color: transparent !important; }
+     *:not(img)...[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]) { background-color: transparent !important; }
+     ```
+   - Because alternating table rows lacked `data-custom-bg="true"` and `data-alt-row="true"`, they were matched by `tr:not([data-custom-bg="true"])` and forcibly reset to `transparent !important`.
+2. **HTML Sanitizers Stripping `#f8fafc`**:
+   - `sanitizeDocumentHtml` (in both `server/services/documentEngine.js` and `src/lib/clientPdfDownload.ts`) unconditionally converted any `background-color: #f8fafc` on elements without `data-custom-bg="true"` to `transparent`.
+3. **Template Compilation Zebra Attribute Resolution**:
+   - In `server/services/documentEngine.js`, `resolveZebraConfigBeforeOffset` searched only the immediate `<table>` tag for `data-zebra="true"` and failed when `data-zebra="true"` was placed on the parent `<div data-block="line-items">` container.
+   - When compiling repeating lines in `renderRepeatingLines`, alternating rows (`idx % 2 === 1`) were rendered without `data-alt-row="true"` or `data-custom-bg="true"` attributes, causing downstream CSS and sanitizers to strip their background colors.
+4. **RichDocumentEditor Table Customization**:
+   - In `handleApplyTableSettings`, regular tables configured with alternate row colors did not set `data-alt-row="true"` or `data-custom-bg="true"` on rows and cells, nor did they set `data-zebra="true"` on the table element.
+
+### Solution & Engineering Implementation
+1. **Server Document Engine (`server/services/documentEngine.js`)**:
+   - **Parent Container Zebra Detection**: Updated `resolveZebraConfigBeforeOffset` to check both the `<table>` element and the enclosing `<div data-block="line-items">` / `<div data-zebra="true">` parent wrapper for `data-zebra="true"`, `data-alt-bg`, and `data-row-bg`.
+   - **Repeating Lines Stamping**: In `renderRepeatingLines`, alternating rows (`idx % 2 === 1`) and their child `<td>` elements now receive `data-alt-row="true"`, `data-custom-bg="true"`, and `-webkit-print-color-adjust: exact; print-color-adjust: exact;`.
+   - **Sanitizer Protection**: In `sanitizeDocumentHtml`, excluded `tr` and `td` elements and elements with `data-alt-row="true"` from the aggressive `#f8fafc` transparency reset.
+   - **PDF Print CSS Refinement**: In `pdfPrintCss`, excluded `tr:not([data-alt-row="true"])` and `td:not([data-alt-row="true"])` from transparent resets, and added explicit print preservation:
+     ```css
+     tr[data-alt-row="true"],
+     td[data-alt-row="true"],
+     table[data-zebra="true"] tbody tr:nth-child(even) {
+       -webkit-print-color-adjust: exact !important;
+       print-color-adjust: exact !important;
+     }
+     ```
+2. **Client PDF Downloader (`src/lib/clientPdfDownload.ts`)**:
+   - Updated client-side `sanitizeDocumentHtml` to preserve `data-alt-row="true"` and `data-custom-bg="true"` on `tr` and `td/th`, and stopped wiping `#f8fafc` on alternating table rows.
+3. **Invoice Preview Modal (`src/components/common/InvoicePreviewModal.tsx`)**:
+   - Excluded `:not([data-alt-row="true"])` from transparency resets in `extraA4Css`.
+   - Added `-webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;` for `tr[data-alt-row="true"]` and `table[data-zebra="true"] tbody tr:nth-child(even)`.
+4. **Rich Document Editor (`src/components/views/RichDocumentEditor.tsx`)**:
+   - Updated `scopedCss` for canvas paper to exclude `[data-alt-row="true"]` from transparency wipes.
+   - Updated `handleApplyTableSettings` for both existing tables and insert mode: sets `data-zebra`, `data-alt-bg`, and `data-row-bg` on the table, and stamps `data-alt-row="true"` and `data-custom-bg="true"` on alternating `<tr>` and child `<td>` cells.
+5. **Automated Vitest Test Suite (`tests/alternative_row_color.test.ts`)**:
+   - Verified template compilation generates alternating row colors (`#f5f5f5`, `#f1f5f9`), `data-alt-row="true"`, and `data-custom-bg="true"`.
+   - Verified parent `<div data-block="line-items">` zebra configuration resolution.
+   - Verified client and server `sanitizeDocumentHtml` retain alternating row backgrounds while preserving transparent white backgrounds for watermarks.
+   - Verified `prepareHtmlForPdf` injects exact print color adjustment.
+
+### Verification
+- `npx vitest run tests/alternative_row_color.test.ts tests/watermark_transparency.test.ts tests/upi_verification_and_dynamic_qr.test.ts`: 18/18 tests passed.
+- `npm run build`: built clean in 2.81s with 0 errors.

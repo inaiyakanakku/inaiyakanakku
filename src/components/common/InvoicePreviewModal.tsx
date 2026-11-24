@@ -614,8 +614,8 @@ export function InvoicePreviewModal({
                 .invoice-template-render-container thead:not([data-custom-bg="true"]),
                 .invoice-template-render-container tbody:not([data-custom-bg="true"]),
                 .invoice-template-render-container tfoot:not([data-custom-bg="true"]),
-                .invoice-template-render-container tr:not([data-custom-bg="true"]),
-                .invoice-template-render-container td:not([data-custom-bg="true"]),
+                .invoice-template-render-container tr:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+                .invoice-template-render-container td:not([data-custom-bg="true"]):not([data-alt-row="true"]),
                 .invoice-template-render-container th:not([data-custom-bg="true"]):not([data-header-theme]),
                 .invoice-template-render-container [data-block="table"]:not([data-custom-bg="true"]),
                 .invoice-template-render-container [data-block="totals"],
@@ -657,13 +657,23 @@ export function InvoicePreviewModal({
                 .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:white"]:not([data-custom-bg="true"]),
                 .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
                 .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
-                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #f8fafc"]:not([data-custom-bg="true"]),
-                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#f8fafc"]:not([data-custom-bg="true"]),
-                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]),
-                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]),
-                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]) {
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background: #f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background:#f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+                .invoice-template-render-container *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]):not([data-alt-row="true"]) {
                   background-color: transparent !important;
                   background: transparent !important;
+                }
+
+                /* Alternative Row Color preservation in preview */
+                .invoice-template-render-container tr[data-alt-row="true"],
+                .invoice-template-render-container td[data-alt-row="true"],
+                .invoice-template-render-container tr[data-custom-bg="true"],
+                .invoice-template-render-container td[data-custom-bg="true"],
+                .invoice-template-render-container table[data-zebra="true"] tbody tr:nth-child(even) {
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
                 }
                 .invoice-template-render-container .swipe-invoice-sheet {
                   min-height: 1123px !important;
