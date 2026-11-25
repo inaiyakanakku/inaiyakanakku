@@ -743,6 +743,19 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         margin-bottom: 0 !important;
         box-sizing: border-box !important;
       }
+      [data-block="totals"] > div:first-child:not(:last-child):not([style*="margin-left"]),
+      [data-block="bank-details"]:not([style*="margin-left"]),
+      .bank-details-box:not([style*="margin-left"]) {
+        margin-left: 10px !important;
+      }
+      [data-block="totals"] > div:last-child:not([style*="margin-right"]),
+      .totals-table:not([style*="margin-right"]) {
+        margin-right: 10px !important;
+      }
+      .totals-bank-grid .right-pane .calc-row,
+      .totals-bank-grid .right-pane .grand-total-row {
+        padding-right: 24px !important;
+      }
       [data-block="columns"] {
         margin-top: 16px !important;
         margin-bottom: 16px !important;

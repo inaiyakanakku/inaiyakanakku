@@ -6729,3 +6729,18 @@ In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Bi
    - Updated the regex to match only the closing quote `(["'])` around `src="..."` so `data-qr-token="..."` is inserted strictly **inside** the `<img ...>` tag before `/>` (preserving the exact original token `$3`).
 2. **Self-Healing Cleanup for Saved Templates**:
    - Added sanitization in `prepareHtmlForCanvas()`, `getCleanHtml()` ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx)), `compileTemplateHtml()` ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js)), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) to automatically strip any previously leaked `data-qr-token="..."` text nodes emitted after `<img>` tags, immediately restoring the clean side-by-side Bank Details layout.
+
+---
+
+## 52. Default Spacing Margins for Bank Details (Left 10px) and Totals Section (Right 10px)
+
+### Overview
+Added clean default horizontal breathing room (`10px`) around the **Bank Details** card (`margin-left: 10px`) and **Totals** summary block (`margin-right: 10px`) across template snippets, editor canvas, previews, and PDF outputs so text stays comfortably readable away from the page edges (especially in `0px` margin templates).
+
+### Implementation Details
+1. **Editor Snippets & Canvas ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Updated `bankCardHtml` inside `getLineItemsSnippet`, `TOTALS_BLOCK`, and `BANK_DETAILS_QR` to include `margin-left: 10px` on Bank Details and `margin-right: 10px` on the Totals column (with `calc(...)` max-width guards to prevent horizontal overflow).
+   - Added `[data-canvas-paper]` CSS fallback rules for existing templates without explicit `margin-left` / `margin-right`.
+2. **Default Template & Preview/PDF Parity**:
+   - Updated [`defaultInvoiceTemplate.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts) (`.bank-details-box` `margin-left: 10px` and `.calc-row` / `.grand-total-row` `padding-right: 24px`).
+   - Synchronized parity CSS rules in [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx).

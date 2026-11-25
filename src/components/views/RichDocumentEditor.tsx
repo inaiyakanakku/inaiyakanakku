@@ -3892,8 +3892,22 @@ export function RichDocumentEditor({
   max-width: 50% !important;
   box-sizing: border-box !important;
 }
+[data-canvas-paper] [data-block="totals"] > div:first-child:not(:last-child):not([style*="margin-left"]) {
+  margin-left: 10px !important;
+}
 [data-canvas-paper] [data-block="totals"] > div:last-child {
   box-sizing: border-box !important;
+}
+[data-canvas-paper] [data-block="totals"] > div:last-child:not([style*="margin-right"]) {
+  margin-right: 10px !important;
+}
+[data-canvas-paper] [data-block="bank-details"]:not([style*="margin-left"]),
+[data-canvas-paper] .bank-details-box:not([style*="margin-left"]) {
+  margin-left: 10px !important;
+}
+[data-canvas-paper] [data-block="bank-details"] {
+  width: calc(100% - 10px) !important;
+  max-width: calc(100% - 10px) !important;
 }
 [data-canvas-paper] [data-block="image-placeholder"] {
   display: inline-block;
@@ -7845,7 +7859,7 @@ export function RichDocumentEditor({
     let totalsHtml = '';
     if (includeTotals) {
       const bankCardHtml = includeBank
-        ? `<div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
+        ? `<div style="flex: 1 1 0%; min-width: 0; max-width: calc(48% - 10px); box-sizing: border-box; margin-left: 10px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 11px;">
       <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details:</h4>
       <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
         <div style="flex: 1; min-width: 0;">
@@ -7883,7 +7897,7 @@ export function RichDocumentEditor({
       totalsHtml = `
   <div data-block="totals" data-totals-top-gap="${totalsTopGap}" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: ${totalsTopGap}px; margin-bottom: 0; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
     ${bankCardHtml}
-    <div style="flex: 0 0 ${includeBank ? '48%' : '320px'}; width: ${includeBank ? '48%' : '320px'}; max-width: ${includeBank ? '48%' : '100%'}; box-sizing: border-box; margin-left: auto;">
+    <div style="flex: 0 0 ${includeBank ? 'calc(48% - 10px)' : '320px'}; width: ${includeBank ? 'calc(48% - 10px)' : '320px'}; max-width: ${includeBank ? 'calc(48% - 10px)' : 'calc(100% - 10px)'}; box-sizing: border-box; margin-left: auto; margin-right: 10px;">
       ${summaryRowsHtml}
       <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${accentColor}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
         <span>Net total:</span>
@@ -16446,7 +16460,7 @@ export function RichDocumentEditor({
     } else if (sectionType === 'TOTALS_BLOCK') {
       sectionHtml = `
 <div data-block="totals" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
-  <div style="flex: 1 1 0%; min-width: 0; max-width: 48%; box-sizing: border-box; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
+  <div style="flex: 1 1 0%; min-width: 0; max-width: calc(48% - 10px); box-sizing: border-box; margin-left: 10px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
     <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details:</h4>
     <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
       <div style="flex: 1; min-width: 0;">
@@ -16464,7 +16478,7 @@ export function RichDocumentEditor({
       </div>
     </div>
   </div>
-  <div style="flex: 0 0 48%; width: 48%; max-width: 48%; box-sizing: border-box; margin-left: auto;">
+  <div style="flex: 0 0 calc(48% - 10px); width: calc(48% - 10px); max-width: calc(48% - 10px); box-sizing: border-box; margin-left: auto; margin-right: 10px;">
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Value:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
@@ -16476,7 +16490,7 @@ export function RichDocumentEditor({
 </div>`;
     } else if (sectionType === 'BANK_DETAILS_QR') {
       sectionHtml = `
-<div data-block="bank-details" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; width: 100%; box-sizing: border-box; margin-bottom: 20px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px 18px; border-radius: 6px; font-size: 11px;">
+<div data-block="bank-details" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; width: calc(100% - 10px); box-sizing: border-box; margin-left: 10px; margin-bottom: 20px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px 18px; border-radius: 6px; font-size: 11px;">
   <div style="flex: 1; min-width: 0;">
     <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details:</h4>
     <div style="display: flex; flex-direction: column; gap: 2.5px;">

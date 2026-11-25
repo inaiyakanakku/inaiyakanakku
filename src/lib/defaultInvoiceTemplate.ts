@@ -264,18 +264,18 @@ body {
 .summary-line { font-size: 10.5px; margin-bottom: 4px; color: #0f172a; }
 .summary-line.words-line { color: #334155; font-size: 10px; }
 .bold { font-weight: 700; color: #000000; }
-.bank-details-box { margin-top: 8px; }
+.bank-details-box { margin-top: 8px; margin-left: 10px; }
 .bank-title { font-size: 10.5px; margin-bottom: 4px; }
 .bank-subgrid { display: flex; flex-direction: column; gap: 2.5px; font-size: 10px; }
 .bank-entry { display: flex; align-items: baseline; gap: 4px; }
 .b-lbl { font-weight: 600; color: #1e293b; min-width: 95px; }
 .b-val { color: #334155; }
 .right-pane { width: 38%; display: flex; flex-direction: column; }
-.calc-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 14px; border-bottom: 1px solid #000000; font-size: 11px; }
+.calc-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 24px 6px 14px; border-bottom: 1px solid #000000; font-size: 11px; }
 .calc-row:last-child { border-bottom: none; }
 .calc-label { font-size: 11px; }
 .calc-value { font-size: 11px; font-weight: 600; color: #000000; }
-.grand-total-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 14px; border-bottom: 1px solid #000000; background: transparent; }
+.grand-total-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 24px 7px 14px; border-bottom: 1px solid #000000; background: transparent; }
 .total-label { font-size: 14px; font-weight: 800; color: #000000; text-transform: uppercase; }
 .total-value { font-size: 17px; font-weight: 800; color: #000000; }
 .discount-row .calc-value { color: #000000; }

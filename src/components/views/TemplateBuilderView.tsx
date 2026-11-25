@@ -2073,6 +2073,19 @@ export function TemplateBuilderView({
                       margin-bottom: 0 !important;
                       box-sizing: border-box !important;
                     }
+                    .template-builder-preview-sheet [data-block="totals"] > div:first-child:not(:last-child):not([style*="margin-left"]),
+                    .template-builder-preview-sheet [data-block="bank-details"]:not([style*="margin-left"]),
+                    .template-builder-preview-sheet .bank-details-box:not([style*="margin-left"]) {
+                      margin-left: 10px !important;
+                    }
+                    .template-builder-preview-sheet [data-block="totals"] > div:last-child:not([style*="margin-right"]),
+                    .template-builder-preview-sheet .totals-table:not([style*="margin-right"]) {
+                      margin-right: 10px !important;
+                    }
+                    .template-builder-preview-sheet .totals-bank-grid .right-pane .calc-row,
+                    .template-builder-preview-sheet .totals-bank-grid .right-pane .grand-total-row {
+                      padding-right: 24px !important;
+                    }
                     .template-builder-preview-sheet [data-block="columns"] {
                       margin-top: 16px !important;
                       margin-bottom: 16px !important;
