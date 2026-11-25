@@ -140,12 +140,16 @@ export interface TokenModuleGroup {
   tokens: TokenDefinition[];
 }
 
+export type LineItemHorizontalAlign = 'left' | 'center' | 'right';
+
 export interface LineItemColumnConfig {
   id: string;
   label: string;
   token: string;
   enabled: boolean;
-  align: 'left' | 'center' | 'right';
+  align: LineItemHorizontalAlign;
+  headerAlign?: LineItemHorizontalAlign;
+  cellAlign?: LineItemHorizontalAlign;
   width: string;
   sampleValue: string;
 }
@@ -161,6 +165,279 @@ export const DEFAULT_LINE_ITEM_COLUMNS: LineItemColumnConfig[] = [
   { id: 'tax_amount', label: 'Tax Amt (₹)', token: '${lines.tax_amount}', enabled: false, align: 'right', width: '10%', sampleValue: '40.00' },
   { id: 'line_total', label: 'Total (₹)', token: '${lines.line_total}', enabled: true, align: 'right', width: '16%', sampleValue: '840.00' },
 ];
+
+export function normalizeLineItemAlign(raw?: string | null): LineItemHorizontalAlign | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase().replace(/!important/g, '').trim();
+  if (normalized === 'left' || normalized === 'start' || normalized === 'justify') return 'left';
+  if (normalized === 'center') return 'center';
+  if (normalized === 'right' || normalized === 'end') return 'right';
+  return null;
+}
+
+function readDirectElementAlign(el?: Element | null): LineItemHorizontalAlign | null {
+  if (!el) return null;
+  const htmlEl = el as HTMLElement;
+  const styleAlign = normalizeLineItemAlign(htmlEl.style?.textAlign);
+  if (styleAlign) return styleAlign;
+
+  const styleAttr = el.getAttribute?.('style') || '';
+  const match = styleAttr.match(/(?:^|;)\s*text-align\s*:\s*([^;!]+)/i);
+  const parsedStyle = normalizeLineItemAlign(match?.[1]);
+  if (parsedStyle) return parsedStyle;
+
+  const alignAttr = normalizeLineItemAlign(el.getAttribute?.('align'));
+  if (alignAttr) return alignAttr;
+
+  const className = typeof htmlEl.className === 'string' ? htmlEl.className : el.getAttribute?.('class') || '';
+  if (/\b(?:text-center|ql-align-center)\b/i.test(className)) return 'center';
+  if (/\b(?:text-right|ql-align-right)\b/i.test(className)) return 'right';
+  if (/\b(?:text-left|ql-align-left)\b/i.test(className)) return 'left';
+  return null;
+}
+
+export function resolveElementTextAlign(el?: Element | null): LineItemHorizontalAlign | null {
+  if (!el) return null;
+  const direct = readDirectElementAlign(el);
+  if (direct) return direct;
+
+  const childBlocks = el.querySelectorAll?.('p, div, h1, h2, h3, h4, h5, h6');
+  if (childBlocks) {
+    for (let i = 0; i < childBlocks.length; i++) {
+      const aligned = readDirectElementAlign(childBlocks[i]);
+      if (aligned) return aligned;
+    }
+  }
+
+  const styledChildren = el.querySelectorAll?.('[style*="text-align"], [align], span');
+  if (styledChildren) {
+    for (let i = 0; i < styledChildren.length; i++) {
+      const aligned = readDirectElementAlign(styledChildren[i]);
+      if (aligned) return aligned;
+    }
+  }
+  return null;
+}
+
+const LINE_ITEM_TOKEN_KEYS: Record<string, string[]> = {
+  item_number: ['item_number', 'serial', 'sr_no', 'sl_no'],
+  product_name: ['product_name', 'item_name', 'description'],
+  hsn_code: ['hsn_code', 'hsn', 'sac'],
+  quantity: ['quantity', 'qty'],
+  unit_price: ['unit_price', 'rate', 'price'],
+  discount: ['discount'],
+  tax_rate: ['tax_rate', 'gst_rate', 'gst'],
+  tax_amount: ['tax_amount', 'gst_amount'],
+  line_total: ['line_total', 'total', 'amount'],
+};
+
+const LINE_ITEM_LABEL_ALIASES: Record<string, string[]> = {
+  item_number: ['#', 'no', 'sno', 'sl', 'slno', 'srno', 'itemno'],
+  product_name: ['itemdescription', 'item&description', 'description', 'item', 'product', 'particulars', 'service'],
+  hsn_code: ['hsnsac', 'hsn/sac', 'hsn', 'sac'],
+  quantity: ['qty', 'quantity'],
+  unit_price: ['rate', 'rate(₹)', 'unitprice', 'price'],
+  discount: ['discount', 'disc'],
+  tax_rate: ['gst(%)', 'gst%', 'gst', 'tax%', 'taxrate'],
+  tax_amount: ['taxamt(₹)', 'taxamt', 'taxamount', 'gstamount', 'gstamt'],
+  line_total: ['total(₹)', 'total', 'amount', 'linetotal'],
+};
+
+function matchLineItemBaseColumn(
+  cellHtml: string,
+  headerText: string,
+  colIdAttr: string | null | undefined,
+  defaultCols: LineItemColumnConfig[],
+  usedIds: Set<string>
+): LineItemColumnConfig | undefined {
+  const isAvailable = (c: LineItemColumnConfig) => !usedIds.has(c.id);
+
+  if (colIdAttr) {
+    const byAttr = defaultCols.find((c) => isAvailable(c) && c.id === colIdAttr);
+    if (byAttr) return byAttr;
+  }
+
+  const byExactToken = defaultCols.find((c) => isAvailable(c) && cellHtml.includes(c.token));
+  if (byExactToken) return byExactToken;
+
+  const byFieldKey = defaultCols.find((c) => {
+    if (!isAvailable(c)) return false;
+    const keys = LINE_ITEM_TOKEN_KEYS[c.id] || [c.id];
+    return keys.some((k) => new RegExp(`(?:lines|items|invoiced[\\s_]*items)\\.${k}\\b|\\b${k}\\b`, 'i').test(cellHtml));
+  });
+  if (byFieldKey) return byFieldKey;
+
+  const normalizedHeader = headerText.replace(/\s+/g, '').toLowerCase();
+  if (!normalizedHeader) return undefined;
+
+  return defaultCols.find((c) => {
+    if (!isAvailable(c)) return false;
+    const normalizedDefault = c.label.replace(/\s+/g, '').toLowerCase();
+    if (normalizedHeader === normalizedDefault) return true;
+    const aliases = LINE_ITEM_LABEL_ALIASES[c.id] || [];
+    return aliases.includes(normalizedHeader);
+  });
+}
+
+export function extractLineItemColumnsFromElement(
+  el: Element | null,
+  currentCols: LineItemColumnConfig[],
+  defaultCols: LineItemColumnConfig[] = DEFAULT_LINE_ITEM_COLUMNS
+): LineItemColumnConfig[] {
+  if (!el) return currentCols;
+
+  const prevById = new Map<string, LineItemColumnConfig>(currentCols.map((c) => [c.id, c]));
+  const matchedIds = new Set<string>();
+  const parsedCols: LineItemColumnConfig[] = [];
+
+  const tableEl = (el.tagName?.toUpperCase() === 'TABLE' ? el : el.querySelector?.('table')) as HTMLTableElement | null;
+  const cardsEl = (
+    el.getAttribute?.('data-line-items-cards') === 'true'
+      ? el
+      : el.querySelector?.('[data-line-items-cards="true"]')
+  ) as HTMLElement | null;
+
+  if (tableEl) {
+    const ths = Array.from(tableEl.querySelectorAll('thead th'));
+    const bodyRows = Array.from(tableEl.querySelectorAll('tbody tr')).filter(
+      (r) => !r.hasAttribute('data-filler-row') && !r.classList?.contains('spacer-fill-row')
+    );
+    const templateTds = bodyRows[0] ? Array.from(bodyRows[0].querySelectorAll('td')) : [];
+
+    const tdByColId = new Map<string, Element>();
+    templateTds.forEach((td) => {
+      const id = td.getAttribute?.('data-col-id');
+      if (id) tdByColId.set(id, td);
+    });
+
+    const sourceCount = ths.length > 0 ? ths.length : templateTds.length;
+    for (let idx = 0; idx < sourceCount; idx++) {
+      const thEl = ths[idx] || null;
+      const thColId = thEl?.getAttribute?.('data-col-id');
+      const tdEl = (thColId && tdByColId.get(thColId)) || templateTds[idx] || null;
+      const colIdAttr = thColId || tdEl?.getAttribute?.('data-col-id') || null;
+      const tdHtml = tdEl?.innerHTML || '';
+      const thText = (thEl?.textContent || '').trim();
+
+      const baseCol = matchLineItemBaseColumn(tdHtml, thText, colIdAttr, defaultCols, matchedIds);
+      if (!baseCol) continue;
+
+      matchedIds.add(baseCol.id);
+      const prevCol = prevById.get(baseCol.id);
+      const resolvedThAlign = resolveElementTextAlign(thEl);
+      const resolvedTdAlign = resolveElementTextAlign(tdEl);
+      const headerAlign = resolvedThAlign || resolvedTdAlign || prevCol?.headerAlign || prevCol?.align || baseCol.align;
+      const cellAlign = resolvedTdAlign || resolvedThAlign || prevCol?.cellAlign || prevCol?.align || baseCol.align;
+      const align = resolvedTdAlign || resolvedThAlign || prevCol?.align || baseCol.align;
+
+      parsedCols.push({
+        ...baseCol,
+        enabled: true,
+        label: thText || prevCol?.label || baseCol.label,
+        align,
+        headerAlign,
+        cellAlign,
+        width: (thEl as HTMLElement | null)?.style?.width || prevCol?.width || baseCol.width,
+      });
+    }
+  } else if (cardsEl) {
+    const headerBar = cardsEl.previousElementSibling;
+    const firstCard = cardsEl.firstElementChild;
+    const headerSpans = headerBar ? Array.from(headerBar.querySelectorAll('span')) : [];
+    const cardSpans = firstCard ? Array.from(firstCard.querySelectorAll('span[data-col-id]')) : [];
+    const headerByColId = new Map<string, Element>();
+    headerSpans.forEach((sp) => {
+      const id = sp.getAttribute?.('data-col-id');
+      if (id) headerByColId.set(id, sp);
+    });
+    const cardByColId = new Map<string, Element>();
+    cardSpans.forEach((sp) => {
+      const id = sp.getAttribute?.('data-col-id');
+      if (id) cardByColId.set(id, sp);
+    });
+
+    const firstCardHtml = firstCard?.innerHTML || cardsEl.innerHTML || '';
+    const itemNumCol = defaultCols.find((c) => c.id === 'item_number');
+    if (itemNumCol && (cardByColId.has('item_number') || firstCardHtml.includes('lines.item_number'))) {
+      matchedIds.add('item_number');
+      const prevCol = prevById.get('item_number');
+      const itemEl = cardByColId.get('item_number') || null;
+      const resolved = resolveElementTextAlign(itemEl) || prevCol?.align || itemNumCol.align;
+      parsedCols.push({
+        ...itemNumCol,
+        enabled: true,
+        label: prevCol?.label || itemNumCol.label,
+        align: resolved,
+        headerAlign: prevCol?.headerAlign || resolved,
+        cellAlign: resolved,
+      });
+    }
+    const prodCol = defaultCols.find((c) => c.id === 'product_name');
+    if (prodCol && (cardByColId.has('product_name') || firstCardHtml.includes('lines.product_name'))) {
+      matchedIds.add('product_name');
+      const prevCol = prevById.get('product_name');
+      const prodEl = cardByColId.get('product_name') || null;
+      const resolved = resolveElementTextAlign(prodEl) || prevCol?.align || prodCol.align;
+      parsedCols.push({
+        ...prodCol,
+        enabled: true,
+        label: prevCol?.label || prodCol.label,
+        align: resolved,
+        headerAlign: prevCol?.headerAlign || resolved,
+        cellAlign: resolved,
+      });
+    }
+
+    const fallbackRowGroup = firstCard?.children?.[1];
+    const fallbackRowSpans = fallbackRowGroup ? Array.from(fallbackRowGroup.children) : [];
+    const spanSourceCount = Math.max(headerSpans.length, fallbackRowSpans.length);
+    for (let idx = 0; idx < spanSourceCount; idx++) {
+      const hSpan = headerSpans[idx] || null;
+      const hColId = hSpan?.getAttribute?.('data-col-id');
+      const rSpan = (hColId && cardByColId.get(hColId)) || fallbackRowSpans[idx] || null;
+      const colIdAttr = hColId || rSpan?.getAttribute?.('data-col-id') || null;
+      const baseCol = matchLineItemBaseColumn(
+        rSpan?.innerHTML || '',
+        (hSpan?.textContent || '').trim(),
+        colIdAttr,
+        defaultCols,
+        matchedIds
+      );
+      if (!baseCol) continue;
+
+      matchedIds.add(baseCol.id);
+      const prevCol = prevById.get(baseCol.id);
+      const hAlign = resolveElementTextAlign(hSpan);
+      const rAlign = resolveElementTextAlign(rSpan);
+      const headerAlign = hAlign || rAlign || prevCol?.headerAlign || prevCol?.align || baseCol.align;
+      const cellAlign = rAlign || hAlign || prevCol?.cellAlign || prevCol?.align || baseCol.align;
+      const align = rAlign || hAlign || prevCol?.align || baseCol.align;
+
+      parsedCols.push({
+        ...baseCol,
+        enabled: true,
+        label: (hSpan?.textContent || '').trim() || prevCol?.label || baseCol.label,
+        align,
+        headerAlign,
+        cellAlign,
+        width: prevCol?.width || baseCol.width,
+      });
+    }
+  }
+
+  if (parsedCols.length === 0) {
+    return currentCols;
+  }
+
+  defaultCols.forEach((c) => {
+    if (!matchedIds.has(c.id)) {
+      const prevCol = prevById.get(c.id);
+      parsedCols.push(prevCol ? { ...c, ...prevCol, enabled: false } : { ...c, enabled: false });
+    }
+  });
+
+  return parsedCols;
+}
 
 export type LineItemsBorderPreset = 'vertical' | 'grid' | 'horizontal' | 'outline' | 'borderless' | 'custom';
 export type LineItemsHeaderThemeId = 'slate' | 'classic' | 'navy' | 'blue' | 'emerald' | 'dark' | 'minimal';
@@ -4810,54 +5087,10 @@ export function RichDocumentEditor({
       }
       setLineItemsTotalsTopGap(parsedTotalsGap);
 
-      // Reconstruct column selection, ordering, labels & alignment from existing <thead>/<tbody>
-      if (tableEl) {
-        const ths = Array.from(tableEl.querySelectorAll('thead th'));
-        const bodyRows = Array.from(tableEl.querySelectorAll('tbody tr')).filter(
-          (r) => !r.hasAttribute('data-filler-row') && !r.classList.contains('spacer-fill-row')
-        );
-        const templateTds = bodyRows[0] ? Array.from(bodyRows[0].querySelectorAll('td')) : [];
-        if (ths.length > 0 && templateTds.length === ths.length) {
-          const matchedIds = new Set<string>();
-          const parsedCols: LineItemColumnConfig[] = [];
-          ths.forEach((th, idx) => {
-            const tdHtml = templateTds[idx]?.innerHTML || '';
-            const baseCol = DEFAULT_LINE_ITEM_COLUMNS.find((c) => tdHtml.includes(c.token)) ||
-              DEFAULT_LINE_ITEM_COLUMNS.find((c) => {
-                if (c.id === 'item_number') return tdHtml.includes('item_number');
-                if (c.id === 'product_name') return tdHtml.includes('product_name');
-                if (c.id === 'hsn_code') return tdHtml.includes('hsn_code');
-                if (c.id === 'quantity') return tdHtml.includes('quantity');
-                if (c.id === 'unit_price') return tdHtml.includes('unit_price');
-                if (c.id === 'discount') return tdHtml.includes('discount');
-                if (c.id === 'tax_rate') return tdHtml.includes('tax_rate');
-                if (c.id === 'tax_amount') return tdHtml.includes('tax_amount');
-                if (c.id === 'line_total') return tdHtml.includes('line_total');
-                return false;
-              });
-            if (baseCol && !matchedIds.has(baseCol.id)) {
-              matchedIds.add(baseCol.id);
-              const thEl = th as HTMLElement;
-              const align = (thEl.style.textAlign || baseCol.align) as 'left' | 'center' | 'right';
-              parsedCols.push({
-                ...baseCol,
-                enabled: true,
-                label: (thEl.textContent || baseCol.label).trim() || baseCol.label,
-                align: align === 'left' || align === 'center' || align === 'right' ? align : baseCol.align,
-                width: thEl.style.width || baseCol.width,
-              });
-            }
-          });
-          if (parsedCols.length > 0) {
-            DEFAULT_LINE_ITEM_COLUMNS.forEach((c) => {
-              if (!matchedIds.has(c.id)) {
-                parsedCols.push({ ...c, enabled: false });
-              }
-            });
-            setLineItemsColumns(parsedCols);
-          }
-        }
-      }
+      // Reconstruct column selection, ordering, labels & alignment from existing <thead>/<tbody> or card rows
+      setLineItemsColumns((prevCols) =>
+        extractLineItemColumnsFromElement(el, prevCols, DEFAULT_LINE_ITEM_COLUMNS)
+      );
     }
     setLineItemsModalOpen(true);
   };
@@ -7748,7 +7981,7 @@ export function RichDocumentEditor({
   <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background-color: ${curTheme.bg}; color: ${curTheme.color}; border-top: ${hdrTop}; border-right: ${hdrRight}; border-left: ${hdrLeft}; border-bottom: ${showHeaderBottomBorder ? `1px solid ${curTheme.border}` : 'none'}; border-radius: 8px 8px 0 0; font-weight: 600; font-size: ${fontSize};">
     <div>Item &amp; Description</div>
     <div style="display: flex; gap: 20px; align-items: center;">
-      ${nonTitleCols.map((c) => `<span style="min-width: 60px; text-align: ${c.align}; font-weight: 600;">${c.label}</span>`).join('')}
+      ${nonTitleCols.map((c) => `<span data-col-id="${c.id}" style="min-width: 60px; text-align: ${c.headerAlign || c.align}; font-weight: 600;">${c.label}</span>`).join('')}
     </div>
   </div>
 
@@ -7758,8 +7991,8 @@ export function RichDocumentEditor({
     <div style="display: flex; justify-content: space-between; align-items: center; padding: ${padding}; border-bottom: ${cardRowDivider}; background-color: ${rowBgColor};">
       <div style="flex: 1; min-width: 0; padding-right: 16px;">
         <div style="display: flex; align-items: baseline; gap: 8px;">
-          ${activeCols.some((c) => c.id === 'item_number') ? `<span style="display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700;">\${lines.item_number}</span>` : ''}
-          <span style="color: #0f172a; font-size: ${fontSize}; font-weight: inherit;">\${lines.product_name}</span>
+          ${activeCols.some((c) => c.id === 'item_number') ? `<span data-col-id="item_number" style="display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: ${activeCols.find((c) => c.id === 'item_number')?.cellAlign || activeCols.find((c) => c.id === 'item_number')?.align || 'center'}; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700;">\${lines.item_number}</span>` : ''}
+          <span data-col-id="product_name" style="color: #0f172a; font-size: ${fontSize}; font-weight: inherit; text-align: ${activeCols.find((c) => c.id === 'product_name')?.cellAlign || activeCols.find((c) => c.id === 'product_name')?.align || 'left'};">\${lines.product_name}</span>
         </div>
         ${showDesc ? `<div style="font-size: 11px; color: #64748b; margin-top: 3px; padding-left: ${activeCols.some((c) => c.id === 'item_number') ? '30px' : '0'};">\${lines.description}</div>` : ''}
       </div>
@@ -7773,7 +8006,7 @@ export function RichDocumentEditor({
           else if (c.id === 'tax_amount') val = `₹\${lines.tax_amount}`;
           else if (c.id === 'hsn_code') val = `\${lines.hsn_code}`;
           else if (c.id === 'line_total') val = `<span style="font-weight: 700; color: #0f172a;">₹\${lines.line_total}</span>`;
-          return `<span style="min-width: 60px; text-align: ${c.align}; font-size: ${fontSize}; color: #334155;">${val}</span>`;
+          return `<span data-col-id="${c.id}" style="min-width: 60px; text-align: ${c.cellAlign || c.align}; font-size: ${fontSize}; color: #334155;">${val}</span>`;
         }).join('')}
       </div>
     </div>
@@ -7785,7 +8018,7 @@ export function RichDocumentEditor({
       const thCells = activeCols
         .map(
           (c, idx) =>
-            `<th style="padding: ${padding}; ${toCssStr(getThBorder(idx, totalCols))} text-align: ${c.align}; font-weight: 600; width: ${c.width}; box-sizing: border-box; overflow: hidden; word-break: break-word;">${c.label}</th>`
+            `<th data-col-id="${c.id}" style="padding: ${padding}; ${toCssStr(getThBorder(idx, totalCols))} text-align: ${c.headerAlign || c.align}; font-weight: 600; width: ${c.width}; box-sizing: border-box; overflow: hidden; word-break: break-word;">${c.label}</th>`
         )
         .join('');
 
@@ -7809,7 +8042,7 @@ export function RichDocumentEditor({
           } else if (c.id === 'tax_amount') {
             content = `₹\${lines.tax_amount}`;
           }
-          return `<td style="padding: ${padding}; ${toCssStr(getTdBorder(idx, totalCols, false))} text-align: ${c.align}; box-sizing: border-box; overflow: hidden; word-break: break-word;">${content}</td>`;
+          return `<td data-col-id="${c.id}" style="padding: ${padding}; ${toCssStr(getTdBorder(idx, totalCols, false))} text-align: ${c.cellAlign || c.align}; box-sizing: border-box; overflow: hidden; word-break: break-word;">${content}</td>`;
         })
         .join('');
 
@@ -10694,6 +10927,12 @@ export function RichDocumentEditor({
   const setTableCellAlign = (align: 'left' | 'center' | 'right') => {
     if (activeTableCellEl) {
       activeTableCellEl.style.textAlign = align;
+      activeTableCellEl.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6').forEach((child) => {
+        const htmlChild = child as HTMLElement;
+        if (htmlChild.style.textAlign) {
+          htmlChild.style.textAlign = align;
+        }
+      });
       syncDomContent();
     }
   };
@@ -14641,6 +14880,16 @@ export function RichDocumentEditor({
       saveSelection();
       const targetCell = (activeTableCellEl && editableRef.current?.contains(activeTableCellEl) ? activeTableCellEl : null) ||
         (activeTableCellRef.current && editableRef.current?.contains(activeTableCellRef.current) ? activeTableCellRef.current : null);
+      const targetLineItemsBlock = targetCell?.closest('[data-block="line-items"], [data-line-items="true"], table') as HTMLElement | null;
+      const isTargetInsideLineItems = !!(
+        targetLineItemsBlock &&
+        (targetLineItemsBlock.matches('[data-block="line-items"], [data-line-items="true"]') ||
+          (targetLineItemsBlock.innerHTML || '').includes('lines.'))
+      );
+      if (targetCell && isTargetInsideLineItems) {
+        openLineItemSettingsForElement(targetLineItemsBlock);
+        return;
+      }
       if (targetCell) {
         editingLineItemTableElRef.current = null;
         pendingLineItemDropRef.current = null;
@@ -22978,7 +23227,7 @@ export function RichDocumentEditor({
                               disabled={!col.enabled}
                               onClick={() => {
                                 setLineItemsColumns((prev) =>
-                                  prev.map((c, i) => (i === idx ? { ...c, align } : c))
+                                  prev.map((c, i) => (i === idx ? { ...c, align, headerAlign: align, cellAlign: align } : c))
                                 );
                                 setLineItemsActivePreset('custom');
                               }}
@@ -23917,7 +24166,7 @@ export function RichDocumentEditor({
                                 {activeCols
                                   .filter((c) => c.id !== 'item_number' && c.id !== 'product_name')
                                   .map((c) => (
-                                    <span key={c.id} style={{ minWidth: '45px', textAlign: c.align, fontWeight: 600 }}>
+                                    <span key={c.id} style={{ minWidth: '45px', textAlign: c.headerAlign || c.align, fontWeight: 600 }}>
                                       {c.label}
                                     </span>
                                   ))}
@@ -23983,7 +24232,7 @@ export function RichDocumentEditor({
                                         borderBottom: b.borderBottom,
                                         borderLeft: b.borderLeft,
                                         borderRight: b.borderRight,
-                                        textAlign: c.align,
+                                        textAlign: c.headerAlign || c.align,
                                         fontWeight: 600,
                                       }}
                                     >
@@ -24015,7 +24264,7 @@ export function RichDocumentEditor({
                                             borderBottom: suppressBottomEdge ? 'none' : b.borderBottom,
                                             borderLeft: b.borderLeft,
                                             borderRight: b.borderRight,
-                                            textAlign: c.align,
+                                            textAlign: c.cellAlign || c.align,
                                           }}
                                         >
                                           {c.id === 'item_number' && row.num}

@@ -6774,3 +6774,22 @@ In [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Bill
    - Scoped `[data-outer-border="true"]` and `[data-border-style]` fallback borders strictly to `table[data-line-items="true"]` (excluding `data-border-style="custom"` so custom per-side inline styles are never overwritten) with direct-child (`> thead > tr`, `> tbody > tr`) selectors so outer layout tables never bleed borders into nested tables.
 2. **Authoritative Empty Top Border Resets**:
    - Extended `[data-outer-top="false"]` rules across all five preview/PDF stylesheets to explicitly reset `border-top: none !important` on `table`, `> thead`, `> thead > tr:first-child`, `thead th`, `> tbody:first-child > tr:first-child > td/th`, and tables carrying inline `style*="border-top: none"` / `border-top: 0`.
+
+---
+
+## 55. Preserve Line-Item Field & Header Alignments Across Edits and Modal Re-Opens
+
+### Root Cause
+User-configured column/field alignments on line-item tables or card rows could reset back to `DEFAULT_LINE_ITEM_COLUMNS` when modifying another setting (such as density, borders, or totals) in the Line Items modal or clicking the Line Items component tile:
+1. `openLineItemSettingsForElement` in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) only inspected `th.style.textAlign`, skipped tables if `ths.length !== templateTds.length` or in `without-table` card mode, and ignored `<td>` canvas alignments as well as inner `<p>`/`<div>` alignments created by the canvas text-alignment toolbar.
+2. `handleInsertComponentTile('LINE_ITEMS')` checked `if (targetCell)` unconditionally and opened the modal with `editingLineItemTableElRef.current = null` without reading the existing line-items component, wiping column alignments back to React default state whenever cursor selection was inside a line-items cell.
+
+### Fix
+1. **Column Alignment Extraction (`extractLineItemColumnsFromElement` & `resolveElementTextAlign`)**:
+   - Added pure exported helpers in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) and optional `headerAlign` / `cellAlign` fields on `LineItemColumnConfig`.
+   - Reads alignment from `data-col-id`, tokens, labels, direct inline styles, HTML `align` attributes, utility classes, and nested `<p>`/`<div>`/`<span>` elements across both `<table>` headers/body cells and `[data-line-items-cards="true"]` card layouts, while keeping disabled columns' previous alignments intact.
+2. **Lossless Snippet Generation, Canvas Sync & Tile Re-Open**:
+   - Updated `getLineItemsSnippet` to emit `data-col-id` on `<th>`, `<td>`, and card spans and honor `headerAlign`/`cellAlign` separately (mirrored in the modal preview and switcher).
+   - Updated `setTableCellAlign` to sync inner block alignment alongside cell `text-align`.
+   - Updated `handleInsertComponentTile('LINE_ITEMS')` so clicking the Line Items tile while selection is inside an existing line-items table/block calls `openLineItemSettingsForElement` instead of resetting state.
+

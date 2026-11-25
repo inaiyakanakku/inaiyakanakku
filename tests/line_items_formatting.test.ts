@@ -7,6 +7,9 @@ import {
   updateTemplateFontInCss,
   resolveCssFontFamily,
   scopeCssToCanvas,
+  DEFAULT_LINE_ITEM_COLUMNS,
+  extractLineItemColumnsFromElement,
+  resolveElementTextAlign,
 } from '../src/components/views/RichDocumentEditor';
 import { compileTemplateHtml, prepareHtmlForPdf, sanitizeDocumentHtml } from '../server/services/documentEngine.js';
 
@@ -601,5 +604,167 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
     expect(pdfHtml).toContain('table[data-outer-right="false"]');
     expect(pdfHtml).toContain('table[data-outer-bottom="false"]');
     expect(pdfHtml).toContain('table[data-outer-left="false"]');
+  });
+});
+
+interface MockNodeInit {
+  attrs?: Record<string, string>;
+  style?: Partial<Record<'textAlign' | 'width', string>>;
+  className?: string;
+  textContent?: string;
+  innerHTML?: string;
+}
+
+function makeMockEl(tag: string, init: MockNodeInit = {}, children: any[] = []): any {
+  const attrs: Record<string, string> = { ...(init.attrs || {}) };
+  if (init.className && !attrs.class) attrs.class = init.className;
+  const classTokens = new Set((init.className || '').split(/\s+/).filter(Boolean));
+  const style = { textAlign: '', width: '', ...(init.style || {}) };
+
+  const node: any = {
+    tagName: tag.toUpperCase(),
+    attrs,
+    style,
+    className: init.className || '',
+    classList: {
+      contains: (cls: string) => classTokens.has(cls),
+    },
+    children,
+    previousElementSibling: null,
+    firstElementChild: children[0] || null,
+    get textContent() {
+      if (init.textContent !== undefined) return init.textContent;
+      return children.map((c) => c.textContent || '').join('');
+    },
+    get innerHTML() {
+      if (init.innerHTML !== undefined) return init.innerHTML;
+      return children.map((c) => c.innerHTML || c.textContent || '').join('');
+    },
+    hasAttribute: (name: string) => Object.prototype.hasOwnProperty.call(attrs, name),
+    getAttribute: (name: string) => (Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null),
+  };
+
+  for (let i = 0; i < children.length; i++) {
+    children[i].previousElementSibling = i > 0 ? children[i - 1] : null;
+    children[i].parentElement = node;
+  }
+
+  const matchesSingle = (el: any, sel: string): boolean => {
+    const s = sel.trim();
+    if (!s) return false;
+    // tag[attr="val"] or tag[attr] or [attr="val"] or [attr*="val"]
+    const bracketMatch = s.match(/^([a-z0-9]*)?\[([^\]=*]+)(?:(\*?=)"([^"]*)")?\]$/i);
+    if (bracketMatch) {
+      const [, tName, attrName, op, expected] = bracketMatch;
+      if (tName && el.tagName !== tName.toUpperCase()) return false;
+      const actual = el.getAttribute(attrName);
+      if (actual === null) return false;
+      if (!op) return true;
+      if (op === '=') return actual === expected;
+      if (op === '*=') return actual.includes(expected);
+      return false;
+    }
+    return el.tagName === s.toUpperCase();
+  };
+
+  const matchesChain = (el: any, chain: string): boolean => {
+    const parts = chain.trim().split(/\s+/);
+    if (parts.length === 1) return matchesSingle(el, parts[0]);
+    if (!matchesSingle(el, parts[parts.length - 1])) return false;
+    let cur = el.parentElement;
+    for (let i = parts.length - 2; i >= 0; i--) {
+      while (cur && !matchesSingle(cur, parts[i])) cur = cur.parentElement;
+      if (!cur) return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  };
+
+  node.querySelectorAll = (selector: string) => {
+    const groups = selector.split(',').map((g) => g.trim()).filter(Boolean);
+    const out: any[] = [];
+    const walk = (cur: any) => {
+      for (const ch of cur.children || []) {
+        if (groups.some((g) => matchesChain(ch, g))) out.push(ch);
+        walk(ch);
+      }
+    };
+    walk(node);
+    return out;
+  };
+
+  node.querySelector = (selector: string) => node.querySelectorAll(selector)[0] || null;
+  return node;
+}
+
+describe('Line Item Alignment Preservation Across Modal Re-Opens & Edits', () => {
+  it('Preserves header & body alignments when user aligns table cells or changes another setting', () => {
+    const thNum = makeMockEl('th', { attrs: { 'data-col-id': 'item_number' }, style: { textAlign: 'left', width: '6%' }, textContent: '#' });
+    const thName = makeMockEl('th', { attrs: { 'data-col-id': 'product_name' }, style: { textAlign: 'left', width: '34%' }, textContent: 'Item Description' });
+    const thQty = makeMockEl('th', { attrs: { 'data-col-id': 'quantity' }, style: { textAlign: 'center', width: '10%' }, textContent: 'Qty' });
+    const thTotal = makeMockEl('th', { attrs: { 'data-col-id': 'line_total' }, style: { textAlign: 'center', width: '16%' }, textContent: 'Total (₹)' });
+
+    const tdNum = makeMockEl('td', { style: { textAlign: 'left' }, innerHTML: '${lines.item_number}' });
+    // Alignment applied via inner <p> block inside <td> (contenteditable alignment toolbar)
+    const tdNameInnerP = makeMockEl('p', { style: { textAlign: 'center' }, textContent: '${lines.product_name}' });
+    const tdName = makeMockEl('td', { innerHTML: '<p style="text-align: center">${lines.product_name}</p>' }, [tdNameInnerP]);
+    // <td> customized to right independently of centered <th>
+    const tdQty = makeMockEl('td', { attrs: { 'data-col-id': 'quantity' }, style: { textAlign: 'right' }, innerHTML: '${lines.quantity}' });
+    const tdTotal = makeMockEl('td', { style: { textAlign: 'center' }, innerHTML: '₹${lines.line_total}' });
+
+    const table = makeMockEl('table', { attrs: { 'data-line-items': 'true' } }, [
+      makeMockEl('thead', {}, [makeMockEl('tr', {}, [thNum, thName, thQty, thTotal])]),
+      makeMockEl('tbody', {}, [makeMockEl('tr', {}, [tdNum, tdName, tdQty, tdTotal])]),
+    ]);
+    const block = makeMockEl('div', { attrs: { 'data-block': 'line-items' } }, [table]);
+
+    const prevWithCustomDisabled = DEFAULT_LINE_ITEM_COLUMNS.map((c) =>
+      c.id === 'discount' ? { ...c, enabled: false, align: 'center' as const, headerAlign: 'center' as const, cellAlign: 'center' as const } : c
+    );
+
+    const extracted = extractLineItemColumnsFromElement(block, prevWithCustomDisabled, DEFAULT_LINE_ITEM_COLUMNS);
+
+    const colNum = extracted.find((c) => c.id === 'item_number')!;
+    const colName = extracted.find((c) => c.id === 'product_name')!;
+    const colQty = extracted.find((c) => c.id === 'quantity')!;
+    const colTotal = extracted.find((c) => c.id === 'line_total')!;
+    const colDisc = extracted.find((c) => c.id === 'discount')!;
+
+    expect(colNum.align).toBe('left');
+    expect(colName.align).toBe('center');
+    expect(colQty.headerAlign).toBe('center');
+    expect(colQty.cellAlign).toBe('right');
+    expect(colQty.align).toBe('right');
+    expect(colTotal.align).toBe('center');
+    // Disabled column keeps user's previously chosen alignment
+    expect(colDisc.enabled).toBe(false);
+    expect(colDisc.align).toBe('center');
+  });
+
+  it('Recovers card-mode (without-table) column alignments when opening settings to edit other properties', () => {
+    const hdrQty = makeMockEl('span', { attrs: { 'data-col-id': 'quantity' }, style: { textAlign: 'center' }, textContent: 'Qty' });
+    const hdrTotal = makeMockEl('span', { attrs: { 'data-col-id': 'line_total' }, style: { textAlign: 'left' }, textContent: 'Total (₹)' });
+    const headerBar = makeMockEl('div', {}, [
+      makeMockEl('div', { textContent: 'Item & Description' }),
+      makeMockEl('div', {}, [hdrQty, hdrTotal]),
+    ]);
+
+    const cardItemNum = makeMockEl('span', { attrs: { 'data-col-id': 'item_number' }, style: { textAlign: 'center' }, innerHTML: '${lines.item_number}' });
+    const cardProdName = makeMockEl('span', { attrs: { 'data-col-id': 'product_name' }, style: { textAlign: 'right' }, innerHTML: '${lines.product_name}' });
+    const cardQty = makeMockEl('span', { attrs: { 'data-col-id': 'quantity' }, style: { textAlign: 'center' }, innerHTML: '${lines.quantity}' });
+    const cardTotal = makeMockEl('span', { attrs: { 'data-col-id': 'line_total' }, style: { textAlign: 'left' }, innerHTML: '₹${lines.line_total}' });
+
+    const cardRow = makeMockEl('div', {}, [
+      makeMockEl('div', {}, [makeMockEl('div', {}, [cardItemNum, cardProdName])]),
+      makeMockEl('div', {}, [cardQty, cardTotal]),
+    ]);
+    const cardsEl = makeMockEl('div', { attrs: { 'data-line-items-cards': 'true' } }, [cardRow]);
+    const block = makeMockEl('div', { attrs: { 'data-block': 'line-items', 'data-layout': 'without-table' } }, [headerBar, cardsEl]);
+
+    const extracted = extractLineItemColumnsFromElement(block, DEFAULT_LINE_ITEM_COLUMNS, DEFAULT_LINE_ITEM_COLUMNS);
+    expect(extracted.find((c) => c.id === 'product_name')?.align).toBe('right');
+    expect(extracted.find((c) => c.id === 'quantity')?.align).toBe('center');
+    expect(extracted.find((c) => c.id === 'line_total')?.align).toBe('left');
+    expect(resolveElementTextAlign(makeMockEl('td', { attrs: { align: 'right' } }))).toBe('right');
   });
 });
