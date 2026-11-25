@@ -260,7 +260,6 @@ export type SettingsSubTab =
   | 'company_details'
   | 'user_profile'
   | 'all_users'
-  | 'preferences'
   | 'thermal_print'
   | 'barcode'
   | 'signatures'
@@ -343,8 +342,8 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'company-logo': { tab: 'settings', subTab: 'logo' },
   'settings/gst': { tab: 'settings', subTab: 'gst' },
   'settings/sequences': { tab: 'settings', subTab: 'sequences' },
-  'settings/preferences': { tab: 'settings', subTab: 'preferences' },
-  preferences: { tab: 'settings', subTab: 'preferences' },
+  'settings/preferences': { tab: 'settings', subTab: 'appearance' },
+  preferences: { tab: 'settings', subTab: 'appearance' },
   'settings/signatures': { tab: 'settings', subTab: 'signatures' },
   signatures: { tab: 'settings', subTab: 'signatures' },
   'settings/appearance': { tab: 'settings', subTab: 'appearance' },
@@ -579,7 +578,8 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
   // 4. Settings: /settings/:subtab/create, /settings/:subtab/:id/edit, /settings/:subtab/:id/delete
   if (first === 'settings') {
     const rawSub = parts[1] || 'profile';
-    const cleanSub = rawSub.replace(/-/g, '_') as SettingsSubTab;
+    const normalizedSub = rawSub.replace(/-/g, '_').toLowerCase();
+    const cleanSub = (normalizedSub === 'preferences' ? 'appearance' : normalizedSub) as SettingsSubTab;
     if (cleanSub === 'templates' || (cleanSub as any) === 'template_builder') {
       if (parts[2] === 'create' || parts[2] === 'new') {
         return { tab: 'settings', subTab: 'templates', isCreate: true };
@@ -877,10 +877,6 @@ export default function App() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [profileForm, setProfileForm] = useState<any>({});
   const [initialProfileSnapshot, setInitialProfileSnapshot] = useState<string>('');
-  const [defaultCustomerMode, setDefaultCustomerMode] = useState<'EMPTY' | 'COUNTER_LOGIN'>('EMPTY');
-  const [initialCustomerMode, setInitialCustomerMode] = useState<'EMPTY' | 'COUNTER_LOGIN'>('EMPTY');
-  const [savingCustomerSetting, setSavingCustomerSetting] = useState(false);
-  const [customerSettingSavedNotice, setCustomerSettingSavedNotice] = useState(false);
   const [gstForm, setGstForm] = useState<any>({});
   const [initialGstSnapshot, setInitialGstSnapshot] = useState<string>('');
   const [seqForm, setSeqForm] = useState<any>({ documentType: 'INVOICE', prefix: 'AKM-', paddingWidth: 4, nextNumber: 1 });
@@ -1592,17 +1588,6 @@ export default function App() {
         setInitialProfileSnapshot(JSON.stringify(pForm));
       }
 
-      // Load company settings (e.g. default_customer_mode)
-      const settingsRes = await fetch(`/api/v1/companies/${comp.id}/settings`, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      if (settingsRes.ok) {
-        const sJson = await settingsRes.json();
-        if (sJson.data?.default_customer_mode) {
-          setDefaultCustomerMode(sJson.data.default_customer_mode);
-          setInitialCustomerMode(sJson.data.default_customer_mode);
-        }
-      }
     } catch (e) {
       console.error('Failed to load company profile or settings:', e);
     }
@@ -1652,36 +1637,6 @@ export default function App() {
       }
     } catch (e) {
       console.error('Failed to load theme settings from backend:', e);
-    }
-  };
-
-  const handleSaveCustomerSetting = async () => {
-    if (!activeCompany) return;
-    setSavingCustomerSetting(true);
-    setCustomerSettingSavedNotice(false);
-    try {
-      const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ default_customer_mode: defaultCustomerMode }),
-      });
-      if (res.ok) {
-        setCustomerSettingSavedNotice(true);
-        setInitialCustomerMode(defaultCustomerMode);
-        notifySuccess('Default customer settings saved successfully!');
-        setTimeout(() => setCustomerSettingSavedNotice(false), 4000);
-      } else {
-        const errJson = await res.json().catch(() => ({}));
-        notifyError(errJson.error?.message || 'Failed to save default customer setting.');
-      }
-    } catch (e: any) {
-      console.error('Failed to save default customer setting:', e);
-      notifyError(e.message || 'Failed to save default customer setting.');
-    } finally {
-      setSavingCustomerSetting(false);
     }
   };
 
@@ -3028,12 +2983,6 @@ export default function App() {
                 customContentWidth={customContentWidth}
                 setCustomContentWidth={setCustomContentWidth}
                 setShowSidebarCustomizer={setShowSidebarCustomizer}
-                defaultCustomerMode={defaultCustomerMode}
-                setDefaultCustomerMode={setDefaultCustomerMode}
-                handleSaveCustomerSetting={handleSaveCustomerSetting}
-                savingCustomerSetting={savingCustomerSetting}
-                customerSettingSavedNotice={customerSettingSavedNotice}
-                initialCustomerMode={initialCustomerMode}
                 onLogoUpdated={(newLogoUrl) => {
                   setCompanyProfile((prev: any) =>
                     prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }

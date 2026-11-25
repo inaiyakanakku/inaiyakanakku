@@ -6819,6 +6819,17 @@ Restricted `EDITOR_FONT_GROUPS` in [`RichDocumentEditor.tsx`](file:///Users/sund
 - **Local Webfont Bundle (`public/fonts/templates/*.ttf` + [`template-fonts.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/public/fonts/template-fonts.css))**: Bundled 63 static TTF weights for all Google Fonts plus metric-compatible open equivalents (`Carlito` aliased as `Calibri`, `Caladea` aliased as `Cambria`, `EB Garamond` aliased as `Garamond`, `Arimo`, `Tinos`, `Courier Prime`), loaded via [`index.html`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/index.html), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), and [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts) (which also awaits `document.fonts.ready` before rasterization).
 - **Server PDF Parity ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**: `buildEmbeddedTemplateFontCss` embeds base64 `@font-face` rules directly inside `prepareHtmlForPdf` for any fonts referenced in the template HTML/CSS (offline-safe in Puppeteer and headless Chrome), and `resolvePdfKitFontsForHtml` registers matching `.ttf` Regular/Bold fonts on PDFKit inside `renderStructuredPdfKitFallback`.
 
+---
+
+## 59. Consolidate Preferences into Appearance & Themes Under General Settings
+
+### Overview
+Simplified Settings navigation and billing defaults in [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), and [`V037__default_customer_empty.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V037__default_customer_empty.sql):
+1. **Default Customer Locked to Empty**: Removed the `Invoice Default Customer Configuration` (`EMPTY` vs `COUNTER_LOGIN`) UI selector from Settings and added [`V037__default_customer_empty.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V037__default_customer_empty.sql) to set existing `default_customer_mode` records to `EMPTY`.
+2. **Preferences Consolidated into Appearance & Themes**: Moved custom width numeric fine-tuning (`800–3200px`) and quick preset buttons (`1100px`–`2160px`) into **Card 3: Page Layout & Corner Rounding** inside `Appearance & Themes`, removed the standalone `Preferences` tab, and mapped `#/settings/preferences` / `#/preferences` routes to `appearance`.
+3. **General Settings Ordering**: Removed the separate `Appearance & Themes` sidebar group and placed `Appearance & Themes` as the **first option** under `General Settings`.
+
+
 
 
 

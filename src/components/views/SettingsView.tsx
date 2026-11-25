@@ -276,13 +276,6 @@ export interface SettingsViewProps {
   setContentWidthMode?: (mode: ContentWidthMode) => void;
   customContentWidth?: number;
   setCustomContentWidth?: (width: number) => void;
-  // Customer Default Preference
-  defaultCustomerMode?: string;
-  setDefaultCustomerMode?: (mode: 'EMPTY' | 'COUNTER_LOGIN') => void;
-  handleSaveCustomerSetting?: () => void;
-  savingCustomerSetting?: boolean;
-  customerSettingSavedNotice?: boolean;
-  initialCustomerMode?: string;
   initialDetailId?: string;
   initialCreate?: boolean;
   initialEdit?: boolean;
@@ -376,12 +369,6 @@ export function SettingsView({
   setContentWidthMode,
   customContentWidth = 1440,
   setCustomContentWidth,
-  defaultCustomerMode = 'EMPTY',
-  setDefaultCustomerMode,
-  handleSaveCustomerSetting,
-  savingCustomerSetting = false,
-  customerSettingSavedNotice = false,
-  initialCustomerMode = 'EMPTY',
   initialDetailId,
   initialCreate,
   initialEdit,
@@ -390,7 +377,8 @@ export function SettingsView({
   permissions = [],
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
-  const [currentSection, setCurrentSection] = useState<string>(activeTab);
+  const resolvedActiveTab = activeTab === 'preferences' ? 'appearance' : activeTab;
+  const [currentSection, setCurrentSection] = useState<string>(resolvedActiveTab);
   const [templateStudioMode, setTemplateStudioMode] = useState<'manager' | 'gallery' | 'designer'>(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.toLowerCase();
@@ -414,7 +402,7 @@ export function SettingsView({
     return 'list';
   });
   const [previousNormalSection, setPreviousNormalSection] = useState<string>(
-    activeTab && activeTab !== 'modules' ? activeTab : 'company_details'
+    resolvedActiveTab && resolvedActiveTab !== 'modules' ? resolvedActiveTab : 'company_details'
   );
   const isFullScreenSection =
     (currentSection === 'modules' && moduleStudioMode === 'builder') ||
@@ -1014,14 +1002,15 @@ export function SettingsView({
   const contentContainerRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (activeTab && activeTab !== currentSection) {
-      setCurrentSection(activeTab);
-      setPreviousNormalSection(activeTab);
+    const nextTab = activeTab === 'preferences' ? 'appearance' : activeTab;
+    if (nextTab && nextTab !== currentSection) {
+      setCurrentSection(nextTab);
+      setPreviousNormalSection(nextTab);
       setMobileView('content');
-      if (activeTab === 'templates') {
+      if (nextTab === 'templates') {
         setTemplateStudioMode('manager');
       }
-      if (activeTab === 'modules') {
+      if (nextTab === 'modules') {
         setModuleStudioMode('list');
       }
     }
@@ -1499,10 +1488,10 @@ export function SettingsView({
       group: 'General Settings',
       items: [
         {
-          id: 'preferences',
-          label: 'Preferences',
-          icon: Sliders,
-          keywords: 'preferences default customer cashier counter pos login preselect',
+          id: 'appearance',
+          label: 'Appearance & Themes',
+          icon: Palette,
+          keywords: 'appearance themes dark light colors primary accent font typography radius buttons sidebar layout content width preferences',
         },
         {
           id: 'payment_methods',
@@ -1544,17 +1533,6 @@ export function SettingsView({
           label: 'All Users & Roles',
           icon: Users,
           keywords: 'users team members roles rbac invite permissions access staff sales representatives',
-        },
-      ],
-    },
-    {
-      group: 'Appearance & Themes',
-      items: [
-        {
-          id: 'appearance',
-          label: 'Appearance & Themes',
-          icon: Palette,
-          keywords: 'appearance themes dark light colors primary accent font typography radius buttons sidebar',
         },
       ],
     },
@@ -1749,47 +1727,6 @@ export function SettingsView({
           </div>
         );
 
-      case 'preferences':
-        return (
-          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
-            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-lg">
-                    <Sliders className="h-5 w-5" />
-                  </div>
-                  <h1 className="text-xl font-bold tracking-tight text-foreground">Preferences</h1>
-                  <Badge tone="outline" className="font-mono text-xs bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-800/40">
-                    Billing Behavior
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Configure default cashier customer pre-selection and counter billing behavior.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                {defaultCustomerMode !== initialCustomerMode && (
-                  <span className="text-xs text-amber-600 dark:text-amber-400 font-medium animate-pulse hidden sm:inline mr-2">
-                    Unsaved changes
-                  </span>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleSaveCustomerSetting}
-                  loading={savingCustomerSetting}
-                  disabled={savingCustomerSetting || defaultCustomerMode === initialCustomerMode}
-                  className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  <span>Save Preferences</span>
-                </Button>
-              </div>
-            </div>
-          </div>
-        );
-
       case 'payment_methods':
         return (
           <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
@@ -1971,7 +1908,7 @@ export function SettingsView({
                     if (setThemePreset) setThemePreset('indigo');
                     if (setCustomPrimary) setCustomPrimary('#4f46e5');
                     if (setRadiusPreset) setRadiusPreset('lg');
-                    if (setFontPreset) setFontPreset('inter');
+                    if (setFontPreset) setFontPreset('verdana');
                     if (setSidebarStyle) setSidebarStyle('tint');
                     if (setFreezeScreenPreset) setFreezeScreenPreset('obsidian');
                     if (setFreezeScreenCustom) setFreezeScreenCustom('#000000');
@@ -3008,240 +2945,6 @@ export function SettingsView({
                     </div>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: PREFERENCES */}
-          {currentSection === 'preferences' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
-                <div className="bg-muted/50 border-b border-border px-4 py-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-muted-foreground" />
-                    <h3 className="text-xs font-semibold text-foreground uppercase tracking-wide">
-                      Invoice Default Customer Configuration
-                    </h3>
-                  </div>
-                  <Badge tone="primary" size="sm">Configurable</Badge>
-                </div>
-
-                <div className="p-5 sm:p-6 space-y-4">
-                  <p className="text-xs text-muted-foreground">
-                    Configure whether newly opened invoice forms start with an empty customer field or automatically pre-select the active counter cashier.
-                  </p>
-
-                  <div className="grid sm:grid-cols-2 gap-3 pt-1">
-                    <div
-                      onClick={() => setDefaultCustomerMode && setDefaultCustomerMode('EMPTY')}
-                      className={`p-3.5 border rounded-xl cursor-pointer text-left transition-all ${
-                        defaultCustomerMode === 'EMPTY'
-                          ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                          : 'border-border/70 hover:border-border hover:bg-muted/30'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-muted-foreground/60" />
-                          <span>Empty (No Default Customer)</span>
-                        </div>
-                        {defaultCustomerMode === 'EMPTY' && <Check className="h-4 w-4 text-primary" />}
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        Customer field starts blank on every new bill. Billing operator searches or creates a customer. (Default &amp; Recommended)
-                      </p>
-                    </div>
-
-                    <div
-                      onClick={() => setDefaultCustomerMode && setDefaultCustomerMode('COUNTER_LOGIN')}
-                      className={`p-3.5 border rounded-xl cursor-pointer text-left transition-all ${
-                        defaultCustomerMode === 'COUNTER_LOGIN'
-                          ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                          : 'border-border/70 hover:border-border hover:bg-muted/30'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                          <span>Current Counter Login Person</span>
-                        </div>
-                        {defaultCustomerMode === 'COUNTER_LOGIN' && <Check className="h-4 w-4 text-primary" />}
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        Automatically sets the active cashier or logged-in counter user as the customer on invoice creation.
-                      </p>
-                    </div>
-                  </div>
-
-                  {customerSettingSavedNotice && (
-                    <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>Default customer setting saved to backend successfully!</span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between pt-2 border-t border-border/40 text-xs">
-                    <span className="text-muted-foreground">
-                      Active backend setting: <strong className="text-foreground">{defaultCustomerMode === 'EMPTY' ? 'Empty (Blank)' : 'Current Counter Login Person'}</strong>
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Page Layout & Content Width Preference */}
-              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
-                <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Maximize2 className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
-                      Page Layout &amp; Content Width
-                    </span>
-                  </div>
-                  <Badge tone="primary" size="sm">
-                    {CONTENT_WIDTH_OPTIONS.find((o) => o.id === contentWidthMode)?.badge || (contentWidthMode === 'custom' ? `${customContentWidth}px` : 'Expanded')}
-                  </Badge>
-                </div>
-
-                <div className="p-5 sm:p-6 space-y-4">
-                  <p className="text-xs text-muted-foreground">
-                    Choose whether records, forms, and settings pages should expand to the full width of the screen, adjust to standard desktop widths, or use a custom pixel width.
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {CONTENT_WIDTH_OPTIONS.map((opt) => {
-                      const isSelected = contentWidthMode === opt.id;
-                      return (
-                        <div
-                          key={opt.id}
-                          onClick={() => setContentWidthMode && setContentWidthMode(opt.id)}
-                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all space-y-2 flex flex-col justify-between ${
-                            isSelected
-                              ? 'border-primary ring-1 ring-primary bg-primary/5 shadow-xs'
-                              : 'border-border/70 hover:border-border hover:bg-muted/30'
-                          }`}
-                        >
-                          <div>
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="font-bold text-xs text-foreground flex items-center gap-1.5">
-                                {opt.name}
-                              </span>
-                              {isSelected && <Check className="h-4 w-4 text-primary shrink-0" />}
-                            </div>
-                            <div className="flex items-center gap-1.5 mb-1.5">
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 font-mono">
-                                {opt.id === 'custom' ? `${customContentWidth}px` : opt.badge}
-                              </span>
-                              <span className="text-[10px] text-muted-foreground">{opt.widthDesc}</span>
-                            </div>
-                            <p className="text-[11px] text-muted-foreground leading-relaxed">
-                              {opt.desc}
-                            </p>
-                          </div>
-
-                          {/* Mini Layout Width Preview Bar */}
-                          <div className="pt-2 border-t border-border/40">
-                            <div className="w-full h-2 rounded-full bg-muted/70 overflow-hidden flex items-center justify-center p-0.5">
-                              <div
-                                className={`h-full rounded-full transition-all ${
-                                  isSelected ? 'bg-primary' : 'bg-muted-foreground/30'
-                                }`}
-                                style={{
-                                  width:
-                                    opt.id === 'compact'
-                                      ? '45%'
-                                      : opt.id === 'contained'
-                                      ? '60%'
-                                      : opt.id === 'wide'
-                                      ? '72%'
-                                      : opt.id === 'extra-wide'
-                                      ? '82%'
-                                      : opt.id === 'ultrawide'
-                                      ? '92%'
-                                      : opt.id === 'full'
-                                      ? '100%'
-                                      : `${Math.min(100, Math.max(35, Math.round((customContentWidth / 2200) * 100)))}%`,
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Interactive Custom Width Slider & Pixel Control */}
-                  {contentWidthMode === 'custom' && (
-                    <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 space-y-3.5 animate-in fade-in duration-150">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <Sliders className="h-4 w-4 text-primary" />
-                            <span className="font-semibold text-xs text-foreground">Custom Pixel Width Fine-Tuning</span>
-                          </div>
-                          <span className="text-[11px] text-muted-foreground">
-                            Drag the slider or type an exact pixel value (800px to 3200px)
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-muted-foreground font-medium">Exact Width:</span>
-                          <div className="flex items-center rounded-lg border border-border bg-background px-2.5 py-1">
-                            <input
-                              type="number"
-                              min={800}
-                              max={3200}
-                              step={20}
-                              value={customContentWidth}
-                              onChange={(e) => {
-                                const val = parseInt(e.target.value, 10);
-                                if (Number.isFinite(val) && setCustomContentWidth) {
-                                  setCustomContentWidth(Math.min(3200, Math.max(800, val)));
-                                }
-                              }}
-                              className="w-16 text-xs font-bold text-foreground bg-transparent focus:outline-none"
-                            />
-                            <span className="text-[11px] font-semibold text-muted-foreground">px</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Slider Control */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-3">
-                          <span className="text-[10px] text-muted-foreground font-mono">800px</span>
-                          <input
-                            type="range"
-                            min={800}
-                            max={3200}
-                            step={20}
-                            value={customContentWidth}
-                            onChange={(e) => setCustomContentWidth && setCustomContentWidth(Number(e.target.value))}
-                            className="flex-1 accent-primary h-2 bg-muted rounded-lg appearance-none cursor-pointer"
-                          />
-                          <span className="text-[10px] text-muted-foreground font-mono">3200px</span>
-                        </div>
-                      </div>
-
-                      {/* Quick preset buttons */}
-                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/40">
-                        <span className="text-[11px] font-medium text-muted-foreground">Quick Presets:</span>
-                        {[1100, 1366, 1440, 1600, 1720, 1920, 2160].map((px) => (
-                          <button
-                            key={px}
-                            type="button"
-                            onClick={() => setCustomContentWidth && setCustomContentWidth(px)}
-                            className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition-all cursor-pointer ${
-                              customContentWidth === px
-                                ? 'bg-primary text-primary-foreground border-primary'
-                                : 'bg-background hover:bg-muted text-muted-foreground border-border'
-                            }`}
-                          >
-                            {px}px
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
           )}
@@ -4721,14 +4424,30 @@ export function SettingsView({
                       </div>
                     </div>
 
-                    {/* Expandable slider if custom is selected */}
+                    {/* Expandable fine-tuning & quick presets if custom is selected */}
                     {contentWidthMode === 'custom' && (
-                      <div className="p-3 bg-muted/40 rounded-xl border border-border/70 space-y-2 animate-in fade-in duration-150">
-                        <div className="flex items-center justify-between text-xs">
+                      <div className="p-3 bg-muted/40 rounded-xl border border-border/70 space-y-2.5 animate-in fade-in duration-150">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="text-muted-foreground font-medium flex items-center gap-1.5">
                             <Sliders className="h-3.5 w-3.5 text-primary" /> Fine-tune Custom Width:
                           </span>
-                          <span className="font-bold text-primary font-mono">{customContentWidth}px</span>
+                          <div className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-0.5">
+                            <input
+                              type="number"
+                              min={800}
+                              max={3200}
+                              step={20}
+                              value={customContentWidth}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10);
+                                if (Number.isFinite(val) && setCustomContentWidth) {
+                                  setCustomContentWidth(Math.min(3200, Math.max(800, val)));
+                                }
+                              }}
+                              className="w-14 text-xs font-bold text-primary font-mono bg-transparent focus:outline-none"
+                            />
+                            <span className="text-[10px] font-semibold text-muted-foreground">px</span>
+                          </div>
                         </div>
                         <div className="flex items-center gap-3">
                           <span className="text-[10px] text-muted-foreground font-mono">800px</span>
@@ -4742,6 +4461,23 @@ export function SettingsView({
                             className="flex-1 accent-primary h-1.5 bg-muted rounded-lg appearance-none cursor-pointer"
                           />
                           <span className="text-[10px] text-muted-foreground font-mono">3200px</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/40">
+                          <span className="text-[10px] font-medium text-muted-foreground">Quick Presets:</span>
+                          {[1100, 1366, 1440, 1600, 1720, 1920, 2160].map((px) => (
+                            <button
+                              key={px}
+                              type="button"
+                              onClick={() => setCustomContentWidth && setCustomContentWidth(px)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition-all cursor-pointer ${
+                                customContentWidth === px
+                                  ? 'bg-primary text-primary-foreground border-primary'
+                                  : 'bg-background hover:bg-muted text-muted-foreground border-border'
+                              }`}
+                            >
+                              {px}px
+                            </button>
+                          ))}
                         </div>
                       </div>
                     )}

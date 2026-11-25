@@ -111,5 +111,10 @@ describe('Unified Product Typography & Scale with Template/Preview Isolation', (
     // Isolation notice
     expect(settingsView).toContain('Template &amp; Preview Isolation Active');
     expect(settingsView).toContain('Document Template &amp; Print Preview Fidelity Guarantee');
+
+    // Appearance & Themes is the first option under General Settings; Preferences and Invoice Default Customer Configuration are removed
+    expect(settingsView).toMatch(/group:\s*'General Settings'[\s\S]*?items:\s*\[\s*\{\s*id:\s*'appearance'/);
+    expect(settingsView).not.toContain("group: 'Appearance & Themes'");
+    expect(settingsView).not.toContain('Invoice Default Customer Configuration');
   });
 });

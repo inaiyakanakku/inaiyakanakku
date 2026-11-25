@@ -187,7 +187,7 @@ describe('Routing, Browser History & Permalinks', () => {
       expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'signatures' });
 
       globalThis.window.location.hash = '#/settings/preferences';
-      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'preferences' });
+      expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'appearance' });
 
       globalThis.window.location.hash = '#/settings/company_details';
       expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'company_details' });
