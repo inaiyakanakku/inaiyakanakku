@@ -1069,10 +1069,14 @@ export function prepareHtmlForCanvas(raw: string): string {
   cleaned = cleaned.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
   cleaned = cleaned.replace(/(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
 
-  // Replace uncompiled QR template tokens with clean sample QR placeholder so canvas never renders a broken image box
+  // Clean up any accidentally leaked literal `data-qr-token="..."` text emitted after an <img> tag or leftover attribute
+  cleaned = cleaned.replace(/(<img\b[^>]*>)(?:\s|&nbsp;)*(?:data-qr-token\s*=\s*(?:"[^"]*"|'[^']*'))+/gi, '$1');
+  cleaned = cleaned.replace(/\sdata-qr-token\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
+
+  // Replace uncompiled QR template tokens with clean sample QR placeholder INSIDE the <img> tag (never after `>`)
   cleaned = cleaned.replace(
-    /(<img\b[^>]*?\bsrc=["'])(?:\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}|(?:\$\{(?:payment_qr_code|payment_qr)\}))(["'][^>]*?>)/gi,
-    `$1/sample-payment-qr.png$2 data-qr-token="\${company.payment_qr_url}"`
+    /(<img\b[^>]*?\bsrc=)(["'])(\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}|\$\{(?:payment_qr_code|payment_qr)\})\2/gi,
+    '$1$2/sample-payment-qr.png$2 data-qr-token=$2$3$2'
   );
   return cleaned;
 }
@@ -1145,6 +1149,8 @@ export function getCleanHtml(el: HTMLElement): string {
   );
   html = html.replace(/(<div\b[^>]*?style=["'][^"']*?)display\s*:\s*none;?([^"']*["'][^>]*>[\s\S]*?<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?>)/gi, '$1$2');
   html = html.replace(/(class=["'][^"']*bank-qr-col[^"']*["'][^>]*style=["'][^"']*?)display\s*:\s*none;?/gi, '$1');
+  html = html.replace(/(<img\b[^>]*>)(?:\s|&nbsp;)*(?:data-qr-token\s*=\s*(?:"[^"]*"|'[^']*'))+/gi, '$1');
+  html = html.replace(/\sdata-qr-token\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
   html = html.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
   return html;
 }

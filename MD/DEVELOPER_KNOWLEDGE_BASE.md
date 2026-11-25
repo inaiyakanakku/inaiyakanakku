@@ -6716,3 +6716,16 @@ Extended the Line Items table border engine in [`RichDocumentEditor.tsx`](file:/
    - Updated `openLineItemSettingsForElement` to restore saved `data-outer-*` attributes or inline CSS borders when reopening an existing line-items table.
 3. **Preview & PDF Fidelity Parity**:
    - Added scoped `[data-outer-top="false"]`, `[data-outer-right="false"]`, `[data-outer-bottom="false"]`, and `[data-outer-left="false"]` CSS overrides across [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), and [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx).
+
+---
+
+## 51. Fix `data-qr-token` Attribute Leak Breaking Bank Details Layout in Template Editor
+
+### Root Cause
+In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `prepareHtmlForCanvas()` previously matched `(["'][^>]*?>)` as capture group `$2` and replaced it with `$1/sample-payment-qr.png$2 data-qr-token="${company.payment_qr_url}"`. Because `$2` included the closing `>` of the `<img>` element, `data-qr-token="${company.payment_qr_url}"` was injected **outside** the `<img>` tag as literal visible HTML text inside `.bank-qr-col`. That unbroken ~40-character text string widened the `flex-shrink: 0` QR column to ~280px, crushing the adjacent `flex: 1; min-width: 0` Bank Details text column down to ~95px and causing tokens like `${company.bank_account_holder}` to break mid-word across multiple lines.
+
+### Fix
+1. **Corrected Attribute Insertion in `prepareHtmlForCanvas()`**:
+   - Updated the regex to match only the closing quote `(["'])` around `src="..."` so `data-qr-token="..."` is inserted strictly **inside** the `<img ...>` tag before `/>` (preserving the exact original token `$3`).
+2. **Self-Healing Cleanup for Saved Templates**:
+   - Added sanitization in `prepareHtmlForCanvas()`, `getCleanHtml()` ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx)), `compileTemplateHtml()` ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js)), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) to automatically strip any previously leaked `data-qr-token="..."` text nodes emitted after `<img>` tags, immediately restoring the clean side-by-side Bank Details layout.

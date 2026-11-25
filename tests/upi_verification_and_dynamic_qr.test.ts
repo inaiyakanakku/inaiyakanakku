@@ -438,5 +438,36 @@ describe('UPI ID Verification & Dynamic Bill Payment QR Generation', () => {
       expect(compiledWithoutUpi).not.toContain('Scan to Pay');
       expect(compiledWithoutUpi).not.toContain('payment-qr');
     });
+
+    it('prepareHtmlForCanvas keeps data-qr-token inside <img> and self-heals previously leaked text', async () => {
+      const { prepareHtmlForCanvas } = await import('../src/components/views/RichDocumentEditor');
+
+      // 1. Fresh template with self-closing <img>
+      const freshHtml =
+        '<div class="bank-qr-col"><img src="${company.payment_qr_url}" alt="Scan to Pay" class="payment-qr-img" /></div>';
+      const canvasHtml = prepareHtmlForCanvas(freshHtml);
+      expect(canvasHtml).toContain('src="/sample-payment-qr.png"');
+      expect(canvasHtml).toContain('data-qr-token="${company.payment_qr_url}"');
+      // Must remain strictly INSIDE the <img> tag, never after />
+      expect(canvasHtml).not.toMatch(/\/>\s*data-qr-token=/);
+      expect(canvasHtml).toMatch(/<img[^>]*data-qr-token="\$\{company\.payment_qr_url\}"[^>]*\/>/);
+
+      // 2. Previously corrupted saved HTML with leaked literal text after <img>
+      const corruptedHtml =
+        '<div class="bank-qr-col"><img src="/sample-payment-qr.png" alt="Scan to Pay" /> data-qr-token="${company.payment_qr_url}"</div>';
+      const healedCanvas = prepareHtmlForCanvas(corruptedHtml);
+      expect(healedCanvas).not.toContain('data-qr-token=');
+
+      const compiledHealed = compileTemplateHtml(corruptedHtml, '', {
+        company: {
+          bank_upi_id: 'merchant@hdfc',
+        },
+        document: {
+          amount_payable: '500.00',
+        },
+      });
+      expect(compiledHealed).toContain('data:image/svg+xml');
+      expect(compiledHealed).not.toContain('data-qr-token');
+    });
   });
 });

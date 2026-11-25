@@ -561,6 +561,8 @@ export function InvoicePreviewModal({
               /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?style=["'][^"']*?)display\s*:\s*none;?/gi,
               '$1'
             );
+            scoped = scoped.replace(/(<img\b[^>]*>)(?:\s|&nbsp;)*(?:data-qr-token\s*=\s*(?:"[^"]*"|'[^']*'))+/gi, '$1');
+            scoped = scoped.replace(/\sdata-qr-token\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
             scoped = scoped.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
 
             // Replace uncompiled payment_qr tokens or broken/empty src in preview with generatedQrUrl or fallback sample QR

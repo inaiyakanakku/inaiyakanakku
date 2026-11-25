@@ -1836,7 +1836,9 @@ export function TemplateBuilderView({
                 const rawCss = editorData.content_css || selectedTemplate?.content_css || '';
 
                 let processedHtml = rawHtml;
-                // Replace uncompiled QR tokens and empty QR src with clean sample QR representation
+                // Clean up any accidentally leaked data-qr-token text/attributes and replace uncompiled QR tokens with clean sample QR
+                processedHtml = processedHtml.replace(/(<img\b[^>]*>)(?:\s|&nbsp;)*(?:data-qr-token\s*=\s*(?:"[^"]*"|'[^']*'))+/gi, '$1');
+                processedHtml = processedHtml.replace(/\sdata-qr-token\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
                 processedHtml = processedHtml.replace(
                   /src=["']\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}["']/gi,
                   'src="/sample-payment-qr.png"'

@@ -987,6 +987,10 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     : '';
   compiled = compiled.replace(/\$\{signature\.image_url\}/g, sigImgHtml);
 
+  // Strip any accidentally leaked data-qr-token text or attribute from saved canvas HTML before token compilation
+  compiled = compiled.replace(/(<img\b[^>]*>)(?:\s|&nbsp;)*(?:data-qr-token\s*=\s*(?:"[^"]*"|'[^']*'))+/gi, '$1');
+  compiled = compiled.replace(/\sdata-qr-token\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
+
   // 1c. Payment QR Code Merge Fields
   // Rule: If UPI ID (or GPay / QR token) is mentioned in the content we show the QR, otherwise no QR will be shown.
   const hasUpiTokenInContent = /\$\{(?:company\.|document\.)?(?:bank_)?(?:upi(?:_id)?|gpay|vpa)\}/i.test(html) ||
@@ -1026,9 +1030,12 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     }
   }
 
-  // A. Replace inside attribute: src="${company.payment_qr_url}" or src="${company.payment_qr_code}" or src="${document.payment_qr_code}"
+  // A. Replace inside attribute: src="${company.payment_qr_url}" or sample placeholder QR src
   compiled = compiled.replace(/src=["']\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}["']/gi, `src="${escapeHtml(rawPaymentQr)}"`);
   compiled = compiled.replace(/src=["']\$\{(?:payment_qr_code|payment_qr)\}["']/gi, `src="${escapeHtml(rawPaymentQr)}"`);
+  if (rawPaymentQr) {
+    compiled = compiled.replace(/src=["']\/?(?:sample-payment-qr|placeholder-qr)\.png["']/gi, `src="${escapeHtml(rawPaymentQr)}"`);
+  }
 
   // B. Replace freestanding in HTML text: render visual <img> element rather than dumping raw data URI string
   const qrImgHtml = rawPaymentQr
