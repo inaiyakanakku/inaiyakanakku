@@ -6829,6 +6829,19 @@ Simplified Settings navigation and billing defaults in [`SettingsView.tsx`](file
 2. **Preferences Consolidated into Appearance & Themes**: Moved custom width numeric fine-tuning (`800–3200px`) and quick preset buttons (`1100px`–`2160px`) into **Card 3: Page Layout & Corner Rounding** inside `Appearance & Themes`, removed the standalone `Preferences` tab, and mapped `#/settings/preferences` / `#/preferences` routes to `appearance`.
 3. **General Settings Ordering**: Removed the separate `Appearance & Themes` sidebar group and placed `Appearance & Themes` as the **first option** under `General Settings`.
 
+---
+
+## 60. Re-Balanced Product UI Font-Weight Hierarchy (`layro.css`)
+
+### Root Cause
+Field `<label>` elements, data table body cells (`<td>`), sidebar navigation items, and general UI copy carried Tailwind `font-medium` (`500`) or `font-semibold` (`600`), causing text across the product to appear overly dark and heavy — especially on 2-weight fonts (`Verdana`, `Arial`, `Lato`) where `500`/`600` snapped to `700` Bold or synthetic bolding, and on bundled fonts lacking an explicit `500` file.
+
+### Fix
+Added `[data-app-shell]`-scoped weight normalization rules in [`layro.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/styles/layro.css) (while strictly excluding `[data-canvas-paper]`, `[contenteditable]`, and all template/invoice preview containers):
+- Disabled synthetic faux-bold (`font-synthesis-weight: none`).
+- Normalized general `.font-medium`, form `<label>`s, and table `tbody td` `.font-semibold` content to crisp `400` regular weight, and softened non-heading/non-button `.font-semibold` text on 2-weight/system fonts (`verdana`, `arial`, `segoe-ui`, `lato`), keeping true bold weights reserved for headings (`h1`–`h6`), `th`, `strong`/`b`, buttons, and `.font-bold`.
+
+
 
 
 

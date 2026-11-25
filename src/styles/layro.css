@@ -590,3 +590,36 @@ html[data-font-size="max"] {
 [data-pdf-content] * {
   /* Never inherit root product font-size or font-family override */
 }
+
+/* Balanced UI Font-Weight Hierarchy (Option 2):
+   Prevents synthetic faux-bolding, keeps form labels, table content, and .font-medium text light & readable (400),
+   and reserves true semibold/bold weights strictly for headings, table headers, KPI totals, and explicit .font-bold.
+   Document canvases, editors, and invoice previews are strictly excluded. */
+html,
+body {
+  font-synthesis-weight: none;
+}
+
+[data-app-shell] .font-medium:not(h1, h2, h3, h4, h5, h6, th, strong, b, .font-bold, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, .template-builder-preview-sheet, .template-builder-preview-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
+  font-weight: 400;
+}
+
+[data-app-shell] label:not(.font-bold, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *),
+[data-app-shell] label.font-semibold:not([data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *) {
+  font-weight: 400;
+}
+
+[data-app-shell] tbody td .font-semibold:not(strong, b, .font-bold, button, a, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *),
+[data-app-shell] tbody td.font-semibold:not(.font-bold, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *) {
+  font-weight: 400;
+}
+
+/* 2-weight & coarse-step fonts (Verdana, Arial, Segoe UI, Lato, HTML default) snap 600 straight to 700 Bold:
+   soften non-heading/non-button .font-semibold text so UI copy stays balanced instead of heavy Bold everywhere. */
+html:not([data-font]) [data-app-shell] .font-semibold:not(h1, h2, h3, h4, h5, h6, th, strong, b, button, [role="tab"], .btn-save, .font-bold, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *),
+[data-font="verdana"] [data-app-shell] .font-semibold:not(h1, h2, h3, h4, h5, h6, th, strong, b, button, [role="tab"], .btn-save, .font-bold, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *),
+[data-font="arial"] [data-app-shell] .font-semibold:not(h1, h2, h3, h4, h5, h6, th, strong, b, button, [role="tab"], .btn-save, .font-bold, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *),
+[data-font="segoe-ui"] [data-app-shell] .font-semibold:not(h1, h2, h3, h4, h5, h6, th, strong, b, button, [role="tab"], .btn-save, .font-bold, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *),
+[data-font="lato"] [data-app-shell] .font-semibold:not(h1, h2, h3, h4, h5, h6, th, strong, b, button, [role="tab"], .btn-save, .font-bold, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *) {
+  font-weight: 400;
+}

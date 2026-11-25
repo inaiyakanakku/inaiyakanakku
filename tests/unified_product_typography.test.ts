@@ -117,4 +117,12 @@ describe('Unified Product Typography & Scale with Template/Preview Isolation', (
     expect(settingsView).not.toContain("group: 'Appearance & Themes'");
     expect(settingsView).not.toContain('Invoice Default Customer Configuration');
   });
+
+  it('verifies layro.css re-balances UI font-weight hierarchy while protecting template canvases and previews', () => {
+    expect(layroCss).toContain('font-synthesis-weight: none;');
+    expect(layroCss).toContain('[data-app-shell] .font-medium:not(');
+    expect(layroCss).toContain('[data-app-shell] label:not(');
+    expect(layroCss).toContain('[data-app-shell] tbody td .font-semibold:not(');
+    expect(layroCss).toContain('[data-font="verdana"] [data-app-shell] .font-semibold:not(');
+  });
 });
