@@ -507,84 +507,126 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         border-collapse: collapse !important;
         margin-bottom: 0 !important;
       }
-      table[data-outer-border="true"],
-      table[data-border-style="grid"],
-      table[data-border-style="vertical"],
-      table[data-border-style="outline"] {
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]),
+      table[data-line-items="true"][data-border-style="grid"],
+      table[data-line-items="true"][data-border-style="vertical"],
+      table[data-line-items="true"][data-border-style="outline"] {
         border-collapse: collapse !important;
-        border: 1.5px solid #94a3b8 !important;
         margin-bottom: 0 !important;
       }
-      table[data-outer-border="true"] th:first-child,
-      table[data-outer-border="true"] td:first-child,
-      table[data-border-style="grid"] th:first-child,
-      table[data-border-style="grid"] td:first-child,
-      table[data-border-style="vertical"] th:first-child,
-      table[data-border-style="vertical"] td:first-child,
-      table[data-border-style="outline"] th:first-child,
-      table[data-border-style="outline"] td:first-child {
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-top="false"]):not([style*="border-top: none"]):not([style*="border-top:none"]):not([style*="border-top: 0"]),
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-top="false"]):not([style*="border-top: none"]):not([style*="border-top:none"]):not([style*="border-top: 0"]),
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-top="false"]):not([style*="border-top: none"]):not([style*="border-top:none"]):not([style*="border-top: 0"]),
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-top="false"]):not([style*="border-top: none"]):not([style*="border-top:none"]):not([style*="border-top: 0"]) {
+        border-top: 1.5px solid #94a3b8 !important;
+      }
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-right="false"]),
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-right="false"]),
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-right="false"]),
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-right="false"]) {
+        border-right: 1.5px solid #94a3b8 !important;
+      }
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-bottom="false"]),
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-bottom="false"]),
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-bottom="false"]),
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-bottom="false"]) {
+        border-bottom: 1.5px solid #94a3b8 !important;
+      }
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-left="false"]),
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-left="false"]),
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-left="false"]),
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-left="false"]) {
+        border-left: 1.5px solid #94a3b8 !important;
+      }
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-left="false"]) > thead > tr > th:first-child,
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-left="false"]) > tbody > tr > td:first-child,
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-left="false"]) > thead > tr > th:first-child,
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-left="false"]) > tbody > tr > td:first-child,
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-left="false"]) > thead > tr > th:first-child,
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-left="false"]) > tbody > tr > td:first-child,
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-left="false"]) > thead > tr > th:first-child,
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-left="false"]) > tbody > tr > td:first-child {
         border-left: 1px solid #94a3b8 !important;
       }
-      table[data-outer-border="true"] th:last-child,
-      table[data-outer-border="true"] td:last-child,
-      table[data-border-style="grid"] th:last-child,
-      table[data-border-style="grid"] td:last-child,
-      table[data-border-style="vertical"] th:last-child,
-      table[data-border-style="vertical"] td:last-child,
-      table[data-border-style="outline"] th:last-child,
-      table[data-border-style="outline"] td:last-child {
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-right="false"]) > thead > tr > th:last-child,
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-right="false"]) > tbody > tr > td:last-child,
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-right="false"]) > thead > tr > th:last-child,
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-right="false"]) > tbody > tr > td:last-child,
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-right="false"]) > thead > tr > th:last-child,
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-right="false"]) > tbody > tr > td:last-child,
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-right="false"]) > thead > tr > th:last-child,
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-right="false"]) > tbody > tr > td:last-child {
         border-right: 1px solid #94a3b8 !important;
       }
-      table[data-outer-border="true"] thead th,
-      table[data-border-style="grid"] thead th,
-      table[data-border-style="vertical"] thead th,
-      table[data-border-style="outline"] thead th {
+      table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"]):not([data-outer-top="false"]):not([style*="border-top: none"]):not([style*="border-top:none"]):not([style*="border-top: 0"]) > thead > tr:first-child > th,
+      table[data-line-items="true"][data-border-style="grid"]:not([data-outer-top="false"]):not([style*="border-top: none"]):not([style*="border-top:none"]):not([style*="border-top: 0"]) > thead > tr:first-child > th,
+      table[data-line-items="true"][data-border-style="vertical"]:not([data-outer-top="false"]):not([style*="border-top: none"]):not([style*="border-top:none"]):not([style*="border-top: 0"]) > thead > tr:first-child > th,
+      table[data-line-items="true"][data-border-style="outline"]:not([data-outer-top="false"]):not([style*="border-top: none"]):not([style*="border-top:none"]):not([style*="border-top: 0"]) > thead > tr:first-child > th {
         border-top: 1px solid #94a3b8 !important;
       }
-      table[data-outer-border="false"],
-      table[data-border-style="horizontal"],
-      table[data-border-style="borderless"] {
+      table[data-line-items="true"][data-outer-border="false"],
+      table[data-line-items="true"][data-border-style="horizontal"],
+      table[data-line-items="true"][data-border-style="borderless"] {
         border: none !important;
       }
-      table[data-outer-border="false"] th:first-child,
-      table[data-outer-border="false"] td:first-child,
-      table[data-border-style="horizontal"] th:first-child,
-      table[data-border-style="horizontal"] td:first-child,
-      table[data-border-style="borderless"] th:first-child,
-      table[data-border-style="borderless"] td:first-child {
+      table[data-line-items="true"][data-outer-border="false"] > thead > tr > th:first-child,
+      table[data-line-items="true"][data-outer-border="false"] > tbody > tr > td:first-child,
+      table[data-line-items="true"][data-border-style="horizontal"] > thead > tr > th:first-child,
+      table[data-line-items="true"][data-border-style="horizontal"] > tbody > tr > td:first-child,
+      table[data-line-items="true"][data-border-style="borderless"] > thead > tr > th:first-child,
+      table[data-line-items="true"][data-border-style="borderless"] > tbody > tr > td:first-child {
         border-left: none !important;
       }
-      table[data-outer-border="false"] th:last-child,
-      table[data-outer-border="false"] td:last-child,
-      table[data-border-style="horizontal"] th:last-child,
-      table[data-border-style="horizontal"] td:last-child,
-      table[data-border-style="borderless"] th:last-child,
-      table[data-border-style="borderless"] td:last-child {
+      table[data-line-items="true"][data-outer-border="false"] > thead > tr > th:last-child,
+      table[data-line-items="true"][data-outer-border="false"] > tbody > tr > td:last-child,
+      table[data-line-items="true"][data-border-style="horizontal"] > thead > tr > th:last-child,
+      table[data-line-items="true"][data-border-style="horizontal"] > tbody > tr > td:last-child,
+      table[data-line-items="true"][data-border-style="borderless"] > thead > tr > th:last-child,
+      table[data-line-items="true"][data-border-style="borderless"] > tbody > tr > td:last-child {
         border-right: none !important;
       }
-      table[data-outer-border="false"] thead th,
-      table[data-border-style="horizontal"] thead th,
-      table[data-border-style="borderless"] thead th {
+      table[data-line-items="true"][data-outer-border="false"] > thead > tr:first-child > th,
+      table[data-line-items="true"][data-border-style="horizontal"] > thead > tr:first-child > th,
+      table[data-line-items="true"][data-border-style="borderless"] > thead > tr:first-child > th {
         border-top: none !important;
       }
       table[data-outer-top="false"],
-      table[data-outer-top="false"] thead th {
+      table[data-line-items="true"][data-outer-top="false"],
+      table[data-outer-top="false"] > thead,
+      table[data-outer-top="false"] > thead > tr:first-child,
+      table[data-outer-top="false"] thead th,
+      table[data-line-items="true"][data-outer-top="false"] > thead > tr:first-child > th,
+      table[data-outer-top="false"] > tbody:first-child > tr:first-child > td,
+      table[data-outer-top="false"] > tbody:first-child > tr:first-child > th,
+      table[data-line-items="true"][style*="border-top: none"],
+      table[data-line-items="true"][style*="border-top:none"],
+      table[data-line-items="true"][style*="border-top: 0"],
+      table[data-line-items="true"][style*="border-top: none"] thead th,
+      table[data-line-items="true"][style*="border-top:none"] thead th,
+      table[data-line-items="true"][style*="border-top: 0"] thead th {
         border-top: none !important;
       }
       table[data-outer-right="false"],
-      table[data-outer-right="false"] th:last-child,
-      table[data-outer-right="false"] td:last-child {
+      table[data-line-items="true"][data-outer-right="false"],
+      table[data-outer-right="false"] > thead > tr > th:last-child,
+      table[data-outer-right="false"] > tbody > tr > td:last-child,
+      table[data-line-items="true"][data-outer-right="false"] > thead > tr > th:last-child,
+      table[data-line-items="true"][data-outer-right="false"] > tbody > tr > td:last-child {
         border-right: none !important;
       }
-      table[data-outer-bottom="false"] {
+      table[data-outer-bottom="false"],
+      table[data-line-items="true"][data-outer-bottom="false"] {
         border-bottom: none !important;
       }
-      table[data-outer-bottom="false"][data-outer-border="true"] tbody tr:last-child td {
+      table[data-outer-bottom="false"][data-outer-border="true"] > tbody > tr:last-child > td {
         border-bottom: none !important;
       }
       table[data-outer-left="false"],
-      table[data-outer-left="false"] th:first-child,
-      table[data-outer-left="false"] td:first-child {
+      table[data-line-items="true"][data-outer-left="false"],
+      table[data-outer-left="false"] > thead > tr > th:first-child,
+      table[data-outer-left="false"] > tbody > tr > td:first-child,
+      table[data-line-items="true"][data-outer-left="false"] > thead > tr > th:first-child,
+      table[data-line-items="true"][data-outer-left="false"] > tbody > tr > td:first-child {
         border-left: none !important;
       }
       table[data-h-lines="false"] tbody td,

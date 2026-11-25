@@ -592,9 +592,12 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
       })
     ).toBe('custom');
 
-    // 4. prepareHtmlForPdf includes explicit per-side outer border override CSS rules
+    // 4. prepareHtmlForPdf includes explicit per-side outer border override CSS rules scoped cleanly
     const pdfHtml = prepareHtmlForPdf('<table data-line-items="true" data-outer-border="true" data-outer-top="false"><tbody><tr><td>Row</td></tr></tbody></table>');
     expect(pdfHtml).toContain('table[data-outer-top="false"]');
+    expect(pdfHtml).toContain('table[data-line-items="true"][data-outer-top="false"]');
+    expect(pdfHtml).toContain('table[data-line-items="true"][style*="border-top: none"]');
+    expect(pdfHtml).toContain('table[data-line-items="true"][data-outer-border="true"]:not([data-border-style="custom"])');
     expect(pdfHtml).toContain('table[data-outer-right="false"]');
     expect(pdfHtml).toContain('table[data-outer-bottom="false"]');
     expect(pdfHtml).toContain('table[data-outer-left="false"]');

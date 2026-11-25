@@ -6761,3 +6761,16 @@ When downloading invoices via [`InvoicePreviewModal.tsx`](file:///Users/sundarra
    - Added watermark background-transparency CSS rules to `prepareHtmlForClientPdfCapture` matching `prepareHtmlForPdf`.
    - Aligned `data-document-watermark=` duplication guard in `POST /api/v1/documents/generate` with `/templates/:id/preview`.
    - Added image and text watermark drawing across buffered pages inside `renderStructuredPdfKitFallback` in [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js).
+
+---
+
+## 54. Scope Line-Item Outer Border PDF Overrides to Prevent Top Border Leakage
+
+### Root Cause
+In [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), `table[data-outer-border="true"]` used unscoped descendant selectors (`table[data-outer-border="true"] thead th`, `td:first-child`, `td:last-child`) that matched outer layout tables as well as nested line-items tables and forced `border: 1.5px solid #94a3b8` / `border-top: 1px solid #94a3b8` even on custom per-side tables or tables with inline `border-top: none`. Additionally, [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) lacked per-side `data-outer-top="false"` overrides, and `[data-outer-top="false"]` did not clear `thead`, `thead tr:first-child`, or first `tbody` rows when `<thead>` is absent.
+
+### Fix
+1. **Strict Line-Item Scoping & Direct-Child Selectors**:
+   - Scoped `[data-outer-border="true"]` and `[data-border-style]` fallback borders strictly to `table[data-line-items="true"]` (excluding `data-border-style="custom"` so custom per-side inline styles are never overwritten) with direct-child (`> thead > tr`, `> tbody > tr`) selectors so outer layout tables never bleed borders into nested tables.
+2. **Authoritative Empty Top Border Resets**:
+   - Extended `[data-outer-top="false"]` rules across all five preview/PDF stylesheets to explicitly reset `border-top: none !important` on `table`, `> thead`, `> thead > tr:first-child`, `thead th`, `> tbody:first-child > tr:first-child > td/th`, and tables carrying inline `style*="border-top: none"` / `border-top: 0`.
