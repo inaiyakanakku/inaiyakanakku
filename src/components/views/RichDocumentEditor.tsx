@@ -2106,75 +2106,79 @@ export function extractDropCandidateBlocks(root: HTMLElement): HTMLElement[] {
   return blocks;
 }
 
-// Comprehensive Professional Fonts Across Modern Sans-Serif, Serif, and Monospace
+// Curated 30 Supported Template Editor Fonts (Sans-serif, Serif, Display, Monospace)
 export const EDITOR_FONT_GROUPS = [
   {
-    category: 'Modern Sans-Serif',
+    category: 'Sans-serif – Modern and business',
     fonts: [
       'Inter',
       'Roboto',
+      'Verdana',
+      'Arial',
+      'Helvetica',
       'Segoe UI',
       'Open Sans',
       'Lato',
-      'Montserrat',
-      'Poppins',
-      'Outfit',
-      'Plus Jakarta Sans',
-      'Arial',
-      'Helvetica',
-      'Trebuchet MS',
-      'Verdana',
+      'Source Sans 3',
+      'IBM Plex Sans',
+      'Noto Sans',
+      'Aptos',
+      'Calibri',
       'Tahoma',
-      'Century Gothic',
-      'system-ui',
+      'Trebuchet MS',
     ],
   },
   {
-    category: 'Professional Serif',
+    category: 'Serif – Formal and traditional',
     fonts: [
-      'Times New Roman',
       'Georgia',
-      'Garamond',
-      'Playfair Display',
-      'Merriweather',
-      'Baskerville',
-      'Palatino',
+      'Times New Roman',
       'Cambria',
+      'Garamond',
+      'Merriweather',
+      'Lora',
+      'Playfair Display',
+      'Libre Baskerville',
     ],
   },
   {
-    category: 'Monospace & Numbers',
+    category: 'Display and modern branding',
+    fonts: [
+      'Poppins',
+      'Montserrat',
+      'Manrope',
+      'Raleway',
+    ],
+  },
+  {
+    category: 'Monospace – Receipts and codes',
     fonts: [
       'Courier New',
-      'Consolas',
-      'Monaco',
-      'Fira Code',
+      'IBM Plex Mono',
       'Roboto Mono',
     ],
   },
 ];
 
 export const GOOGLE_FONTS_STYLESHEET_URL =
-  'https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500;600;700&family=Fira+Code:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Lato:wght@400;700&family=Libre+Baskerville:wght@400;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Open+Sans:wght@400;600;700&family=Outfit:wght@500;600;700&family=Playfair+Display:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap';
+  'https://fonts.googleapis.com/css2?family=Caladea:wght@400;700&family=Carlito:wght@400;700&family=EB+Garamond:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Lato:wght@400;700&family=Libre+Baskerville:wght@400;700&family=Lora:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&family=Open+Sans:wght@400;600;700&family=Playfair+Display:wght@400;600;700&family=Poppins:wght@400;500;600;700&family=Raleway:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&family=Source+Sans+3:wght@400;500;600;700&display=swap';
 
 export const GOOGLE_FONTS_IMPORT_RULE = `@import url('${GOOGLE_FONTS_STYLESHEET_URL}');`;
 
 const SERIF_FONT_SET = new Set([
-  'Times New Roman',
   'Georgia',
-  'Garamond',
-  'Playfair Display',
-  'Merriweather',
-  'Baskerville',
-  'Palatino',
+  'Times New Roman',
   'Cambria',
+  'Garamond',
+  'Merriweather',
+  'Lora',
+  'Playfair Display',
+  'Libre Baskerville',
 ]);
 
 const MONO_FONT_SET = new Set([
   'Courier New',
-  'Consolas',
-  'Monaco',
-  'Fira Code',
+  'IBM Plex Mono',
   'Roboto Mono',
 ]);
 
@@ -2237,9 +2241,7 @@ export function mapPtToExecCommandLevel(pt: number): string {
 export function resolveCssFontFamily(font: string): string {
   const clean = (font || '').trim();
   if (!clean) return 'inherit';
-  if (clean === 'system-ui') {
-    return '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  }
+
   const quoted = clean.includes(' ') && !clean.startsWith("'") && !clean.startsWith('"')
     ? `'${clean}'`
     : clean;
@@ -2247,36 +2249,37 @@ export function resolveCssFontFamily(font: string): string {
   if (clean === 'Garamond') {
     return `'EB Garamond', Garamond, Georgia, serif`;
   }
-  if (clean === 'Baskerville') {
-    return `'Libre Baskerville', Baskerville, Georgia, serif`;
-  }
-  if (clean === 'Palatino') {
-    return `'Palatino Linotype', 'Palatino', 'Merriweather', Georgia, serif`;
-  }
   if (clean === 'Cambria') {
-    return `'Cambria', 'Merriweather', Times, serif`;
+    return `Cambria, 'Caladea', Georgia, serif`;
+  }
+  if (clean === 'Times New Roman') {
+    return `'Times New Roman', 'Tinos', Times, serif`;
   }
   if (SERIF_FONT_SET.has(clean)) {
-    return clean === 'Times New Roman'
-      ? `${quoted}, Times, serif`
-      : `${quoted}, Georgia, serif`;
+    return `${quoted}, Georgia, serif`;
   }
 
-  if (clean === 'Consolas') {
-    return `'Consolas', 'Fira Code', 'Roboto Mono', ui-monospace, monospace`;
-  }
-  if (clean === 'Monaco') {
-    return `'Monaco', 'Fira Code', 'Roboto Mono', ui-monospace, monospace`;
+  if (clean === 'Courier New') {
+    return `'Courier New', 'Courier Prime', Courier, monospace`;
   }
   if (MONO_FONT_SET.has(clean)) {
     return `${quoted}, ui-monospace, SFMono-Regular, Menlo, monospace`;
   }
 
-  if (clean === 'Segoe UI') {
-    return `'Segoe UI', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, Roboto, sans-serif`;
+  if (clean === 'Arial') {
+    return `Arial, 'Arimo', Helvetica, sans-serif`;
   }
-  if (clean === 'Century Gothic') {
-    return `'Century Gothic', 'Montserrat', -apple-system, sans-serif`;
+  if (clean === 'Helvetica') {
+    return `Helvetica, Arial, 'Arimo', sans-serif`;
+  }
+  if (clean === 'Calibri') {
+    return `Calibri, 'Carlito', Arial, sans-serif`;
+  }
+  if (clean === 'Aptos') {
+    return `'Aptos', 'Inter', Calibri, -apple-system, BlinkMacSystemFont, sans-serif`;
+  }
+  if (clean === 'Segoe UI') {
+    return `'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', Roboto, sans-serif`;
   }
 
   return `${quoted}, -apple-system, BlinkMacSystemFont, Arial, sans-serif`;
@@ -2291,7 +2294,10 @@ export function updateTemplateFontInCss(css: string, fontStack: string): string 
   }
 
   let result = css;
-  if (!result.includes('fonts.googleapis.com')) {
+  const googleImportRegex = /@import\s+url\((['"]?)https:\/\/fonts\.googleapis\.com\/[^)]+\1\)\s*;?/gi;
+  if (googleImportRegex.test(result)) {
+    result = result.replace(googleImportRegex, GOOGLE_FONTS_IMPORT_RULE);
+  } else if (!result.includes('fonts.googleapis.com')) {
     result = `${GOOGLE_FONTS_IMPORT_RULE}\n${result}`;
   }
 
@@ -2309,6 +2315,15 @@ export function updateTemplateFontInCss(css: string, fontStack: string): string 
 
   return result;
 }
+
+const FONT_FAMILY_ALIAS_MAP: Record<string, string> = {
+  'eb garamond': 'Garamond',
+  'carlito': 'Calibri',
+  'caladea': 'Cambria',
+  'arimo': 'Arial',
+  'tinos': 'Times New Roman',
+  'courier prime': 'Courier New',
+};
 
 /**
  * Detects the effective font family of an element, matching it against known editor font choices.
@@ -2329,14 +2344,16 @@ export function extractFontFamilyFromElement(el: HTMLElement | null): string | n
   const first = raw.split(',')[0].replace(/['"]/g, '').trim();
   if (!first) return null;
 
+  const normalizedFirst = FONT_FAMILY_ALIAS_MAP[first.toLowerCase()] || first;
+
   for (const group of EDITOR_FONT_GROUPS) {
     for (const f of group.fonts) {
-      if (f.toLowerCase() === first.toLowerCase()) {
+      if (f.toLowerCase() === normalizedFirst.toLowerCase()) {
         return f;
       }
     }
   }
-  return first;
+  return normalizedFirst;
 }
 
 /**
@@ -17046,7 +17063,7 @@ export function RichDocumentEditor({
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => handleFontFamily(f)}
                         className="w-full text-left px-2.5 py-1.5 hover:bg-muted flex items-center justify-between cursor-pointer transition-colors"
-                        style={{ fontFamily: f }}
+                        style={{ fontFamily: resolveCssFontFamily(f) }}
                       >
                         <span className="text-xs truncate">{f}</span>
                         {currentFont === f && <Check className="h-3 w-3 text-primary shrink-0" />}

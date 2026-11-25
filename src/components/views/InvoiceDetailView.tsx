@@ -240,6 +240,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         scoped = sanitizeDocumentHtml(scoped);
 
         const extraCss = `
+          <link rel="stylesheet" href="/fonts/template-fonts.css" />
           <style>
             .invoice-tab-preview-container {
               width: 100% !important;

@@ -1,0 +1,400 @@
+[
+  {
+    "family": "Inter",
+    "aliases": [
+      "Aptos"
+    ],
+    "weight": 400,
+    "file": "inter-400.ttf"
+  },
+  {
+    "family": "Inter",
+    "aliases": [
+      "Aptos"
+    ],
+    "weight": 600,
+    "file": "inter-600.ttf"
+  },
+  {
+    "family": "Inter",
+    "aliases": [
+      "Aptos"
+    ],
+    "weight": 700,
+    "file": "inter-700.ttf"
+  },
+  {
+    "family": "Roboto",
+    "aliases": [],
+    "weight": 400,
+    "file": "roboto-400.ttf"
+  },
+  {
+    "family": "Roboto",
+    "aliases": [],
+    "weight": 500,
+    "file": "roboto-500.ttf"
+  },
+  {
+    "family": "Roboto",
+    "aliases": [],
+    "weight": 700,
+    "file": "roboto-700.ttf"
+  },
+  {
+    "family": "Open Sans",
+    "aliases": [],
+    "weight": 400,
+    "file": "open-sans-400.ttf"
+  },
+  {
+    "family": "Open Sans",
+    "aliases": [],
+    "weight": 600,
+    "file": "open-sans-600.ttf"
+  },
+  {
+    "family": "Open Sans",
+    "aliases": [],
+    "weight": 700,
+    "file": "open-sans-700.ttf"
+  },
+  {
+    "family": "Lato",
+    "aliases": [],
+    "weight": 400,
+    "file": "lato-400.ttf"
+  },
+  {
+    "family": "Lato",
+    "aliases": [],
+    "weight": 700,
+    "file": "lato-700.ttf"
+  },
+  {
+    "family": "Source Sans 3",
+    "aliases": [],
+    "weight": 400,
+    "file": "source-sans-3-400.ttf"
+  },
+  {
+    "family": "Source Sans 3",
+    "aliases": [],
+    "weight": 600,
+    "file": "source-sans-3-600.ttf"
+  },
+  {
+    "family": "Source Sans 3",
+    "aliases": [],
+    "weight": 700,
+    "file": "source-sans-3-700.ttf"
+  },
+  {
+    "family": "IBM Plex Sans",
+    "aliases": [],
+    "weight": 400,
+    "file": "ibm-plex-sans-400.ttf"
+  },
+  {
+    "family": "IBM Plex Sans",
+    "aliases": [],
+    "weight": 600,
+    "file": "ibm-plex-sans-600.ttf"
+  },
+  {
+    "family": "IBM Plex Sans",
+    "aliases": [],
+    "weight": 700,
+    "file": "ibm-plex-sans-700.ttf"
+  },
+  {
+    "family": "Noto Sans",
+    "aliases": [],
+    "weight": 400,
+    "file": "noto-sans-400.ttf"
+  },
+  {
+    "family": "Noto Sans",
+    "aliases": [],
+    "weight": 600,
+    "file": "noto-sans-600.ttf"
+  },
+  {
+    "family": "Noto Sans",
+    "aliases": [],
+    "weight": 700,
+    "file": "noto-sans-700.ttf"
+  },
+  {
+    "family": "EB Garamond",
+    "aliases": [
+      "Garamond"
+    ],
+    "weight": 400,
+    "file": "eb-garamond-400.ttf"
+  },
+  {
+    "family": "EB Garamond",
+    "aliases": [
+      "Garamond"
+    ],
+    "weight": 600,
+    "file": "eb-garamond-600.ttf"
+  },
+  {
+    "family": "EB Garamond",
+    "aliases": [
+      "Garamond"
+    ],
+    "weight": 700,
+    "file": "eb-garamond-700.ttf"
+  },
+  {
+    "family": "Merriweather",
+    "aliases": [],
+    "weight": 400,
+    "file": "merriweather-400.ttf"
+  },
+  {
+    "family": "Merriweather",
+    "aliases": [],
+    "weight": 700,
+    "file": "merriweather-700.ttf"
+  },
+  {
+    "family": "Lora",
+    "aliases": [],
+    "weight": 400,
+    "file": "lora-400.ttf"
+  },
+  {
+    "family": "Lora",
+    "aliases": [],
+    "weight": 600,
+    "file": "lora-600.ttf"
+  },
+  {
+    "family": "Lora",
+    "aliases": [],
+    "weight": 700,
+    "file": "lora-700.ttf"
+  },
+  {
+    "family": "Playfair Display",
+    "aliases": [],
+    "weight": 400,
+    "file": "playfair-display-400.ttf"
+  },
+  {
+    "family": "Playfair Display",
+    "aliases": [],
+    "weight": 600,
+    "file": "playfair-display-600.ttf"
+  },
+  {
+    "family": "Playfair Display",
+    "aliases": [],
+    "weight": 700,
+    "file": "playfair-display-700.ttf"
+  },
+  {
+    "family": "Libre Baskerville",
+    "aliases": [],
+    "weight": 400,
+    "file": "libre-baskerville-400.ttf"
+  },
+  {
+    "family": "Libre Baskerville",
+    "aliases": [],
+    "weight": 700,
+    "file": "libre-baskerville-700.ttf"
+  },
+  {
+    "family": "Poppins",
+    "aliases": [],
+    "weight": 400,
+    "file": "poppins-400.ttf"
+  },
+  {
+    "family": "Poppins",
+    "aliases": [],
+    "weight": 500,
+    "file": "poppins-500.ttf"
+  },
+  {
+    "family": "Poppins",
+    "aliases": [],
+    "weight": 600,
+    "file": "poppins-600.ttf"
+  },
+  {
+    "family": "Poppins",
+    "aliases": [],
+    "weight": 700,
+    "file": "poppins-700.ttf"
+  },
+  {
+    "family": "Montserrat",
+    "aliases": [],
+    "weight": 400,
+    "file": "montserrat-400.ttf"
+  },
+  {
+    "family": "Montserrat",
+    "aliases": [],
+    "weight": 500,
+    "file": "montserrat-500.ttf"
+  },
+  {
+    "family": "Montserrat",
+    "aliases": [],
+    "weight": 600,
+    "file": "montserrat-600.ttf"
+  },
+  {
+    "family": "Montserrat",
+    "aliases": [],
+    "weight": 700,
+    "file": "montserrat-700.ttf"
+  },
+  {
+    "family": "Manrope",
+    "aliases": [],
+    "weight": 400,
+    "file": "manrope-400.ttf"
+  },
+  {
+    "family": "Manrope",
+    "aliases": [],
+    "weight": 600,
+    "file": "manrope-600.ttf"
+  },
+  {
+    "family": "Manrope",
+    "aliases": [],
+    "weight": 700,
+    "file": "manrope-700.ttf"
+  },
+  {
+    "family": "Raleway",
+    "aliases": [],
+    "weight": 400,
+    "file": "raleway-400.ttf"
+  },
+  {
+    "family": "Raleway",
+    "aliases": [],
+    "weight": 600,
+    "file": "raleway-600.ttf"
+  },
+  {
+    "family": "Raleway",
+    "aliases": [],
+    "weight": 700,
+    "file": "raleway-700.ttf"
+  },
+  {
+    "family": "IBM Plex Mono",
+    "aliases": [],
+    "weight": 400,
+    "file": "ibm-plex-mono-400.ttf"
+  },
+  {
+    "family": "IBM Plex Mono",
+    "aliases": [],
+    "weight": 600,
+    "file": "ibm-plex-mono-600.ttf"
+  },
+  {
+    "family": "IBM Plex Mono",
+    "aliases": [],
+    "weight": 700,
+    "file": "ibm-plex-mono-700.ttf"
+  },
+  {
+    "family": "Roboto Mono",
+    "aliases": [],
+    "weight": 400,
+    "file": "roboto-mono-400.ttf"
+  },
+  {
+    "family": "Roboto Mono",
+    "aliases": [],
+    "weight": 500,
+    "file": "roboto-mono-500.ttf"
+  },
+  {
+    "family": "Roboto Mono",
+    "aliases": [],
+    "weight": 700,
+    "file": "roboto-mono-700.ttf"
+  },
+  {
+    "family": "Carlito",
+    "aliases": [
+      "Calibri"
+    ],
+    "weight": 400,
+    "file": "carlito-400.ttf"
+  },
+  {
+    "family": "Carlito",
+    "aliases": [
+      "Calibri"
+    ],
+    "weight": 700,
+    "file": "carlito-700.ttf"
+  },
+  {
+    "family": "Caladea",
+    "aliases": [
+      "Cambria"
+    ],
+    "weight": 400,
+    "file": "caladea-400.ttf"
+  },
+  {
+    "family": "Caladea",
+    "aliases": [
+      "Cambria"
+    ],
+    "weight": 700,
+    "file": "caladea-700.ttf"
+  },
+  {
+    "family": "Arimo",
+    "aliases": [],
+    "weight": 400,
+    "file": "arimo-400.ttf"
+  },
+  {
+    "family": "Arimo",
+    "aliases": [],
+    "weight": 700,
+    "file": "arimo-700.ttf"
+  },
+  {
+    "family": "Tinos",
+    "aliases": [],
+    "weight": 400,
+    "file": "tinos-400.ttf"
+  },
+  {
+    "family": "Tinos",
+    "aliases": [],
+    "weight": 700,
+    "file": "tinos-700.ttf"
+  },
+  {
+    "family": "Courier Prime",
+    "aliases": [],
+    "weight": 400,
+    "file": "courier-prime-400.ttf"
+  },
+  {
+    "family": "Courier Prime",
+    "aliases": [],
+    "weight": 700,
+    "file": "courier-prime-700.ttf"
+  }
+]

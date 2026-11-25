@@ -389,6 +389,8 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       : '';
 
   const parityCss = `
+    <link rel="stylesheet" href="/fonts/template-fonts.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Caladea:wght@400;700&family=Carlito:wght@400;700&family=EB+Garamond:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Lato:wght@400;700&family=Libre+Baskerville:wght@400;700&family=Lora:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&family=Open+Sans:wght@400;600;700&family=Playfair+Display:wght@400;600;700&family=Poppins:wght@400;500;600;700&family=Raleway:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <style id="antigravity-client-pdf-parity">
       *, *::before, *::after { box-sizing: border-box !important; }
       html {
@@ -1233,6 +1235,9 @@ export async function renderElementToPdfBlob(
   let restoreWatermarks: (() => void) | null = null;
   try {
     await sanitizeImagesForCanvasCapture(element);
+    if (typeof document !== 'undefined' && (document as any).fonts?.ready) {
+      await (document as any).fonts.ready.catch(() => {});
+    }
     restoreWatermarks = normalizeWatermarksForCanvasCapture(element);
     const canvas = await html2canvas(element, {
       scale: 2,
@@ -1284,6 +1289,9 @@ export async function renderHtmlSnapshotToPdfBlob(
   let restoreWatermarks: (() => void) | null = null;
   try {
     await sanitizeImagesForCanvasCapture(hostDiv);
+    if (typeof document !== 'undefined' && (document as any).fonts?.ready) {
+      await (document as any).fonts.ready.catch(() => {});
+    }
     restoreWatermarks = normalizeWatermarksForCanvasCapture(hostDiv);
     const canvas = await html2canvas(hostDiv, {
       scale: 2,

@@ -9,6 +9,7 @@ import {
   mapPtToExecCommandLevel,
   applyInlineStyleToRange,
 } from '../src/components/views/RichDocumentEditor';
+import { buildEmbeddedTemplateFontCss, prepareHtmlForPdf } from '../server/services/documentEngine.js';
 
 class MockTextNode {
   nodeType = 3;
@@ -135,21 +136,49 @@ class MockElem {
 }
 
 describe('Toolbar Font Family & Inline Selection Formatting', () => {
-  it('formats multi-word font names cleanly into CSS fallback stacks', () => {
+  it('formats multi-word font names cleanly into CSS fallback stacks and metric aliases', () => {
     expect(resolveCssFontFamily('Playfair Display')).toBe("'Playfair Display', Georgia, serif");
-    expect(resolveCssFontFamily('Times New Roman')).toBe("'Times New Roman', Times, serif");
-    expect(resolveCssFontFamily('Fira Code')).toBe("'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace");
+    expect(resolveCssFontFamily('Times New Roman')).toBe("'Times New Roman', 'Tinos', Times, serif");
+    expect(resolveCssFontFamily('IBM Plex Mono')).toBe("'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace");
     expect(resolveCssFontFamily('Poppins')).toBe('Poppins, -apple-system, BlinkMacSystemFont, Arial, sans-serif');
-    expect(resolveCssFontFamily('system-ui')).toContain('-apple-system');
+    expect(resolveCssFontFamily('Calibri')).toBe("Calibri, 'Carlito', Arial, sans-serif");
+    expect(resolveCssFontFamily('Cambria')).toBe("Cambria, 'Caladea', Georgia, serif");
+    expect(resolveCssFontFamily('Aptos')).toBe("'Aptos', 'Inter', Calibri, -apple-system, BlinkMacSystemFont, sans-serif");
+    expect(resolveCssFontFamily('Garamond')).toBe("'EB Garamond', Garamond, Georgia, serif");
   });
 
-  it('loads all Google Fonts offered in EDITOR_FONT_GROUPS inside index.html', () => {
+  it('loads all 30 curated Template Editor fonts inside index.html and local public/fonts assets', () => {
     const html = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+    const localFontCss = fs.readFileSync(path.resolve(process.cwd(), 'public/fonts/template-fonts.css'), 'utf8');
     const allFonts = EDITOR_FONT_GROUPS.flatMap((g) => g.fonts);
-    expect(allFonts.length).toBe(29);
-    for (const googleFont of ['Roboto', 'Open Sans', 'Lato', 'Montserrat', 'Poppins', 'Playfair Display', 'Merriweather', 'Fira Code', 'Roboto Mono', 'Inter', 'Outfit', 'Plus Jakarta Sans']) {
+    expect(allFonts.length).toBe(30);
+    expect(EDITOR_FONT_GROUPS.map((g) => g.fonts.length)).toEqual([15, 8, 4, 3]);
+    expect(html).toContain('/fonts/template-fonts.css');
+    for (const googleFont of [
+      'Inter',
+      'Roboto',
+      'Open Sans',
+      'Lato',
+      'Source Sans 3',
+      'IBM Plex Sans',
+      'Noto Sans',
+      'Merriweather',
+      'Lora',
+      'Playfair Display',
+      'Libre Baskerville',
+      'Poppins',
+      'Montserrat',
+      'Manrope',
+      'Raleway',
+      'IBM Plex Mono',
+      'Roboto Mono',
+    ]) {
       expect(html).toContain(googleFont.replace(/ /g, '+'));
+      expect(localFontCss).toContain(`font-family: '${googleFont}'`);
     }
+    expect(localFontCss).toContain("font-family: 'Calibri'");
+    expect(localFontCss).toContain("font-family: 'Cambria'");
+    expect(localFontCss).toContain("font-family: 'Garamond'");
   });
 
   it('splits partial text selections and wraps only the highlighted text in an inline font-family span', () => {
@@ -383,5 +412,18 @@ describe('Toolbar Font Family & Inline Selection Formatting', () => {
     expect(span.style.fontSize).toBe('13pt');
     expect(span.style['__priority_font-size']).toBe('important');
     expect(span.textContent).toBe('Adhirasam 250g');
+  });
+
+  it('embeds offline TrueType @font-face rules in server PDF HTML for matched template fonts and aliases', () => {
+    const cssStyle = buildEmbeddedTemplateFontCss('<div style="font-family: Lora, serif;">Invoice</div><code style="font-family: \'IBM Plex Mono\', monospace;">INV-001</code><p style="font-family: Calibri, sans-serif;">Notes</p>');
+    expect(cssStyle).toContain("font-family: 'Lora'");
+    expect(cssStyle).toContain("font-family: 'IBM Plex Mono'");
+    expect(cssStyle).toContain("font-family: 'Carlito'");
+    expect(cssStyle).toContain("font-family: 'Calibri'");
+    expect(cssStyle).toContain('data:font/ttf;base64,');
+
+    const pdfDoc = prepareHtmlForPdf('<style>body { font-family: "Manrope", sans-serif; }</style><div>Invoice Body</div>');
+    expect(pdfDoc).toContain('<style id="antigravity-embedded-fonts">');
+    expect(pdfDoc).toContain("font-family: 'Manrope'");
   });
 });

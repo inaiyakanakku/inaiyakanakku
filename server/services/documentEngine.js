@@ -12,6 +12,152 @@ import { buildUpiUri } from '../lib/upiHelper.js';
 
 const execFileAsync = promisify(execFile);
 
+const __engineDir = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_FONTS_ROOT = path.resolve(__engineDir, '../../public/fonts');
+const TEMPLATE_FONTS_DIR = path.join(PUBLIC_FONTS_ROOT, 'templates');
+const TEMPLATE_FONTS_MANIFEST_PATH = path.join(PUBLIC_FONTS_ROOT, 'template-fonts-manifest.json');
+
+let cachedFontManifest = null;
+const cachedFontBase64 = new Map();
+
+function loadTemplateFontManifest() {
+  if (cachedFontManifest !== null) return cachedFontManifest;
+  try {
+    if (fs.existsSync(TEMPLATE_FONTS_MANIFEST_PATH)) {
+      cachedFontManifest = JSON.parse(fs.readFileSync(TEMPLATE_FONTS_MANIFEST_PATH, 'utf8'));
+    } else {
+      cachedFontManifest = [];
+    }
+  } catch {
+    cachedFontManifest = [];
+  }
+  return cachedFontManifest;
+}
+
+function getBundledFontBase64(fileName) {
+  if (cachedFontBase64.has(fileName)) return cachedFontBase64.get(fileName);
+  try {
+    const fullPath = path.join(TEMPLATE_FONTS_DIR, fileName);
+    if (!fs.existsSync(fullPath)) return null;
+    const b64 = fs.readFileSync(fullPath).toString('base64');
+    cachedFontBase64.set(fileName, b64);
+    return b64;
+  } catch {
+    return null;
+  }
+}
+
+const FONT_NAME_MATCH_MAP = {
+  'aptos': ['Inter'],
+  'arial': ['Arimo'],
+  'helvetica': ['Arimo'],
+  'times new roman': ['Tinos'],
+  'courier new': ['Courier Prime'],
+  'garamond': ['EB Garamond'],
+  'eb garamond': ['EB Garamond'],
+  'calibri': ['Carlito'],
+  'carlito': ['Carlito'],
+  'cambria': ['Caladea'],
+  'caladea': ['Caladea'],
+};
+
+/**
+ * Generates inline @font-face declarations (base64 TrueType) for template fonts referenced
+ * in the HTML/CSS so Puppeteer and headless Chrome render exact typography even offline.
+ */
+export function buildEmbeddedTemplateFontCss(htmlContent) {
+  const manifest = loadTemplateFontManifest();
+  if (!manifest.length) return '';
+
+  const lower = String(htmlContent || '').toLowerCase();
+  const neededFamilies = new Set(['Inter']);
+
+  for (const entry of manifest) {
+    const famLower = entry.family.toLowerCase();
+    if (lower.includes(famLower)) {
+      neededFamilies.add(entry.family);
+    }
+    for (const alias of entry.aliases || []) {
+      if (lower.includes(alias.toLowerCase())) {
+        neededFamilies.add(entry.family);
+      }
+    }
+  }
+  for (const [token, mappedList] of Object.entries(FONT_NAME_MATCH_MAP)) {
+    if (lower.includes(token)) {
+      for (const fam of mappedList) neededFamilies.add(fam);
+    }
+  }
+
+  const rules = [];
+  for (const entry of manifest) {
+    if (!neededFamilies.has(entry.family)) continue;
+    const b64 = getBundledFontBase64(entry.file);
+    if (!b64) continue;
+    rules.push(
+      `@font-face { font-family: '${entry.family}'; font-style: normal; font-weight: ${entry.weight}; font-display: swap; src: url("data:font/ttf;base64,${b64}") format("truetype"); }`
+    );
+    for (const alias of entry.aliases || []) {
+      rules.push(
+        `@font-face { font-family: '${alias}'; font-style: normal; font-weight: ${entry.weight}; font-display: swap; src: local("${alias}"), url("data:font/ttf;base64,${b64}") format("truetype"); }`
+      );
+    }
+  }
+  return rules.length ? `<style id="antigravity-embedded-fonts">\n${rules.join('\n')}\n</style>` : '';
+}
+
+function resolvePdfKitFontsForHtml(htmlContent) {
+  const manifest = loadTemplateFontManifest();
+  const defaultFonts = { regular: 'Helvetica', bold: 'Helvetica-Bold', paths: null };
+  if (!manifest.length) return defaultFonts;
+
+  const fontMatch = String(htmlContent || '').match(/font-family\s*:\s*([^;}"']+)/i);
+  const rawCandidate = (fontMatch?.[1] || '').split(',')[0].replace(/['"]/g, '').trim().toLowerCase();
+  if (!rawCandidate || rawCandidate === 'helvetica' || rawCandidate === 'arial') {
+    return defaultFonts;
+  }
+
+  let targetFamily = null;
+  if (FONT_NAME_MATCH_MAP[rawCandidate]?.[0]) {
+    targetFamily = FONT_NAME_MATCH_MAP[rawCandidate][0];
+  } else {
+    const direct = manifest.find(
+      (e) =>
+        e.family.toLowerCase() === rawCandidate ||
+        (e.aliases || []).some((a) => a.toLowerCase() === rawCandidate)
+    );
+    if (direct) targetFamily = direct.family;
+  }
+
+  if (!targetFamily) {
+    if (rawCandidate.includes('times') || rawCandidate.includes('georgia')) {
+      return { regular: 'Times-Roman', bold: 'Times-Bold', paths: null };
+    }
+    if (rawCandidate.includes('courier')) {
+      return { regular: 'Courier', bold: 'Courier-Bold', paths: null };
+    }
+    return defaultFonts;
+  }
+
+  const familyEntries = manifest.filter((e) => e.family === targetFamily);
+  const regEntry = familyEntries.find((e) => e.weight === 400) || familyEntries[0];
+  const boldEntry =
+    familyEntries.find((e) => e.weight === 700) ||
+    familyEntries.find((e) => e.weight === 600) ||
+    regEntry;
+  if (!regEntry) return defaultFonts;
+
+  const regPath = path.join(TEMPLATE_FONTS_DIR, regEntry.file);
+  const boldPath = path.join(TEMPLATE_FONTS_DIR, boldEntry.file);
+  if (!fs.existsSync(regPath) || !fs.existsSync(boldPath)) return defaultFonts;
+
+  return {
+    regular: 'DocRegular',
+    bold: 'DocBold',
+    paths: { regular: regPath, bold: boldPath },
+  };
+}
+
 /**
  * Synchronously generates an SVG string for a UPI QR code using official QRCode modules.
  */
@@ -1953,10 +2099,13 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
   // Clean up empty spans (inserted by toolbar font changes) that can disrupt CSS layout
   raw = raw.replace(/<span\b[^>]*>\s*<\/span>/gi, '');
 
+  const embeddedFontsStyle = buildEmbeddedTemplateFontCss(raw);
+
   const pdfPrintCss = `
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500;600;700&family=Fira+Code:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Lato:wght@400;700&family=Libre+Baskerville:wght@400;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Open+Sans:wght@400;600;700&family=Outfit:wght@500;600;700&family=Playfair+Display:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Caladea:wght@400;700&family=Carlito:wght@400;700&family=EB+Garamond:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Lato:wght@400;700&family=Libre+Baskerville:wght@400;700&family=Lora:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&family=Open+Sans:wght@400;600;700&family=Playfair+Display:wght@400;600;700&family=Poppins:wght@400;500;600;700&family=Raleway:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+    ${embeddedFontsStyle}
     <style id="antigravity-pdf-print-override">
       @page {
         size: ${cssPageSize} !important;
@@ -2765,6 +2914,19 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       },
     });
 
+    const pdfFonts = resolvePdfKitFontsForHtml(renderedHtml);
+    let FONT_REG = pdfFonts.regular;
+    let FONT_BOLD = pdfFonts.bold;
+    if (pdfFonts.paths) {
+      try {
+        doc.registerFont('DocRegular', pdfFonts.paths.regular);
+        doc.registerFont('DocBold', pdfFonts.paths.bold);
+      } catch {
+        FONT_REG = 'Helvetica';
+        FONT_BOLD = 'Helvetica-Bold';
+      }
+    }
+
     const buffers = [];
     doc.on('data', (chunk) => buffers.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(buffers)));
@@ -2787,10 +2949,10 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       } catch (_) { }
     }
 
-    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(isThermal ? 10 : 14).text(companyName, textX, startY, {
+    doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(isThermal ? 10 : 14).text(companyName, textX, startY, {
       width: contentWidth - (textX - margin),
     });
-    doc.fillColor('#475569').font('Helvetica').fontSize(isThermal ? 7.5 : 9).text(`Document #: ${documentNumber}`, textX, doc.y + 2);
+    doc.fillColor('#475569').font(FONT_REG).fontSize(isThermal ? 7.5 : 9).text(`Document #: ${documentNumber}`, textX, doc.y + 2);
     const dividerY = Math.max(doc.y + 6, logoBuffer && !isThermal ? startY + 48 : doc.y + 6);
     doc.moveTo(margin, dividerY).lineTo(margin + contentWidth, dividerY).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
     doc.y = dividerY + 10;
@@ -2858,7 +3020,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
         for (let rIdx = 0; rIdx < block.rows.length; rIdx++) {
           const row = block.rows[rIdx];
           let maxCellH = isThermal ? 14 : 18;
-          doc.font(row.isHeaderRow ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
+          doc.font(row.isHeaderRow ? FONT_BOLD : FONT_REG).fontSize(fontSize);
           for (let cIdx = 0; cIdx < colCount; cIdx++) {
             const cellTxt = row.cells[cIdx] || '';
             const cWidth = colWidths[cIdx] || (contentWidth / colCount);
@@ -2888,7 +3050,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
             const isNumeric = /^(?:Rs\.|\d|%)/.test(cellTxt) && cIdx > 0;
             doc
               .fillColor(row.isHeaderRow && isLineItems ? '#ffffff' : row.isHeaderRow ? '#0f172a' : '#1e293b')
-              .font(row.isHeaderRow ? 'Helvetica-Bold' : 'Helvetica')
+              .font(row.isHeaderRow ? FONT_BOLD : FONT_REG)
               .fontSize(fontSize)
               .text(cellTxt, colX + 4, rowY + 4, {
                 width: Math.max(12, cWidth - 8),
@@ -2904,7 +3066,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
         const isBoldLine = /^(?:INVOICE|Total|Net total|Bank Details|Customer Details|Amount Payable|Invoice #)/i.test(block.text);
         doc
           .fillColor(isBoldLine ? '#0f172a' : '#334155')
-          .font(isBoldLine ? 'Helvetica-Bold' : 'Helvetica')
+          .font(isBoldLine ? FONT_BOLD : FONT_REG)
           .fontSize(isThermal ? 7.5 : isBoldLine ? 9.5 : 8.5)
           .text(block.text, margin, doc.y, { width: contentWidth });
       }
@@ -2954,7 +3116,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
         // Render Bank Details Card on LEFT
         if (bankLines.length > 0 && !isThermal) {
           doc.roundedRect(margin, dualStartY, leftW, bankBoxH, 4).fillAndStroke('#f8fafc', '#cbd5e1');
-          doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9).text('Bank Details:', margin + 10, dualStartY + 8);
+          doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(9).text('Bank Details:', margin + 10, dualStartY + 8);
           let bY = dualStartY + 23;
           for (const line of bankLines) {
             if (/^Bank Details/i.test(line)) continue;
@@ -2962,11 +3124,11 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
             if (colonIdx > 0) {
               const lbl = line.slice(0, colonIdx + 1).trim();
               const val = line.slice(colonIdx + 1).trim();
-              doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(8).text(lbl, margin + 10, bY);
+              doc.fillColor('#1e293b').font(FONT_BOLD).fontSize(8).text(lbl, margin + 10, bY);
               const lblW = doc.widthOfString(lbl) + 4;
-              doc.fillColor('#334155').font('Helvetica').fontSize(8).text(val, margin + 10 + lblW, bY, { width: leftW - lblW - 16 });
+              doc.fillColor('#334155').font(FONT_REG).fontSize(8).text(val, margin + 10 + lblW, bY, { width: leftW - lblW - 16 });
             } else {
-              doc.fillColor('#334155').font('Helvetica').fontSize(8).text(line, margin + 10, bY, { width: leftW - 20 });
+              doc.fillColor('#334155').font(FONT_REG).fontSize(8).text(line, margin + 10, bY, { width: leftW - 20 });
             }
             bY += 13;
           }
@@ -2988,15 +3150,15 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
               tY += 4;
               doc.moveTo(rightX, tY).lineTo(rightX + rightW, tY).strokeColor('#94a3b8').lineWidth(1).stroke();
               tY += 6;
-              doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(10.5).text(lbl, rightX, tY);
+              doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(10.5).text(lbl, rightX, tY);
               if (val) {
-                doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(11).text(val, rightX, tY, { width: rightW, align: 'right' });
+                doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(11).text(val, rightX, tY, { width: rightW, align: 'right' });
               }
               tY += 18;
             } else {
-              doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(lbl, rightX, tY);
+              doc.fillColor('#475569').font(FONT_REG).fontSize(8.5).text(lbl, rightX, tY);
               if (val) {
-                doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(8.5).text(val, rightX, tY, { width: rightW, align: 'right' });
+                doc.fillColor('#1e293b').font(FONT_BOLD).fontSize(8.5).text(val, rightX, tY, { width: rightW, align: 'right' });
               }
               tY += 14;
             }
@@ -3013,9 +3175,9 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
 
         // Notes on left
         if (notesLines.length > 0) {
-          doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8.5).text('Notes & Terms:', margin, footerY);
+          doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text('Notes & Terms:', margin, footerY);
           const notesText = notesLines.filter((l) => !/^Notes/i.test(l)).join('\n');
-          doc.fillColor('#475569').font('Helvetica').fontSize(8).text(notesText, margin, footerY + 12, {
+          doc.fillColor('#475569').font(FONT_REG).fontSize(8).text(notesText, margin, footerY + 12, {
             width: Math.round(contentWidth * 0.55),
           });
         }
@@ -3023,7 +3185,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
         // Signatory on right
         const signW = Math.round(contentWidth * 0.40);
         const signX = margin + contentWidth - signW;
-        doc.fillColor('#475569').font('Helvetica').fontSize(8).text(`For ${companyName}`, signX, footerY, {
+        doc.fillColor('#475569').font(FONT_REG).fontSize(8).text(`For ${companyName}`, signX, footerY, {
           width: signW,
           align: 'right',
         });
@@ -3038,7 +3200,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           signBottomY += 24;
         }
 
-        doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8.5).text('Authorized Signatory', signX, signBottomY, {
+        doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text('Authorized Signatory', signX, signBottomY, {
           width: signW,
           align: 'right',
         });
@@ -3050,7 +3212,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
         if (typeof m === 'string' || m.text) {
           const txt = m.text || m;
           ensureSpace(14);
-          doc.fillColor('#475569').font('Helvetica').fontSize(fontSize).text(txt, margin, doc.y, { width: contentWidth });
+          doc.fillColor('#475569').font(FONT_REG).fontSize(fontSize).text(txt, margin, doc.y, { width: contentWidth });
         }
       }
     }
@@ -3103,7 +3265,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
             doc.image(wmImgBuffer, cx - fitW / 2, cy - fitH / 2, { fit: [fitW, fitH], align: 'center', valign: 'center' });
           } catch (_) {}
         } else if (wmText) {
-          doc.fillColor(wmColor).font('Helvetica-Bold').fontSize(isThermal ? 22 : 52).text(wmText, 24, cy - 28, {
+          doc.fillColor(wmColor).font(FONT_BOLD).fontSize(isThermal ? 22 : 52).text(wmText, 24, cy - 28, {
             width: doc.page.width - 48,
             align: 'center',
           });

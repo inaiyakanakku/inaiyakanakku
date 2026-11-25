@@ -1869,6 +1869,7 @@ export function TemplateBuilderView({
                   : '';
 
                 const extraScopedStyles = `
+                  <link rel="stylesheet" href="/fonts/template-fonts.css" />
                   <style>
                     ${scopedCustomCss}
                     .template-builder-preview-sheet {
