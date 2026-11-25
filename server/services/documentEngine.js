@@ -1140,12 +1140,12 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   // 1c. Payment QR Code Merge Fields
   // Rule: If UPI ID (or GPay / QR token) is mentioned in the content we show the QR, otherwise no QR will be shown.
   const hasUpiTokenInContent = /\$\{(?:company\.|document\.)?(?:bank_)?(?:upi(?:_id)?|gpay|vpa)\}/i.test(html) ||
-                               /\b(?:UPI(?:\s*ID)?|UPI-ID|VPA|Gpay|Google\s*Pay|PhonePe|Paytm|BHIM)\b/i.test(html) ||
-                               /bank-upi-row/i.test(html) ||
-                               /[a-zA-Z0-9.\-_]{2,256}@(cbin|okaxis|okhdfcbank|okicici|oksbi|upi|paytm|ybl|ibl|axl)/i.test(html);
+    /\b(?:UPI(?:\s*ID)?|UPI-ID|VPA|Gpay|Google\s*Pay|PhonePe|Paytm|BHIM)\b/i.test(html) ||
+    /bank-upi-row/i.test(html) ||
+    /[a-zA-Z0-9.\-_]{2,256}@(cbin|okaxis|okhdfcbank|okicici|oksbi|upi|paytm|ybl|ibl|axl)/i.test(html);
   const hasQrTokenInContent = /\$\{(?:company\.|document\.)?(?:payment_qr|payment_qr_code|payment_qr_url|qr_code_url)\}/i.test(html) ||
-                              /class=["'][^"']*(?:bank-qr-col|payment-qr-img|payment-qr-code)[^"']*["']/i.test(html) ||
-                              /alt=["']Scan to Pay["']/i.test(html);
+    /class=["'][^"']*(?:bank-qr-col|payment-qr-img|payment-qr-code)[^"']*["']/i.test(html) ||
+    /alt=["']Scan to Pay["']/i.test(html);
   const shouldShowQr = Boolean(hasUpiTokenInContent || hasQrTokenInContent);
 
   let rawPaymentQr = '';
@@ -1166,7 +1166,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
             rawPaymentQr = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
             if (ctx.company) ctx.company.payment_qr_url = rawPaymentQr;
           }
-        } catch (_) {}
+        } catch (_) { }
       }
     }
     // Clean fallback sample QR code representation so templates and previews never display broken images
@@ -3274,7 +3274,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
         if (b64Match) {
           try {
             wmImgBuffer = Buffer.from(b64Match[1], 'base64');
-          } catch (_) {}
+          } catch (_) { }
         }
       }
 
@@ -3298,7 +3298,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
             const fitW = Math.round(doc.page.width * 0.6);
             const fitH = Math.round(doc.page.height * 0.45);
             doc.image(wmImgBuffer, cx - fitW / 2, cy - fitH / 2, { fit: [fitW, fitH], align: 'center', valign: 'center' });
-          } catch (_) {}
+          } catch (_) { }
         } else if (wmText) {
           doc.fillColor(wmColor).font(FONT_BOLD).fontSize(isThermal ? 22 : 52).text(wmText, 24, cy - 28, {
             width: doc.page.width - 48,

@@ -226,7 +226,7 @@ export function InvoicePreviewModal({
               saveModuleDocumentSettings(moduleKey, json.data.settings);
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
 
       const handleSettingsUpdated = (e: Event) => {
@@ -434,7 +434,7 @@ export function InvoicePreviewModal({
         note: `Bill ${billNum}`,
       })
         .then((res) => setGeneratedQrUrl(res.dataUrl))
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [rawQrUrl, bankUpiId, bankGpay, bankAccountHolder, grandTotal, invoice]);
 
@@ -1931,296 +1931,296 @@ export function InvoicePreviewModal({
                   }}
                   className="bg-white text-slate-900 rounded-sm shadow-2xl transition-transform duration-100 flex flex-col justify-start overflow-hidden relative"
                 >
-              {/* Document Watermark (Controlled by Document Layout Settings: Image or Text, with custom styles & placement) */}
-              {!templateHtml?.includes('data-watermark=') && (
-                <DocumentWatermarkDisplay config={docSettings?.branding} />
-              )}
+                  {/* Document Watermark (Controlled by Document Layout Settings: Image or Text, with custom styles & placement) */}
+                  {!templateHtml?.includes('data-watermark=') && (
+                    <DocumentWatermarkDisplay config={docSettings?.branding} />
+                  )}
 
-              {loadingTemplate ? (
-                <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[500px] my-auto relative z-10">
-                  <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-                  <span className="text-xs font-medium">Rendering selected template layout...</span>
-                </div>
-              ) : templateHtml ? (
-                <div
-                  className="invoice-template-render-container w-full bg-transparent text-slate-900 flex-1 flex flex-col justify-start relative z-10"
-                  dangerouslySetInnerHTML={{ __html: templateHtml }}
-                />
-              ) : (
-                <div className="p-8 sm:p-10 flex-1 flex flex-col justify-between text-xs space-y-4 relative z-10">
-
-                  {/* Document Inner Content */}
-                  <div className="relative z-10 space-y-4 text-xs">
-                    {/* Header Title & Subtitle */}
-                    <div className="flex items-center justify-between border-b-2 border-slate-900 pb-2">
-                      <div className="w-1/3" />
-                      <div className="text-center w-1/3">
-                        <h1
-                          style={{ color: docSettings?.branding?.accentColor || '#2563EB' }}
-                          className="text-base font-bold tracking-wider"
-                        >
-                          {docSettings?.labels?.documentTitle || 'INVOICE'}
-                        </h1>
-                      </div>
-                      <div className="text-right w-1/3">
-                        <span className="text-[9px] font-bold tracking-wider text-slate-600 uppercase">
-                          {copyHeaderTitle}
-                        </span>
-                      </div>
+                  {loadingTemplate ? (
+                    <div className="flex flex-col items-center justify-center p-20 text-slate-400 gap-3 min-h-[500px] my-auto relative z-10">
+                      <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+                      <span className="text-xs font-medium">Rendering selected template layout...</span>
                     </div>
+                  ) : templateHtml ? (
+                    <div
+                      className="invoice-template-render-container w-full bg-transparent text-slate-900 flex-1 flex flex-col justify-start relative z-10"
+                      dangerouslySetInnerHTML={{ __html: templateHtml }}
+                    />
+                  ) : (
+                    <div className="p-8 sm:p-10 flex-1 flex flex-col justify-between text-xs space-y-4 relative z-10">
 
-                    {/* 3-Column Info Header: Company | Customer | Invoice Details */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 border border-slate-300 divide-y md:divide-y-0 md:divide-x divide-slate-300 rounded-sm overflow-hidden text-[11px]">
-                      {/* Left: Company Details */}
-                      <div className="p-3 space-y-1.5">
-                        <div className="flex items-center gap-2.5">
-                          <div className="h-12 w-12 shrink-0 flex items-center justify-center">
-                            <img
-                              src={companyLogo || '/ak-millet-snacks-logo.png'}
-                              alt={companyName}
-                              className="max-h-12 max-w-12 object-contain"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = '/ak-millet-snacks-logo.png';
-                              }}
-                            />
+                      {/* Document Inner Content */}
+                      <div className="relative z-10 space-y-4 text-xs">
+                        {/* Header Title & Subtitle */}
+                        <div className="flex items-center justify-between border-b-2 border-slate-900 pb-2">
+                          <div className="w-1/3" />
+                          <div className="text-center w-1/3">
+                            <h1
+                              style={{ color: docSettings?.branding?.accentColor || '#2563EB' }}
+                              className="text-base font-bold tracking-wider"
+                            >
+                              {docSettings?.labels?.documentTitle || 'INVOICE'}
+                            </h1>
                           </div>
-                          <div>
-                            <h3 className="font-bold text-xs text-slate-900 leading-tight">{companyName}</h3>
-                            <p className="text-[10px] text-slate-600 leading-tight">
-                              No:2, Mailai Ramamurthy Street , Vembuli Nagar,- Sembakkam, Chengalpattu
-                            </p>
+                          <div className="text-right w-1/3">
+                            <span className="text-[9px] font-bold tracking-wider text-slate-600 uppercase">
+                              {copyHeaderTitle}
+                            </span>
                           </div>
                         </div>
-                        <div className="text-[10px] text-slate-600 pt-1 leading-snug">
-                          <div>TAMIL NADU, 600073</div>
-                          <div>Mobile: +91 9841788855</div>
-                          <div>Email: akmilletsnacks@gmail.com</div>
-                        </div>
-                      </div>
 
-                      {/* Center: Customer Details */}
-                      <div className="p-3 space-y-1">
-                        <div className="font-bold text-[10px] text-slate-500 uppercase tracking-wide">
-                          Customer Details:
-                        </div>
-                        <div className="font-bold text-xs text-slate-900">{customerName}</div>
-                        {(billingAddress || customerPhone || customerGstin) && (
-                          <div className="text-[10px] text-slate-600">
-                            {billingAddress && (
-                              <>
-                                <span className="font-semibold text-slate-800">Bill To:</span>
-                                <p className="mt-0.5 leading-snug whitespace-pre-line">
-                                  {billingAddress}
-                                </p>
-                              </>
-                            )}
-                            {customerPhone && <p className="mt-0.5">Ph: {customerPhone}</p>}
-                            {customerGstin && <p className="mt-0.5">GSTIN: {customerGstin}</p>}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Right: Invoice #, Dates */}
-                      <div className="p-3 space-y-1.5">
-                        <div className="flex justify-between">
-                          <span className="text-[10px] font-semibold text-slate-500">Invoice #:</span>
-                          <span className="font-mono font-bold text-xs text-slate-900">
-                            {invoice.invoice_number || 'INV-2026-001'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-[10px] text-slate-500">Invoice Date:</span>
-                          <span className="font-medium text-slate-800">{formattedIssueDate}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-[10px] text-slate-500">Due Date:</span>
-                          <span className="font-medium text-slate-800">{formattedDueDate}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Line Items Table */}
-                    <div className="border border-slate-300 rounded-sm overflow-hidden">
-                      <table className="w-full text-left text-xs border-collapse">
-                        <thead>
-                          <tr className="bg-slate-50 border-b border-slate-300 text-[11px] font-bold text-slate-700">
-                            <th className="py-2 px-3 border-r border-slate-300 w-10 text-center">#</th>
-                            <th className="py-2 px-3 border-r border-slate-300">Item</th>
-                            <th className="py-2 px-3 border-r border-slate-300 w-24 text-center">HSN/SAC</th>
-                            <th className="py-2 px-3 border-r border-slate-300 w-24 text-right">Rate / Item</th>
-                            <th className="py-2 px-3 border-r border-slate-300 w-20 text-center">Disc (%)</th>
-                            <th className="py-2 px-3 border-r border-slate-300 w-20 text-center">Qty</th>
-                            <th className="py-2 px-3 text-right w-24">Amount</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {normalizedItems.map((it: any, idx: number) => (
-                            <tr key={idx} className="hover:bg-slate-50/50">
-                              <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
-                                {idx + 1}
-                              </td>
-                              <td className="py-2 px-3 border-r border-slate-300 font-semibold text-slate-800">
-                                {it.name}
-                              </td>
-                              <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
-                                {it.hsn || '-'}
-                              </td>
-                              <td className="py-2 px-3 border-r border-slate-300 text-right font-mono font-bold">
-                                {it.rate.toFixed(2)}
-                              </td>
-                              <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
-                                {it.discountStr}
-                              </td>
-                              <td className="py-2 px-3 border-r border-slate-300 text-center font-semibold">
-                                {it.qty} {it.unit}
-                              </td>
-                              <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
-                                {it.lineTotal.toFixed(2)}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Totals & Bank Details Grid */}
-                    <div className="border border-slate-300 rounded-sm divide-y divide-slate-300">
-                      <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-300">
-                        {/* Left: Items Summary & Bank Details */}
-                        <div className="p-3 space-y-2 text-[10px]">
-                          <div className="text-slate-700 font-semibold">
-                            Total Items / Qty: {normalizedItems.length} / {totalQty}
-                          </div>
-                          <div className="text-slate-600">
-                            <span className="font-semibold text-slate-800">Total amount (in words):</span> INR {wordsAmount}.
-                          </div>
-                          <div className="pt-2 border-t border-slate-200">
-                            <div className="font-bold text-slate-900 mb-1">Bank Details:</div>
-                            <div className="flex justify-between items-start gap-3">
-                              <div className="flex-1 min-w-0 space-y-0.5 text-slate-700 text-[10px] leading-relaxed">
-                                <div><span className="font-semibold text-slate-900 inline-block w-24">Bank:</span> {bankName}</div>
-                                <div><span className="font-semibold text-slate-900 inline-block w-24">Account Holder:</span> {bankAccountHolder}</div>
-                                <div><span className="font-semibold text-slate-900 inline-block w-24">Account #:</span> {bankAccountNo}</div>
-                                <div><span className="font-semibold text-slate-900 inline-block w-24">IFSC Code:</span> {bankIfsc}</div>
-                                <div><span className="font-semibold text-slate-900 inline-block w-24">Branch:</span> {bankBranch}</div>
-                                {bankUpiId && !(generatedQrUrl || rawQrUrl) && (
-                                  <div><span className="font-semibold text-slate-900 inline-block w-24">UPI ID:</span> <span className="font-mono text-purple-700 font-medium">{bankUpiId}</span></div>
-                                )}
-                                {bankAccountType && (
-                                  <div className="font-medium text-slate-800">{bankAccountType}</div>
-                                )}
-                                {bankGpay && bankGpay !== bankUpiId && (
-                                  <div><span className="font-semibold text-slate-900 inline-block w-24">Gpay :</span> {bankGpay}</div>
-                                )}
+                        {/* 3-Column Info Header: Company | Customer | Invoice Details */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 border border-slate-300 divide-y md:divide-y-0 md:divide-x divide-slate-300 rounded-sm overflow-hidden text-[11px]">
+                          {/* Left: Company Details */}
+                          <div className="p-3 space-y-1.5">
+                            <div className="flex items-center gap-2.5">
+                              <div className="h-12 w-12 shrink-0 flex items-center justify-center">
+                                <img
+                                  src={companyLogo || '/ak-millet-snacks-logo.png'}
+                                  alt={companyName}
+                                  className="max-h-12 max-w-12 object-contain"
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = '/ak-millet-snacks-logo.png';
+                                  }}
+                                />
                               </div>
-                              {(generatedQrUrl || rawQrUrl) && (
-                                <div className="shrink-0 text-center ml-auto">
-                                  <img
-                                    src={generatedQrUrl || rawQrUrl}
-                                    alt="Scan to Pay"
-                                    className="w-[78px] h-[78px] object-contain border border-slate-300 rounded p-0.5 bg-white shadow-xs block"
-                                    onError={(e) => {
-                                      (e.target as HTMLImageElement).onerror = null;
-                                      (e.target as HTMLImageElement).src = '/sample-payment-qr.png';
-                                    }}
-                                  />
+                              <div>
+                                <h3 className="font-bold text-xs text-slate-900 leading-tight">{companyName}</h3>
+                                <p className="text-[10px] text-slate-600 leading-tight">
+                                  No:2, Mailai Ramamurthy Street , Vembuli Nagar,- Sembakkam, Chengalpattu
+                                </p>
+                              </div>
+                            </div>
+                            <div className="text-[10px] text-slate-600 pt-1 leading-snug">
+                              <div>TAMIL NADU, 600073</div>
+                              <div>Mobile: +91 9841788855</div>
+                              <div>Email: akmilletsnacks@gmail.com</div>
+                            </div>
+                          </div>
+
+                          {/* Center: Customer Details */}
+                          <div className="p-3 space-y-1">
+                            <div className="font-bold text-[10px] text-slate-500 uppercase tracking-wide">
+                              Customer Details:
+                            </div>
+                            <div className="font-bold text-xs text-slate-900">{customerName}</div>
+                            {(billingAddress || customerPhone || customerGstin) && (
+                              <div className="text-[10px] text-slate-600">
+                                {billingAddress && (
+                                  <>
+                                    <span className="font-semibold text-slate-800">Bill To:</span>
+                                    <p className="mt-0.5 leading-snug whitespace-pre-line">
+                                      {billingAddress}
+                                    </p>
+                                  </>
+                                )}
+                                {customerPhone && <p className="mt-0.5">Ph: {customerPhone}</p>}
+                                {customerGstin && <p className="mt-0.5">GSTIN: {customerGstin}</p>}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Right: Invoice #, Dates */}
+                          <div className="p-3 space-y-1.5">
+                            <div className="flex justify-between">
+                              <span className="text-[10px] font-semibold text-slate-500">Invoice #:</span>
+                              <span className="font-mono font-bold text-xs text-slate-900">
+                                {invoice.invoice_number || 'INV-2026-001'}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-[10px] text-slate-500">Invoice Date:</span>
+                              <span className="font-medium text-slate-800">{formattedIssueDate}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-[10px] text-slate-500">Due Date:</span>
+                              <span className="font-medium text-slate-800">{formattedDueDate}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Line Items Table */}
+                        <div className="border border-slate-300 rounded-sm overflow-hidden">
+                          <table className="w-full text-left text-xs border-collapse">
+                            <thead>
+                              <tr className="bg-slate-50 border-b border-slate-300 text-[11px] font-bold text-slate-700">
+                                <th className="py-2 px-3 border-r border-slate-300 w-10 text-center">#</th>
+                                <th className="py-2 px-3 border-r border-slate-300">Item</th>
+                                <th className="py-2 px-3 border-r border-slate-300 w-24 text-center">HSN/SAC</th>
+                                <th className="py-2 px-3 border-r border-slate-300 w-24 text-right">Rate / Item</th>
+                                <th className="py-2 px-3 border-r border-slate-300 w-20 text-center">Disc (%)</th>
+                                <th className="py-2 px-3 border-r border-slate-300 w-20 text-center">Qty</th>
+                                <th className="py-2 px-3 text-right w-24">Amount</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200">
+                              {normalizedItems.map((it: any, idx: number) => (
+                                <tr key={idx} className="hover:bg-slate-50/50">
+                                  <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="py-2 px-3 border-r border-slate-300 font-semibold text-slate-800">
+                                    {it.name}
+                                  </td>
+                                  <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
+                                    {it.hsn || '-'}
+                                  </td>
+                                  <td className="py-2 px-3 border-r border-slate-300 text-right font-mono font-bold">
+                                    {it.rate.toFixed(2)}
+                                  </td>
+                                  <td className="py-2 px-3 border-r border-slate-300 text-center font-mono text-slate-500">
+                                    {it.discountStr}
+                                  </td>
+                                  <td className="py-2 px-3 border-r border-slate-300 text-center font-semibold">
+                                    {it.qty} {it.unit}
+                                  </td>
+                                  <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                                    {it.lineTotal.toFixed(2)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Totals & Bank Details Grid */}
+                        <div className="border border-slate-300 rounded-sm divide-y divide-slate-300">
+                          <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-300">
+                            {/* Left: Items Summary & Bank Details */}
+                            <div className="p-3 space-y-2 text-[10px]">
+                              <div className="text-slate-700 font-semibold">
+                                Total Items / Qty: {normalizedItems.length} / {totalQty}
+                              </div>
+                              <div className="text-slate-600">
+                                <span className="font-semibold text-slate-800">Total amount (in words):</span> INR {wordsAmount}.
+                              </div>
+                              <div className="pt-2 border-t border-slate-200">
+                                <div className="font-bold text-slate-900 mb-1">Bank Details:</div>
+                                <div className="flex justify-between items-start gap-3">
+                                  <div className="flex-1 min-w-0 space-y-0.5 text-slate-700 text-[10px] leading-relaxed">
+                                    <div><span className="font-semibold text-slate-900 inline-block w-24">Bank:</span> {bankName}</div>
+                                    <div><span className="font-semibold text-slate-900 inline-block w-24">Account Holder:</span> {bankAccountHolder}</div>
+                                    <div><span className="font-semibold text-slate-900 inline-block w-24">Account #:</span> {bankAccountNo}</div>
+                                    <div><span className="font-semibold text-slate-900 inline-block w-24">IFSC Code:</span> {bankIfsc}</div>
+                                    <div><span className="font-semibold text-slate-900 inline-block w-24">Branch:</span> {bankBranch}</div>
+                                    {bankUpiId && !(generatedQrUrl || rawQrUrl) && (
+                                      <div><span className="font-semibold text-slate-900 inline-block w-24">UPI ID:</span> <span className="font-mono text-purple-700 font-medium">{bankUpiId}</span></div>
+                                    )}
+                                    {bankAccountType && (
+                                      <div className="font-medium text-slate-800">{bankAccountType}</div>
+                                    )}
+                                    {bankGpay && bankGpay !== bankUpiId && (
+                                      <div><span className="font-semibold text-slate-900 inline-block w-24">Gpay :</span> {bankGpay}</div>
+                                    )}
+                                  </div>
+                                  {(generatedQrUrl || rawQrUrl) && (
+                                    <div className="shrink-0 text-center ml-auto">
+                                      <img
+                                        src={generatedQrUrl || rawQrUrl}
+                                        alt="Scan to Pay"
+                                        className="w-[78px] h-[78px] object-contain border border-slate-300 rounded p-0.5 bg-white shadow-xs block"
+                                        onError={(e) => {
+                                          (e.target as HTMLImageElement).onerror = null;
+                                          (e.target as HTMLImageElement).src = '/sample-payment-qr.png';
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Right: Total Amount Breakdown */}
+                            <div className="p-3 flex flex-col justify-between text-[11px]">
+                              <div className="space-y-1.5">
+                                <div className="flex justify-between items-center py-1">
+                                  <span className="font-bold text-slate-700">Total</span>
+                                  <span className="font-mono font-bold text-slate-900">
+                                    ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+
+                                {totalDiscount > 0 && (
+                                  <div className="flex justify-between items-center py-1 border-t border-slate-200">
+                                    <span className="text-slate-600">Total Discount</span>
+                                    <span className="font-mono text-slate-800">
+                                      ₹{totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                <div className="flex justify-between items-center py-1.5 border-t border-slate-300 font-bold">
+                                  <span className="text-slate-800">Amount Payable</span>
+                                  <span className="font-mono text-slate-900">
+                                    ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Bottom: Notes & Signature Footer */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-300">
+                            {/* Left: Notes & Terms */}
+                            <div className="p-3 text-[10px] text-slate-600 space-y-1">
+                              {invoice.notes && (
+                                <div>
+                                  <span className="font-semibold text-slate-700">Notes:</span>
+                                  <p className="mt-0.5 whitespace-pre-line text-slate-600">{invoice.notes}</p>
+                                </div>
+                              )}
+                              {docSettings?.labels?.termsConditions && (
+                                <div className={invoice.notes ? 'mt-2 pt-1 border-t border-slate-100' : ''}>
+                                  <span className="font-semibold text-slate-700">Terms &amp; Conditions:</span>
+                                  <p className="mt-0.5 whitespace-pre-line text-[9px] text-slate-500 leading-tight">
+                                    {docSettings.labels.termsConditions}
+                                  </p>
                                 </div>
                               )}
                             </div>
-                          </div>
-                        </div>
 
-                        {/* Right: Total Amount Breakdown */}
-                        <div className="p-3 flex flex-col justify-between text-[11px]">
-                          <div className="space-y-1.5">
-                            <div className="flex justify-between items-center py-1">
-                              <span className="font-bold text-slate-700">Total</span>
-                              <span className="font-mono font-bold text-slate-900">
-                                ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </span>
-                            </div>
-
-                            {totalDiscount > 0 && (
-                              <div className="flex justify-between items-center py-1 border-t border-slate-200">
-                                <span className="text-slate-600">Total Discount</span>
-                                <span className="font-mono text-slate-800">
-                                  ₹{totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                </span>
+                            {/* Right: Signature Box */}
+                            <div className="p-3 text-right flex flex-col justify-between">
+                              <div className="text-[10px] text-slate-600 font-medium">For {companyName}</div>
+                              <div className="h-12 flex items-center justify-end my-1">
+                                {invoice.signature_image_url || invoice.signature_url ? (
+                                  <img
+                                    src={invoice.signature_image_url || invoice.signature_url}
+                                    alt="Signature"
+                                    className="max-h-12 max-w-[140px] object-contain ml-auto"
+                                  />
+                                ) : (
+                                  <svg className="w-28 h-10 ml-auto text-slate-800" viewBox="0 0 100 40">
+                                    <path
+                                      d="M 10,32 Q 22,8 35,28 T 65,18 Q 80,30 92,12"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                    />
+                                  </svg>
+                                )}
                               </div>
-                            )}
-
-                            <div className="flex justify-between items-center py-1.5 border-t border-slate-300 font-bold">
-                              <span className="text-slate-800">Amount Payable</span>
-                              <span className="font-mono text-slate-900">
-                                ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </span>
+                              <div className="text-[10px] text-slate-600 font-medium">Authorized Signatory</div>
                             </div>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Bottom: Notes & Signature Footer */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-300">
-                        {/* Left: Notes & Terms */}
-                        <div className="p-3 text-[10px] text-slate-600 space-y-1">
-                          {invoice.notes && (
-                            <div>
-                              <span className="font-semibold text-slate-700">Notes:</span>
-                              <p className="mt-0.5 whitespace-pre-line text-slate-600">{invoice.notes}</p>
-                            </div>
-                          )}
-                          {docSettings?.labels?.termsConditions && (
-                            <div className={invoice.notes ? 'mt-2 pt-1 border-t border-slate-100' : ''}>
-                              <span className="font-semibold text-slate-700">Terms &amp; Conditions:</span>
-                              <p className="mt-0.5 whitespace-pre-line text-[9px] text-slate-500 leading-tight">
-                                {docSettings.labels.termsConditions}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Right: Signature Box */}
-                        <div className="p-3 text-right flex flex-col justify-between">
-                          <div className="text-[10px] text-slate-600 font-medium">For {companyName}</div>
-                          <div className="h-12 flex items-center justify-end my-1">
-                            {invoice.signature_image_url || invoice.signature_url ? (
-                              <img
-                                src={invoice.signature_image_url || invoice.signature_url}
-                                alt="Signature"
-                                className="max-h-12 max-w-[140px] object-contain ml-auto"
-                              />
-                            ) : (
-                              <svg className="w-28 h-10 ml-auto text-slate-800" viewBox="0 0 100 40">
-                                <path
-                                  d="M 10,32 Q 22,8 35,28 T 65,18 Q 80,30 92,12"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                  strokeLinecap="round"
-                                />
-                              </svg>
-                            )}
+                        {/* PDF Footer from Module Layout Settings */}
+                        {docSettings.branding.pdfFooter && (
+                          <div className="pt-2 text-[10px] text-slate-500 text-center border-t border-slate-200">
+                            {docSettings.branding.pdfFooter}
                           </div>
-                          <div className="text-[10px] text-slate-600 font-medium">Authorized Signatory</div>
-                        </div>
+                        )}
                       </div>
                     </div>
-
-                    {/* PDF Footer from Module Layout Settings */}
-                    {docSettings.branding.pdfFooter && (
-                      <div className="pt-2 text-[10px] text-slate-500 text-center border-t border-slate-200">
-                        {docSettings.branding.pdfFooter}
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
           </div>
         </div>
       </div>
     </div>
-  </div>
-</div>
   );
 }
