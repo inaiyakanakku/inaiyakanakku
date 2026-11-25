@@ -335,7 +335,7 @@ export function SettingsView({
   setCustomPrimary,
   radiusPreset = 'lg',
   setRadiusPreset,
-  fontPreset = 'inter',
+  fontPreset = 'verdana',
   setFontPreset,
   fontSizePreset = 'normal',
   setFontSizePreset,
@@ -1285,7 +1285,20 @@ export function SettingsView({
             const nextPreset = d.themePreset || d.theme_preset || 'indigo';
             const nextCustomPrimary = d.customPrimary || d.custom_primary || '#4f46e5';
             const nextRadius = d.radiusPreset || d.radius_preset || 'lg';
-            const nextFont = d.fontPreset || d.font_preset || 'inter';
+            const supportedFonts = new Set([
+              'inter',
+              'roboto',
+              'verdana',
+              'segoe-ui',
+              'ibm-plex-sans',
+              'source-sans-3',
+              'open-sans',
+              'noto-sans',
+              'lato',
+              'arial',
+            ]);
+            const rawFont = d.fontPreset || d.font_preset;
+            const nextFont = rawFont && supportedFonts.has(rawFont) ? rawFont : 'verdana';
             const nextFontSize = d.fontSizePreset || d.font_size_preset || 'normal';
             const nextSaveTheme = d.saveButtonTheme || d.save_button_theme || 'primary';
             const nextSaveCustom = d.saveButtonCustomColor || d.save_button_custom_color || '#4f46e5';
@@ -4596,15 +4609,16 @@ export function SettingsView({
                       className="h-8 px-3 text-xs bg-background border border-border rounded-lg text-foreground focus:ring-1 focus:ring-primary cursor-pointer min-w-[210px]"
                     >
                       {[
-                        { id: 'inter', name: 'Inter (Default)', fontFamily: "'Inter', sans-serif" },
-                        { id: 'plus-jakarta', name: 'Plus Jakarta Sans', fontFamily: "'Plus Jakarta Sans', sans-serif" },
-                        { id: 'outfit', name: 'Outfit', fontFamily: "'Outfit', sans-serif" },
-                        { id: 'poppins', name: 'Poppins', fontFamily: "'Poppins', sans-serif" },
+                        { id: 'inter', name: 'Inter', fontFamily: "'Inter', sans-serif" },
                         { id: 'roboto', name: 'Roboto', fontFamily: "'Roboto', sans-serif" },
+                        { id: 'verdana', name: 'Verdana (Default)', fontFamily: 'Verdana, Geneva, sans-serif' },
+                        { id: 'segoe-ui', name: 'Segoe UI', fontFamily: "'Segoe UI', sans-serif" },
+                        { id: 'ibm-plex-sans', name: 'IBM Plex Sans', fontFamily: "'IBM Plex Sans', sans-serif" },
+                        { id: 'source-sans-3', name: 'Source Sans 3', fontFamily: "'Source Sans 3', sans-serif" },
                         { id: 'open-sans', name: 'Open Sans', fontFamily: "'Open Sans', sans-serif" },
-                        { id: 'montserrat', name: 'Montserrat', fontFamily: "'Montserrat', sans-serif" },
+                        { id: 'noto-sans', name: 'Noto Sans', fontFamily: "'Noto Sans', sans-serif" },
                         { id: 'lato', name: 'Lato', fontFamily: "'Lato', sans-serif" },
-                        { id: 'system-ui', name: 'System UI', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" },
+                        { id: 'arial', name: 'Arial', fontFamily: 'Arial, Helvetica, sans-serif' },
                       ].map((fItem) => (
                         <option key={fItem.id} value={fItem.id} style={{ fontFamily: fItem.fontFamily }}>
                           {fItem.name}

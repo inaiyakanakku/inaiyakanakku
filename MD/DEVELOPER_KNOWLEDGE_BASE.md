@@ -6801,4 +6801,14 @@ User-configured column/field alignments on line-item tables or card rows could r
 Expanded the global App UI Font Size Scale in [`layro.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/styles/layro.css) and [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) from 4 coarse presets (`13.5px`–`17.5px`) to 12 smooth `0.5px` steps spanning `13.5px` to `19px` while maintaining backward compatibility for saved `compact`, `normal`, `comfortable`, and `large` presets and keeping document template/preview containers strictly isolated:
 - `compact` (`13.5px`), `snug` (`14px`), `standard` (`14.5px`), `normal` / Balanced (`15px`), `medium` (`15.5px`), `comfortable` (`16px`), `relaxed` (`16.5px`), `spacious` (`17px`), `large` (`17.5px`), `xl` (`18px`), `2xl` (`18.5px`), and `max` (`19px`).
 
+---
+
+## 57. Standardized Supported Product Fonts with Verdana Default
+
+### Overview
+Replaced the previous product-wide UI font list (removing `plus-jakarta`, `outfit`, `poppins`, `montserrat`, and `system-ui` from product settings) with the 10 curated product fonts and switched the default product font to **Verdana** (`verdana`) while leaving document template editor & print preview font options isolated:
+- **Supported Product Fonts**: `Inter` (`inter`), `Roboto` (`roboto`), `Verdana` (`verdana`, Default), `Segoe UI` (`segoe-ui`), `IBM Plex Sans` (`ibm-plex-sans`), `Source Sans 3` (`source-sans-3`), `Open Sans` (`open-sans`), `Noto Sans` (`noto-sans`), `Lato` (`lato`), and `Arial` (`arial`).
+- **Assets & Enforcement**: Added Google Fonts links (`IBM Plex Sans`, `Source Sans 3`, `Noto Sans`) in [`index.html`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/index.html), updated `[data-font="..."]` rules in [`layro.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/styles/layro.css), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`layouts.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/layouts.js), and added [`V036__default_product_font_verdana.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V036__default_product_font_verdana.sql) to default new and legacy uncustomized tenants to `verdana`.
+
+
 

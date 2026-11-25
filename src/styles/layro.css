@@ -117,7 +117,7 @@
 }
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: Verdana, Geneva, Tahoma, sans-serif;
 }
 
 @theme inline {
@@ -481,37 +481,43 @@
 [data-font="inter"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
-[data-font="plus-jakarta"],
-[data-font="plus-jakarta"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
-  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-}
-[data-font="outfit"],
-[data-font="outfit"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
-  font-family: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-}
-[data-font="poppins"],
-[data-font="poppins"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
-  font-family: 'Poppins', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-}
 [data-font="roboto"],
 [data-font="roboto"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
-  font-family: 'Roboto', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: 'Roboto', -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+}
+html:not([data-font]),
+html:not([data-font]) *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *),
+[data-font="verdana"],
+[data-font="verdana"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
+  font-family: Verdana, Geneva, Tahoma, sans-serif;
+}
+[data-font="segoe-ui"],
+[data-font="segoe-ui"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+}
+[data-font="ibm-plex-sans"],
+[data-font="ibm-plex-sans"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+[data-font="source-sans-3"],
+[data-font="source-sans-3"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
+  font-family: 'Source Sans 3', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 [data-font="open-sans"],
 [data-font="open-sans"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
-  font-family: 'Open Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: 'Open Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
-[data-font="montserrat"],
-[data-font="montserrat"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
-  font-family: 'Montserrat', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+[data-font="noto-sans"],
+[data-font="noto-sans"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
+  font-family: 'Noto Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 [data-font="lato"],
 [data-font="lato"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
-  font-family: 'Lato', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: 'Lato', -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
 }
-[data-font="system-ui"],
-[data-font="system-ui"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+[data-font="arial"],
+[data-font="arial"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
 }
 
 /* Unified Product Typography Scale (13.5px to 19px in 0.5px steps) - adjusts font size appropriately across tables, forms, buttons & sidebars */

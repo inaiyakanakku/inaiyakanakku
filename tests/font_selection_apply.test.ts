@@ -289,7 +289,7 @@ describe('Toolbar Font Family & Inline Selection Formatting', () => {
     const css = fs.readFileSync(cssPath, 'utf8');
 
     // Ensure [data-font="..."] selectors do not use !important to force fonts over canvas
-    const fontSection = css.match(/\[data-font="inter"\][\s\S]*?\[data-font="plus-jakarta"\][^}]+}/)?.[0] || '';
+    const fontSection = css.match(/\[data-font="inter"\][\s\S]*?\[data-font="arial"\][^}]+}/)?.[0] || '';
     expect(fontSection).not.toContain('!important');
 
     // Ensure canvas paper and contenteditable are protected

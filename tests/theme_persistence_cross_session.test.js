@@ -78,7 +78,7 @@ describe('Cross-Session & Multi-Browser Theme and Preferences Persistence', () =
       displayMode: 'dark',
       customPrimary: '#059669',
       radiusPreset: 'xl',
-      fontPreset: 'outfit',
+      fontPreset: 'ibm-plex-sans',
       saveButtonTheme: 'success',
       saveButtonCustom: '#10b981',
       cancelButtonTheme: 'subtle_gray',
@@ -107,7 +107,7 @@ describe('Cross-Session & Multi-Browser Theme and Preferences Persistence', () =
     expect(saveRes.body.data.themePreset).toBe('emerald');
     expect(saveRes.body.data.displayMode).toBe('dark');
     expect(saveRes.body.data.radiusPreset).toBe('xl');
-    expect(saveRes.body.data.fontPreset).toBe('outfit');
+    expect(saveRes.body.data.fontPreset).toBe('ibm-plex-sans');
     expect(saveRes.body.data.freezeScreenPreset).toBe('midnight');
     expect(saveRes.body.data.freezeScreenOpacity).toBe(0.65);
     expect(saveRes.body.data.sidebarActiveStyle).toBe('gradient-curved-bar');
@@ -139,7 +139,7 @@ describe('Cross-Session & Multi-Browser Theme and Preferences Persistence', () =
     expect(data.displayMode).toBe('dark');
     expect(data.customPrimary).toBe('#059669');
     expect(data.radiusPreset).toBe('xl');
-    expect(data.fontPreset).toBe('outfit');
+    expect(data.fontPreset).toBe('ibm-plex-sans');
     expect(data.saveButtonTheme).toBe('success');
     expect(data.freezeScreenPreset).toBe('midnight');
     expect(data.freezeScreenOpacity).toBe(0.65);

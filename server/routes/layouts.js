@@ -138,6 +138,19 @@ export function createLayoutsRouter(db, authenticate) {
         const extra = typeof row.extra_settings === 'string'
           ? JSON.parse(row.extra_settings)
           : (row.extra_settings || {});
+          const supportedProductFonts = new Set([
+            'inter',
+            'roboto',
+            'verdana',
+            'segoe-ui',
+            'ibm-plex-sans',
+            'source-sans-3',
+            'open-sans',
+            'noto-sans',
+            'lato',
+            'arial',
+          ]);
+          const resolvedFontPreset = supportedProductFonts.has(row.font_preset) ? row.font_preset : 'verdana';
         return res.status(200).json({
           success: true,
           data: {
@@ -146,7 +159,8 @@ export function createLayoutsRouter(db, authenticate) {
             displayMode: row.display_mode,
             customPrimary: row.custom_primary,
             radiusPreset: row.radius_preset,
-            fontPreset: row.font_preset,
+            font_preset: resolvedFontPreset,
+            fontPreset: resolvedFontPreset,
             saveButtonTheme: row.save_button_theme,
             saveButtonCustomColor: row.save_button_custom_color,
             cancelButtonTheme: row.cancel_button_theme,
@@ -167,8 +181,8 @@ export function createLayoutsRouter(db, authenticate) {
           customPrimary: '#4f46e5',
           radius_preset: 'lg',
           radiusPreset: 'lg',
-          font_preset: 'inter',
-          fontPreset: 'inter',
+          font_preset: 'verdana',
+          fontPreset: 'verdana',
           save_button_theme: 'primary',
           saveButtonTheme: 'primary',
           save_button_custom_color: '#4f46e5',
@@ -210,12 +224,26 @@ export function createLayoutsRouter(db, authenticate) {
         display_mode = req.body.displayMode || req.body.theme || 'light',
         custom_primary = req.body.customPrimary || req.body.primaryColor || '#4f46e5',
         radius_preset = req.body.radiusPreset || req.body.radius || 'lg',
-        font_preset = req.body.fontPreset || 'inter',
+        raw_font_preset = req.body.fontPreset || 'verdana',
         save_button_theme = req.body.saveButtonTheme || 'primary',
         save_button_custom_color = req.body.saveButtonCustomColor || req.body.saveButtonCustom || req.body.saveButtonCustomBg || null,
         cancel_button_theme = req.body.cancelButtonTheme || 'outline_neutral',
         cancel_button_custom_color = req.body.cancelButtonCustomColor || req.body.cancelButtonCustom || req.body.cancelButtonCustomBorder || null,
       } = req.body;
+
+      const supportedProductFonts = new Set([
+        'inter',
+        'roboto',
+        'verdana',
+        'segoe-ui',
+        'ibm-plex-sans',
+        'source-sans-3',
+        'open-sans',
+        'noto-sans',
+        'lato',
+        'arial',
+      ]);
+      const font_preset = supportedProductFonts.has(raw_font_preset) ? raw_font_preset : 'verdana';
 
       const extraSettings = {
         fontSizePreset: req.body.fontSizePreset ?? req.body.extra_settings?.fontSizePreset ?? 'normal',

@@ -15,21 +15,26 @@ describe('Unified Product Typography & Scale with Template/Preview Isolation', (
   const appTsxPath = path.resolve(__dirname, '../src/App.tsx');
   const appTsx = fs.readFileSync(appTsxPath, 'utf-8');
 
-  it('verifies layro.css defines all 9 unified product font-family tokens', () => {
+  it('verifies layro.css defines all 10 supported product font-family tokens with Verdana default and removes old ones', () => {
     const expectedFonts = [
       'inter',
-      'plus-jakarta',
-      'outfit',
-      'poppins',
       'roboto',
+      'verdana',
+      'segoe-ui',
+      'ibm-plex-sans',
+      'source-sans-3',
       'open-sans',
-      'montserrat',
+      'noto-sans',
       'lato',
-      'system-ui',
+      'arial',
     ];
 
     for (const font of expectedFonts) {
       expect(layroCss).toContain(`[data-font="${font}"]`);
+    }
+
+    for (const removedFont of ['plus-jakarta', 'outfit', 'poppins', 'montserrat', 'system-ui']) {
+      expect(layroCss).not.toContain(`[data-font="${removedFont}"]`);
     }
   });
 
@@ -86,17 +91,17 @@ describe('Unified Product Typography & Scale with Template/Preview Isolation', (
     expect(appTsx).toContain('setFontSizePreset={setFontSizePreset}');
   });
 
-  it('verifies SettingsView.tsx provides UI controls for all 9 fonts, 4 font sizes, and template isolation notice', () => {
+  it('verifies SettingsView.tsx provides UI controls for the 10 supported fonts (Verdana default), 12 font sizes, and template isolation notice', () => {
     // Fonts
-    expect(settingsView).toContain("'inter'");
-    expect(settingsView).toContain("'plus-jakarta'");
-    expect(settingsView).toContain("'outfit'");
-    expect(settingsView).toContain("'poppins'");
-    expect(settingsView).toContain("'roboto'");
-    expect(settingsView).toContain("'open-sans'");
-    expect(settingsView).toContain("'montserrat'");
-    expect(settingsView).toContain("'lato'");
-    expect(settingsView).toContain("'system-ui'");
+    for (const font of ['inter', 'roboto', 'verdana', 'segoe-ui', 'ibm-plex-sans', 'source-sans-3', 'open-sans', 'noto-sans', 'lato', 'arial']) {
+      expect(settingsView).toContain(`'${font}'`);
+    }
+    expect(settingsView).toContain('Verdana (Default)');
+    for (const removedFont of ['plus-jakarta', 'outfit', 'poppins', 'montserrat', 'system-ui']) {
+      expect(settingsView).not.toContain(`id: '${removedFont}'`);
+    }
+    expect(appTsx).toContain("return val && supported.has(val) ? val : 'verdana';");
+    expect(layoutsRoute).toContain("font_preset: 'verdana'");
 
     // Sizes (13.5px to 19px in 0.5px increments)
     for (const preset of ['compact', 'snug', 'standard', 'normal', 'medium', 'comfortable', 'relaxed', 'spacious', 'large', 'xl', '2xl', 'max']) {

@@ -756,8 +756,23 @@ export default function App() {
   const [radiusPreset, setRadiusPreset] = useState<string>(() => {
     return localStorage.getItem('app-theme-radius') || 'lg';
   });
+  const normalizeProductFontPreset = (val?: string | null) => {
+    const supported = new Set([
+      'inter',
+      'roboto',
+      'verdana',
+      'segoe-ui',
+      'ibm-plex-sans',
+      'source-sans-3',
+      'open-sans',
+      'noto-sans',
+      'lato',
+      'arial',
+    ]);
+    return val && supported.has(val) ? val : 'verdana';
+  };
   const [fontPreset, setFontPreset] = useState<string>(() => {
-    return localStorage.getItem('app-theme-font') || 'inter';
+    return normalizeProductFontPreset(localStorage.getItem('app-theme-font'));
   });
   const [fontSizePreset, setFontSizePreset] = useState<string>(() => {
     return localStorage.getItem('app-theme-font-size') || 'normal';
@@ -1608,7 +1623,7 @@ export default function App() {
           if (d.themePreset || d.theme_preset) setThemePreset(d.themePreset || d.theme_preset);
           if (d.customPrimary || d.custom_primary) setCustomPrimary(d.customPrimary || d.custom_primary);
           if (d.radiusPreset || d.radius_preset) setRadiusPreset(d.radiusPreset || d.radius_preset);
-          if (d.fontPreset || d.font_preset) setFontPreset(d.fontPreset || d.font_preset);
+          if (d.fontPreset || d.font_preset) setFontPreset(normalizeProductFontPreset(d.fontPreset || d.font_preset));
           if (d.fontSizePreset || d.font_size_preset) setFontSizePreset(d.fontSizePreset || d.font_size_preset);
           if (d.saveButtonTheme || d.save_button_theme) setSaveButtonTheme(d.saveButtonTheme || d.save_button_theme);
           if (d.saveButtonCustomColor || d.save_button_custom_color) setSaveButtonCustom(d.saveButtonCustomColor || d.save_button_custom_color);
