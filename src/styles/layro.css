@@ -514,23 +514,55 @@
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-/* Unified Product Typography Scale - adjusts font size appropriately across tables, forms, buttons & sidebars */
+/* Unified Product Typography Scale (13.5px to 19px in 0.5px steps) - adjusts font size appropriately across tables, forms, buttons & sidebars */
 html[data-font-size="compact"] {
   font-size: 13.5px;
   --app-font-scale: 0.9;
+}
+html[data-font-size="snug"] {
+  font-size: 14px;
+  --app-font-scale: 0.93;
+}
+html[data-font-size="standard"] {
+  font-size: 14.5px;
+  --app-font-scale: 0.97;
 }
 html[data-font-size="normal"],
 html:not([data-font-size]) {
   font-size: 15px;
   --app-font-scale: 1.0;
 }
+html[data-font-size="medium"] {
+  font-size: 15.5px;
+  --app-font-scale: 1.03;
+}
 html[data-font-size="comfortable"] {
   font-size: 16px;
   --app-font-scale: 1.06;
 }
+html[data-font-size="relaxed"] {
+  font-size: 16.5px;
+  --app-font-scale: 1.1;
+}
+html[data-font-size="spacious"] {
+  font-size: 17px;
+  --app-font-scale: 1.13;
+}
 html[data-font-size="large"] {
   font-size: 17.5px;
   --app-font-scale: 1.15;
+}
+html[data-font-size="xl"] {
+  font-size: 18px;
+  --app-font-scale: 1.2;
+}
+html[data-font-size="2xl"] {
+  font-size: 18.5px;
+  --app-font-scale: 1.23;
+}
+html[data-font-size="max"] {
+  font-size: 19px;
+  --app-font-scale: 1.27;
 }
 
 /* STRICT ISOLATION: Document Template Editor & Invoice Previews maintain their own dedicated document fonts & size without override */

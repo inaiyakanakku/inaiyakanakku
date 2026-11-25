@@ -52,18 +52,26 @@ describe('Unified Product Typography & Scale with Template/Preview Isolation', (
     }
   });
 
-  it('verifies layro.css specifies unified font-size presets on html root for proportional UI scaling', () => {
-    expect(layroCss).toContain('html[data-font-size="compact"]');
-    expect(layroCss).toContain('font-size: 13.5px;');
+  it('verifies layro.css specifies unified font-size presets on html root from 13.5px to 19px', () => {
+    const expectedScales = [
+      ['compact', '13.5px'],
+      ['snug', '14px'],
+      ['standard', '14.5px'],
+      ['normal', '15px'],
+      ['medium', '15.5px'],
+      ['comfortable', '16px'],
+      ['relaxed', '16.5px'],
+      ['spacious', '17px'],
+      ['large', '17.5px'],
+      ['xl', '18px'],
+      ['2xl', '18.5px'],
+      ['max', '19px'],
+    ] as const;
 
-    expect(layroCss).toContain('html[data-font-size="normal"]');
-    expect(layroCss).toContain('font-size: 15px;');
-
-    expect(layroCss).toContain('html[data-font-size="comfortable"]');
-    expect(layroCss).toContain('font-size: 16px;');
-
-    expect(layroCss).toContain('html[data-font-size="large"]');
-    expect(layroCss).toContain('font-size: 17.5px;');
+    for (const [preset, px] of expectedScales) {
+      expect(layroCss).toContain(`html[data-font-size="${preset}"]`);
+      expect(layroCss).toContain(`font-size: ${px};`);
+    }
   });
 
   it('verifies server/routes/layouts.js persists fontSizePreset in theme settings', () => {
@@ -90,11 +98,10 @@ describe('Unified Product Typography & Scale with Template/Preview Isolation', (
     expect(settingsView).toContain("'lato'");
     expect(settingsView).toContain("'system-ui'");
 
-    // Sizes
-    expect(settingsView).toContain("'compact'");
-    expect(settingsView).toContain("'normal'");
-    expect(settingsView).toContain("'comfortable'");
-    expect(settingsView).toContain("'large'");
+    // Sizes (13.5px to 19px in 0.5px increments)
+    for (const preset of ['compact', 'snug', 'standard', 'normal', 'medium', 'comfortable', 'relaxed', 'spacious', 'large', 'xl', '2xl', 'max']) {
+      expect(settingsView).toContain(`'${preset}'`);
+    }
 
     // Isolation notice
     expect(settingsView).toContain('Template &amp; Preview Isolation Active');

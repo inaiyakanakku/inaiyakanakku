@@ -6793,3 +6793,12 @@ User-configured column/field alignments on line-item tables or card rows could r
    - Updated `setTableCellAlign` to sync inner block alignment alongside cell `text-align`.
    - Updated `handleInsertComponentTile('LINE_ITEMS')` so clicking the Line Items tile while selection is inside an existing line-items table/block calls `openLineItemSettingsForElement` instead of resetting state.
 
+---
+
+## 56. Expanded Product UI Font Size Scale (`13.5px` to `19px`)
+
+### Overview
+Expanded the global App UI Font Size Scale in [`layro.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/styles/layro.css) and [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) from 4 coarse presets (`13.5px`–`17.5px`) to 12 smooth `0.5px` steps spanning `13.5px` to `19px` while maintaining backward compatibility for saved `compact`, `normal`, `comfortable`, and `large` presets and keeping document template/preview containers strictly isolated:
+- `compact` (`13.5px`), `snug` (`14px`), `standard` (`14.5px`), `normal` / Balanced (`15px`), `medium` (`15.5px`), `comfortable` (`16px`), `relaxed` (`16.5px`), `spacious` (`17px`), `large` (`17.5px`), `xl` (`18px`), `2xl` (`18.5px`), and `max` (`19px`).
+
+

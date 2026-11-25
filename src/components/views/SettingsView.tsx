@@ -4614,14 +4614,22 @@ export function SettingsView({
                   </div>
 
                   {/* Font Size Scale */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
-                    <label className="text-xs font-semibold text-foreground">Font Size Scale</label>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 py-2.5">
+                    <label className="text-xs font-semibold text-foreground shrink-0 sm:pt-1.5">Font Size Scale</label>
+                    <div className="flex flex-wrap sm:justify-end items-center gap-1.5">
                       {[
                         { id: 'compact', name: 'Compact', baseSize: '13.5px' },
+                        { id: 'snug', name: 'Snug', baseSize: '14px' },
+                        { id: 'standard', name: 'Standard', baseSize: '14.5px' },
                         { id: 'normal', name: 'Balanced', baseSize: '15px' },
+                        { id: 'medium', name: 'Medium', baseSize: '15.5px' },
                         { id: 'comfortable', name: 'Comfortable', baseSize: '16px' },
+                        { id: 'relaxed', name: 'Relaxed', baseSize: '16.5px' },
+                        { id: 'spacious', name: 'Spacious', baseSize: '17px' },
                         { id: 'large', name: 'Large', baseSize: '17.5px' },
+                        { id: 'xl', name: 'XL', baseSize: '18px' },
+                        { id: '2xl', name: '2XL', baseSize: '18.5px' },
+                        { id: 'max', name: 'Max', baseSize: '19px' },
                       ].map((sItem) => {
                         const isSelected = fontSizePreset === sItem.id;
                         return (
