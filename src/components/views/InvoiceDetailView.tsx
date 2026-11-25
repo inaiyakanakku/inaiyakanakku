@@ -18,6 +18,7 @@ import {
   Send,
   Sparkles,
   ChevronRight,
+  ChevronDown,
   ShieldCheck,
   RefreshCw,
   AlertTriangle,
@@ -634,27 +635,87 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     },
   ];
 
+  const formattedStatus = String(invoice.status || '')
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
   return (
-    <div className="max-w-7xl mx-auto space-y-6 animate-in fade-in duration-200 pb-12">
-      {/* Top Banner Navigation Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-4">
-        <div className="flex items-center gap-3">
+    <div className="max-w-7xl mx-auto space-y-5 animate-in fade-in duration-200 pb-12">
+      {/* Top Banner Navigation & Header (Two-Tier Hierarchy) */}
+      <div className="border-b border-border pb-4 space-y-3.5">
+        {/* Tier 1: Back Navigation & Action Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <Button
             type="button"
             variant="cancel"
             size="sm"
             onClick={onBack}
-            className="gap-1.5 text-xs h-9"
+            className="gap-1.5 text-xs h-8 px-2.5"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Invoices</span>
           </Button>
 
-          <div className="h-6 w-[1px] bg-border hidden sm:block" />
+          {/* Action Controls: Edit, Preview, Download PDF & Email Invoice */}
+          <div className="flex flex-wrap items-center gap-2">
+            {onEdit && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onEdit(invoice)}
+                className="h-8 px-2.5 text-xs gap-1.5 cursor-pointer font-medium text-foreground hover:bg-accent"
+                title="Edit Invoice Information"
+              >
+                <Edit className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Edit</span>
+              </Button>
+            )}
 
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-base font-bold text-primary">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setIsPreviewModalOpen(true);
+              }}
+              className="h-8 px-2.5 text-xs gap-1.5 cursor-pointer"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>Preview</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadInvoice}
+              disabled={downloadingPdf}
+              className="h-8 px-2.5 text-xs gap-1.5"
+            >
+              <Download className={`h-3.5 w-3.5 ${downloadingPdf ? 'animate-spin' : ''}`} />
+              <span>Download PDF</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="save"
+              size="sm"
+              onClick={() => setEmailModalOpen(true)}
+              className="h-8 px-3 text-xs gap-1.5"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              <span>Email Invoice</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Tier 2: Invoice Identity Strip & Template Selector */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border/60">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="font-mono text-base font-bold text-primary tracking-tight">
                 {invoice.invoice_number}
               </span>
               <Badge
@@ -669,23 +730,21 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 }
                 className="text-[11px] font-semibold"
               >
-                {invoice.status}
+                {formattedStatus}
               </Badge>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-xs text-muted-foreground">
               Billed to <strong className="text-foreground">{invoice.customer_name}</strong> &bull; Place of Supply:{' '}
-              {invoice.place_of_supply || '33-Tamil Nadu'}
+              <span className="text-foreground/90">{invoice.place_of_supply || '33-Tamil Nadu'}</span>
             </p>
           </div>
-        </div>
 
-        {/* Action Controls: Template Selection, Preview, Download & Email */}
-        <div className="flex items-center gap-2 flex-wrap">
           {/* Prepopulated Document Template Selector */}
-          <div className="flex items-center gap-1.5 bg-card border border-border rounded-lg px-2.5 py-1 text-xs">
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
-            <span className="text-muted-foreground font-medium">Template:</span>
+          <div className="relative h-8 inline-flex items-center gap-1.5 bg-card border border-border rounded-lg pl-2.5 pr-2 text-xs shrink-0 self-start sm:self-auto max-w-full">
+            <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
+            <span className="text-muted-foreground font-medium shrink-0">Template:</span>
             <select
+              aria-label="Invoice Template"
               value={selectedTemplateId}
               onChange={(e) => {
                 setSelectedTemplateId(e.target.value);
@@ -693,7 +752,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   generatePreview(e.target.value);
                 }
               }}
-              className="bg-transparent text-xs font-semibold text-foreground focus:outline-none cursor-pointer"
+              className="bg-transparent appearance-none pr-6 text-xs font-semibold text-foreground focus:outline-none cursor-pointer truncate max-w-[230px] sm:max-w-[260px]"
             >
               {templates.length > 0 ? (
                 templates.map((tmpl) => (
@@ -710,61 +769,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 </>
               )}
             </select>
+            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           </div>
-
-          {/* Preview Action - Opens Full Invoice Preview Modal with Template Rendering & Copy Controls */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setIsPreviewModalOpen(true);
-            }}
-            className="h-9 text-xs gap-1.5 cursor-pointer"
-          >
-            <Eye className="h-4 w-4" />
-            <span>Preview</span>
-          </Button>
-
-          {/* Edit Invoice Action */}
-          {onEdit && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onEdit(invoice)}
-              className="h-9 text-xs gap-1.5 cursor-pointer font-medium text-foreground hover:bg-accent"
-              title="Edit Invoice Information"
-            >
-              <Edit className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              <span>Edit Invoice</span>
-            </Button>
-          )}
-
-          {/* Download Action */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleDownloadInvoice}
-            disabled={downloadingPdf}
-            className="h-9 text-xs gap-1.5"
-          >
-            <Download className={`h-4 w-4 ${downloadingPdf ? 'animate-spin' : ''}`} />
-            <span>Download Invoice</span>
-          </Button>
-
-          {/* Email Action */}
-          <Button
-            type="button"
-            variant="save"
-            size="sm"
-            onClick={() => setEmailModalOpen(true)}
-            className="h-9 text-xs gap-1.5"
-          >
-            <Mail className="h-4 w-4" />
-            <span>Email Invoice</span>
-          </Button>
         </div>
       </div>
 

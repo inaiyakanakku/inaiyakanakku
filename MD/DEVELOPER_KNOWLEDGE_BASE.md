@@ -6683,3 +6683,18 @@ Addresses user feedback on expanding the Page Layout Content Width preference be
   - Persists `contentWidthMode` and `customContentWidth` within tenant `extra_settings` JSONB in `company_theme_settings`.
 - **Application Shell in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx)**:
   - Manages `contentWidthMode` and `customContentWidth` with `localStorage` fallback and synchronization to `data-content-width` and `--app-content-custom-width`.
+
+---
+
+## 49. Invoice Detail View — Two-Tier Header Layout Redesign
+
+### Problem
+In [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), the single-row top banner placed `Back to Invoices`, invoice metadata (`INV-2026-0001`, status badge, customer name, place of supply), the template selector, and four action buttons (`Preview`, `Edit Invoice`, `Download Invoice`, `Email Invoice`) on one horizontal `flex` row. On typical desktop viewports with the sidebar open, `Place of Supply` wrapped awkwardly onto two lines and the primary `Email Invoice` CTA dropped alone onto a second row underneath the template dropdown.
+
+### Solution (Two-Tier Hierarchy)
+1. **Tier 1 (Utility & Action Bar)**:
+   - Left: Compact `Back to Invoices` button (`h-8`).
+   - Right: Grouped, uniform `h-8` action buttons with concise labels: `Edit`, `Preview`, `Download PDF`, and primary CTA `Email Invoice`.
+2. **Tier 2 (Identity & Template Strip)**:
+   - Left: Invoice number (`INV-2026-0001`), readable title-cased status badge (e.g., `PARTIALLY_PAID` → `Partially Paid`), and full uncramped `Billed to ... • Place of Supply: ...` metadata.
+   - Right: Standardized `h-8` Template selector using `appearance-none`, `pr-6`, and an aligned Lucide `<ChevronDown />` icon.
