@@ -992,9 +992,9 @@ export function InvoicePreviewModal({
                   display: none !important;
                 }
                 .invoice-template-render-container .company-logo-wrap,
-                .invoice-template-render-container [data-block="image-text"] > div[data-image-col="true"],
-                .invoice-template-render-container [data-block="image-text"] > div:has(img),
-                .invoice-template-render-container [data-block="image-text"] > div:first-of-type {
+                .invoice-template-render-container [data-block="image-text"]:not([data-custom-resized="true"]) > div[data-image-col="true"],
+                .invoice-template-render-container [data-block="image-text"]:not([data-custom-resized="true"]) > div:has(img),
+                .invoice-template-render-container [data-block="image-text"]:not([data-custom-resized="true"]) > div:first-of-type {
                   flex: 0 0 54px !important;
                   width: 54px !important;
                   max-width: 54px !important;
@@ -1007,7 +1007,7 @@ export function InvoicePreviewModal({
                 }
                 .invoice-template-render-container .company-logo-img,
                 .invoice-template-render-container .company-logo-wrap img,
-                .invoice-template-render-container [data-block="image-text"] img {
+                .invoice-template-render-container [data-block="image-text"]:not([data-custom-resized="true"]) img {
                   max-width: 54px !important;
                   max-height: 54px !important;
                   width: auto !important;
@@ -1018,13 +1018,39 @@ export function InvoicePreviewModal({
                   display: block !important;
                 }
                 .invoice-template-render-container .company-text,
-                .invoice-template-render-container [data-block="image-text"] > div[data-text-col="true"],
-                .invoice-template-render-container [data-block="image-text"] > div:not(:has(img)),
-                .invoice-template-render-container [data-block="image-text"] > div:last-of-type {
+                .invoice-template-render-container [data-block="image-text"]:not([data-custom-resized="true"]) > div[data-text-col="true"],
+                .invoice-template-render-container [data-block="image-text"]:not([data-custom-resized="true"]) > div:not(:has(img)),
+                .invoice-template-render-container [data-block="image-text"]:not([data-custom-resized="true"]) > div:last-of-type {
                   flex: 1 1 0% !important;
                   min-width: 0 !important;
                   width: auto !important;
                   max-width: calc(100% - 66px) !important;
+                  box-sizing: border-box !important;
+                  word-break: break-word !important;
+                  overflow-wrap: break-word !important;
+                  overflow: hidden !important;
+                }
+                .invoice-template-render-container [data-block="image-text"][data-custom-resized="true"] > div[data-image-col="true"],
+                .invoice-template-render-container [data-block="image-text"][data-custom-resized="true"] > div:first-of-type {
+                  min-width: 0 !important;
+                  height: auto !important;
+                  max-height: none !important;
+                  box-sizing: border-box !important;
+                  overflow: hidden !important;
+                }
+                .invoice-template-render-container [data-block="image-text"][data-custom-resized="true"] img {
+                  max-width: 100% !important;
+                  max-height: none !important;
+                  object-fit: contain !important;
+                  margin: 0 !important;
+                  float: none !important;
+                  display: block !important;
+                }
+                .invoice-template-render-container [data-block="image-text"][data-custom-resized="true"] > div[data-text-col="true"],
+                .invoice-template-render-container [data-block="image-text"][data-custom-resized="true"] > div:last-of-type {
+                  flex: 1 1 0% !important;
+                  min-width: 0 !important;
+                  width: auto !important;
                   box-sizing: border-box !important;
                   word-break: break-word !important;
                   overflow-wrap: break-word !important;

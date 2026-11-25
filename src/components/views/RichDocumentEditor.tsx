@@ -2918,8 +2918,41 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
     if (divs.length >= 2) {
       const imgDiv = divs.find((d) => d.querySelector('img, [data-image-uploader]')) || divs[0];
       const textDiv = divs.find((d) => d !== imgDiv) || divs[1];
+      const existingImg = imgDiv?.querySelector('img') as HTMLImageElement | null;
+      const existingColWidth = (imgDiv?.style?.width || '').trim();
+      const existingImgWidth = (existingImg?.style?.width || '').trim();
+      const hasCustomSizing =
+        block.hasAttribute('data-custom-resized') ||
+        Boolean(imgDiv?.hasAttribute('data-custom-width')) ||
+        Boolean(existingImg?.hasAttribute('data-custom-width')) ||
+        (Boolean(existingColWidth) && existingColWidth !== '54px' && existingColWidth !== '56px' && existingColWidth !== 'auto') ||
+        (Boolean(existingImgWidth) && existingImgWidth !== 'auto' && existingImgWidth !== '100%');
 
-      if (imgDiv) {
+      if (hasCustomSizing && imgDiv) {
+        block.setAttribute('data-custom-resized', 'true');
+        imgDiv.setAttribute('data-image-col', 'true');
+        const resolvedColW = existingColWidth && existingColWidth !== 'auto' ? existingColWidth : (existingImgWidth || '54px');
+        imgDiv.style.flex = imgDiv.style.flex || `0 0 ${resolvedColW}`;
+        imgDiv.style.width = resolvedColW;
+        imgDiv.style.maxWidth = resolvedColW.endsWith('%') ? resolvedColW : '100%';
+        imgDiv.style.minWidth = '0px';
+        imgDiv.style.height = 'auto';
+        imgDiv.style.maxHeight = 'none';
+        imgDiv.style.minHeight = '0px';
+        imgDiv.style.boxSizing = 'border-box';
+        imgDiv.style.overflow = 'hidden';
+
+        if (existingImg) {
+          existingImg.style.maxWidth = '100%';
+          existingImg.style.maxHeight = 'none';
+          if (!existingImg.style.width) existingImg.style.width = '100%';
+          if (!existingImg.style.height) existingImg.style.height = 'auto';
+          existingImg.style.objectFit = existingImg.style.objectFit || 'contain';
+          existingImg.style.margin = '0';
+          existingImg.style.float = 'none';
+          existingImg.style.display = 'block';
+        }
+      } else if (imgDiv) {
         imgDiv.setAttribute('data-image-col', 'true');
         imgDiv.style.flex = '0 0 54px';
         imgDiv.style.width = '54px';
@@ -2931,16 +2964,15 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
         imgDiv.style.boxSizing = 'border-box';
         imgDiv.style.overflow = 'hidden';
 
-        const img = imgDiv.querySelector('img') as HTMLImageElement | null;
-        if (img) {
-          img.style.maxWidth = '54px';
-          img.style.maxHeight = '54px';
-          img.style.width = 'auto';
-          img.style.height = 'auto';
-          img.style.objectFit = 'contain';
-          img.style.margin = '0';
-          img.style.float = 'none';
-          img.style.display = 'block';
+        if (existingImg) {
+          existingImg.style.maxWidth = '54px';
+          existingImg.style.maxHeight = '54px';
+          existingImg.style.width = 'auto';
+          existingImg.style.height = 'auto';
+          existingImg.style.objectFit = 'contain';
+          existingImg.style.margin = '0';
+          existingImg.style.float = 'none';
+          existingImg.style.display = 'block';
         }
       }
 
@@ -2949,7 +2981,11 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
         textDiv.style.flex = '1 1 0%';
         textDiv.style.minWidth = '0px';
         textDiv.style.width = 'auto';
-        textDiv.style.maxWidth = 'calc(100% - 64px)';
+        if (hasCustomSizing && imgDiv?.style?.width) {
+          textDiv.style.maxWidth = `calc(100% - ${imgDiv.style.width} - 12px)`;
+        } else {
+          textDiv.style.maxWidth = 'calc(100% - 64px)';
+        }
         textDiv.style.boxSizing = 'border-box';
         textDiv.style.wordBreak = 'break-word';
         textDiv.style.overflowWrap = 'break-word';
@@ -4334,8 +4370,8 @@ export function RichDocumentEditor({
   display: none !important;
 }
 [data-canvas-paper] .company-logo-wrap,
-[data-canvas-paper] [data-block="image-text"] > div[data-image-col="true"],
-[data-canvas-paper] [data-block="image-text"] > div:first-of-type {
+[data-canvas-paper] [data-block="image-text"]:not([data-custom-resized="true"]) > div[data-image-col="true"],
+[data-canvas-paper] [data-block="image-text"]:not([data-custom-resized="true"]) > div:first-of-type {
   flex: 0 0 54px !important;
   width: 54px !important;
   max-width: 54px !important;
@@ -4348,7 +4384,7 @@ export function RichDocumentEditor({
 }
 [data-canvas-paper] .company-logo-img,
 [data-canvas-paper] .company-logo-wrap img,
-[data-canvas-paper] [data-block="image-text"] img {
+[data-canvas-paper] [data-block="image-text"]:not([data-custom-resized="true"]) img {
   max-width: 54px !important;
   max-height: 54px !important;
   width: auto !important;
@@ -4359,12 +4395,39 @@ export function RichDocumentEditor({
   display: block !important;
 }
 [data-canvas-paper] .company-text,
-[data-canvas-paper] [data-block="image-text"] > div[data-text-col="true"],
-[data-canvas-paper] [data-block="image-text"] > div:last-of-type {
+[data-canvas-paper] [data-block="image-text"]:not([data-custom-resized="true"]) > div[data-text-col="true"],
+[data-canvas-paper] [data-block="image-text"]:not([data-custom-resized="true"]) > div:last-of-type {
   flex: 1 1 0% !important;
   min-width: 0 !important;
   width: auto !important;
   max-width: calc(100% - 66px) !important;
+  box-sizing: border-box !important;
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
+  overflow: hidden !important;
+}
+[data-canvas-paper] [data-block="image-text"][data-custom-resized="true"] > div[data-image-col="true"],
+[data-canvas-paper] [data-block="image-text"][data-custom-resized="true"] > div:first-of-type {
+  min-width: 0 !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+[data-canvas-paper] [data-block="image-text"][data-custom-resized="true"] img {
+  max-width: 100% !important;
+  max-height: none !important;
+  object-fit: contain !important;
+  margin: 0 !important;
+  float: none !important;
+  display: block !important;
+}
+[data-canvas-paper] [data-block="image-text"][data-custom-resized="true"] > div[data-text-col="true"],
+[data-canvas-paper] [data-block="image-text"][data-custom-resized="true"] > div:last-of-type {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  width: auto !important;
   box-sizing: border-box !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;
@@ -8634,6 +8697,65 @@ export function RichDocumentEditor({
     syncDomContent();
   };
 
+  const syncImageTextColumnLayout = (
+    row: HTMLElement,
+    col1: HTMLElement,
+    col2: HTMLElement | null | undefined,
+    colWidthCss: string,
+    opts?: { syncImageToCol?: boolean; imageWidth?: string; imageHeight?: string }
+  ) => {
+    row.setAttribute('data-custom-resized', 'true');
+    row.style.display = 'flex';
+    row.style.alignItems = 'flex-start';
+    row.style.gap = row.style.gap || '12px';
+    row.style.width = row.style.width || '100%';
+    row.style.maxWidth = '100%';
+    row.style.boxSizing = 'border-box';
+
+    col1.setAttribute('data-image-col', 'true');
+    col1.setAttribute('data-custom-width', colWidthCss);
+    col1.style.flex = `0 0 ${colWidthCss}`;
+    col1.style.width = colWidthCss;
+    col1.style.maxWidth = colWidthCss;
+    col1.style.minWidth = '0px';
+    col1.style.height = 'auto';
+    col1.style.maxHeight = 'none';
+    col1.style.minHeight = '0px';
+    col1.style.aspectRatio = 'auto';
+    col1.style.boxSizing = 'border-box';
+    col1.style.overflow = 'hidden';
+
+    if (col2) {
+      col2.setAttribute('data-text-col', 'true');
+      col2.style.flex = '1 1 0%';
+      col2.style.minWidth = '0px';
+      col2.style.width = 'auto';
+      col2.style.maxWidth = `calc(100% - ${colWidthCss} - 12px)`;
+      col2.style.boxSizing = 'border-box';
+      col2.style.wordBreak = 'break-word';
+      col2.style.overflowWrap = 'break-word';
+    }
+
+    if (opts?.syncImageToCol) {
+      const innerImg = col1.querySelector('img') as HTMLImageElement | null;
+      if (innerImg) {
+        const targetImgW = opts.imageWidth || '100%';
+        innerImg.setAttribute('data-custom-width', targetImgW);
+        innerImg.style.width = targetImgW;
+        innerImg.style.maxWidth = '100%';
+        innerImg.style.height = opts.imageHeight || 'auto';
+        innerImg.style.maxHeight = 'none';
+      }
+      const innerUploader = col1.querySelector('[data-image-uploader="true"]') as HTMLElement | null;
+      if (innerUploader) {
+        innerUploader.style.width = '100%';
+        innerUploader.style.maxWidth = '100%';
+        innerUploader.style.height = 'auto';
+        innerUploader.style.aspectRatio = '1 / 1';
+      }
+    }
+  };
+
   // Drag handle between adjacent columns to smoothly redistribute column widths
   const handleStartColumnSplitter = (
     e: React.PointerEvent,
@@ -8648,6 +8770,7 @@ export function RichDocumentEditor({
       handleEl.setPointerCapture(e.pointerId);
     } catch {}
 
+    const isImageTextRow = row.getAttribute('data-block') === 'image-text';
     const rowRect = row.getBoundingClientRect();
     const rowWidth = rowRect.width;
     const origUserSelect = document.body.style.userSelect;
@@ -8661,19 +8784,31 @@ export function RichDocumentEditor({
       const leftPct = Math.round(ratio * 100);
       const rightPct = 100 - leftPct;
 
-      col1.style.flex = `0 0 ${leftPct}%`;
-      col1.style.maxWidth = `${leftPct}%`;
-      col1.style.width = `${leftPct}%`;
-      col1.style.boxSizing = 'border-box';
+      if (isImageTextRow) {
+        syncImageTextColumnLayout(row, col1, col2, `${leftPct}%`, {
+          syncImageToCol: true,
+          imageWidth: '100%',
+          imageHeight: 'auto',
+        });
+      } else {
+        col1.style.flex = `0 0 ${leftPct}%`;
+        col1.style.maxWidth = `${leftPct}%`;
+        col1.style.width = `${leftPct}%`;
+        col1.style.boxSizing = 'border-box';
 
-      col2.style.flex = `0 0 ${rightPct}%`;
-      col2.style.maxWidth = `${rightPct}%`;
-      col2.style.width = `${rightPct}%`;
-      col2.style.boxSizing = 'border-box';
+        col2.style.flex = '1 1 0%';
+        col2.style.maxWidth = `calc(100% - ${leftPct}%)`;
+        col2.style.width = 'auto';
+        col2.style.minWidth = '0px';
+        col2.style.boxSizing = 'border-box';
+      }
 
       setSplitterDragRatio({ left: leftPct, right: rightPct });
       if (activeBlockEl) {
         setBlockOverlayRect(getRelativeRect(activeBlockEl));
+      }
+      if (selectedImageEl && row.contains(selectedImageEl)) {
+        setImageOverlayRect(getRelativeRect(selectedImageEl));
       }
     };
 
@@ -8689,6 +8824,9 @@ export function RichDocumentEditor({
       if (activeBlockEl) {
         setBlockOverlayRect(getRelativeRect(activeBlockEl));
       }
+      if (selectedImageEl && row.contains(selectedImageEl)) {
+        setImageOverlayRect(getRelativeRect(selectedImageEl));
+      }
       syncDomContent();
     };
 
@@ -8698,18 +8836,31 @@ export function RichDocumentEditor({
 
   // 1-Click Column Ratio Presets (e.g. 20/80 Logo+Header, 25/75, 50/50)
   const handleSetColumnRatio = (col1: HTMLElement, col2: HTMLElement, leftPct: number, rightPct: number) => {
-    col1.style.flex = `0 0 ${leftPct}%`;
-    col1.style.maxWidth = `${leftPct}%`;
-    col1.style.width = `${leftPct}%`;
-    col1.style.boxSizing = 'border-box';
+    const parentRow = col1.parentElement;
+    if (parentRow?.getAttribute('data-block') === 'image-text') {
+      syncImageTextColumnLayout(parentRow, col1, col2, `${leftPct}%`, {
+        syncImageToCol: true,
+        imageWidth: '100%',
+        imageHeight: 'auto',
+      });
+    } else {
+      col1.style.flex = `0 0 ${leftPct}%`;
+      col1.style.maxWidth = `${leftPct}%`;
+      col1.style.width = `${leftPct}%`;
+      col1.style.boxSizing = 'border-box';
 
-    col2.style.flex = `0 0 ${rightPct}%`;
-    col2.style.maxWidth = `${rightPct}%`;
-    col2.style.width = `${rightPct}%`;
-    col2.style.boxSizing = 'border-box';
+      col2.style.flex = '1 1 0%';
+      col2.style.maxWidth = `calc(100% - ${leftPct}%)`;
+      col2.style.width = 'auto';
+      col2.style.minWidth = '0px';
+      col2.style.boxSizing = 'border-box';
+    }
 
     if (activeBlockEl) {
       setBlockOverlayRect(getRelativeRect(activeBlockEl));
+    }
+    if (selectedImageEl && (parentRow?.contains(selectedImageEl) || col1.contains(selectedImageEl))) {
+      setImageOverlayRect(getRelativeRect(selectedImageEl));
     }
     syncDomContent();
   };
@@ -9816,27 +9967,22 @@ export function RichDocumentEditor({
     }
 
     const parentCol = (targetImg.closest('[data-block="columns"] > div, [data-block="image-text"] > div, [data-col="true"], td, th') as HTMLElement | null);
+    targetImg.setAttribute('data-custom-width', w);
     targetImg.style.width = w;
     targetImg.style.maxWidth = '100%';
     targetImg.style.height = 'auto';
+    targetImg.style.maxHeight = 'none';
     targetImg.style.aspectRatio = 'auto';
 
     const imageTextRow = targetImg.closest('[data-block="image-text"]') as HTMLElement | null;
     const imageCol = targetImg.closest('[data-block="image-text"] > div') as HTMLElement | null;
     if (imageTextRow && imageCol) {
-      imageCol.style.flex = `0 0 ${w}`;
-      imageCol.style.width = w;
-      imageCol.style.maxWidth = w;
-      imageCol.style.minWidth = '0px';
-      imageCol.style.height = 'auto';
-      imageCol.style.maxHeight = 'none';
-      imageCol.style.aspectRatio = 'auto';
       const textCol = (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c !== imageCol && c.nodeType === 1);
-      if (textCol) {
-        textCol.style.flex = '1 1 0%';
-        textCol.style.maxWidth = `calc(100% - ${w})`;
-        textCol.style.minWidth = '0px';
-      }
+      syncImageTextColumnLayout(imageTextRow, imageCol, textCol, w, {
+        syncImageToCol: true,
+        imageWidth: '100%',
+        imageHeight: 'auto',
+      });
     } else if (!parentCol) {
       const parentBlock = (targetImg.closest('[data-block="image"]') as HTMLElement) || targetImg.parentElement;
       if (parentBlock && parentBlock !== targetImg && parentBlock !== editableRef.current) {
@@ -9860,27 +10006,22 @@ export function RichDocumentEditor({
     const targetImg = selectedImageEl || activeBlockEl?.querySelector('img') || (activeBlockEl?.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
     if (!targetImg) return;
     const w = targetImg.offsetWidth || 120;
+    targetImg.setAttribute('data-custom-width', `${w}px`);
     targetImg.style.width = `${w}px`;
     targetImg.style.height = `${w}px`;
+    targetImg.style.maxHeight = 'none';
     targetImg.style.aspectRatio = '1 / 1';
     targetImg.style.objectFit = 'contain';
 
     const imageTextRow = targetImg.closest('[data-block="image-text"]') as HTMLElement | null;
     const imageCol = targetImg.closest('[data-block="image-text"] > div') as HTMLElement | null;
     if (imageTextRow && imageCol) {
-      imageCol.style.flex = `0 0 ${w}px`;
-      imageCol.style.width = `${w}px`;
-      imageCol.style.maxWidth = `${w}px`;
-      imageCol.style.minWidth = '0px';
-      imageCol.style.height = 'auto';
-      imageCol.style.maxHeight = 'none';
-      imageCol.style.aspectRatio = 'auto';
       const textCol = (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c !== imageCol && c.nodeType === 1);
-      if (textCol) {
-        textCol.style.flex = '1 1 0%';
-        textCol.style.maxWidth = `calc(100% - ${w + 10}px)`;
-        textCol.style.minWidth = '0px';
-      }
+      syncImageTextColumnLayout(imageTextRow, imageCol, textCol, `${w}px`, {
+        syncImageToCol: true,
+        imageWidth: `${w}px`,
+        imageHeight: `${w}px`,
+      });
     }
 
     setImageOverlayRect(getRelativeRect(targetImg));
@@ -9896,27 +10037,22 @@ export function RichDocumentEditor({
     if (isNaN(val) || val <= 0) return;
     const targetImg = selectedImageEl || activeBlockEl?.querySelector('img') || (activeBlockEl?.tagName === 'IMG' ? activeBlockEl as HTMLImageElement : null);
     if (!targetImg) return;
+    targetImg.setAttribute('data-custom-width', `${val}px`);
     targetImg.style.width = `${val}px`;
     targetImg.style.maxWidth = '100%';
     targetImg.style.height = 'auto';
+    targetImg.style.maxHeight = 'none';
     targetImg.style.aspectRatio = 'auto';
 
     const imageTextRow = targetImg.closest('[data-block="image-text"]') as HTMLElement | null;
     const imageCol = targetImg.closest('[data-block="image-text"] > div') as HTMLElement | null;
     if (imageTextRow && imageCol) {
-      imageCol.style.flex = `0 0 ${val}px`;
-      imageCol.style.width = `${val}px`;
-      imageCol.style.maxWidth = `${val}px`;
-      imageCol.style.minWidth = '0px';
-      imageCol.style.height = 'auto';
-      imageCol.style.maxHeight = 'none';
-      imageCol.style.aspectRatio = 'auto';
       const textCol = (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c !== imageCol && c.nodeType === 1);
-      if (textCol) {
-        textCol.style.flex = '1 1 0%';
-        textCol.style.maxWidth = `calc(100% - ${val + 10}px)`;
-        textCol.style.minWidth = '0px';
-      }
+      syncImageTextColumnLayout(imageTextRow, imageCol, textCol, `${val}px`, {
+        syncImageToCol: true,
+        imageWidth: `${val}px`,
+        imageHeight: 'auto',
+      });
     } else {
       const parentCol = (targetImg.closest('[data-block="columns"] > div, [data-col="true"], td, th') as HTMLElement | null);
       if (!parentCol) {
@@ -9989,24 +10125,19 @@ export function RichDocumentEditor({
       let newWidth = Math.max(30, Math.min(maxConstraintWidth, Math.round(startWidth + effectiveDelta)));
       let newHeight = Math.max(20, Math.round(newWidth * aspectRatio));
 
+      selectedImageEl.setAttribute('data-custom-width', `${newWidth}px`);
       selectedImageEl.style.width = `${newWidth}px`;
       selectedImageEl.style.maxWidth = '100%';
       selectedImageEl.style.height = `${newHeight}px`;
+      selectedImageEl.style.maxHeight = 'none';
 
       if (isInsideImageText && parentCol && imageTextRow) {
-        parentCol.style.flex = `0 0 ${newWidth}px`;
-        parentCol.style.width = `${newWidth}px`;
-        parentCol.style.maxWidth = `${newWidth}px`;
-        parentCol.style.minWidth = '0px';
-        parentCol.style.height = 'auto';
-        parentCol.style.maxHeight = 'none';
-        parentCol.style.aspectRatio = 'auto';
         const textCol = (Array.from(imageTextRow.children) as HTMLElement[]).find((c) => c !== parentCol && c.nodeType === 1);
-        if (textCol) {
-          textCol.style.flex = '1 1 0%';
-          textCol.style.maxWidth = `calc(100% - ${newWidth + 10}px)`;
-          textCol.style.minWidth = '0px';
-        }
+        syncImageTextColumnLayout(imageTextRow, parentCol, textCol, `${newWidth}px`, {
+          syncImageToCol: true,
+          imageWidth: `${newWidth}px`,
+          imageHeight: `${newHeight}px`,
+        });
       } else if (parentBlock && parentBlock !== selectedImageEl && !parentCol) {
         parentBlock.style.width = `${newWidth}px`;
         parentBlock.style.maxWidth = '100%';
@@ -16378,9 +16509,21 @@ export function RichDocumentEditor({
 
       img.src = finalSrc;
       img.alt = imageAlt || 'Document Image';
+      img.setAttribute('data-custom-width', finalWidth);
       img.style.width = finalWidth;
       img.style.maxWidth = '100%';
       img.style.height = finalHeight;
+      img.style.maxHeight = 'none';
+
+      const modalImageTextRow = img.closest('[data-block="image-text"]') as HTMLElement | null;
+      if (modalImageTextRow && parentCol && modalImageTextRow.contains(parentCol)) {
+        const textCol = (Array.from(modalImageTextRow.children) as HTMLElement[]).find((c) => c !== parentCol && c.nodeType === 1);
+        syncImageTextColumnLayout(modalImageTextRow, parentCol, textCol, finalWidth, {
+          syncImageToCol: true,
+          imageWidth: finalWidth,
+          imageHeight: finalHeight,
+        });
+      }
       img.style.borderRadius = radiusCss;
       img.style.border = borderCss;
       img.style.opacity = opacityVal;
@@ -19137,20 +19280,9 @@ export function RichDocumentEditor({
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          parentCol.style.flex = '0 0 25%';
-                                          parentCol.style.maxWidth = '25%';
-                                          parentCol.style.width = '25%';
                                           const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
-                                          if (siblings.length === 2) {
-                                            const other = siblings.find((c) => c !== parentCol);
-                                            if (other) {
-                                              other.style.flex = '0 0 75%';
-                                              other.style.maxWidth = '75%';
-                                              other.style.width = '75%';
-                                            }
-                                          }
-                                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                                          syncDomContent();
+                                          const other = siblings.find((c) => c !== parentCol);
+                                          if (other) handleSetColumnRatio(parentCol, other, 25, 75);
                                           setFloatingImageSizeOpen(false);
                                         }}
                                         className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-[11px] font-medium text-center cursor-pointer text-slate-700"
@@ -19160,20 +19292,9 @@ export function RichDocumentEditor({
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          parentCol.style.flex = '0 0 33.33%';
-                                          parentCol.style.maxWidth = '33.33%';
-                                          parentCol.style.width = '33.33%';
                                           const siblings = (Array.from(parentRow.children) as HTMLElement[]).filter((c) => c.nodeType === 1);
-                                          if (siblings.length === 2) {
-                                            const other = siblings.find((c) => c !== parentCol);
-                                            if (other) {
-                                              other.style.flex = '0 0 66.67%';
-                                              other.style.maxWidth = '66.67%';
-                                              other.style.width = '66.67%';
-                                            }
-                                          }
-                                          setImageOverlayRect(getRelativeRect(selectedImageEl));
-                                          syncDomContent();
+                                          const other = siblings.find((c) => c !== parentCol);
+                                          if (other) handleSetColumnRatio(parentCol, other, 33, 67);
                                           setFloatingImageSizeOpen(false);
                                         }}
                                         className="px-1.5 py-1 rounded bg-slate-100 hover:bg-blue-600 hover:text-white text-[11px] font-medium text-center cursor-pointer text-slate-700"

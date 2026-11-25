@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
+import { prepareHtmlForPdf } from '../server/services/documentEngine.js';
+import { prepareHtmlForClientPdfCapture } from '../src/lib/clientPdfDownload';
 
 describe('Table Nested Component Selection, Isolation & Cell Customization', () => {
   const editorCode = fs.readFileSync(
@@ -84,12 +86,44 @@ describe('Table Nested Component Selection, Isolation & Cell Customization', () 
 
     // Dynamic parentCol and textCol adaptation when resizing image inside image-text
     expect(editorCode).toContain("const isInsideImageText = Boolean(imageTextRow);");
-    expect(editorCode).toContain("parentCol.style.flex = `0 0 ${newWidth}px`;");
-    expect(editorCode).toContain("textCol.style.maxWidth = `calc(100% - ${newWidth + 10}px)`;");
+    expect(editorCode).toContain("syncImageTextColumnLayout(imageTextRow, parentCol, textCol, `${newWidth}px`");
+    expect(editorCode).toContain("row.setAttribute('data-custom-resized', 'true');");
+    expect(editorCode).toContain('[data-block="image-text"]:not([data-custom-resized="true"])');
+
+    // Column splitter syncs both image-text columns and refreshes selected image overlay
+    expect(editorCode).toContain("if (isImageTextRow) {");
+    expect(editorCode).toContain("syncImageTextColumnLayout(row, col1, col2, `${leftPct}%`");
+    expect(editorCode).toContain("if (selectedImageEl && row.contains(selectedImageEl)) {");
 
     // Dedicated image resize dropdown and 4 corner handles are provided
     expect(editorCode).toContain("onPointerDown={(e) => handleStartResize(e, 'nw')}");
     expect(editorCode).toContain("onPointerDown={(e) => handleStartResize(e, 'se')}");
     expect(editorCode).toContain("data-toolbar-dropdown=\"image-resize\"");
+  });
+
+  it('preserves user-resized image and column widths inside image-text blocks for preview & PDF output', () => {
+    const customImageTextHtml = `
+      <div data-block="image-text" data-custom-resized="true" style="display: flex; gap: 12px; width: 100%;">
+        <div data-image-col="true" data-custom-width="35%" style="flex: 0 0 35%; width: 35%; max-width: 35%;">
+          <img src="/logo.png" data-custom-width="180px" style="width: 180px; height: 140px;" />
+        </div>
+        <div data-text-col="true" style="flex: 1 1 0%; max-width: calc(100% - 35% - 12px);">
+          <h3>Heading</h3><p>Body</p>
+        </div>
+      </div>
+    `;
+
+    const serverPdfHtml = prepareHtmlForPdf(customImageTextHtml, { pageSize: 'A4', orientation: 'PORTRAIT' });
+    expect(serverPdfHtml).toContain('width: 35%');
+    expect(serverPdfHtml).toContain('width: 180px');
+    expect(serverPdfHtml).toContain('height: 140px');
+    expect(serverPdfHtml).toContain('[data-block="image-text"]:not([data-custom-resized="true"])');
+    expect(serverPdfHtml).toContain('calc(100% - 35% - 12px)');
+
+    const clientPdfHtml = prepareHtmlForClientPdfCapture(customImageTextHtml, { pageSize: 'A4', orientation: 'PORTRAIT' });
+    expect(clientPdfHtml).toContain('width: 35%');
+    expect(clientPdfHtml).toContain('width: 180px');
+    expect(clientPdfHtml).toContain('height: 140px');
+    expect(clientPdfHtml).toContain('[data-block="image-text"]:not([data-custom-resized="true"])');
   });
 });

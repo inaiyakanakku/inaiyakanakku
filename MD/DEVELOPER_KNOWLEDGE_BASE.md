@@ -6846,3 +6846,20 @@ Added `[data-app-shell]`-scoped weight normalization rules in [`layro.css`](file
 
 
 
+
+---
+
+## 61. Fix Image Resize & Image-with-Text Column Width Adjustment Across Editor, Preview & PDF
+
+### Root Cause
+Resizing images or dragging the column splitter on `[data-block="image-text"]` components appeared broken because:
+1. Both `sanitizeDocumentHtml` (`syncDomContent`) and the `[data-canvas-paper]` stylesheet in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) forcibly locked every `[data-block="image-text"] > div:first-of-type`, `img`, and `:last-of-type` to `54px x 54px` (`!important`) and `calc(100% - 66px) !important` — immediately overriding corner-drag (`handleStartResize`), column-splitter drags (`handleStartColumnSplitter`), custom pixel widths, and percentage presets.
+2. `handleStartColumnSplitter`, `handleSetColumnRatio`, `applyImageWidthPreset`, and the Image Settings modal didn't mark `[data-block="image-text"]` with `data-custom-resized="true"`, didn't subtract flex `gap` on the text column, and didn't sync the inner image/overlay rect when dragging columns.
+3. Mirror `54px !important` locks existed in [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), and [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js).
+
+### Fix
+1. **Shared `syncImageTextColumnLayout` & Resize-Aware Sanitizer ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Marks resized `[data-block="image-text"]` rows with `data-custom-resized="true"` and `[data-image-col]` / `img` with `data-custom-width`, freeing height (`height: auto; max-height: none;`) and subtracting the `12px` flex gap cleanly on the sibling text column (`calc(100% - <width> - 12px)`).
+   - Preserves user-resized dimensions across `sanitizeDocumentHtml`, corner-handle drag (`handleStartResize`), column splitter drag (`handleStartColumnSplitter`), `handleSetColumnRatio`, `Col 25%` / `Col 33%` buttons, custom px input, `1:1 Square`, and Image Settings modal edits, while keeping `imageOverlayRect` synced live.
+2. **Preview & PDF Parity ([`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Scoped the `54px !important` default rules strictly to `.company-logo-*` and `:not([data-custom-resized="true"])` so custom resized image widths and column ratios render identically in Preview and downloaded PDFs.

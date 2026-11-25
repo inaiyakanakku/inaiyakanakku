@@ -276,6 +276,7 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
     let cleanInner = innerHtml.replace(/<span\b[^>]*>(?:\s|&nbsp;|<br\s*\/?>)*<\/span>/gi, '');
 
     // Image container div: match first child div that contains img, preserve custom width/flex or fallback to 54px
+    const isCustomResizedBlock = /data-custom-resized\s*=\s*["']true["']/i.test(openTag) || /data-custom-width\s*=/i.test(innerHtml);
     let resolvedImageWidth = '54px';
     cleanInner = cleanInner.replace(/(<div\b)([^>]*)(>[\s\S]*?<img\b)/i, (_m2: string, divStart: string, attrs: string, divEnd: string) => {
       const styleM = attrs.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i);
@@ -298,19 +299,27 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
       resolvedImageWidth = colWidth;
 
       let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
-      return `${divStart} ${cleanAttrs} data-image-col="true" style="flex: ${colFlex}; width: ${colWidth}; max-width: ${colWidth}; min-width: 0; box-sizing: border-box; overflow: hidden; align-self: flex-start;"${divEnd}`;
+      return `${divStart} ${cleanAttrs} data-image-col="true" style="flex: ${colFlex}; width: ${colWidth}; max-width: ${colWidth}; min-width: 0; height: auto; max-height: none; box-sizing: border-box; overflow: hidden; align-self: flex-start;"${divEnd}`;
     });
 
-    // Image tag: clean old style, bound max-width/height to column size
+    // Image tag: preserve custom resized dimensions if explicitly set, otherwise bound safely inside column
     cleanInner = cleanInner.replace(/(<img\b)([^>]*)(>)/i, (_m2: string, imgStart: string, attrs: string, imgEnd: string) => {
+      const imgStyleM = attrs.match(/style\s*=\s*(["\x27])([\s\S]*?)\1/i);
+      const origImgStyle = imgStyleM ? imgStyleM[2] : '';
+      const imgW = origImgStyle.match(/(?:^|;)\s*width\s*:\s*([^;!]+)/i)?.[1]?.trim();
+      const imgH = origImgStyle.match(/(?:^|;)\s*height\s*:\s*([^;!]+)/i)?.[1]?.trim();
       let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
+      if (isCustomResizedBlock || (imgW && imgW !== 'auto')) {
+        return `${imgStart} ${cleanAttrs} style="max-width: 100%; max-height: none; width: ${imgW || '100%'}; height: ${imgH || 'auto'}; object-fit: contain; display: block; margin: 0; float: none;"${imgEnd}`;
+      }
       return `${imgStart} ${cleanAttrs} style="max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; margin: 0; float: none;"${imgEnd}`;
     });
 
     // Text container div: match the sibling div following the image column, clean old style
     cleanInner = cleanInner.replace(/(<\/div>\s*<\/div>\s*<div\b)([^>]*)(>)/i, (_m2: string, divStart: string, attrs: string, divEnd: string) => {
       let cleanAttrs = attrs.replace(/style\s*=\s*(["\x27])[\s\S]*?\1/gi, '').trim();
-      return `${divStart} ${cleanAttrs} data-text-col="true" style="flex: 1 1 0%; min-width: 0; width: auto; max-width: 100%; word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;"${divEnd}`;
+      const textMaxW = isCustomResizedBlock ? `calc(100% - ${resolvedImageWidth} - 12px)` : '100%';
+      return `${divStart} ${cleanAttrs} data-text-col="true" style="flex: 1 1 0%; min-width: 0; width: auto; max-width: ${textMaxW}; word-break: break-word; overflow-wrap: break-word; overflow: hidden; box-sizing: border-box;"${divEnd}`;
     });
 
     // Strip display: inline !important inside text container so text wraps cleanly within column
@@ -710,9 +719,9 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         display: none !important;
       }
       .company-logo-wrap,
-      [data-block="image-text"] > div[data-image-col="true"],
-      [data-block="image-text"] > div:has(img),
-      [data-block="image-text"] > div:first-of-type {
+      [data-block="image-text"]:not([data-custom-resized="true"]) > div[data-image-col="true"],
+      [data-block="image-text"]:not([data-custom-resized="true"]) > div:has(img),
+      [data-block="image-text"]:not([data-custom-resized="true"]) > div:first-of-type {
         flex: 0 0 54px !important;
         width: 54px !important;
         max-width: 54px !important;
@@ -725,7 +734,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       }
       .company-logo-img,
       .company-logo-wrap img,
-      [data-block="image-text"] img {
+      [data-block="image-text"]:not([data-custom-resized="true"]) img {
         max-width: 54px !important;
         max-height: 54px !important;
         width: auto !important;
@@ -736,13 +745,39 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         display: block !important;
       }
       .company-text,
-      [data-block="image-text"] > div[data-text-col="true"],
-      [data-block="image-text"] > div:not(:has(img)),
-      [data-block="image-text"] > div:last-of-type {
+      [data-block="image-text"]:not([data-custom-resized="true"]) > div[data-text-col="true"],
+      [data-block="image-text"]:not([data-custom-resized="true"]) > div:not(:has(img)),
+      [data-block="image-text"]:not([data-custom-resized="true"]) > div:last-of-type {
         flex: 1 1 0% !important;
         min-width: 0 !important;
         width: auto !important;
         max-width: calc(100% - 66px) !important;
+        box-sizing: border-box !important;
+        word-break: break-word !important;
+        overflow-wrap: break-word !important;
+        overflow: hidden !important;
+      }
+      [data-block="image-text"][data-custom-resized="true"] > div[data-image-col="true"],
+      [data-block="image-text"][data-custom-resized="true"] > div:first-of-type {
+        min-width: 0 !important;
+        height: auto !important;
+        max-height: none !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+      }
+      [data-block="image-text"][data-custom-resized="true"] img {
+        max-width: 100% !important;
+        max-height: none !important;
+        object-fit: contain !important;
+        margin: 0 !important;
+        float: none !important;
+        display: block !important;
+      }
+      [data-block="image-text"][data-custom-resized="true"] > div[data-text-col="true"],
+      [data-block="image-text"][data-custom-resized="true"] > div:last-of-type {
+        flex: 1 1 0% !important;
+        min-width: 0 !important;
+        width: auto !important;
         box-sizing: border-box !important;
         word-break: break-word !important;
         overflow-wrap: break-word !important;
@@ -915,7 +950,42 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
     if (divs.length >= 2) {
       const imgDiv = divs.find((d) => d.querySelector('img, [data-image-uploader]')) || divs[0];
       const textDiv = divs.find((d) => d !== imgDiv) || divs[1];
-      if (imgDiv) {
+      const img = imgDiv?.querySelector('img') as HTMLImageElement | null;
+      const curColW = (imgDiv?.style?.width || '').trim();
+      const curImgW = (img?.style?.width || '').trim();
+      const hasCustomSizing =
+        block.hasAttribute('data-custom-resized') ||
+        Boolean(imgDiv?.hasAttribute('data-custom-width')) ||
+        Boolean(img?.hasAttribute('data-custom-width')) ||
+        (Boolean(curColW) && curColW !== '54px' && curColW !== '56px' && curColW !== 'auto') ||
+        (Boolean(curImgW) && curImgW !== 'auto' && curImgW !== '100%');
+
+      if (hasCustomSizing && imgDiv) {
+        block.setAttribute('data-custom-resized', 'true');
+        imgDiv.setAttribute('data-image-col', 'true');
+        const resolvedColW = curColW && curColW !== 'auto' ? curColW : (curImgW || '54px');
+        imgDiv.style.flex = imgDiv.style.flex || `0 0 ${resolvedColW}`;
+        imgDiv.style.width = resolvedColW;
+        imgDiv.style.maxWidth = resolvedColW.endsWith('%') ? resolvedColW : '100%';
+        imgDiv.style.minWidth = '0px';
+        imgDiv.style.height = 'auto';
+        imgDiv.style.maxHeight = 'none';
+        imgDiv.style.minHeight = '0px';
+        imgDiv.style.overflow = 'hidden';
+        imgDiv.style.boxSizing = 'border-box';
+        imgDiv.style.alignSelf = 'flex-start';
+
+        if (img) {
+          img.style.maxWidth = '100%';
+          img.style.maxHeight = 'none';
+          if (!img.style.width) img.style.width = '100%';
+          if (!img.style.height) img.style.height = 'auto';
+          img.style.objectFit = img.style.objectFit || 'contain';
+          img.style.margin = '0';
+          img.style.float = 'none';
+          img.style.display = 'block';
+        }
+      } else if (imgDiv) {
         imgDiv.setAttribute('data-image-col', 'true');
         imgDiv.style.flex = '0 0 54px';
         imgDiv.style.width = '54px';
@@ -928,7 +998,6 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
         imgDiv.style.boxSizing = 'border-box';
         imgDiv.style.alignSelf = 'flex-start';
 
-        const img = imgDiv.querySelector('img') as HTMLImageElement | null;
         if (img) {
           img.style.maxWidth = '54px';
           img.style.maxHeight = '54px';
@@ -945,7 +1014,9 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
         textDiv.style.flex = '1 1 0%';
         textDiv.style.minWidth = '0px';
         textDiv.style.width = 'auto';
-        textDiv.style.maxWidth = 'calc(100% - 64px)';
+        textDiv.style.maxWidth = hasCustomSizing && imgDiv?.style?.width
+          ? `calc(100% - ${imgDiv.style.width} - 12px)`
+          : 'calc(100% - 64px)';
         textDiv.style.boxSizing = 'border-box';
         textDiv.style.wordBreak = 'break-word';
         textDiv.style.overflowWrap = 'break-word';
