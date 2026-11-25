@@ -6744,3 +6744,20 @@ Added clean default horizontal breathing room (`10px`) around the **Bank Details
 2. **Default Template & Preview/PDF Parity**:
    - Updated [`defaultInvoiceTemplate.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts) (`.bank-details-box` `margin-left: 10px` and `.calc-row` / `.grand-total-row` `padding-right: 24px`).
    - Synchronized parity CSS rules in [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx).
+
+---
+
+## 53. Fix Missing Watermark in Downloaded Invoice PDFs (`html2canvas-pro` & PDF Parity)
+
+### Root Cause
+When downloading invoices via [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) (which captures `documentSheetRef.current` with `renderElementToPdfBlob`) or via HTML snapshot capture (`renderHtmlSnapshotToPdfBlob` in [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts)), watermark overlays positioned via `left: 50%; top: <pct>%; transform: translate(-50%, -50%) rotate(<deg>)` were completely dropped/clipped by `html2canvas-pro` due to percentage-based `translate(-50%, -50%)` transforms on `position: absolute` elements. Additionally, `prepareHtmlForClientPdfCapture` and `prepareHtmlForPdf` lacked `position: relative` on `body`, `prepareHtmlForClientPdfCapture` lacked the watermark background-transparency rules, and `renderStructuredPdfKitFallback` did not render watermark overlays.
+
+### Fix
+1. **Canvas Watermark Normalization (`normalizeWatermarksForCanvasCapture`) in [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts)**:
+   - Converts `translate(-50%, -50%)` positioning on `[data-document-watermark="true"]`, `[data-watermark]`, and `.watermark-overlay` elements into explicit pixel `left`, `top`, `width`, `height`, and pure `rotate(...)` transforms right before `html2canvas` runs, sets explicit `<svg>` pixel attributes, computes exact `object-fit: contain` dimensions on watermark `<img>` tags, and restores all original inline attributes/styles in `finally`.
+   - Hooked into both `renderElementToPdfBlob` and `renderHtmlSnapshotToPdfBlob`.
+2. **Client & Server PDF Parity ([`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js))**:
+   - Added `position: relative !important` to `body` in both `prepareHtmlForClientPdfCapture` and `prepareHtmlForPdf`.
+   - Added watermark background-transparency CSS rules to `prepareHtmlForClientPdfCapture` matching `prepareHtmlForPdf`.
+   - Aligned `data-document-watermark=` duplication guard in `POST /api/v1/documents/generate` with `/templates/:id/preview`.
+   - Added image and text watermark drawing across buffered pages inside `renderStructuredPdfKitFallback` in [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js).

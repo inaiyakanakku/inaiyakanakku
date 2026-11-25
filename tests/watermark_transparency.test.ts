@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeDocumentHtml } from '../src/lib/clientPdfDownload';
+import {
+  sanitizeDocumentHtml,
+  prepareHtmlForClientPdfCapture,
+} from '../src/lib/clientPdfDownload';
+// @ts-ignore
+import { prepareHtmlForPdf } from '../server/services/documentEngine.js';
 import { SWIPE_GRID_TEMPLATE_CSS } from '../src/lib/defaultInvoiceTemplate';
 
 describe('Watermark Visibility & Table Background Transparency', () => {
@@ -51,5 +56,16 @@ describe('Watermark Visibility & Table Background Transparency', () => {
     expect(SWIPE_GRID_TEMPLATE_CSS).toMatch(/\.swipe-invoice-sheet\s*\{[^}]*background:\s*transparent;/i);
     expect(SWIPE_GRID_TEMPLATE_CSS).toMatch(/\.items-grid-table\s+th\s*\{[^}]*background:\s*transparent;/i);
     expect(SWIPE_GRID_TEMPLATE_CSS).toMatch(/\.grand-total-row\s*\{[^}]*background:\s*transparent;/i);
+  });
+
+  it('sets position: relative on body and transparent overrides in both client and server PDF HTML prep', () => {
+    const sampleDoc = '<html><head></head><body><table data-block="table"><tr><td>Item</td></tr></table></body></html>';
+    const clientPrepared = prepareHtmlForClientPdfCapture(sampleDoc, { pageSize: 'A4', orientation: 'PORTRAIT' });
+    const serverPrepared = prepareHtmlForPdf(sampleDoc, { pageSize: 'A4', orientation: 'PORTRAIT' });
+
+    expect(clientPrepared).toMatch(/body\s*\{[^}]*position:\s*relative\s*!important/i);
+    expect(clientPrepared).toContain('background-color: transparent !important');
+    expect(serverPrepared).toMatch(/body\s*\{[^}]*position:\s*relative\s*!important/i);
+    expect(serverPrepared).toContain('background-color: transparent !important');
   });
 });

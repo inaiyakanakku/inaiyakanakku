@@ -399,6 +399,7 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         overflow-x: hidden !important;
       }
       body {
+        position: relative !important;
         margin: 0 auto !important;
         padding: ${pageMarginCss} !important;
         background: #ffffff !important;
@@ -761,6 +762,62 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
         margin-bottom: 16px !important;
         box-sizing: border-box !important;
       }
+      /* Ensure tables, cells, and cards do not paint opaque white backgrounds over watermarks */
+      .swipe-invoice-sheet,
+      table:not([data-custom-bg="true"]),
+      thead:not([data-custom-bg="true"]),
+      tbody:not([data-custom-bg="true"]),
+      tfoot:not([data-custom-bg="true"]),
+      tr:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      td:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      th:not([data-custom-bg="true"]):not([data-header-theme]),
+      [data-block="table"]:not([data-custom-bg="true"]),
+      [data-block="totals"],
+      [data-block="totals"] > div:not([data-custom-bg="true"]),
+      [data-block="line-items"],
+      [data-block="columns"],
+      [data-block="columns"] > div:not([data-custom-bg="true"]),
+      [data-col="true"]:not([data-custom-bg="true"]),
+      [data-block="image-text"],
+      .totals-bank-grid,
+      .bank-details-box,
+      .bank-content-flex,
+      .left-pane,
+      .right-pane,
+      .header-top-bar,
+      .header-grid,
+      .company-col,
+      .customer-col,
+      .invoice-meta-col,
+      .grand-total-row,
+      .calc-row,
+      .footer-sign-row,
+      .footer-sign-box,
+      .footer-left-notes {
+        background-color: transparent !important;
+        background: transparent !important;
+      }
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: rgb(255,255,255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: #ffffff"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:#ffffff"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color: white"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background-color:white"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: #ffffff"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:#ffffff"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: white"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:white"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background: rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle)[style*="background:rgb(255, 255, 255)"]:not([data-custom-bg="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background: #f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background:#f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color:#f8fafc"]:not([data-custom-bg="true"]):not([data-alt-row="true"]),
+      *:not(img):not([data-image-uploader="true"]):not(.uploader-plus-circle):not(tr):not(td)[style*="background-color: rgb(250, 250, 250)"]:not([data-custom-bg="true"]):not([data-alt-row="true"]) {
+        background-color: transparent !important;
+        background: transparent !important;
+      }
       img { max-width: 100%; height: auto; }
       img[src=""] { display: none !important; }
     </style>
@@ -937,6 +994,144 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
   );
 }
 
+/**
+ * Converts percentage-based `translate(-50%, -50%)` watermark positioning into explicit pixel
+ * coordinates + pure `rotate(...)` transforms (and explicit SVG/image pixel sizing) so
+ * html2canvas-pro reliably renders both image and text watermarks without dropping them.
+ * Returns a cleanup callback that restores original inline attributes/styles.
+ */
+export function normalizeWatermarksForCanvasCapture(root: HTMLElement): () => void {
+  const restorable: Array<() => void> = [];
+  const watermarks = Array.from(
+    root.querySelectorAll('[data-document-watermark="true"], [data-watermark], .watermark-overlay')
+  ) as HTMLElement[];
+
+  for (const wm of watermarks) {
+    const prevWmStyle = wm.getAttribute('style');
+    const computed = typeof window !== 'undefined' ? window.getComputedStyle(wm) : null;
+    if (computed && computed.display === 'none') continue;
+
+    const parent = (wm.offsetParent as HTMLElement | null) || root;
+    const containerW = parent.clientWidth || parent.offsetWidth || root.clientWidth || root.offsetWidth || 794;
+    const containerH = parent.clientHeight || parent.offsetHeight || root.clientHeight || root.offsetHeight || 1123;
+
+    let wmW = wm.offsetWidth;
+    if (wmW <= 0) {
+      const pctW = parseFloat(wm.style.width || computed?.width || '');
+      wmW = Number.isFinite(pctW)
+        ? (wm.style.width.includes('%') ? (containerW * pctW) / 100 : pctW)
+        : containerW * 0.6;
+    }
+
+    let wmH = wm.offsetHeight;
+    if (wmH <= 0) {
+      const svgEl = wm.querySelector('svg');
+      if (svgEl) {
+        wmH = Math.round((wmW * 260) / 1000);
+      } else {
+        const pctH = parseFloat(wm.style.height || computed?.height || '');
+        wmH = Number.isFinite(pctH)
+          ? (wm.style.height.includes('%') ? (containerH * pctH) / 100 : pctH)
+          : Math.round(wmW * 0.4);
+      }
+    }
+
+    const inlineTop = (wm.style.top || '').trim();
+    const inlineLeft = (wm.style.left || '').trim();
+    let centerY: number;
+    if (inlineTop.endsWith('%')) {
+      centerY = (containerH * parseFloat(inlineTop)) / 100;
+    } else {
+      const parsedTop = parseFloat(computed?.top || inlineTop || '');
+      centerY = Number.isFinite(parsedTop) ? parsedTop : containerH * 0.5;
+    }
+
+    let centerX: number;
+    if (inlineLeft.endsWith('%')) {
+      centerX = (containerW * parseFloat(inlineLeft)) / 100;
+    } else {
+      const parsedLeft = parseFloat(computed?.left || inlineLeft || '');
+      centerX = Number.isFinite(parsedLeft) ? parsedLeft : containerW * 0.5;
+    }
+
+    const inlineTransform = wm.style.transform || '';
+    const computedTransform = computed?.transform || '';
+    let rotDeg = 0;
+    const rotMatch = inlineTransform.match(/rotate\(\s*([-+]?\d*\.?\d+)deg\s*\)/i);
+    if (rotMatch) {
+      rotDeg = parseFloat(rotMatch[1]);
+    } else if (computedTransform && computedTransform !== 'none') {
+      const mMatch = computedTransform.match(/matrix\(([^)]+)\)/);
+      if (mMatch) {
+        const parts = mMatch[1].split(',').map((v) => parseFloat(v.trim()));
+        if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+          rotDeg = Math.round((Math.atan2(parts[1], parts[0]) * 180) / Math.PI);
+        }
+      }
+    }
+
+    const hasTranslate =
+      /translate/i.test(inlineTransform) ||
+      (() => {
+        const mMatch = computedTransform.match(/matrix\(([^)]+)\)/);
+        if (!mMatch) return false;
+        const parts = mMatch[1].split(',').map((v) => parseFloat(v.trim()));
+        return parts.length >= 6 && (Math.abs(parts[4]) > 0.5 || Math.abs(parts[5]) > 0.5);
+      })();
+
+    if (hasTranslate) {
+      wm.style.left = `${Math.round(centerX - wmW / 2)}px`;
+      wm.style.top = `${Math.round(centerY - wmH / 2)}px`;
+      wm.style.width = `${Math.round(wmW)}px`;
+      wm.style.height = `${Math.round(wmH)}px`;
+      wm.style.transformOrigin = 'center center';
+      wm.style.transform = rotDeg !== 0 ? `rotate(${rotDeg}deg)` : 'none';
+
+      restorable.push(() => {
+        if (prevWmStyle === null) wm.removeAttribute('style');
+        else wm.setAttribute('style', prevWmStyle);
+      });
+    }
+
+    const svg = wm.querySelector('svg') as SVGElement | null;
+    if (svg && wmW > 0 && wmH > 0) {
+      const prevW = svg.getAttribute('width');
+      const prevH = svg.getAttribute('height');
+      svg.setAttribute('width', String(Math.round(wmW)));
+      svg.setAttribute('height', String(Math.round(wmH)));
+      restorable.push(() => {
+        if (prevW === null) svg.removeAttribute('width');
+        else svg.setAttribute('width', prevW);
+        if (prevH === null) svg.removeAttribute('height');
+        else svg.setAttribute('height', prevH);
+      });
+    }
+
+    const img = wm.querySelector('img') as HTMLImageElement | null;
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0 && wmW > 0 && wmH > 0) {
+      const objFit = img.style.objectFit || computed?.objectFit || 'contain';
+      if (objFit === 'contain') {
+        const prevImgStyle = img.getAttribute('style');
+        const fitScale = Math.min(wmW / img.naturalWidth, wmH / img.naturalHeight);
+        img.style.width = `${Math.round(img.naturalWidth * fitScale)}px`;
+        img.style.height = `${Math.round(img.naturalHeight * fitScale)}px`;
+        img.style.maxWidth = 'none';
+        img.style.maxHeight = 'none';
+        restorable.push(() => {
+          if (prevImgStyle === null) img.removeAttribute('style');
+          else img.setAttribute('style', prevImgStyle);
+        });
+      }
+    }
+  }
+
+  return () => {
+    for (let i = restorable.length - 1; i >= 0; i--) {
+      restorable[i]();
+    }
+  };
+}
+
 async function canvasToPdfBlob(
   canvas: HTMLCanvasElement,
   widthMm: number,
@@ -993,8 +1188,10 @@ export async function renderElementToPdfBlob(
   element.style.minWidth = `${cssWidthPx}px`;
   element.style.maxWidth = `${cssWidthPx}px`;
 
+  let restoreWatermarks: (() => void) | null = null;
   try {
     await sanitizeImagesForCanvasCapture(element);
+    restoreWatermarks = normalizeWatermarksForCanvasCapture(element);
     const canvas = await html2canvas(element, {
       scale: 2,
       useCORS: true,
@@ -1006,6 +1203,7 @@ export async function renderElementToPdfBlob(
     });
     return await canvasToPdfBlob(canvas, widthMm, heightMm);
   } finally {
+    if (restoreWatermarks) restoreWatermarks();
     element.style.transform = prevTransform;
     element.style.width = prevWidth;
     element.style.minWidth = prevMinWidth;
@@ -1032,6 +1230,7 @@ export async function renderHtmlSnapshotToPdfBlob(
   hostDiv.style.left = '-9999px';
   hostDiv.style.top = '0';
   hostDiv.style.width = `${cssWidthPx}px`;
+  hostDiv.style.boxSizing = 'border-box';
   hostDiv.style.background = '#ffffff';
   const marginMatch = fullHtml.match(/padding\s*:\s*([^;!]+)[;!]/i) || fullHtml.match(/--document-margin\s*:\s*([^;}\s]+)/i);
   const fallbackPadding = marginMatch ? marginMatch[1].trim() : (/swipe-invoice-sheet/i.test(fullHtml) ? '0' : '24px');
@@ -1040,8 +1239,10 @@ export async function renderHtmlSnapshotToPdfBlob(
   hostDiv.innerHTML = `${styleBlocks}${bodyMatch ? bodyMatch[1] : compiledHtml}`;
   document.body.appendChild(hostDiv);
 
+  let restoreWatermarks: (() => void) | null = null;
   try {
     await sanitizeImagesForCanvasCapture(hostDiv);
+    restoreWatermarks = normalizeWatermarksForCanvasCapture(hostDiv);
     const canvas = await html2canvas(hostDiv, {
       scale: 2,
       useCORS: true,
@@ -1053,6 +1254,7 @@ export async function renderHtmlSnapshotToPdfBlob(
     });
     return await canvasToPdfBlob(canvas, widthMm, heightMm);
   } finally {
+    if (restoreWatermarks) restoreWatermarks();
     hostDiv.remove();
   }
 }

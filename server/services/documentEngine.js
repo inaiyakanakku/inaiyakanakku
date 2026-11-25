@@ -1976,6 +1976,7 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         overflow-x: hidden !important;
       }
       body {
+        position: relative !important;
         margin: 0 auto !important;
         padding: ${pageMarginCss} !important;
         background: #ffffff !important;
@@ -2714,6 +2715,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       size,
       layout: orientation.toLowerCase() === 'landscape' ? 'landscape' : 'portrait',
       margin,
+      bufferPages: true,
       info: {
         Title: `${companyName} - ${documentNumber}`,
         Author: companyName,
@@ -3008,6 +3010,63 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           ensureSpace(14);
           doc.fillColor('#475569').font('Helvetica').fontSize(fontSize).text(txt, margin, doc.y, { width: contentWidth });
         }
+      }
+    }
+
+    // Draw watermark onto every generated page if present in compiled HTML
+    const wmMatch = String(renderedHtml || '').match(
+      /<div[^>]*?(?:data-watermark=["'](image|text)["']|class=["'][^"']*watermark-overlay[^"']*["'])[^>]*>([\s\S]*?)<\/div>/i
+    );
+    if (wmMatch) {
+      const wmTag = wmMatch[0];
+      const wmKind = (wmMatch[1] || '').toLowerCase();
+      const wmInner = wmMatch[2] || '';
+      const opMatch = wmTag.match(/opacity\s*:\s*([0-9.]+)/i);
+      const rotMatch = wmTag.match(/rotate\(\s*([-+]?\d*\.?\d+)deg\s*\)/i);
+      const topMatch = wmTag.match(/top\s*:\s*(\d+(?:\.\d+)?)%/i);
+      const opacityVal = opMatch ? Math.max(0.05, Math.min(0.6, parseFloat(opMatch[1]))) : 0.18;
+      const rotVal = rotMatch ? parseFloat(rotMatch[1]) : -35;
+      const topPct = topMatch ? parseFloat(topMatch[1]) / 100 : 0.5;
+
+      const imgSrcMatch = wmInner.match(/<img[^>]*src=["']([^"']+)["']/i);
+      let wmImgBuffer = null;
+      if ((wmKind === 'image' || imgSrcMatch) && imgSrcMatch?.[1]) {
+        const b64Match = imgSrcMatch[1].match(/^data:image\/(?:png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/i);
+        if (b64Match) {
+          try {
+            wmImgBuffer = Buffer.from(b64Match[1], 'base64');
+          } catch (_) {}
+        }
+      }
+
+      const textMatch = wmInner.match(/<text[^>]*>([\s\S]*?)<\/text>/i);
+      const colorMatch = wmInner.match(/fill=["']([^"']+)["']/i);
+      const wmText = textMatch
+        ? textMatch[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim()
+        : wmInner.replace(/<[^>]+>/g, '').trim();
+      const wmColor = colorMatch ? colorMatch[1] : '#64748b';
+
+      const range = doc.bufferedPageRange();
+      for (let i = range.start; i < range.start + range.count; i++) {
+        doc.switchToPage(i);
+        const cx = doc.page.width / 2;
+        const cy = doc.page.height * topPct;
+        doc.save();
+        doc.opacity(opacityVal);
+        doc.rotate(rotVal, { origin: [cx, cy] });
+        if (wmImgBuffer) {
+          try {
+            const fitW = Math.round(doc.page.width * 0.6);
+            const fitH = Math.round(doc.page.height * 0.45);
+            doc.image(wmImgBuffer, cx - fitW / 2, cy - fitH / 2, { fit: [fitW, fitH], align: 'center', valign: 'center' });
+          } catch (_) {}
+        } else if (wmText) {
+          doc.fillColor(wmColor).font('Helvetica-Bold').fontSize(isThermal ? 22 : 52).text(wmText, 24, cy - 28, {
+            width: doc.page.width - 48,
+            align: 'center',
+          });
+        }
+        doc.restore();
       }
     }
 

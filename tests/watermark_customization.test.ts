@@ -8,6 +8,7 @@ import {
   DEFAULT_WATERMARK_CONFIG,
   DocumentWatermarkConfig,
 } from '../src/lib/watermarkHelper';
+import { normalizeWatermarksForCanvasCapture } from '../src/lib/clientPdfDownload';
 // @ts-ignore
 import { generateServerWatermarkHtml } from '../server/services/documentEngine.js';
 
@@ -302,6 +303,83 @@ describe('Document Watermark Customization System (Simplified Transparent Overla
       expect(serverImg).toContain('height: 40%');
       expect(serverImg).toContain('z-index: 15');
       expect(serverImg).toContain('mix-blend-mode: multiply');
+    });
+  });
+
+  describe('normalizeWatermarksForCanvasCapture', () => {
+    it('replaces translate(-50%, -50%) with explicit pixel coordinates and restores original styles on cleanup', () => {
+      const originalWmStyle =
+        'position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%) rotate(-35deg); width: 60%; height: auto;';
+      const originalImgStyle = 'width: 100%; height: 100%; object-fit: contain;';
+
+      const wmAttrs: Record<string, string> = { style: originalWmStyle };
+      const imgAttrs: Record<string, string> = { style: originalImgStyle };
+      const svgAttrs: Record<string, string> = {};
+
+      const mockImg: any = {
+        naturalWidth: 1000,
+        naturalHeight: 500,
+        style: { objectFit: 'contain', width: '100%', height: '100%', maxWidth: '100%', maxHeight: '' },
+        getAttribute: (k: string) => imgAttrs[k] ?? null,
+        setAttribute: (k: string, v: string) => { imgAttrs[k] = v; },
+        removeAttribute: (k: string) => { delete imgAttrs[k]; },
+      };
+
+      const mockSvg: any = {
+        getAttribute: (k: string) => svgAttrs[k] ?? null,
+        setAttribute: (k: string, v: string) => { svgAttrs[k] = v; },
+        removeAttribute: (k: string) => { delete svgAttrs[k]; },
+      };
+
+      const mockContainer: any = {
+        clientWidth: 800,
+        clientHeight: 1000,
+        offsetWidth: 800,
+        offsetHeight: 1000,
+      };
+
+      const mockWm: any = {
+        offsetParent: mockContainer,
+        offsetWidth: 480,
+        offsetHeight: 240,
+        style: {
+          top: '30%',
+          left: '50%',
+          width: '60%',
+          height: 'auto',
+          transform: 'translate(-50%, -50%) rotate(-35deg)',
+          transformOrigin: 'center center',
+        },
+        getAttribute: (k: string) => wmAttrs[k] ?? null,
+        setAttribute: (k: string, v: string) => { wmAttrs[k] = v; },
+        removeAttribute: (k: string) => { delete wmAttrs[k]; },
+        querySelector: (sel: string) => (sel === 'img' ? mockImg : sel === 'svg' ? mockSvg : null),
+      };
+
+      const mockRoot: any = {
+        clientWidth: 800,
+        clientHeight: 1000,
+        querySelectorAll: () => [mockWm],
+      };
+
+      const restore = normalizeWatermarksForCanvasCapture(mockRoot);
+
+      // Should center horizontally at (800*0.5 - 480/2 = 160px) and vertically at (1000*0.3 - 240/2 = 180px)
+      expect(mockWm.style.left).toBe('160px');
+      expect(mockWm.style.top).toBe('180px');
+      expect(mockWm.style.transform).toBe('rotate(-35deg)');
+      expect(mockWm.style.transform).not.toContain('translate');
+      expect(svgAttrs.width).toBe('480');
+      expect(svgAttrs.height).toBe('240');
+      expect(mockImg.style.width).toBe('480px');
+      expect(mockImg.style.height).toBe('240px');
+
+      // Cleanup should restore the exact original attributes cleanly
+      restore();
+      expect(wmAttrs.style).toBe(originalWmStyle);
+      expect(imgAttrs.style).toBe(originalImgStyle);
+      expect(svgAttrs.width).toBeUndefined();
+      expect(svgAttrs.height).toBeUndefined();
     });
   });
 });

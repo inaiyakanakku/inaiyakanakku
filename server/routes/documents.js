@@ -606,7 +606,11 @@ export function createDocumentsRouter(db, authenticate) {
 
       // 6. Compile immutable HTML snapshot
       let compiledHtml = compileTemplateHtml(template.content_html, template.content_css, fullContext);
-      if (moduleDocSettings?.branding?.showWatermark && !compiledHtml.includes('data-watermark=')) {
+      if (
+        moduleDocSettings?.branding?.showWatermark &&
+        !compiledHtml.includes('data-watermark=') &&
+        !compiledHtml.includes('data-document-watermark=')
+      ) {
         const wmHtml = generateServerWatermarkHtml(moduleDocSettings.branding);
         if (wmHtml) {
           if (compiledHtml.includes('class="swipe-invoice-sheet"')) {
