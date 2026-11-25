@@ -1992,6 +1992,26 @@ export function TemplateBuilderView({
                     .template-builder-preview-sheet table[data-border-style="borderless"] thead th {
                       border-top: none !important;
                     }
+                    .template-builder-preview-sheet table[data-outer-top="false"],
+                    .template-builder-preview-sheet table[data-outer-top="false"] thead th {
+                      border-top: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-right="false"],
+                    .template-builder-preview-sheet table[data-outer-right="false"] th:last-child,
+                    .template-builder-preview-sheet table[data-outer-right="false"] td:last-child {
+                      border-right: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-bottom="false"] {
+                      border-bottom: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-bottom="false"][data-outer-border="true"] tbody tr:last-child td {
+                      border-bottom: none !important;
+                    }
+                    .template-builder-preview-sheet table[data-outer-left="false"],
+                    .template-builder-preview-sheet table[data-outer-left="false"] th:first-child,
+                    .template-builder-preview-sheet table[data-outer-left="false"] td:first-child {
+                      border-left: none !important;
+                    }
                     .template-builder-preview-sheet table[data-h-lines="false"] tbody td,
                     .template-builder-preview-sheet table[data-border-style="vertical"] tbody td,
                     .template-builder-preview-sheet table[data-border-style="outline"] tbody td,

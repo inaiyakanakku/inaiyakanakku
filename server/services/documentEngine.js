@@ -2110,6 +2110,26 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       table[data-border-style="borderless"] thead th {
         border-top: none !important;
       }
+      table[data-outer-top="false"],
+      table[data-outer-top="false"] thead th {
+        border-top: none !important;
+      }
+      table[data-outer-right="false"],
+      table[data-outer-right="false"] th:last-child,
+      table[data-outer-right="false"] td:last-child {
+        border-right: none !important;
+      }
+      table[data-outer-bottom="false"] {
+        border-bottom: none !important;
+      }
+      table[data-outer-bottom="false"][data-outer-border="true"] tbody tr:last-child td {
+        border-bottom: none !important;
+      }
+      table[data-outer-left="false"],
+      table[data-outer-left="false"] th:first-child,
+      table[data-outer-left="false"] td:first-child {
+        border-left: none !important;
+      }
       .items-grid-table[data-h-lines="false"] td,
       .items-grid-table[data-border-style="vertical"] td,
       .items-grid-table[data-border-style="outline"] td,

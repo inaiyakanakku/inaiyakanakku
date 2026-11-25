@@ -234,6 +234,10 @@ export const LINE_ITEMS_BORDER_PRESETS: Record<
 export interface LineItemsBorderStyleOpts {
   headerTheme: string;
   showOuterBorder: boolean;
+  showOuterTop?: boolean;
+  showOuterRight?: boolean;
+  showOuterBottom?: boolean;
+  showOuterLeft?: boolean;
   showHorizontalLines: boolean;
   showVerticalLines: boolean;
   showHeaderBottomBorder: boolean;
@@ -253,13 +257,24 @@ export interface CellBorderProps {
 
 export function resolveBorderPresetFromFlags(flags: {
   showOuterBorder: boolean;
+  showOuterTop?: boolean;
+  showOuterRight?: boolean;
+  showOuterBottom?: boolean;
+  showOuterLeft?: boolean;
   showHorizontalLines: boolean;
   showVerticalLines: boolean;
   showHeaderBottomBorder: boolean;
 }): LineItemsBorderPreset {
+  const top = flags.showOuterTop ?? flags.showOuterBorder;
+  const right = flags.showOuterRight ?? flags.showOuterBorder;
+  const bottom = flags.showOuterBottom ?? flags.showOuterBorder;
+  const left = flags.showOuterLeft ?? flags.showOuterBorder;
+  if (!(top === right && right === bottom && bottom === left)) {
+    return 'custom';
+  }
   for (const [key, val] of Object.entries(LINE_ITEMS_BORDER_PRESETS)) {
     if (
-      val.showOuterBorder === flags.showOuterBorder &&
+      val.showOuterBorder === top &&
       val.showHorizontalLines === flags.showHorizontalLines &&
       val.showVerticalLines === flags.showVerticalLines &&
       val.showHeaderBottomBorder === flags.showHeaderBottomBorder
@@ -273,7 +288,7 @@ export function resolveBorderPresetFromFlags(flags: {
 /**
  * Computes consistent cell and outer borders for Line Items tables,
  * supporting vertical-only dividers (no row lines in between), horizontal-only,
- * full grid, outer frame only, and borderless styles.
+ * full grid, outer frame only (including per-side Top/Right/Bottom/Left), and borderless styles.
  */
 export function buildLineItemsTableBorders(opts: LineItemsBorderStyleOpts) {
   const baseTheme = LINE_ITEMS_THEME_STYLES[opts.headerTheme as LineItemsHeaderThemeId] || LINE_ITEMS_THEME_STYLES.slate;
@@ -290,7 +305,24 @@ export function buildLineItemsTableBorders(opts: LineItemsBorderStyleOpts) {
 
   const borderWidth = opts.borderWidth && opts.borderWidth > 0 ? opts.borderWidth : 1;
   const bWidthStr = `${borderWidth}px`;
-  const tableBorderCss = opts.showOuterBorder ? `${bWidthStr} solid ${lineColor}` : 'none';
+
+  const outerTop = opts.showOuterTop ?? opts.showOuterBorder;
+  const outerRight = opts.showOuterRight ?? opts.showOuterBorder;
+  const outerBottom = opts.showOuterBottom ?? opts.showOuterBorder;
+  const outerLeft = opts.showOuterLeft ?? opts.showOuterBorder;
+  const hasAnyOuter = outerTop || outerRight || outerBottom || outerLeft;
+  const allFourOuter = outerTop && outerRight && outerBottom && outerLeft;
+
+  const tableBorderCss = allFourOuter ? `${bWidthStr} solid ${lineColor}` : 'none';
+  const tableBorderTopCss = outerTop ? `${bWidthStr} solid ${lineColor}` : 'none';
+  const tableBorderRightCss = outerRight ? `${bWidthStr} solid ${lineColor}` : 'none';
+  const tableBorderBottomCss = outerBottom ? `${bWidthStr} solid ${lineColor}` : 'none';
+  const tableBorderLeftCss = outerLeft ? `${bWidthStr} solid ${lineColor}` : 'none';
+  const tableOuterBorderStyleStr = allFourOuter
+    ? `border: ${bWidthStr} solid ${lineColor};`
+    : !hasAnyOuter
+    ? 'border: none;'
+    : `border-top: ${tableBorderTopCss}; border-right: ${tableBorderRightCss}; border-bottom: ${tableBorderBottomCss}; border-left: ${tableBorderLeftCss};`;
 
   const getThBorder = (colIdx: number, totalCols: number): CellBorderProps => ({
     borderTop: 'none',
@@ -313,6 +345,17 @@ export function buildLineItemsTableBorders(opts: LineItemsBorderStyleOpts) {
     curTheme,
     lineColor,
     tableBorderCss,
+    tableBorderTopCss,
+    tableBorderRightCss,
+    tableBorderBottomCss,
+    tableBorderLeftCss,
+    tableOuterBorderStyleStr,
+    outerTop,
+    outerRight,
+    outerBottom,
+    outerLeft,
+    hasAnyOuter,
+    allFourOuter,
     getThBorder,
     getTdBorder,
     toCssStr,
@@ -4149,6 +4192,26 @@ export function RichDocumentEditor({
   -webkit-print-color-adjust: exact !important;
   print-color-adjust: exact !important;
 }
+[data-canvas-paper] table[data-outer-top="false"],
+[data-canvas-paper] table[data-outer-top="false"] thead th {
+  border-top: none !important;
+}
+[data-canvas-paper] table[data-outer-right="false"],
+[data-canvas-paper] table[data-outer-right="false"] th:last-child,
+[data-canvas-paper] table[data-outer-right="false"] td:last-child {
+  border-right: none !important;
+}
+[data-canvas-paper] table[data-outer-bottom="false"] {
+  border-bottom: none !important;
+}
+[data-canvas-paper] table[data-outer-bottom="false"][data-outer-border="true"] tbody tr:last-child td {
+  border-bottom: none !important;
+}
+[data-canvas-paper] table[data-outer-left="false"],
+[data-canvas-paper] table[data-outer-left="false"] th:first-child,
+[data-canvas-paper] table[data-outer-left="false"] td:first-child {
+  border-left: none !important;
+}
 @media print {
   [data-block="image-placeholder"], [data-image-uploader="true"] {
     display: none !important;
@@ -4371,6 +4434,10 @@ export function RichDocumentEditor({
   const [lineItemsDensity, setLineItemsDensity] = useState<'compact' | 'normal' | 'relaxed'>('normal');
   const [lineItemsBorderStyle, setLineItemsBorderStyle] = useState<LineItemsBorderPreset>('grid');
   const [lineItemsShowOuterBorder, setLineItemsShowOuterBorder] = useState(true);
+  const [lineItemsShowOuterTop, setLineItemsShowOuterTop] = useState(true);
+  const [lineItemsShowOuterRight, setLineItemsShowOuterRight] = useState(true);
+  const [lineItemsShowOuterBottom, setLineItemsShowOuterBottom] = useState(true);
+  const [lineItemsShowOuterLeft, setLineItemsShowOuterLeft] = useState(true);
   const [lineItemsShowHorizontalLines, setLineItemsShowHorizontalLines] = useState(true);
   const [lineItemsShowVerticalLines, setLineItemsShowVerticalLines] = useState(true);
   const [lineItemsShowHeaderBottomBorder, setLineItemsShowHeaderBottomBorder] = useState(true);
@@ -4398,22 +4465,40 @@ export function RichDocumentEditor({
     const cfg = LINE_ITEMS_BORDER_PRESETS[preset];
     setLineItemsBorderStyle(preset);
     setLineItemsShowOuterBorder(cfg.showOuterBorder);
+    setLineItemsShowOuterTop(cfg.showOuterBorder);
+    setLineItemsShowOuterRight(cfg.showOuterBorder);
+    setLineItemsShowOuterBottom(cfg.showOuterBorder);
+    setLineItemsShowOuterLeft(cfg.showOuterBorder);
     setLineItemsShowHorizontalLines(cfg.showHorizontalLines);
     setLineItemsShowVerticalLines(cfg.showVerticalLines);
     setLineItemsShowHeaderBottomBorder(cfg.showHeaderBottomBorder);
   };
 
   const handleToggleLineItemsBorderFlag = (
-    flag: 'outer' | 'horizontal' | 'vertical' | 'headerBottom',
+    flag: 'outer' | 'outerTop' | 'outerRight' | 'outerBottom' | 'outerLeft' | 'horizontal' | 'vertical' | 'headerBottom',
     checked: boolean
   ) => {
+    const nextOuterTop = flag === 'outer' ? checked : flag === 'outerTop' ? checked : lineItemsShowOuterTop;
+    const nextOuterRight = flag === 'outer' ? checked : flag === 'outerRight' ? checked : lineItemsShowOuterRight;
+    const nextOuterBottom = flag === 'outer' ? checked : flag === 'outerBottom' ? checked : lineItemsShowOuterBottom;
+    const nextOuterLeft = flag === 'outer' ? checked : flag === 'outerLeft' ? checked : lineItemsShowOuterLeft;
+    const nextOuter = flag === 'outer' ? checked : (nextOuterTop || nextOuterRight || nextOuterBottom || nextOuterLeft);
+
     const nextFlags = {
-      showOuterBorder: flag === 'outer' ? checked : lineItemsShowOuterBorder,
+      showOuterBorder: nextOuter,
+      showOuterTop: nextOuterTop,
+      showOuterRight: nextOuterRight,
+      showOuterBottom: nextOuterBottom,
+      showOuterLeft: nextOuterLeft,
       showHorizontalLines: flag === 'horizontal' ? checked : lineItemsShowHorizontalLines,
       showVerticalLines: flag === 'vertical' ? checked : lineItemsShowVerticalLines,
       showHeaderBottomBorder: flag === 'headerBottom' ? checked : lineItemsShowHeaderBottomBorder,
     };
     setLineItemsShowOuterBorder(nextFlags.showOuterBorder);
+    setLineItemsShowOuterTop(nextFlags.showOuterTop);
+    setLineItemsShowOuterRight(nextFlags.showOuterRight);
+    setLineItemsShowOuterBottom(nextFlags.showOuterBottom);
+    setLineItemsShowOuterLeft(nextFlags.showOuterLeft);
     setLineItemsShowHorizontalLines(nextFlags.showHorizontalLines);
     setLineItemsShowVerticalLines(nextFlags.showVerticalLines);
     setLineItemsShowHeaderBottomBorder(nextFlags.showHeaderBottomBorder);
@@ -4530,19 +4615,36 @@ export function RichDocumentEditor({
 
       // Restore border style & line options (with inference fallback for legacy tables)
       const attrOuter = metaSource.getAttribute('data-outer-border');
+      const attrOuterTop = metaSource.getAttribute('data-outer-top');
+      const attrOuterRight = metaSource.getAttribute('data-outer-right');
+      const attrOuterBottom = metaSource.getAttribute('data-outer-bottom');
+      const attrOuterLeft = metaSource.getAttribute('data-outer-left');
       const attrHLines = metaSource.getAttribute('data-h-lines');
       const attrVLines = metaSource.getAttribute('data-v-lines');
       const attrHeaderLine = metaSource.getAttribute('data-header-line');
       const attrBorderColor = metaSource.getAttribute('data-border-color');
 
       if (attrOuter !== null && attrHLines !== null && attrVLines !== null) {
+        const baseOuter = attrOuter === 'true';
+        const oTop = attrOuterTop !== null ? attrOuterTop === 'true' : baseOuter;
+        const oRight = attrOuterRight !== null ? attrOuterRight === 'true' : baseOuter;
+        const oBottom = attrOuterBottom !== null ? attrOuterBottom === 'true' : baseOuter;
+        const oLeft = attrOuterLeft !== null ? attrOuterLeft === 'true' : baseOuter;
         const nextFlags = {
-          showOuterBorder: attrOuter === 'true',
+          showOuterBorder: oTop || oRight || oBottom || oLeft,
+          showOuterTop: oTop,
+          showOuterRight: oRight,
+          showOuterBottom: oBottom,
+          showOuterLeft: oLeft,
           showHorizontalLines: attrHLines === 'true',
           showVerticalLines: attrVLines === 'true',
           showHeaderBottomBorder: attrHeaderLine !== 'false',
         };
         setLineItemsShowOuterBorder(nextFlags.showOuterBorder);
+        setLineItemsShowOuterTop(nextFlags.showOuterTop);
+        setLineItemsShowOuterRight(nextFlags.showOuterRight);
+        setLineItemsShowOuterBottom(nextFlags.showOuterBottom);
+        setLineItemsShowOuterLeft(nextFlags.showOuterLeft);
         setLineItemsShowHorizontalLines(nextFlags.showHorizontalLines);
         setLineItemsShowVerticalLines(nextFlags.showVerticalLines);
         setLineItemsShowHeaderBottomBorder(nextFlags.showHeaderBottomBorder);
@@ -4553,17 +4655,30 @@ export function RichDocumentEditor({
         const firstBodyCell = tableEl.querySelector('tbody td') as HTMLElement | null;
         const firstHeadCell = tableEl.querySelector('thead th, th') as HTMLElement | null;
         const tBorder = tableEl.style.border || '';
+        const baseOuter = !!tBorder && !tBorder.includes('none');
+        const oTop = tableEl.style.borderTop ? !tableEl.style.borderTop.includes('none') : baseOuter;
+        const oRight = tableEl.style.borderRight ? !tableEl.style.borderRight.includes('none') : baseOuter;
+        const oBottom = tableEl.style.borderBottom ? !tableEl.style.borderBottom.includes('none') : baseOuter;
+        const oLeft = tableEl.style.borderLeft ? !tableEl.style.borderLeft.includes('none') : baseOuter;
         const hBottom = firstBodyCell?.style.borderBottom || firstBodyCell?.style.border || '';
         const vRight = firstBodyCell?.style.borderRight || firstBodyCell?.style.border || '';
         const headBottom = firstHeadCell?.style.borderBottom || firstHeadCell?.style.border || '';
 
         const inferredFlags = {
-          showOuterBorder: !!tBorder && !tBorder.includes('none'),
+          showOuterBorder: oTop || oRight || oBottom || oLeft,
+          showOuterTop: oTop,
+          showOuterRight: oRight,
+          showOuterBottom: oBottom,
+          showOuterLeft: oLeft,
           showHorizontalLines: !!hBottom && !hBottom.includes('none'),
           showVerticalLines: !!vRight && !vRight.includes('none'),
           showHeaderBottomBorder: !headBottom || !headBottom.includes('none'),
         };
         setLineItemsShowOuterBorder(inferredFlags.showOuterBorder);
+        setLineItemsShowOuterTop(inferredFlags.showOuterTop);
+        setLineItemsShowOuterRight(inferredFlags.showOuterRight);
+        setLineItemsShowOuterBottom(inferredFlags.showOuterBottom);
+        setLineItemsShowOuterLeft(inferredFlags.showOuterLeft);
         setLineItemsShowHorizontalLines(inferredFlags.showHorizontalLines);
         setLineItemsShowVerticalLines(inferredFlags.showVerticalLines);
         setLineItemsShowHeaderBottomBorder(inferredFlags.showHeaderBottomBorder);
@@ -7513,6 +7628,10 @@ export function RichDocumentEditor({
     formatting: {
       borderStyle?: LineItemsBorderPreset;
       showOuterBorder?: boolean;
+      showOuterTop?: boolean;
+      showOuterRight?: boolean;
+      showOuterBottom?: boolean;
+      showOuterLeft?: boolean;
       showHorizontalLines?: boolean;
       showVerticalLines?: boolean;
       showHeaderBottomBorder?: boolean;
@@ -7535,6 +7654,10 @@ export function RichDocumentEditor({
   ): string => {
     const borderStyle = formatting.borderStyle ?? lineItemsBorderStyle;
     const showOuterBorder = formatting.showOuterBorder ?? lineItemsShowOuterBorder;
+    const showOuterTop = formatting.showOuterTop ?? lineItemsShowOuterTop;
+    const showOuterRight = formatting.showOuterRight ?? lineItemsShowOuterRight;
+    const showOuterBottom = formatting.showOuterBottom ?? lineItemsShowOuterBottom;
+    const showOuterLeft = formatting.showOuterLeft ?? lineItemsShowOuterLeft;
     const showHorizontalLines = formatting.showHorizontalLines ?? lineItemsShowHorizontalLines;
     const showVerticalLines = formatting.showVerticalLines ?? lineItemsShowVerticalLines;
     const showHeaderBottomBorder = formatting.showHeaderBottomBorder ?? lineItemsShowHeaderBottomBorder;
@@ -7554,9 +7677,25 @@ export function RichDocumentEditor({
     const borderWidth = formatting.borderWidth ?? lineItemsBorderWidth;
     const borderRadius = formatting.borderRadius ?? lineItemsBorderRadius;
 
-    const { curTheme, lineColor, tableBorderCss, getThBorder, getTdBorder, toCssStr } = buildLineItemsTableBorders({
+    const {
+      curTheme,
+      lineColor,
+      tableOuterBorderStyleStr,
+      outerTop,
+      outerRight,
+      outerBottom,
+      outerLeft,
+      hasAnyOuter,
+      getThBorder,
+      getTdBorder,
+      toCssStr,
+    } = buildLineItemsTableBorders({
       headerTheme: theme,
       showOuterBorder,
+      showOuterTop,
+      showOuterRight,
+      showOuterBottom,
+      showOuterLeft,
       showHorizontalLines,
       showVerticalLines,
       showHeaderBottomBorder,
@@ -7578,10 +7717,15 @@ export function RichDocumentEditor({
       // Modern itemized row/card list without <table>
       const nonTitleCols = activeCols.filter((c) => c.id !== 'item_number' && c.id !== 'product_name');
       const cardRowDivider = showHorizontalLines ? `1px solid ${lineColor}` : 'none';
-      const cardOuterBorder = showOuterBorder ? `1px solid ${lineColor}` : 'none';
+      const hdrTop = outerTop ? `1px solid ${curTheme.border}` : 'none';
+      const hdrRight = outerRight ? `1px solid ${curTheme.border}` : 'none';
+      const hdrLeft = outerLeft ? `1px solid ${curTheme.border}` : 'none';
+      const cardRight = outerRight ? `1px solid ${lineColor}` : 'none';
+      const cardBottom = outerBottom ? `1px solid ${lineColor}` : 'none';
+      const cardLeft = outerLeft ? `1px solid ${lineColor}` : 'none';
       itemsContentHtml = `
   <!-- Header Bar -->
-  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background-color: ${curTheme.bg}; color: ${curTheme.color}; border: ${showOuterBorder ? `1px solid ${curTheme.border}` : 'none'}; border-bottom: ${showHeaderBottomBorder ? `1px solid ${curTheme.border}` : 'none'}; border-radius: 8px 8px 0 0; font-weight: 600; font-size: ${fontSize};">
+  <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background-color: ${curTheme.bg}; color: ${curTheme.color}; border-top: ${hdrTop}; border-right: ${hdrRight}; border-left: ${hdrLeft}; border-bottom: ${showHeaderBottomBorder ? `1px solid ${curTheme.border}` : 'none'}; border-radius: 8px 8px 0 0; font-weight: 600; font-size: ${fontSize};">
     <div>Item &amp; Description</div>
     <div style="display: flex; gap: 20px; align-items: center;">
       ${nonTitleCols.map((c) => `<span style="min-width: 60px; text-align: ${c.align}; font-weight: 600;">${c.label}</span>`).join('')}
@@ -7589,7 +7733,7 @@ export function RichDocumentEditor({
   </div>
 
   <!-- Repeating Items -->
-  <div data-line-items-cards="true" data-header-theme="${theme}" data-density="${density}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-outer-border="${showOuterBorder}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="border: ${cardOuterBorder}; border-top: none; border-radius: 0 0 8px 8px; overflow: hidden; background-color: ${rowBgColor}; margin-top: 0; margin-bottom: ${includeTotals ? spaceAfter : 0}px;">
+  <div data-line-items-cards="true" data-header-theme="${theme}" data-density="${density}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-outer-border="${hasAnyOuter}" data-outer-top="${outerTop}" data-outer-right="${outerRight}" data-outer-bottom="${outerBottom}" data-outer-left="${outerLeft}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" style="border-top: none; border-right: ${cardRight}; border-bottom: ${cardBottom}; border-left: ${cardLeft}; border-radius: 0 0 8px 8px; overflow: hidden; background-color: ${rowBgColor}; margin-top: 0; margin-bottom: ${includeTotals ? spaceAfter : 0}px;">
     {{#lines}}
     <div style="display: flex; justify-content: space-between; align-items: center; padding: ${padding}; border-bottom: ${cardRowDivider}; background-color: ${rowBgColor};">
       <div style="flex: 1; min-width: 0; padding-right: 16px;">
@@ -7678,7 +7822,7 @@ export function RichDocumentEditor({
       const isTableZeroMargin = spaceBefore === 0 && spaceAfter === 0;
 
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${showOuterBorder}" data-border-width="${borderWidth}" data-border-radius="${borderRadius}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-margin="${isTableZeroMargin ? '0' : `${spaceBefore}px ${spaceAfter}px`}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; ${collapseCss} ${radiusCss} border: ${tableBorderCss}; ${isTableZeroMargin ? 'margin: 0px !important; margin-top: 0px !important; margin-bottom: 0px !important;' : 'margin-top: 0; margin-bottom: 0px;'} font-size: ${fontSize}; background-color: ${rowBgColor};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${hasAnyOuter}" data-outer-top="${outerTop}" data-outer-right="${outerRight}" data-outer-bottom="${outerBottom}" data-outer-left="${outerLeft}" data-border-width="${borderWidth}" data-border-radius="${borderRadius}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-margin="${isTableZeroMargin ? '0' : `${spaceBefore}px ${spaceAfter}px`}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; ${collapseCss} ${radiusCss} ${tableOuterBorderStyleStr} ${isTableZeroMargin ? 'margin: 0px !important; margin-top: 0px !important; margin-bottom: 0px !important;' : 'margin-top: 0; margin-bottom: 0px;'} font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}
@@ -23036,44 +23180,80 @@ export function RichDocumentEditor({
                         })}
                       </div>
 
-                      {/* Granular Line Toggles + Border Color */}
-                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-1">
-                        <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={lineItemsShowHorizontalLines}
-                            onChange={(e) => handleToggleLineItemsBorderFlag('horizontal', e.target.checked)}
-                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                          />
-                          <span>Row lines in between</span>
-                        </label>
-                        <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={lineItemsShowVerticalLines}
-                            onChange={(e) => handleToggleLineItemsBorderFlag('vertical', e.target.checked)}
-                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                          />
-                          <span>Column lines</span>
-                        </label>
-                        <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={lineItemsShowOuterBorder}
-                            onChange={(e) => handleToggleLineItemsBorderFlag('outer', e.target.checked)}
-                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                          />
-                          <span>Outer border</span>
-                        </label>
-                        <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={lineItemsShowHeaderBottomBorder}
-                            onChange={(e) => handleToggleLineItemsBorderFlag('headerBottom', e.target.checked)}
-                            className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                          />
-                          <span>Header line</span>
-                        </label>
+                      {/* Granular Line Toggles + Per-Side Outer Border Controls */}
+                      <div className="space-y-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+                          <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={lineItemsShowHorizontalLines}
+                              onChange={(e) => handleToggleLineItemsBorderFlag('horizontal', e.target.checked)}
+                              className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <span>Row lines in between</span>
+                          </label>
+                          <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={lineItemsShowVerticalLines}
+                              onChange={(e) => handleToggleLineItemsBorderFlag('vertical', e.target.checked)}
+                              className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <span>Column lines</span>
+                          </label>
+                          <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={lineItemsShowOuterBorder}
+                              onChange={(e) => handleToggleLineItemsBorderFlag('outer', e.target.checked)}
+                              className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <span>Outer border</span>
+                          </label>
+                          <label className="flex items-center gap-1.5 text-[11px] text-foreground cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={lineItemsShowHeaderBottomBorder}
+                              onChange={(e) => handleToggleLineItemsBorderFlag('headerBottom', e.target.checked)}
+                              className="h-3.5 w-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            />
+                            <span>Header line</span>
+                          </label>
+                        </div>
+
+                        {/* Individual Outer Border Side Toggles (Top / Right / Bottom / Left) */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-muted/40 border border-border/60">
+                          <span className="text-[11px] text-muted-foreground font-medium">
+                            Outer Sides:
+                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {(
+                              [
+                                { id: 'outerTop', label: 'Top', active: lineItemsShowOuterTop },
+                                { id: 'outerRight', label: 'Right', active: lineItemsShowOuterRight },
+                                { id: 'outerBottom', label: 'Bottom', active: lineItemsShowOuterBottom },
+                                { id: 'outerLeft', label: 'Left', active: lineItemsShowOuterLeft },
+                              ] as const
+                            ).map((side) => (
+                              <label
+                                key={side.id}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold cursor-pointer transition-colors ${
+                                  side.active
+                                    ? 'bg-blue-50 dark:bg-blue-950/40 border-blue-500/60 text-blue-700 dark:text-blue-300'
+                                    : 'bg-card border-border text-muted-foreground hover:bg-muted/60'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={side.active}
+                                  onChange={(e) => handleToggleLineItemsBorderFlag(side.id, e.target.checked)}
+                                  className="h-3 w-3 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                />
+                                <span>{side.label}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -23637,9 +23817,27 @@ export function RichDocumentEditor({
                 <div className="flex-1 border border-border rounded-xl bg-white dark:bg-slate-950 p-4 shadow-sm overflow-y-auto overflow-x-auto space-y-3 min-h-0 [scrollbar-width:thin]">
                   {/* Render Preview Content */}
                   {(() => {
-                    const { curTheme, lineColor, tableBorderCss, getThBorder, getTdBorder } = buildLineItemsTableBorders({
+                    const {
+                      curTheme,
+                      lineColor,
+                      tableBorderTopCss,
+                      tableBorderRightCss,
+                      tableBorderBottomCss,
+                      tableBorderLeftCss,
+                      outerTop,
+                      outerRight,
+                      outerBottom,
+                      outerLeft,
+                      hasAnyOuter,
+                      getThBorder,
+                      getTdBorder,
+                    } = buildLineItemsTableBorders({
                       headerTheme: lineItemsHeaderTheme,
                       showOuterBorder: lineItemsShowOuterBorder,
+                      showOuterTop: lineItemsShowOuterTop,
+                      showOuterRight: lineItemsShowOuterRight,
+                      showOuterBottom: lineItemsShowOuterBottom,
+                      showOuterLeft: lineItemsShowOuterLeft,
                       showHorizontalLines: lineItemsShowHorizontalLines,
                       showVerticalLines: lineItemsShowVerticalLines,
                       showHeaderBottomBorder: lineItemsShowHeaderBottomBorder,
@@ -23673,7 +23871,12 @@ export function RichDocumentEditor({
                           /* Without Table Preview: Modern Itemized Card Rows */
                           <div
                             className="overflow-hidden rounded-lg text-slate-800"
-                            style={{ border: lineItemsShowOuterBorder ? `1px solid ${lineColor}` : 'none' }}
+                            style={{
+                              borderTop: outerTop ? `1px solid ${lineColor}` : 'none',
+                              borderRight: outerRight ? `1px solid ${lineColor}` : 'none',
+                              borderBottom: outerBottom ? `1px solid ${lineColor}` : 'none',
+                              borderLeft: outerLeft ? `1px solid ${lineColor}` : 'none',
+                            }}
                           >
                             {/* Header Bar */}
                             <div
@@ -23739,7 +23942,10 @@ export function RichDocumentEditor({
                               borderSpacing: 0,
                               borderRadius: lineItemsBorderRadius > 0 ? `${lineItemsBorderRadius}px` : '0px',
                               overflow: 'hidden',
-                              border: tableBorderCss,
+                              borderTop: tableBorderTopCss,
+                              borderRight: tableBorderRightCss,
+                              borderBottom: tableBorderBottomCss,
+                              borderLeft: tableBorderLeftCss,
                               fontSize,
                               backgroundColor: lineItemsRowBgColor,
                             }}
@@ -23770,6 +23976,12 @@ export function RichDocumentEditor({
                             <tbody>
                               {samplePreviewRows.map((row, rIdx) => {
                                 const rowBg = lineItemsZebra && rIdx % 2 === 1 ? lineItemsAltRowBgColor : lineItemsRowBgColor;
+                                const hasFillerAfter =
+                                  (lineItemsMinRows > 0 && lineItemsMinRows > samplePreviewRows.length) ||
+                                  lineItemsMinHeight > 0 ||
+                                  lineItemsIncludeFillerRow;
+                                const isLastVisualRow = !hasFillerAfter && rIdx === samplePreviewRows.length - 1;
+                                const suppressBottomEdge = isLastVisualRow && hasAnyOuter && !outerBottom;
                                 return (
                                   <tr key={row.num} style={{ backgroundColor: rowBg, color: '#1e293b' }}>
                                     {activeCols.map((c, idx) => {
@@ -23780,7 +23992,7 @@ export function RichDocumentEditor({
                                           style={{
                                             padding,
                                             borderTop: b.borderTop,
-                                            borderBottom: b.borderBottom,
+                                            borderBottom: suppressBottomEdge ? 'none' : b.borderBottom,
                                             borderLeft: b.borderLeft,
                                             borderRight: b.borderRight,
                                             textAlign: c.align,

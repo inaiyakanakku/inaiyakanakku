@@ -6698,3 +6698,21 @@ In [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Bil
 2. **Tier 2 (Identity & Template Strip)**:
    - Left: Invoice number (`INV-2026-0001`), readable title-cased status badge (e.g., `PARTIALLY_PAID` → `Partially Paid`), and full uncramped `Billed to ... • Place of Supply: ...` metadata.
    - Right: Standardized `h-8` Template selector using `appearance-none`, `pr-6`, and an aligned Lucide `<ChevronDown />` icon.
+
+---
+
+## 50. Line Items Table — Granular Per-Side Outer Border Controls (Top, Right, Bottom, Left)
+
+### Overview
+Extended the Line Items table border engine in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) so users can customize not only whether an outer border is enabled as a whole, but toggle each individual outer edge (**Top**, **Right**, **Bottom**, **Left**) independently (e.g., `border-top: none` while preserving `left`, `right`, and `bottom`).
+
+### Implementation Details
+1. **Per-Side Border Calculation (`buildLineItemsTableBorders`)**:
+   - Added optional `showOuterTop`, `showOuterRight`, `showOuterBottom`, and `showOuterLeft` properties to `LineItemsBorderStyleOpts` (defaulting to `showOuterBorder` for full backward compatibility).
+   - Emits per-side strings (`tableBorderTopCss`, `tableBorderRightCss`, `tableBorderBottomCss`, `tableBorderLeftCss`, `tableOuterBorderStyleStr`) and persists `data-outer-top`, `data-outer-right`, `data-outer-bottom`, and `data-outer-left` attributes on both `<table>` and `[data-line-items-cards="true"]`.
+   - `resolveBorderPresetFromFlags` automatically resolves partial outer-side selections to `'custom'`.
+2. **Template Editor Modal & Canvas Synchronization**:
+   - Added an **Outer Sides** toggle strip (`Top`, `Right`, `Bottom`, `Left`) directly beneath the border line toggles in the Line Items modal alongside the Live Interactive Preview.
+   - Updated `openLineItemSettingsForElement` to restore saved `data-outer-*` attributes or inline CSS borders when reopening an existing line-items table.
+3. **Preview & PDF Fidelity Parity**:
+   - Added scoped `[data-outer-top="false"]`, `[data-outer-right="false"]`, `[data-outer-bottom="false"]`, and `[data-outer-left="false"]` CSS overrides across [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), and [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx).

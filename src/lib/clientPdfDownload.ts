@@ -566,6 +566,26 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       table[data-border-style="borderless"] thead th {
         border-top: none !important;
       }
+      table[data-outer-top="false"],
+      table[data-outer-top="false"] thead th {
+        border-top: none !important;
+      }
+      table[data-outer-right="false"],
+      table[data-outer-right="false"] th:last-child,
+      table[data-outer-right="false"] td:last-child {
+        border-right: none !important;
+      }
+      table[data-outer-bottom="false"] {
+        border-bottom: none !important;
+      }
+      table[data-outer-bottom="false"][data-outer-border="true"] tbody tr:last-child td {
+        border-bottom: none !important;
+      }
+      table[data-outer-left="false"],
+      table[data-outer-left="false"] th:first-child,
+      table[data-outer-left="false"] td:first-child {
+        border-left: none !important;
+      }
       table[data-h-lines="false"] tbody td,
       table[data-border-style="vertical"] tbody td,
       table[data-border-style="outline"] tbody td,

@@ -530,4 +530,73 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
     expect(pdfHtml).not.toContain('border-radius: 6px !important');
     expect(pdfHtml).not.toMatch(/table\[data-block="table"\][^{]*{[^}]*margin-bottom:\s*16px\s*!important/i);
   });
+
+  it('supports per-side outer border toggles (Top / Right / Bottom / Left individually)', () => {
+    // 1. Top border none while keeping Left, Right, Bottom outer borders
+    const noTop = buildLineItemsTableBorders({
+      headerTheme: 'classic',
+      showOuterBorder: true,
+      showOuterTop: false,
+      showOuterRight: true,
+      showOuterBottom: true,
+      showOuterLeft: true,
+      showHorizontalLines: false,
+      showVerticalLines: true,
+      showHeaderBottomBorder: true,
+      borderColor: '#334155',
+    });
+
+    expect(noTop.outerTop).toBe(false);
+    expect(noTop.outerRight).toBe(true);
+    expect(noTop.outerBottom).toBe(true);
+    expect(noTop.outerLeft).toBe(true);
+    expect(noTop.hasAnyOuter).toBe(true);
+    expect(noTop.allFourOuter).toBe(false);
+    expect(noTop.tableBorderTopCss).toBe('none');
+    expect(noTop.tableBorderLeftCss).toBe('1px solid #334155');
+    expect(noTop.tableBorderRightCss).toBe('1px solid #334155');
+    expect(noTop.tableBorderBottomCss).toBe('1px solid #334155');
+    expect(noTop.tableOuterBorderStyleStr).toContain('border-top: none;');
+    expect(noTop.tableOuterBorderStyleStr).toContain('border-left: 1px solid #334155;');
+
+    // 2. Left border only
+    const leftOnly = buildLineItemsTableBorders({
+      headerTheme: 'slate',
+      showOuterBorder: true,
+      showOuterTop: false,
+      showOuterRight: false,
+      showOuterBottom: false,
+      showOuterLeft: true,
+      showHorizontalLines: false,
+      showVerticalLines: false,
+      showHeaderBottomBorder: true,
+      borderColor: '#0f172a',
+      borderWidth: 2,
+    });
+    expect(leftOnly.tableBorderLeftCss).toBe('2px solid #0f172a');
+    expect(leftOnly.tableBorderTopCss).toBe('none');
+    expect(leftOnly.tableBorderRightCss).toBe('none');
+    expect(leftOnly.tableBorderBottomCss).toBe('none');
+
+    // 3. resolveBorderPresetFromFlags returns 'custom' when outer sides are non-uniform
+    expect(
+      resolveBorderPresetFromFlags({
+        showOuterBorder: true,
+        showOuterTop: false,
+        showOuterRight: true,
+        showOuterBottom: true,
+        showOuterLeft: true,
+        showHorizontalLines: false,
+        showVerticalLines: true,
+        showHeaderBottomBorder: true,
+      })
+    ).toBe('custom');
+
+    // 4. prepareHtmlForPdf includes explicit per-side outer border override CSS rules
+    const pdfHtml = prepareHtmlForPdf('<table data-line-items="true" data-outer-border="true" data-outer-top="false"><tbody><tr><td>Row</td></tr></tbody></table>');
+    expect(pdfHtml).toContain('table[data-outer-top="false"]');
+    expect(pdfHtml).toContain('table[data-outer-right="false"]');
+    expect(pdfHtml).toContain('table[data-outer-bottom="false"]');
+    expect(pdfHtml).toContain('table[data-outer-left="false"]');
+  });
 });
