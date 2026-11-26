@@ -381,23 +381,45 @@ export function InvoicePreviewModal({
     const sellingPrice = Number(it.sellingPrice ?? it.selling_price ?? it.unitPrice ?? it.unit_price ?? it.rate ?? rate);
     const qty = Number(it.quantity ?? it.qty ?? 1);
     const unit = it.unit || 'PCS';
+    const discPctRaw = it.discountPercent ?? it.discount_percent;
+    const gross = rate * qty;
     let discountStr = '';
-    if (it.discountAmount && Number(it.discountAmount) > 0) {
-      discountStr = `₹${Number(it.discountAmount).toFixed(2)}`;
-    } else if (it.discountPercent && Number(it.discountPercent) > 0) {
-      discountStr = `${it.discountPercent}%`;
+    if (discPctRaw !== undefined && discPctRaw !== null && Number(discPctRaw) > 0) {
+      const pct = Number(discPctRaw);
+      discountStr = `${Number.isInteger(pct) ? pct : Number(pct.toFixed(2))}%`;
     } else if (it.discount !== undefined && it.discount !== null && it.discount !== '' && it.discount !== '-' && it.discount !== '-%') {
       const s = String(it.discount).trim();
       if (s !== '-' && s !== '-%' && s !== '0' && s !== '0%' && s !== '0.00' && s !== '0.00%' && s !== '₹0' && s !== '₹0.00') {
         const num = parseFloat(s.replace(/[^\d.-]/g, ''));
         if (!isNaN(num) && num > 0) {
-          discountStr = s.includes('%') ? s : `${s}%`;
+          if (s.includes('%') && !/[₹$€£]/.test(s)) {
+            discountStr = s;
+          } else if (/[₹$€£]/.test(s) && gross > 0) {
+            const derivedPct = Math.round((num / gross) * 10000) / 100;
+            discountStr = `${Number.isInteger(derivedPct) ? derivedPct : Number(derivedPct.toFixed(2))}%`;
+          } else if (!/[₹$€£]/.test(s)) {
+            discountStr = `${Number.isInteger(num) ? num : Number(num.toFixed(2))}%`;
+          } else {
+            discountStr = s.replace(/%+$/, '');
+          }
         }
       }
+    } else if (it.discountAmount && Number(it.discountAmount) > 0) {
+      if (gross > 0) {
+        const derivedPct = Math.round((Number(it.discountAmount) / gross) * 10000) / 100;
+        discountStr = `${Number.isInteger(derivedPct) ? derivedPct : Number(derivedPct.toFixed(2))}%`;
+      } else {
+        discountStr = `₹${Number(it.discountAmount).toFixed(2)}`;
+      }
     }
+    const resolvedDiscPct = discPctRaw !== undefined && discPctRaw !== null && Number(discPctRaw) > 0
+      ? Number(discPctRaw)
+      : (it.discountAmount && Number(it.discountAmount) > 0 && gross > 0
+        ? Math.round((Number(it.discountAmount) / gross) * 10000) / 100
+        : 0);
     const lineDiscountAmount = Number(
       it.discountAmount ??
-      (it.discountPercent ? (rate * qty * it.discountPercent) / 100 : 0)
+      (discPctRaw ? (rate * qty * Number(discPctRaw)) / 100 : 0)
     );
     const lineTotal = Number(it.lineTotal ?? it.amount ?? it.total ?? (rate * qty - lineDiscountAmount));
     const itemIsTaxInclusive = Boolean(it.isTaxInclusive ?? it.is_tax_inclusive ?? false);
@@ -422,6 +444,7 @@ export function InvoicePreviewModal({
       qty,
       unit,
       discountStr,
+      discountPercent: resolvedDiscPct,
       lineDiscountAmount,
       lineTotal,
       taxRate: itemTaxRate,
@@ -556,6 +579,8 @@ export function InvoicePreviewModal({
                 unit_price: it.rate.toFixed(2),
                 selling_price: Number(it.sellingPrice ?? it.rate).toFixed(2),
                 discount: it.discountStr,
+                discount_percent: Number(it.discountPercent || 0),
+                discount_amount: Number(it.lineDiscountAmount || 0),
                 tax_rate: String(it.taxRate || 0),
                 tax_amount: Number(it.taxAmount || 0).toFixed(2),
                 is_tax_inclusive: Boolean(it.isTaxInclusive),
@@ -1472,6 +1497,8 @@ export function InvoicePreviewModal({
               unit_price: it.rate.toFixed(2),
               selling_price: Number(it.sellingPrice ?? it.rate).toFixed(2),
               discount: it.discountStr,
+              discount_percent: Number(it.discountPercent || 0),
+              discount_amount: Number(it.lineDiscountAmount || 0),
               tax_rate: String(it.taxRate || 0),
               tax_amount: Number(it.taxAmount || 0).toFixed(2),
               is_tax_inclusive: Boolean(it.isTaxInclusive),

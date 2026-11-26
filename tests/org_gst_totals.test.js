@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { runMigrations } from '../server/db/migrate.js';
 import { createApp } from '../server/app.js';
 import { calculateInvoiceTaxes } from '../server/services/taxEngine.js';
-import { compileTemplateHtml } from '../server/services/documentEngine.js';
+import { compileTemplateHtml, formatLineDiscount } from '../server/services/documentEngine.js';
 
 let db;
 let app;
@@ -369,5 +369,11 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(multiInclusive.sgstTotal).toBe(7.97);
     expect(multiInclusive.roundOff).toBe(-0.4);
     expect(multiInclusive.grandTotal).toBe(335);
+
+    // 7. Line discount formatting shows percentage with % symbol (never currency amount + %)
+    expect(formatLineDiscount(undefined, 22, 36.3, 165)).toBe('22%');
+    expect(formatLineDiscount('₹36.30', undefined, 36.3, 165)).toBe('22%');
+    expect(formatLineDiscount('22%', 22, 36.3, 165)).toBe('22%');
+    expect(formatLineDiscount(undefined, 0, 0, 165)).toBe('');
   });
 });

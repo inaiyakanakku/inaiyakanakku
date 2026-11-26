@@ -354,7 +354,12 @@ export function createDocumentsRouter(db, authenticate) {
         const price = it.unit_price !== undefined ? it.unit_price : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : 0)));
         const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
         const taxRate = it.tax_rate !== undefined ? it.tax_rate : (it.taxRate !== undefined ? it.taxRate : (it.gst_rate !== undefined ? it.gst_rate : (it.taxPercent || 0)));
-        const discStr = formatLineDiscount(it.discount, it.discountPercent ?? it.discount_percent, it.discountAmount ?? it.discount_amount);
+        const discStr = formatLineDiscount(
+          it.discount,
+          it.discountPercent ?? it.discount_percent,
+          it.discountAmount ?? it.discount_amount,
+          (Number(price) || 0) * (Number(qty) || 1)
+        );
         const taxAmt = it.tax_amount !== undefined
           ? Number(it.tax_amount).toFixed(2)
           : (it.taxAmount !== undefined ? Number(it.taxAmount).toFixed(2) : (it.totalTax !== undefined ? Number(it.totalTax).toFixed(2) : '0.00'));

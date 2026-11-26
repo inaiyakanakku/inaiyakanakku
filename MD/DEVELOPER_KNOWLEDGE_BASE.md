@@ -6934,5 +6934,15 @@ Enables mapping any line-item field token (including `${lines.selling_price}` in
 2. [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) and [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) bound PostgreSQL numeric `tax_rate` strings like `"5.00"` directly to `<select>` options (`"5"`), causing visual option mismatches when editing products, and `CreateInvoiceView` lacked an inline `GST (%)` column on bill line items.
 
 ### Resolution
-1. Added `normalizeLedgerItem` inside [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) across the **Line Items & GST Output Ledger**, inline preview table, and printable fallback HTML so item names, HSN codes, unit prices, discounts, tax rates, taxable amounts, GST taxes, totals, and `Incl. GST` pills display accurately.
+1. Added `normalizeLedgerItem` inside [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) across the **Line Items & GST Output Ledger**, inline preview table, and printable fallback HTML so item names, HSN codes, unit prices, discounts, tax rates, taxable amounts, GST taxes, totals, and `Incl. GST` pills display accurately, and replaced the cramped horizontal table `<tfoot>` row with a stacked PDF-style **Total Section** (`Total Items / Qty` & `Amount in words` on the left; `Subtotal (Taxable)`, `Extra Discount`, `CGST` + `SGST` / `IGST`, `Round Off`, and `Grand Total` on the right).
 2. Normalized `tax_rate` select values via `Number(...)` in [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) and [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), and added a `GST (%)` selector column on invoice line items in `CreateInvoiceView`.
+
+---
+
+## 67. Line-Item Discount Percentage Formatting Fix
+
+### Root Cause
+- Both [`formatLineDiscount`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) checked `discountAmount` (`₹36.30`) before `discountPercent` (`22`), causing `InvoicePreviewModal` to send `discount: "₹36.30"` to `/preview` and `formatLineDiscount` to append `%` onto the currency string (`₹36.30%`).
+
+### Resolution
+- Updated `formatLineDiscount`, [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) to prioritize `discountPercent` (`discount_percent`) first and derive percentage from `discountAmount / (rate * qty)` when needed, outputting clean percentages like `22%` instead of `₹36.30%`.

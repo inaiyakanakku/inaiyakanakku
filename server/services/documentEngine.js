@@ -206,25 +206,39 @@ export function computeChecksum(content) {
  * If discount is 0, '0', '0%', 0.00, '-', '-%', or null/undefined, returns an empty string "".
  * Only returns a formatted string when discount is strictly greater than 0.
  */
-export function formatLineDiscount(discountVal, discountPercentVal, discountAmountVal) {
+export function formatLineDiscount(discountVal, discountPercentVal, discountAmountVal, grossAmountVal) {
+  if (discountPercentVal !== undefined && discountPercentVal !== null && Number(discountPercentVal) > 0) {
+    const pct = Number(discountPercentVal);
+    return `${Number.isInteger(pct) ? pct : Number(pct.toFixed(2))}%`;
+  }
+  const raw = discountVal;
+  if (raw !== undefined && raw !== null && raw !== '' && raw !== '-' && raw !== '-%') {
+    const str = String(raw).trim();
+    if (str !== '-' && str !== '-%' && str !== '0' && str !== '0%' && str !== '0.00' && str !== '0.00%' && str !== '₹0' && str !== '₹0.00') {
+      const num = parseFloat(str.replace(/[^\d.-]/g, ''));
+      if (!isNaN(num) && num > 0) {
+        if (str.includes('%') && !/[₹$€£]/.test(str)) {
+          return str;
+        }
+        if (/[₹$€£]/.test(str)) {
+          if (grossAmountVal !== undefined && Number(grossAmountVal) > 0) {
+            const derivedPct = Math.round((num / Number(grossAmountVal)) * 10000) / 100;
+            return `${Number.isInteger(derivedPct) ? derivedPct : Number(derivedPct.toFixed(2))}%`;
+          }
+          return str.replace(/%+$/, '');
+        }
+        return `${Number.isInteger(num) ? num : Number(num.toFixed(2))}%`;
+      }
+    }
+  }
   if (discountAmountVal !== undefined && discountAmountVal !== null && Number(discountAmountVal) > 0) {
+    if (grossAmountVal !== undefined && Number(grossAmountVal) > 0) {
+      const derivedPct = Math.round((Number(discountAmountVal) / Number(grossAmountVal)) * 10000) / 100;
+      return `${Number.isInteger(derivedPct) ? derivedPct : Number(derivedPct.toFixed(2))}%`;
+    }
     return `₹${Number(discountAmountVal).toFixed(2)}`;
   }
-  const raw = (discountVal !== undefined && discountVal !== null && discountVal !== '')
-    ? discountVal
-    : discountPercentVal;
-  if (raw === undefined || raw === null || raw === '' || raw === '-' || raw === '-%') {
-    return '';
-  }
-  const str = String(raw).trim();
-  if (str === '-' || str === '-%' || str === '0' || str === '0%' || str === '0.00' || str === '0.00%' || str === '₹0' || str === '₹0.00') {
-    return '';
-  }
-  const num = parseFloat(str.replace(/[^\d.-]/g, ''));
-  if (isNaN(num) || num <= 0) {
-    return '';
-  }
-  return str.includes('%') ? str : `${str}%`;
+  return '';
 }
 
 /**
@@ -855,7 +869,12 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     const rawSellingPrice = line.selling_price !== undefined ? line.selling_price : (line.sellingPrice !== undefined ? line.sellingPrice : price);
     const sellingPriceStr = isNaN(Number(rawSellingPrice)) ? String(rawSellingPrice) : Number(rawSellingPrice).toFixed(2);
     const taxRate = line.tax_rate !== undefined ? line.tax_rate : (line.taxRate !== undefined ? line.taxRate : (line.gst_rate !== undefined ? line.gst_rate : (line.taxPercent || '0')));
-    const discStr = formatLineDiscount(line.discount, line.discountPercent ?? line.discount_percent, line.discountAmount ?? line.discount_amount);
+    const discStr = formatLineDiscount(
+      line.discount,
+      line.discountPercent ?? line.discount_percent,
+      line.discountAmount ?? line.discount_amount,
+      (Number(price) || 0) * (Number(qty) || 1)
+    );
     const taxAmt = line.tax_amount !== undefined
       ? Number(line.tax_amount).toFixed(2)
       : (line.taxAmount !== undefined ? Number(line.taxAmount).toFixed(2) : (line.totalTax !== undefined ? Number(line.totalTax).toFixed(2) : '0.00'));
