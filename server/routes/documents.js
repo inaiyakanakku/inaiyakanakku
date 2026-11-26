@@ -435,13 +435,35 @@ export function createDocumentsRouter(db, authenticate) {
         ? Number(requestDoc.igst_total).toFixed(2)
         : Number(dbInvoice?.igst_total || 0).toFixed(2);
 
+      const amountPaidVal = (requestDoc.amount_paid !== undefined)
+        ? Number(requestDoc.amount_paid)
+        : (requestDoc.already_paid !== undefined)
+        ? Number(requestDoc.already_paid)
+        : (requestInv.amount_paid !== undefined)
+        ? Number(requestInv.amount_paid)
+        : Number(dbInvoice?.amount_paid || 0);
+      const amountPaid = Math.max(0, amountPaidVal).toFixed(2);
+      const netAmountNum = (requestDoc.net_amount !== undefined && Number(requestDoc.net_amount) >= 0)
+        ? Number(requestDoc.net_amount)
+        : Math.max(0, Number(grandTotal) - Number(amountPaid));
+      const netAmount = netAmountNum.toFixed(2);
+
       const words = requestDoc.amount_in_words
         ? String(requestDoc.amount_in_words).trim()
-        : numberToWords(grandTotal);
+        : numberToWords(netAmount);
 
       const effectiveLines = (Array.isArray(data?.lines) && data.lines.length > 0)
         ? data.lines
         : formattedLines;
+
+      const calcLineGrossSum = effectiveLines.reduce(
+        (acc, it) => acc + ((Number(it.unit_price ?? it.unitPrice ?? 0)) * (Number(it.quantity ?? it.qty ?? 1))),
+        0
+      );
+      const discountNum = Number(requestDoc.discount_total ?? requestDoc.total_discount ?? dbInvoice?.discount_total ?? dbInvoice?.extra_discount ?? 0);
+      const grossTotal = (requestDoc.gross_total !== undefined && Number(requestDoc.gross_total) > 0)
+        ? Number(requestDoc.gross_total).toFixed(2)
+        : (calcLineGrossSum > 0 ? calcLineGrossSum : (Number(subtotal) + discountNum)).toFixed(2);
 
       const calcTotalItems = requestDoc.total_items
         ? String(requestDoc.total_items)
@@ -524,6 +546,7 @@ export function createDocumentsRouter(db, authenticate) {
           due_date: dueDate,
           payment_due_date: dueDate,
           place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
+          gross_total: grossTotal,
           subtotal,
           tax_total: taxTotal,
           cgst_total: cgstTotal,
@@ -531,6 +554,10 @@ export function createDocumentsRouter(db, authenticate) {
           igst_total: igstTotal,
           round_off: Number(dbInvoice?.round_off || 0).toFixed(2),
           discount_total: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
+          amount_paid: amountPaid,
+          already_paid: amountPaid,
+          balance_due: netAmount,
+          net_amount: netAmount,
           grand_total: grandTotal,
           total: grandTotal,
           amount_in_words: words,
@@ -570,6 +597,7 @@ export function createDocumentsRouter(db, authenticate) {
           issue_date: issueDate,
           due_date: dueDate,
           place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
+          gross_total: grossTotal,
           subtotal,
           tax_total: taxTotal,
           cgst_total: cgstTotal,
@@ -578,8 +606,12 @@ export function createDocumentsRouter(db, authenticate) {
           round_off: Number(dbInvoice?.round_off || 0).toFixed(2),
           total_discount: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
           discount_total: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
+          amount_paid: amountPaid,
+          already_paid: amountPaid,
+          balance_due: netAmount,
+          net_amount: netAmount,
           grand_total: grandTotal,
-          amount_payable: grandTotal,
+          amount_payable: netAmount,
           total: grandTotal,
           amount_in_words: words,
           total_items: calcTotalItems,

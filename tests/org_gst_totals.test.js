@@ -376,4 +376,94 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(formatLineDiscount('22%', 22, 36.3, 165)).toBe('22%');
     expect(formatLineDiscount(undefined, 0, 0, 165)).toBe('');
   });
+
+  it('renders Option 1 Invoice PDF Total section (Grand Total, Discount, Taxable Total, CGST, SGST, Already Paid, Net Amount) and hides empty Already Paid', () => {
+    const rightPaneHtml = `
+      <div class="right-pane">
+        <div class="calc-row"><span>Round Off</span><span>\${document.round_off}</span></div>
+        <div class="grand-total-row"><span>Total</span><span>₹\${document.grand_total}</span></div>
+        <div class="calc-row discount-row"><span>Total Discount</span><span>₹\${document.total_discount}</span></div>
+        <div class="calc-row payable-row"><span>Amount Payable</span><span>₹\${document.amount_payable}</span></div>
+      </div>
+    `;
+
+    // 1. GST enabled with discount & Already Paid (> 0)
+    const withPaid = compileTemplateHtml(rightPaneHtml, {
+      company: { legal_name: 'GST Org', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        gross_total: '430.00',
+        discount_total: '94.60',
+        subtotal: '319.43',
+        tax_total: '15.97',
+        cgst_total: '8.00',
+        sgst_total: '7.97',
+        round_off: '-0.40',
+        grand_total: '335.00',
+        amount_paid: '100.00',
+        place_of_supply: '33-Tamil Nadu',
+      },
+    });
+
+    const grandIdx = withPaid.indexOf('Grand Total');
+    const discIdx = withPaid.indexOf('Discount');
+    const taxableIdx = withPaid.indexOf('Taxable Total');
+    const cgstIdx = withPaid.indexOf('CGST');
+    const sgstIdx = withPaid.indexOf('SGST');
+    const paidIdx = withPaid.indexOf('Already Paid');
+    const netIdx = withPaid.indexOf('Net Amount');
+
+    expect(grandIdx).toBeGreaterThan(-1);
+    expect(discIdx).toBeGreaterThan(grandIdx);
+    expect(taxableIdx).toBeGreaterThan(discIdx);
+    expect(cgstIdx).toBeGreaterThan(taxableIdx);
+    expect(sgstIdx).toBeGreaterThan(cgstIdx);
+    expect(paidIdx).toBeGreaterThan(sgstIdx);
+    expect(netIdx).toBeGreaterThan(paidIdx);
+    expect(withPaid).toContain('₹430.00');
+    expect(withPaid).toContain('- ₹94.60');
+    expect(withPaid).toContain('₹319.43');
+    expect(withPaid).toContain('₹8.00');
+    expect(withPaid).toContain('₹7.97');
+    expect(withPaid).toContain('- ₹100.00');
+    expect(withPaid).toContain('₹235.00');
+
+    // 2. GST enabled with amount_paid = 0 -> hides Already Paid
+    const zeroPaid = compileTemplateHtml(rightPaneHtml, {
+      company: { legal_name: 'GST Org', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        gross_total: '430.00',
+        discount_total: '94.60',
+        subtotal: '319.43',
+        tax_total: '15.97',
+        cgst_total: '8.00',
+        sgst_total: '7.97',
+        grand_total: '335.00',
+        amount_paid: '0.00',
+        place_of_supply: '33-Tamil Nadu',
+      },
+    });
+    expect(zeroPaid).not.toContain('Already Paid');
+    expect(zeroPaid).toContain('Net Amount');
+    expect(zeroPaid).toContain('₹335.00');
+
+    // 3. GST disabled (UNREGISTERED) -> omits Taxable Total, CGST, SGST
+    const noGst = compileTemplateHtml(rightPaneHtml, {
+      company: { legal_name: 'Unreg Org', gst_enabled: false, registration_type: 'UNREGISTERED' },
+      document: {
+        gross_total: '430.00',
+        discount_total: '94.60',
+        subtotal: '335.40',
+        tax_total: '0.00',
+        grand_total: '335.40',
+        amount_paid: '35.40',
+      },
+    });
+    expect(noGst).not.toContain('Taxable Total');
+    expect(noGst).not.toContain('CGST');
+    expect(noGst).not.toContain('SGST');
+    expect(noGst).toContain('Subtotal');
+    expect(noGst).toContain('Already Paid');
+    expect(noGst).toContain('Net Amount');
+    expect(noGst).toContain('₹300.00');
+  });
 });

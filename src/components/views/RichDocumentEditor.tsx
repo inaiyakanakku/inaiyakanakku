@@ -8243,17 +8243,23 @@ export function RichDocumentEditor({
       const isDiscountOnlyFormat = totalsFormat === 'standard-discount' || gstMode === 'without-gst';
       const summaryRowsHtml = isDiscountOnlyFormat
         ? `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;">
-        <span>Total:</span>
-        <span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span>
+        <span>Subtotal:</span>
+        <span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total}</span>
       </div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;">
         <span>Discount:</span>
         <span style="font-weight: 600;">- ₹\${document.discount_total}</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;">
+        <span>Already Paid:</span>
+        <span>- ₹\${document.already_paid}</span>
       </div>`
-        : `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Subtotal (Taxable):</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
+        : `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Grand Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>`;
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Already Paid:</span><span>- ₹\${document.already_paid}</span></div>`;
 
       totalsHtml = `
   <div data-block="totals" data-totals-top-gap="${totalsTopGap}" style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: ${totalsTopGap}px; margin-bottom: 0; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
@@ -8261,8 +8267,8 @@ export function RichDocumentEditor({
     <div style="flex: 0 0 ${includeBank ? 'calc(48% - 10px)' : '320px'}; width: ${includeBank ? 'calc(48% - 10px)' : '320px'}; max-width: ${includeBank ? 'calc(48% - 10px)' : 'calc(100% - 10px)'}; box-sizing: border-box; margin-left: auto; margin-right: 10px;">
       ${summaryRowsHtml}
       <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${accentColor}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
-        <span>Net total:</span>
-        <span style="font-size: 15px;">₹\${document.grand_total}</span>
+        <span>Net Amount:</span>
+        <span style="font-size: 15px;">₹\${document.net_amount}</span>
       </div>
       ${includeWords ? `<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>` : ''}
     </div>

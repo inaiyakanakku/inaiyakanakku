@@ -1307,6 +1307,13 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   const numDiscount = toNum(discountTotal);
   const numRoundOff = toNum(roundOff);
   let numGrand = toNum(grandTotal);
+  const ctxLines = Array.isArray(ctx.lines) ? ctx.lines : (Array.isArray(ctx.items) ? ctx.items : []);
+  const numPaid = Math.max(0, toNum(
+    flatDict['invoices.amount_paid'] ||
+    flatDict['document.amount_paid'] ||
+    flatDict['invoices.already_paid'] ||
+    flatDict['document.already_paid']
+  ));
 
   if (!orgGstEnabled) {
     // Organization does not have GST enabled: remove GST from tax/grand totals & suppress GSTIN
@@ -1325,7 +1332,6 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     flatDict['company.gstin'] = '';
   } else {
     // Organization has GST enabled: derive GST from line items or tax split if missing from document summary
-    const ctxLines = Array.isArray(ctx.lines) ? ctx.lines : (Array.isArray(ctx.items) ? ctx.items : []);
     if (numTax <= 0 && (numCgst + numSgst + numIgst) > 0) {
       numTax = Math.round((numCgst + numSgst + numIgst) * 100) / 100;
       taxTotal = numTax.toFixed(2);
@@ -1410,11 +1416,38 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     }
   }
 
+  const formattedDiscount = numDiscount.toFixed(2);
+  const explicitGross = toNum(
+    flatDict['invoices.gross_total'] ||
+    flatDict['document.gross_total'] ||
+    flatDict['invoices.items_gross_total'] ||
+    flatDict['document.items_gross_total']
+  );
+  const derivedLineGross = ctxLines.reduce((sum, it) => {
+    const q = toNum(it?.quantity ?? it?.qty ?? 1);
+    const up = toNum(it?.unit_price ?? it?.unitPrice ?? it?.rate ?? it?.selling_price ?? it?.sellingPrice);
+    return sum + (q * up);
+  }, 0);
+  const numGross = explicitGross > 0
+    ? Math.round(explicitGross * 100) / 100
+    : derivedLineGross > 0
+      ? Math.round(derivedLineGross * 100) / 100
+      : Math.max(0, Math.round((numSubtotal + numDiscount) * 100) / 100);
+  const grossTotal = numGross.toFixed(2);
+
   const rawGrandInput = flatDict['invoices.grand_total'] || flatDict['document.grand_total'] || flatDict['invoices.total'] || flatDict['document.total'] || '0.00';
-  const grandTotalChanged = Number(grandTotal) !== toNum(rawGrandInput);
-  const words = (grandTotalChanged || !orgGstEnabled || !flatDict['document.amount_in_words'])
-    ? (grandTotal ? numberToWords(grandTotal) : '')
-    : (flatDict['invoices.amount_in_words'] || flatDict['document.amount_in_words'] || (grandTotal ? numberToWords(grandTotal) : ''));
+  const grandTotalChanged = Math.abs(Number(grandTotal) - toNum(rawGrandInput)) > 0.005;
+  const explicitNet = flatDict['invoices.net_amount'] ?? flatDict['document.net_amount'] ?? flatDict['invoices.balance_due'] ?? flatDict['document.balance_due'];
+  const hasExplicitNet = explicitNet !== undefined && explicitNet !== null && String(explicitNet).trim() !== '';
+  const numNet = (!hasExplicitNet || grandTotalChanged || !orgGstEnabled)
+    ? Math.max(0, Math.round((numGrand - numPaid) * 100) / 100)
+    : Math.max(0, Math.round(toNum(explicitNet) * 100) / 100);
+  const amountPaid = numPaid.toFixed(2);
+  const netAmount = numNet.toFixed(2);
+
+  const words = (grandTotalChanged || numPaid > 0 || !orgGstEnabled || !flatDict['document.amount_in_words'])
+    ? (netAmount ? numberToWords(netAmount) : '')
+    : (flatDict['invoices.amount_in_words'] || flatDict['document.amount_in_words'] || (netAmount ? numberToWords(netAmount) : ''));
 
   // Synchronize customer notes & terms
   const notes = flatDict['invoices.notes'] || flatDict['document.notes'] || flatDict['customers.notes'] || flatDict['customer.notes'] || flatDict['notes'] || 'Thank you for your business!';
@@ -1437,6 +1470,8 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     'Invoices.Due Date': dueDate,
     'invoices.place_of_supply': pos,
     'document.place_of_supply': pos,
+    'invoices.gross_total': grossTotal,
+    'document.gross_total': grossTotal,
     'invoices.subtotal': subtotal,
     'document.subtotal': subtotal,
     'Invoices.Subtotal': subtotal,
@@ -1452,11 +1487,20 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     'document.grand_total': grandTotal,
     'invoices.total': grandTotal,
     'document.total': grandTotal,
-    'document.amount_payable': grandTotal,
+    'invoices.amount_paid': amountPaid,
+    'document.amount_paid': amountPaid,
+    'invoices.already_paid': amountPaid,
+    'document.already_paid': amountPaid,
+    'invoices.balance_due': netAmount,
+    'document.balance_due': netAmount,
+    'invoices.net_amount': netAmount,
+    'document.net_amount': netAmount,
+    'invoices.amount_payable': netAmount,
+    'document.amount_payable': netAmount,
     'Invoices.Grand Total': grandTotal,
-    'invoices.discount_total': discountTotal,
-    'document.total_discount': discountTotal,
-    'document.discount_total': discountTotal,
+    'invoices.discount_total': formattedDiscount,
+    'document.total_discount': formattedDiscount,
+    'document.discount_total': formattedDiscount,
     'invoices.round_off': roundOff,
     'document.round_off': roundOff,
     'invoices.amount_in_words': words,
@@ -1667,54 +1711,132 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   );
 
   // 3c. Clean, modern totals presentation
-  // A. Hide zero discount row completely: never show "- ₹0.00" or clumsy zero discount
+  // A. Hide zero discount & zero/empty Already Paid rows
   if (numDiscount <= 0) {
-    compiled = compiled.replace(/<div\b(?:(?!<\/?div\b)[\s\S])*?Discount:?(?:(?!<\/?div\b)[\s\S])*?(?:-\s*₹?\s*0(?:\.00)?|₹0(?:\.00)?|0\.00)(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi, '');
+    compiled = compiled.replace(/<div\b(?:(?!<\/?div\b)[\s\S])*?(?:Discount|Total Discount):?(?:(?!<\/?div\b)[\s\S])*?(?:-\s*₹?\s*0(?:\.00)?|₹0(?:\.00)?|0\.00)(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi, '');
+  }
+  if (numPaid <= 0) {
+    compiled = compiled.replace(/<div\b(?:(?!<\/?div\b)[\s\S])*?Already\s+Paid:?(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi, '');
+    compiled = compiled.replace(/<tr\b(?:(?!<\/?tr\b)[\s\S])*?Already\s+Paid:?(?:(?!<\/?tr\b)[\s\S])*?<\/tr>/gi, '');
   }
 
-  // B. Org-level GST Totals presentation
-  const gstRowLabelPattern = '(?:Central GST(?:\\s*\\(CGST\\))?|State GST(?:\\s*\\(SGST\\))?|Integrated GST(?:\\s*\\(IGST(?:\\s*100%)?\\))?|CGST(?:\\s*\\([^)]*\\))?|SGST(?:\\s*\\([^)]*\\))?|IGST(?:\\s*\\([^)]*\\))?|Taxes\\s*\\(GST\\)|Tax\\s*\\(GST\\)|Total\\s+(?:Output\\s+)?(?:GST|Tax)|Output\\s+GST|GST\\s+Tax|Tax\\s+Amount)';
-  if (!orgGstEnabled) {
-    // Strip GST breakdown rows from the Total section when GST is disabled for the organization
-    compiled = compiled.replace(
-      new RegExp(`<div\\b(?:(?!<\\/?div\\b)[\\s\\S])*?>\\s*(?:<(?:span|strong|b)\\b[^>]*>)?\\s*${gstRowLabelPattern}\\s*:?(?:<\\/(?:span|strong|b)>)?(?:(?!<\\/?div\\b)[\\s\\S])*?<\\/div>`, 'gi'),
-      ''
-    );
-    compiled = compiled.replace(
-      new RegExp(`<tr\\b(?:(?!<\\/?tr\\b)[\\s\\S])*?>\\s*<td\\b[^>]*>\\s*${gstRowLabelPattern}\\s*:?\\s*<\\/td>(?:(?!<\\/?tr\\b)[\\s\\S])*?<\\/tr>`, 'gi'),
-      ''
-    );
-    compiled = compiled.replace(/Subtotal\s*\(Taxable\)/gi, 'Subtotal');
-    compiled = compiled.replace(/Taxable\s+(Subtotal|Amount|Value)/gi, '$1');
-  } else if (
-    numTax > 0 &&
-    !/\b(?:CGST|SGST|IGST)\b|Taxes\s*\(GST\)|Tax\s*\(GST\)|Output\s+GST/i.test(compiled)
-  ) {
-    const usesCalcRow = /class=["'][^"']*calc-row[^"']*["']/i.test(compiled);
-    const makeTaxRow = (label, val) => (
-      usesCalcRow
-        ? `<div class="calc-row"><span>${label}</span><span>₹${val}</span></div>`
-        : `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>${label}:</span><span style="font-weight: 600; color: #1e293b;">₹${val}</span></div>`
-    );
-    const gstRowsHtml = numIgst > 0
-      ? makeTaxRow('IGST', igstTotal)
-      : (numCgst > 0 || numSgst > 0)
-        ? `${makeTaxRow('CGST', cgstTotal)}\n${makeTaxRow('SGST', sgstTotal)}`
-        : makeTaxRow('Taxes (GST)', taxTotal);
+  // B. Normalize standard invoice Totals pane (.right-pane) into Option 1 breakdown:
+  //    - GST enabled: Grand Total -> Discount (if > 0) -> Taxable Total -> CGST/SGST (or IGST) -> Round Off (if != 0) -> Already Paid (if > 0) -> Net Amount
+  //    - GST disabled: Subtotal -> Discount (if > 0) -> Round Off (if != 0) -> Already Paid (if > 0) -> Net Amount
+  const replaceRightPaneTotals = (html, innerHtml) => {
+    const openMatch = html.match(/<div\b[^>]*class=["'][^"']*\bright-pane\b[^"']*["'][^>]*>/i);
+    if (!openMatch || openMatch.index === undefined) return { replaced: false, html };
+    const startIdx = openMatch.index;
+    const contentStart = startIdx + openMatch[0].length;
+    const tagRegex = /<\/?div\b[^>]*>/gi;
+    tagRegex.lastIndex = contentStart;
+    let depth = 1;
+    let m;
+    while ((m = tagRegex.exec(html)) !== null) {
+      if (m[0].startsWith('</')) {
+        depth -= 1;
+        if (depth === 0) {
+          const updated = `${html.slice(0, contentStart)}\n      ${innerHtml}\n    ${html.slice(m.index)}`;
+          return { replaced: true, html: updated };
+        }
+      } else {
+        depth += 1;
+      }
+    }
+    return { replaced: false, html };
+  };
 
-    const netTotalDivRegex = /(<div\b[^>]*>\s*(?:<(?:span|strong|b)\b[^>]*>)?\s*(?:Net total|Grand Total|Amount Payable|Total Amount)\s*:?\s*(?:<\/(?:span|strong|b)>)?)/i;
-    if (netTotalDivRegex.test(compiled)) {
-      compiled = compiled.replace(netTotalDivRegex, `${gstRowsHtml}\n$1`);
+  const rightPaneInnerHtml = (() => {
+    const rows = [];
+    if (orgGstEnabled) {
+      rows.push(`<div class="calc-row"><span class="calc-label bold">Grand Total</span><span class="calc-value bold">₹${grossTotal}</span></div>`);
+      if (numDiscount > 0) {
+        rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">- ₹${formattedDiscount}</span></div>`);
+      }
+      rows.push(`<div class="calc-row"><span class="calc-label bold">Taxable Total</span><span class="calc-value">₹${subtotal}</span></div>`);
+      if (numIgst > 0) {
+        rows.push(`<div class="calc-row"><span class="calc-label bold">IGST</span><span class="calc-value">₹${igstTotal}</span></div>`);
+      } else {
+        rows.push(`<div class="calc-row"><span class="calc-label bold">CGST</span><span class="calc-value">₹${cgstTotal}</span></div>`);
+        rows.push(`<div class="calc-row"><span class="calc-label bold">SGST</span><span class="calc-value">₹${sgstTotal}</span></div>`);
+      }
     } else {
-      const trGstRows = numIgst > 0
-        ? `<tr><td colspan="2" style="text-align:right;">IGST:</td><td style="text-align:right;">₹${igstTotal}</td></tr>`
-        : (numCgst > 0 || numSgst > 0)
-          ? `<tr><td colspan="2" style="text-align:right;">CGST:</td><td style="text-align:right;">₹${cgstTotal}</td></tr><tr><td colspan="2" style="text-align:right;">SGST:</td><td style="text-align:right;">₹${sgstTotal}</td></tr>`
-          : `<tr><td colspan="2" style="text-align:right;">Taxes (GST):</td><td style="text-align:right;">₹${taxTotal}</td></tr>`;
+      rows.push(`<div class="calc-row"><span class="calc-label bold">Subtotal</span><span class="calc-value bold">₹${grossTotal}</span></div>`);
+      if (numDiscount > 0) {
+        rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">- ₹${formattedDiscount}</span></div>`);
+      }
+    }
+    if (numRoundOff !== 0) {
+      const roundStr = numRoundOff >= 0 ? `+ ₹${Math.abs(numRoundOff).toFixed(2)}` : `- ₹${Math.abs(numRoundOff).toFixed(2)}`;
+      rows.push(`<div class="calc-row"><span class="calc-label bold">Round Off</span><span class="calc-value">${roundStr}</span></div>`);
+    }
+    if (numPaid > 0) {
+      rows.push(`<div class="calc-row"><span class="calc-label bold">Already Paid</span><span class="calc-value">- ₹${amountPaid}</span></div>`);
+    }
+    rows.push(`<div class="calc-row payable-row grand-total-row"><span class="total-label bold">Net Amount</span><span class="total-value bold">₹${netAmount}</span></div>`);
+    return rows.join('\n      ');
+  })();
+
+  const rightPaneApplied = replaceRightPaneTotals(compiled, rightPaneInnerHtml);
+  compiled = rightPaneApplied.html;
+
+  // C. Fallback Org-level GST & Already Paid presentation for custom templates without .right-pane
+  if (!rightPaneApplied.replaced) {
+    const gstRowLabelPattern = '(?:Central GST(?:\\s*\\(CGST\\))?|State GST(?:\\s*\\(SGST\\))?|Integrated GST(?:\\s*\\(IGST(?:\\s*100%)?\\))?|CGST(?:\\s*\\([^)]*\\))?|SGST(?:\\s*\\([^)]*\\))?|IGST(?:\\s*\\([^)]*\\))?|Taxes\\s*\\(GST\\)|Tax\\s*\\(GST\\)|Total\\s+(?:Output\\s+)?(?:GST|Tax)|Output\\s+GST|GST\\s+Tax|Tax\\s+Amount)';
+    if (!orgGstEnabled) {
       compiled = compiled.replace(
-        /(<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?(?:Net total|Grand Total|Amount Payable|Total Amount)\s*:?)/i,
-        `${trGstRows}\n$1`
+        new RegExp(`<div\\b(?:(?!<\\/?div\\b)[\\s\\S])*?>\\s*(?:<(?:span|strong|b)\\b[^>]*>)?\\s*${gstRowLabelPattern}\\s*:?(?:<\\/(?:span|strong|b)>)?(?:(?!<\\/?div\\b)[\\s\\S])*?<\\/div>`, 'gi'),
+        ''
       );
+      compiled = compiled.replace(
+        new RegExp(`<tr\\b(?:(?!<\\/?tr\\b)[\\s\\S])*?>\\s*<td\\b[^>]*>\\s*${gstRowLabelPattern}\\s*:?\\s*<\\/td>(?:(?!<\\/?tr\\b)[\\s\\S])*?<\\/tr>`, 'gi'),
+        ''
+      );
+      compiled = compiled.replace(/Subtotal\s*\(Taxable\)/gi, 'Subtotal');
+      compiled = compiled.replace(/Taxable\s+(Subtotal|Amount|Value|Total)/gi, '$1');
+    } else if (
+      numTax > 0 &&
+      !/\b(?:CGST|SGST|IGST)\b|Taxes\s*\(GST\)|Tax\s*\(GST\)|Output\s+GST/i.test(compiled)
+    ) {
+      const usesCalcRow = /class=["'][^"']*calc-row[^"']*["']/i.test(compiled);
+      const makeTaxRow = (label, val) => (
+        usesCalcRow
+          ? `<div class="calc-row"><span>${label}</span><span>₹${val}</span></div>`
+          : `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>${label}:</span><span style="font-weight: 600; color: #1e293b;">₹${val}</span></div>`
+      );
+      const gstRowsHtml = numIgst > 0
+        ? makeTaxRow('IGST', igstTotal)
+        : (numCgst > 0 || numSgst > 0)
+          ? `${makeTaxRow('CGST', cgstTotal)}\n${makeTaxRow('SGST', sgstTotal)}`
+          : makeTaxRow('Taxes (GST)', taxTotal);
+
+      const netTotalDivRegex = /(<div\b[^>]*>\s*(?:<(?:span|strong|b)\b[^>]*>)?\s*(?:Net Amount|Net total|Grand Total|Amount Payable|Total Amount)\s*:?\s*(?:<\/(?:span|strong|b)>)?)/i;
+      if (netTotalDivRegex.test(compiled)) {
+        compiled = compiled.replace(netTotalDivRegex, `${gstRowsHtml}\n$1`);
+      } else {
+        const trGstRows = numIgst > 0
+          ? `<tr><td colspan="2" style="text-align:right;">IGST:</td><td style="text-align:right;">₹${igstTotal}</td></tr>`
+          : (numCgst > 0 || numSgst > 0)
+            ? `<tr><td colspan="2" style="text-align:right;">CGST:</td><td style="text-align:right;">₹${cgstTotal}</td></tr><tr><td colspan="2" style="text-align:right;">SGST:</td><td style="text-align:right;">₹${sgstTotal}</td></tr>`
+            : `<tr><td colspan="2" style="text-align:right;">Taxes (GST):</td><td style="text-align:right;">₹${taxTotal}</td></tr>`;
+        compiled = compiled.replace(
+          /(<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?(?:Net Amount|Net total|Grand Total|Amount Payable|Total Amount)\s*:?)/i,
+          `${trGstRows}\n$1`
+        );
+      }
+    }
+
+    if (numPaid > 0 && !/Already\s+Paid/i.test(compiled)) {
+      const paidDivRow = `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Already Paid:</span><span style="font-weight: 600; color: #1e293b;">- ₹${amountPaid}</span></div>`;
+      const netTotalDivRegex = /(<div\b[^>]*>\s*(?:<(?:span|strong|b)\b[^>]*>)?\s*(?:Net Amount|Net total|Amount Payable|Total Amount)\s*:?\s*(?:<\/(?:span|strong|b)>)?)/i;
+      if (netTotalDivRegex.test(compiled)) {
+        compiled = compiled.replace(netTotalDivRegex, `${paidDivRow}\n$1`);
+      } else {
+        compiled = compiled.replace(
+          /(<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*?(?:Net Amount|Net total|Amount Payable|Total Amount)\s*:?)/i,
+          `<tr><td colspan="2" style="text-align:right;">Already Paid:</td><td style="text-align:right;">- ₹${amountPaid}</td></tr>\n$1`
+        );
+      }
     }
   }
 

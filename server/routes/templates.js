@@ -855,10 +855,27 @@ export function createTemplatesRouter(db, authenticate) {
             const dueDate = inv.due_date
               ? (typeof inv.due_date === 'string' && inv.due_date.includes('-') && inv.due_date.length === 10 ? inv.due_date : new Date(inv.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
               : issueDate;
-            const grandTotal = Number(inv.grand_total || inv.total || 0).toFixed(2);
+            const grandTotalNum = Number(inv.grand_total || inv.total || 0);
+            const amountPaidNum = Number(inv.amount_paid || 0);
+            const balanceDueNum = inv.balance_due !== undefined && inv.balance_due !== null && amountPaidNum > 0
+              ? Number(inv.balance_due)
+              : Math.max(0, grandTotalNum - amountPaidNum);
+            const lineGrossSum = formattedLines.reduce(
+              (acc, it) => acc + ((Number(it.unit_price) || 0) * (Number(it.quantity) || 0)),
+              0
+            );
+            const discountTotalNum = Number(inv.discount_total || inv.extra_discount || 0);
+            const grossTotalNum = lineGrossSum > 0
+              ? lineGrossSum
+              : (Number(inv.subtotal || 0) + discountTotalNum);
+
+            const grandTotal = grandTotalNum.toFixed(2);
+            const grossTotal = grossTotalNum.toFixed(2);
+            const amountPaid = amountPaidNum.toFixed(2);
+            const netAmount = balanceDueNum.toFixed(2);
             const subtotal = Number(inv.subtotal || 0).toFixed(2);
             const taxTotal = Number(inv.tax_total || 0).toFixed(2);
-            const words = numberToWords(grandTotal);
+            const words = numberToWords(netAmount);
 
             const docData = {
               document_number: inv.invoice_number,
@@ -866,16 +883,21 @@ export function createTemplatesRouter(db, authenticate) {
               issue_date: issueDate,
               due_date: dueDate,
               place_of_supply: inv.place_of_supply || '33 - Tamil Nadu',
+              gross_total: grossTotal,
               subtotal,
               tax_total: taxTotal,
               cgst_total: Number(inv.cgst_total || 0).toFixed(2),
               sgst_total: Number(inv.sgst_total || 0).toFixed(2),
               igst_total: Number(inv.igst_total || 0).toFixed(2),
               round_off: Number(inv.round_off || 0).toFixed(2),
-              total_discount: Number(inv.discount_total || inv.extra_discount || 0).toFixed(2),
-              discount_total: Number(inv.discount_total || inv.extra_discount || 0).toFixed(2),
+              total_discount: discountTotalNum.toFixed(2),
+              discount_total: discountTotalNum.toFixed(2),
+              amount_paid: amountPaid,
+              already_paid: amountPaid,
+              balance_due: netAmount,
+              net_amount: netAmount,
               grand_total: grandTotal,
-              amount_payable: grandTotal,
+              amount_payable: netAmount,
               total: grandTotal,
               amount_in_words: words,
               total_items: String(formattedLines.length),
@@ -1023,6 +1045,7 @@ export function createTemplatesRouter(db, authenticate) {
           issue_date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           place_of_supply: '33 - Tamil Nadu',
+          gross_total: '530.00',
           subtotal: '530.00',
           tax_total: orgGstEnabled ? '10.00' : '0.00',
           cgst_total: orgGstEnabled ? '5.00' : '0.00',
@@ -1031,6 +1054,10 @@ export function createTemplatesRouter(db, authenticate) {
           round_off: '0.00',
           total_discount: '0.00',
           discount_total: '0.00',
+          amount_paid: '0.00',
+          already_paid: '0.00',
+          balance_due: orgGstEnabled ? '540.00' : '530.00',
+          net_amount: orgGstEnabled ? '540.00' : '530.00',
           grand_total: orgGstEnabled ? '540.00' : '530.00',
           amount_payable: orgGstEnabled ? '540.00' : '530.00',
           total: orgGstEnabled ? '540.00' : '530.00',

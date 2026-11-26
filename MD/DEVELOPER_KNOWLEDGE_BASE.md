@@ -6956,3 +6956,22 @@ Enables mapping any line-item field token (including `${lines.selling_price}` in
 
 ### Resolution
 - Added `it.taxRate` to `parseInvoiceItems` in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) and normalized `handleEditQuotation` in [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx) so saved item GST percentages and tax inclusivity remain intact across edits.
+
+---
+
+## 69. Invoice PDF Totals Section (Option 1: CGST/SGST & Conditional Already Paid)
+
+### Overview
+Standardized the **Totals** section across [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx).
+
+### Implemented Behavior
+1. **Context Fields**: Added `gross_total` (gross item amount before discount), `amount_paid` / `already_paid`, `balance_due`, and `net_amount` (`amount_payable = Math.max(0, grand_total - amount_paid)`), with `amount_in_words` tracking `net_amount`.
+2. **When Organization GST is Enabled**: Renders `.right-pane` (and new editor totals blocks) in Option 1 order:
+   - `Grand Total` (pre-discount gross items total)
+   - `Discount` (`- ₹...`, hidden when `<= 0`)
+   - `Taxable Total` (`subtotal`)
+   - `CGST` and `SGST` (or `IGST` for inter-state)
+   - `Round Off` (hidden when `0`)
+   - `Already Paid` (`- ₹...`, hidden when empty or `<= 0`)
+   - `Net Amount` (remaining payable total)
+3. **When Organization GST is Disabled (`UNREGISTERED`)**: Omits `Taxable Total`, `CGST`, `SGST`, and `IGST`, showing `Subtotal`, `Discount` (if `> 0`), `Round Off` (if non-zero), `Already Paid` (if `> 0`), and `Net Amount`.
