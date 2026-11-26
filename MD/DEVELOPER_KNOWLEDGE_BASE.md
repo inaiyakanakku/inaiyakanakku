@@ -6975,3 +6975,12 @@ Standardized the **Totals** section across [`documentEngine.js`](file:///Users/s
    - `Already Paid` (`- ₹...`, hidden when empty or `<= 0`)
    - `Net Amount` (remaining payable total)
 3. **When Organization GST is Disabled (`UNREGISTERED`)**: Omits `Taxable Total`, `CGST`, `SGST`, and `IGST`, showing `Subtotal`, `Discount` (if `> 0`), `Round Off` (if non-zero), `Already Paid` (if `> 0`), and `Net Amount`.
+
+---
+
+## 70. Standalone `Totals Section` Pre-Designed Block
+
+### Summary
+- Added **`Totals Section`** (`TOTALS_ONLY`) as a separate pre-designed section option in **Insert Pre-Designed Document Section** inside [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+- Both **`Totals Section`** (`TOTALS_ONLY`) and **`Totals & Bank Details`** (`TOTALS_BLOCK`) share `option1TotalsRowsHtml` rendering Option 1 rows (`Grand Total`, `Discount`, `Taxable Total`, `CGST`, `SGST`, `Already Paid`, `Net Amount`, and `Amount in words`).
+- Updated [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) so `Taxable Total` is also stripped when compiling standalone custom `[data-block="totals"]` blocks for `UNREGISTERED` (non-GST) organizations.

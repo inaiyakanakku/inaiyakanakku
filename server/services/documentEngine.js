@@ -1793,6 +1793,12 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
         ''
       );
       compiled = compiled.replace(/Subtotal\s*\(Taxable\)/gi, 'Subtotal');
+      if (/Grand\s+Total|Subtotal/i.test(compiled)) {
+        compiled = compiled.replace(
+          /<div\b(?:(?!<\/?div\b)[\s\S])*?>\s*(?:<(?:span|strong|b)\b[^>]*>)?\s*Taxable\s+(?:Total|Amount|Value)\s*:?(?:<\/(?:span|strong|b)>)?(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi,
+          ''
+        );
+      }
       compiled = compiled.replace(/Taxable\s+(Subtotal|Amount|Value|Total)/gi, '$1');
     } else if (
       numTax > 0 &&

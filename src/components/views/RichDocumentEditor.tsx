@@ -16920,8 +16920,27 @@ export function RichDocumentEditor({
 </div>`;
     } else if (sectionType === 'ITEMS_TABLE') {
       sectionHtml = getLineItemsSnippet();
-    } else if (sectionType === 'TOTALS_BLOCK') {
-      sectionHtml = `
+    } else if (sectionType === 'TOTALS_BLOCK' || sectionType === 'TOTALS_ONLY') {
+      const option1TotalsRowsHtml = `
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Grand Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Already Paid:</span><span>- ₹\${document.already_paid}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid #0f172a; margin-top: 6px; font-size: 15px; font-weight: 700; color: #0f172a;">
+      <span>Net Amount:</span><span style="font-size: 16px;">₹\${document.net_amount}</span>
+    </div>
+    <div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>`;
+
+      sectionHtml = sectionType === 'TOTALS_ONLY'
+        ? `
+<div data-block="totals" style="display: flex; justify-content: flex-end; align-items: flex-start; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+  <div style="flex: 0 0 320px; width: 320px; max-width: calc(100% - 10px); box-sizing: border-box; margin-left: auto; margin-right: 10px;">
+    ${option1TotalsRowsHtml}
+  </div>
+</div>`
+        : `
 <div data-block="totals" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
   <div style="flex: 1 1 0%; min-width: 0; max-width: calc(48% - 10px); box-sizing: border-box; margin-left: 10px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 14px; border-radius: 6px; font-size: 11px;">
     <h4 style="margin: 0 0 6px; font-size: 12px; color: #0f172a; font-weight: 700;">Bank Details:</h4>
@@ -16942,13 +16961,7 @@ export function RichDocumentEditor({
     </div>
   </div>
   <div style="flex: 0 0 calc(48% - 10px); width: calc(48% - 10px); max-width: calc(48% - 10px); box-sizing: border-box; margin-left: auto; margin-right: 10px;">
-    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Value:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid #0f172a; margin-top: 6px; font-size: 15px; font-weight: 700; color: #0f172a;">
-      <span>Grand Total:</span><span style="font-size: 16px;">₹\${document.grand_total}</span>
-    </div>
-    <div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>
+    ${option1TotalsRowsHtml}
   </div>
 </div>`;
     } else if (sectionType === 'BANK_DETAILS_QR') {
@@ -26877,7 +26890,7 @@ export function RichDocumentEditor({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-80 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-96 overflow-y-auto pr-1">
               {[
                 {
                   id: 'HEADER_MODERN',
@@ -26893,6 +26906,11 @@ export function RichDocumentEditor({
                   id: 'ITEMS_TABLE',
                   title: 'Standard GST Items Table',
                   desc: 'Repeating line-items with HSN, Qty, Rate, and GST % columns.',
+                },
+                {
+                  id: 'TOTALS_ONLY',
+                  title: 'Totals Section',
+                  desc: 'Standalone Option 1 totals breakdown (Grand Total, Discount, Taxable, CGST/SGST, Paid, Net Amount).',
                 },
                 {
                   id: 'TOTALS_BLOCK',

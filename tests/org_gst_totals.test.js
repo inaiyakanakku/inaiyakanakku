@@ -465,5 +465,37 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(noGst).toContain('Already Paid');
     expect(noGst).toContain('Net Amount');
     expect(noGst).toContain('₹300.00');
+
+    // 4. Standalone custom Totals Section ([data-block="totals"]) strips Taxable Total & GST when UNREGISTERED
+    const standaloneTotalsHtml = `
+      <div data-block="totals" style="display: flex; justify-content: flex-end;">
+        <div>
+          <div><span>Grand Total:</span><span>₹\${document.gross_total}</span></div>
+          <div><span>Discount:</span><span>- ₹\${document.discount_total}</span></div>
+          <div><span>Taxable Total:</span><span>₹\${document.subtotal}</span></div>
+          <div><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
+          <div><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
+          <div><span>Already Paid:</span><span>- ₹\${document.already_paid}</span></div>
+          <div><span>Net Amount:</span><span>₹\${document.net_amount}</span></div>
+        </div>
+      </div>
+    `;
+    const standaloneNoGst = compileTemplateHtml(standaloneTotalsHtml, {
+      company: { legal_name: 'Unreg Org', gst_enabled: false, registration_type: 'UNREGISTERED' },
+      document: {
+        gross_total: '430.00',
+        discount_total: '94.60',
+        subtotal: '335.40',
+        grand_total: '335.40',
+        amount_paid: '0.00',
+      },
+    });
+    expect(standaloneNoGst).toContain('Grand Total');
+    expect(standaloneNoGst).toContain('₹430.00');
+    expect(standaloneNoGst).not.toContain('Taxable Total');
+    expect(standaloneNoGst).not.toContain('CGST');
+    expect(standaloneNoGst).not.toContain('Already Paid');
+    expect(standaloneNoGst).toContain('Net Amount');
+    expect(standaloneNoGst).toContain('₹335.40');
   });
 });
