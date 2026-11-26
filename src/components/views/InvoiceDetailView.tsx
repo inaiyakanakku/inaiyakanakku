@@ -597,17 +597,20 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   <tbody>
                     ${(invoice.items && invoice.items.length > 0
                       ? invoice.items
-                      : [{ description: 'Catalog Products & Services', quantity: 1, unit_price: invoice.subtotal, tax_rate: 18, total: invoice.grand_total }]
-                    ).map((it: any, idx: number) => `
+                      : [{ description: 'Catalog Products & Services', quantity: 1, unit_price: invoice.subtotal, tax_rate: isGstRegistered ? 5 : 0, total: invoice.grand_total }]
+                    ).map((it: any, idx: number) => {
+                      const row = normalizeLedgerItem(it);
+                      return `
                       <tr>
                         <td>${idx + 1}</td>
-                        <td>${it.description || it.item_name}</td>
-                        <td>${it.quantity || 1}</td>
-                        <td>₹${Number(it.unit_price || it.rate || 0).toFixed(2)}</td>
-                        <td>${it.tax_rate || 18}%</td>
-                        <td>₹${Number(it.total || it.amount || 0).toFixed(2)}</td>
+                        <td>${row.name}${row.isTaxInclusive && row.taxRate > 0 ? ' (Incl. GST)' : ''}</td>
+                        <td>${row.qty}</td>
+                        <td>₹${row.unitPrice.toFixed(2)}</td>
+                        <td>${row.taxRate}%</td>
+                        <td>₹${row.total.toFixed(2)}</td>
                       </tr>
-                    `).join('')}
+                    `;
+                    }).join('')}
                     <tr class="total-row">
                       <td colspan="5" style="text-align:right;">${isGstRegistered ? 'Taxable Value:' : 'Subtotal:'}</td>
                       <td>₹${Number(invoice.subtotal).toFixed(2)}</td>
@@ -699,6 +702,35 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     }
   };
 
+  const normalizeLedgerItem = (item: any) => {
+    const name = item.productName || item.product_name || item.item_name || item.name || item.description || 'Catalog Item';
+    const description = item.description && item.description !== name ? String(item.description) : '';
+    const hsn = item.hsnSac || item.hsn_sac || item.hsn_code || '1904';
+    const qty = Number(item.quantity ?? item.qty ?? 1);
+    const unitPrice = Number(item.unitPrice ?? item.unit_price ?? item.rate ?? item.sellingPrice ?? item.selling_price ?? 0);
+    const discount = Number(item.discountPercent ?? item.discount_percent ?? item.discount ?? 0);
+    const taxRate = isGstRegistered ? Number(item.taxRate ?? item.tax_rate ?? item.taxPercent ?? 0) : 0;
+    const isTaxInclusive = Boolean(item.isTaxInclusive ?? item.is_tax_inclusive);
+    const netAmount = item.netAmount !== undefined && item.netAmount !== null
+      ? Number(item.netAmount)
+      : Math.max(0, qty * unitPrice * (1 - discount / 100));
+    const taxable = item.taxableValue !== undefined && item.taxableValue !== null
+      ? Number(item.taxableValue)
+      : item.taxable_amount !== undefined && item.taxable_amount !== null
+        ? Number(item.taxable_amount)
+        : (isTaxInclusive && taxRate > 0 ? Math.round((netAmount / (1 + taxRate / 100)) * 100) / 100 : netAmount);
+    const tax = isGstRegistered
+      ? Number(
+          item.totalTax ?? item.tax_amount ??
+          (taxRate > 0
+            ? (isTaxInclusive ? Math.round((netAmount - taxable) * 100) / 100 : Math.round(((taxable * taxRate) / 100) * 100) / 100)
+            : 0)
+        )
+      : 0;
+    const total = Number(item.lineTotal ?? item.total ?? item.amount ?? (taxable + tax));
+    return { name, description, hsn, qty, unitPrice, discount, taxRate, isTaxInclusive, taxable, tax, total };
+  };
+
   const itemsList = invoice.items && invoice.items.length > 0 ? invoice.items : [
     {
       description: 'Standard Goods & Services',
@@ -706,7 +738,9 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
       quantity: 1,
       unit_price: Number(invoice.subtotal),
       discount: 0,
-      tax_rate: 18,
+      tax_rate: isGstRegistered && Number(invoice.subtotal) > 0
+        ? Math.round((Number(invoice.tax_total || 0) / Number(invoice.subtotal)) * 100)
+        : 0,
       taxable_amount: Number(invoice.subtotal),
       tax_amount: Number(invoice.tax_total),
       total: Number(invoice.grand_total),
@@ -1069,28 +1103,32 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-border">
                   {itemsList.map((item: any, idx: number) => {
-                    const qty = Number(item.quantity || 1);
-                    const unitPrice = Number(item.unit_price || item.rate || 0);
-                    const discount = Number(item.discount || 0);
-                    const taxRate = Number(item.tax_rate ?? item.taxRate ?? 18);
-                    const taxable = item.taxable_amount ? Number(item.taxable_amount) : qty * unitPrice * (1 - discount / 100);
-                    const tax = item.tax_amount ? Number(item.tax_amount) : (taxable * taxRate) / 100;
-                    const total = item.total ? Number(item.total) : taxable + tax;
+                    const row = normalizeLedgerItem(item);
 
                     return (
                       <tr key={idx} className="hover:bg-muted/20 transition-colors">
                         <td className="py-3 px-3 text-center text-muted-foreground font-mono">{idx + 1}</td>
                         <td className="py-3 px-3 font-medium text-foreground">
-                          {item.description || item.item_name || 'Catalog Item'}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{row.name}</span>
+                            {isGstRegistered && row.isTaxInclusive && row.taxRate > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800">
+                                Incl. GST
+                              </span>
+                            )}
+                          </div>
+                          {row.description && (
+                            <div className="text-[11px] text-muted-foreground font-normal mt-0.5">{row.description}</div>
+                          )}
                         </td>
-                        <td className="py-3 px-3 font-mono text-muted-foreground">{item.hsn_code || '1904'}</td>
-                        <td className="py-3 px-3 text-right font-mono">{qty}</td>
-                        <td className="py-3 px-3 text-right font-mono">₹{unitPrice.toFixed(2)}</td>
-                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">{discount}%</td>
-                        <td className="py-3 px-3 text-right font-mono font-medium">₹{taxable.toFixed(2)}</td>
-                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">{taxRate}%</td>
-                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">₹{tax.toFixed(2)}</td>
-                        <td className="py-3 px-3 text-right font-mono font-bold text-primary">₹{total.toFixed(2)}</td>
+                        <td className="py-3 px-3 font-mono text-muted-foreground">{row.hsn}</td>
+                        <td className="py-3 px-3 text-right font-mono">{row.qty}</td>
+                        <td className="py-3 px-3 text-right font-mono">₹{row.unitPrice.toFixed(2)}</td>
+                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">{row.discount}%</td>
+                        <td className="py-3 px-3 text-right font-mono font-medium">₹{row.taxable.toFixed(2)}</td>
+                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">{row.taxRate}%</td>
+                        <td className="py-3 px-3 text-right font-mono text-muted-foreground">₹{row.tax.toFixed(2)}</td>
+                        <td className="py-3 px-3 text-right font-mono font-bold text-primary">₹{row.total.toFixed(2)}</td>
                       </tr>
                     );
                   })}
@@ -1296,17 +1334,20 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {itemsList.map((it: any, idx: number) => (
-                      <tr key={idx}>
-                        <td className="p-2.5 text-slate-400 font-mono">{idx + 1}</td>
-                        <td className="p-2.5 font-medium">{it.description || it.item_name}</td>
-                        <td className="p-2.5 text-center font-mono text-slate-500">{it.hsn_code || '1904'}</td>
-                        <td className="p-2.5 text-right font-mono">{it.quantity || 1}</td>
-                        <td className="p-2.5 text-right font-mono">₹{Number(it.unit_price || it.rate || 0).toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-mono">{it.tax_rate || 18}%</td>
-                        <td className="p-2.5 text-right font-mono font-bold">₹{Number(it.total || 0).toFixed(2)}</td>
-                      </tr>
-                    ))}
+                    {itemsList.map((it: any, idx: number) => {
+                      const row = normalizeLedgerItem(it);
+                      return (
+                        <tr key={idx}>
+                          <td className="p-2.5 text-slate-400 font-mono">{idx + 1}</td>
+                          <td className="p-2.5 font-medium">{row.name}</td>
+                          <td className="p-2.5 text-center font-mono text-slate-500">{row.hsn}</td>
+                          <td className="p-2.5 text-right font-mono">{row.qty}</td>
+                          <td className="p-2.5 text-right font-mono">₹{row.unitPrice.toFixed(2)}</td>
+                          <td className="p-2.5 text-right font-mono">{row.taxRate}%</td>
+                          <td className="p-2.5 text-right font-mono font-bold">₹{row.total.toFixed(2)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                   <tfoot className="bg-slate-50 font-semibold border-t border-slate-200">
                     <tr>

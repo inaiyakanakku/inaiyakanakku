@@ -615,7 +615,7 @@ export function ProductsView({
     setItemName(p.name);
     setItemSellingPrice(String(p.unit_rate || p.per_kg_rate || ''));
     setPriceInclusive(Boolean(p.is_tax_inclusive));
-    setItemTaxRate(String(p.tax_rate || '5'));
+    setItemTaxRate(String(p.tax_rate !== undefined && p.tax_rate !== null ? Number(p.tax_rate) : 5));
     setItemUnit(
       p.unit_label ||
         (p.measurement_type === 'WEIGHT' ? 'KG' : p.measurement_type === 'VOLUME' ? 'LTR' : 'BOX')

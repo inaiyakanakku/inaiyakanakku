@@ -350,5 +350,24 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(fifteenCalc.taxTotal).toBe(0.71);
     expect(fifteenCalc.roundOff).toBe(0);
     expect(fifteenCalc.grandTotal).toBe(15);
+
+    // 6. Multi-item discounted GST-inclusive calculation (e.g. ₹165, ₹165, ₹100 @ 22% discount, 5% inclusive GST)
+    const multiInclusive = calculateInvoiceTaxes({
+      items: [
+        { productName: 'Adhirasam 250g', quantity: 1, unitPrice: 165, discountPercent: 22, taxPercent: 5, isTaxInclusive: true },
+        { productName: 'Wheat Bhadhusha 250g', quantity: 1, unitPrice: 165, discountPercent: 22, taxPercent: 5, isTaxInclusive: true },
+        { productName: 'murukku', quantity: 1, unitPrice: 100, discountPercent: 22, taxPercent: 5, isTaxInclusive: true },
+      ],
+      placeOfSupply: '33-Tamil Nadu',
+      supplierState: '33-Tamil Nadu',
+      roundOff: true,
+      gstEnabled: true,
+    });
+    expect(multiInclusive.subtotal).toBe(319.43);
+    expect(multiInclusive.taxTotal).toBe(15.97);
+    expect(multiInclusive.cgstTotal).toBe(8);
+    expect(multiInclusive.sgstTotal).toBe(7.97);
+    expect(multiInclusive.roundOff).toBe(-0.4);
+    expect(multiInclusive.grandTotal).toBe(335);
   });
 });

@@ -1125,7 +1125,7 @@ export function CreateInvoiceView({
       name: item.productName || matchedProd?.product_name || matchedProd?.name || '',
       sellingPrice: String(matchedProd?.selling_price ?? matchedProd?.unit_rate ?? item.unitPrice ?? 0),
       isTaxInclusive: Boolean(matchedProd?.is_tax_inclusive ?? item.isTaxInclusive ?? false),
-      taxPercent: String(matchedProd?.tax_rate ?? item.taxPercent ?? 0),
+      taxPercent: String(Number(matchedProd?.tax_rate ?? item.taxPercent ?? 0)),
       unit: item.unit || matchedProd?.unit_of_measure || matchedProd?.unit_label || 'BOX',
       hsnSac: item.hsnSac || matchedProd?.hsn_sac || matchedProd?.hsn_code || '1904',
       sku: matchedProd?.sku || '',
@@ -2019,6 +2019,7 @@ export function CreateInvoiceView({
                   <th className="py-2 px-2.5 w-24">Quantity</th>
                   <th className="py-2 px-2.5 w-24">Unit Price</th>
                   <th className="py-2 px-2.5 w-24">Discount (%)</th>
+                  {isRegisteredGst && <th className="py-2 px-2.5 w-20">GST (%)</th>}
                   <th className="py-2 px-2.5 w-28 text-right">Total</th>
                   <th className="py-2 px-1.5 w-8 text-center"></th>
                 </tr>
@@ -2160,6 +2161,21 @@ export function CreateInvoiceView({
                         className="w-14 h-7 px-1.5 text-right rounded border border-border bg-white dark:bg-muted font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
                       />
                     </td>
+                    {isRegisteredGst && (
+                      <td className="py-2 px-2.5">
+                        <select
+                          value={String(Number(item.taxPercent || 0))}
+                          onChange={(e) => updateItem(idx, { taxPercent: parseFloat(e.target.value) || 0 })}
+                          className="h-7 text-xs text-right rounded border border-border bg-white dark:bg-muted px-1 font-mono focus:ring-1 focus:ring-primary focus:outline-none cursor-pointer"
+                        >
+                          <option value="0">0%</option>
+                          <option value="5">5%</option>
+                          <option value="12">12%</option>
+                          <option value="18">18%</option>
+                          <option value="28">28%</option>
+                        </select>
+                      </td>
+                    )}
                     <td className="py-2 px-2.5 text-right font-mono font-bold text-foreground">
                       {currencySymbol}
                       {item.total.toFixed(2)}
@@ -2178,7 +2194,7 @@ export function CreateInvoiceView({
                 ))}
                 {items.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-muted-foreground">
+                    <td colSpan={isRegisteredGst ? 7 : 6} className="py-6 text-center text-muted-foreground">
                       No items added yet. Use the search bar above to add products to this bill.
                     </td>
                   </tr>
