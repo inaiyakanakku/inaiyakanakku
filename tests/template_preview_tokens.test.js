@@ -193,8 +193,8 @@ describe('Invoice Template Preview - Complete Tokens & Visual Elements', () => {
     expect(res.status).toBe(200);
     const html = res.body.data.html;
 
-    // Invoice number
-    expect(html).toMatch(/INV-\d{4}-\d+/);
+    // Invoice number (AK Millet Snacks uses seeded 'AKM-' sequence from V003)
+    expect(html).toMatch(/AKM-\d{4}/);
     // Neither ${invoices.invoice_number} nor ${invoices.issue_date} should be empty or raw token
     expect(html).not.toContain('${invoices.invoice_number}');
     expect(html).not.toContain('${invoices.issue_date}');

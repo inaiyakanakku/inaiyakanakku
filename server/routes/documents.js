@@ -186,7 +186,7 @@ export function createDocumentsRouter(db, authenticate) {
         `SELECT c.legal_name, c.display_name, c.base_currency,
                 cp.address_line1, cp.address_line2, cp.city, cp.state_region as state_name,
                 cp.postal_code, cp.contact_phone, cp.contact_email, cp.website, cp.logo_file_id,
-                gp.gstin
+                gp.gstin, gp.registration_type
          FROM companies c
          LEFT JOIN company_profiles cp ON cp.company_id = c.id
          LEFT JOIN company_gst_profiles gp ON gp.company_id = c.id
@@ -194,6 +194,7 @@ export function createDocumentsRouter(db, authenticate) {
         [companyId]
       );
       const companyProfile = compRes.rows[0] || {};
+      const orgGstEnabled = companyProfile.registration_type !== 'UNREGISTERED';
 
       // 4. Retrieve signature asset if configured
       const sigRes = await db.query(
@@ -408,9 +409,26 @@ export function createDocumentsRouter(db, authenticate) {
         ? Number(requestInv.subtotal).toFixed(2)
         : Number(dbInvoice?.subtotal || grandTotal).toFixed(2);
 
-      const taxTotal = (requestDoc.tax_total !== undefined)
+      const taxTotal = !orgGstEnabled
+        ? '0.00'
+        : (requestDoc.tax_total !== undefined)
         ? Number(requestDoc.tax_total).toFixed(2)
         : Number(dbInvoice?.tax_total || 0).toFixed(2);
+      const cgstTotal = !orgGstEnabled
+        ? '0.00'
+        : (requestDoc.cgst_total !== undefined)
+        ? Number(requestDoc.cgst_total).toFixed(2)
+        : Number(dbInvoice?.cgst_total || 0).toFixed(2);
+      const sgstTotal = !orgGstEnabled
+        ? '0.00'
+        : (requestDoc.sgst_total !== undefined)
+        ? Number(requestDoc.sgst_total).toFixed(2)
+        : Number(dbInvoice?.sgst_total || 0).toFixed(2);
+      const igstTotal = !orgGstEnabled
+        ? '0.00'
+        : (requestDoc.igst_total !== undefined)
+        ? Number(requestDoc.igst_total).toFixed(2)
+        : Number(dbInvoice?.igst_total || 0).toFixed(2);
 
       const words = requestDoc.amount_in_words
         ? String(requestDoc.amount_in_words).trim()
@@ -436,7 +454,9 @@ export function createDocumentsRouter(db, authenticate) {
           legal_name: companyProfile.legal_name || 'AK ENTERPRISES',
           display_name: companyProfile.display_name || 'AK ENTERPRISES',
           logo_url: companyProfile.logo_file_id || '',
-          gstin: (companyProfile.gstin || '').trim(),
+          gstin: orgGstEnabled ? (companyProfile.gstin || '').trim() : '',
+          registration_type: companyProfile.registration_type || 'REGULAR',
+          gst_enabled: orgGstEnabled,
           address_line1: companyProfile.address_line1 || 'No:2, Mailai Ramamurthy Street , Vembuli Nagar,- Sembakkam, Chengalpattu',
           address_line2: companyProfile.address_line2 || '',
           city: companyProfile.city || 'Chengalpattu',
@@ -501,9 +521,9 @@ export function createDocumentsRouter(db, authenticate) {
           place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
           subtotal,
           tax_total: taxTotal,
-          cgst_total: Number(dbInvoice?.cgst_total || 0).toFixed(2),
-          sgst_total: Number(dbInvoice?.sgst_total || 0).toFixed(2),
-          igst_total: Number(dbInvoice?.igst_total || 0).toFixed(2),
+          cgst_total: cgstTotal,
+          sgst_total: sgstTotal,
+          igst_total: igstTotal,
           round_off: Number(dbInvoice?.round_off || 0).toFixed(2),
           discount_total: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
           grand_total: grandTotal,
@@ -547,9 +567,9 @@ export function createDocumentsRouter(db, authenticate) {
           place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
           subtotal,
           tax_total: taxTotal,
-          cgst_total: Number(dbInvoice?.cgst_total || 0).toFixed(2),
-          sgst_total: Number(dbInvoice?.sgst_total || 0).toFixed(2),
-          igst_total: Number(dbInvoice?.igst_total || 0).toFixed(2),
+          cgst_total: cgstTotal,
+          sgst_total: sgstTotal,
+          igst_total: igstTotal,
           round_off: Number(dbInvoice?.round_off || 0).toFixed(2),
           total_discount: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
           discount_total: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),

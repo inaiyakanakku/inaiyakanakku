@@ -349,16 +349,58 @@ export function DocumentLayoutSettingsContent({
         setSettings(defaults);
       }
 
-      // If token and companyId are available, fetch persisted settings from backend
+      // If token and companyId are available, fetch persisted settings and active sequence from backend
       if (token && companyId) {
         const res = await fetch(`/api/v1/layouts?entityType=${modId}&layoutType=DOCUMENT_SETTINGS`, {
           headers: { Authorization: `Bearer ${token}` },
         });
+        let loadedSettings: any = null;
         if (res.ok) {
           const json = await res.json();
           if (json.data?.settings && Object.keys(json.data.settings).length > 0) {
-            setSettings((prev) => ({ ...prev, ...json.data.settings }));
+            loadedSettings = json.data.settings;
           }
+        }
+
+        const seqTypeMap: Record<string, string> = {
+          INVOICES: 'INVOICE',
+          QUOTATIONS: 'QUOTATION',
+          ORDERS: 'ORDER',
+          PAYMENTS: 'RECEIPT',
+        };
+        const seqType = seqTypeMap[modId];
+        let liveSeqDisplay: { documentPrefix?: string; nextNumber?: string } | null = null;
+        if (seqType) {
+          try {
+            const seqRes = await fetch(`/api/v1/companies/${companyId}/sequences`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (seqRes.ok) {
+              const seqJson = await seqRes.json();
+              const matchedSeq = (seqJson.data || []).find((s: any) => s.document_type === seqType && s.active !== false);
+              if (matchedSeq) {
+                const width = Math.max(1, Number(matchedSeq.padding_width) || 4);
+                liveSeqDisplay = {
+                  documentPrefix: matchedSeq.prefix ?? defaults.display.documentPrefix,
+                  nextNumber: String(matchedSeq.next_number ?? 1).padStart(width, '0'),
+                };
+              }
+            }
+          } catch (_) {
+            // Keep existing display sequence values if sequence fetch fails
+          }
+        }
+
+        if (loadedSettings || liveSeqDisplay) {
+          setSettings((prev) => ({
+            ...prev,
+            ...(loadedSettings || {}),
+            display: {
+              ...prev.display,
+              ...(loadedSettings?.display || {}),
+              ...(liveSeqDisplay || {}),
+            },
+          }));
         }
       }
     } catch (err) {

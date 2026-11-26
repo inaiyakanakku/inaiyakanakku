@@ -83,7 +83,8 @@ export function createProductsRouter(db, authenticate) {
     try {
       let query = `
         SELECT p.id, p.name, p.name AS product_name, p.description, p.sku, p.hsn_sac, p.hsn_sac AS hsn_code,
-               p.measurement_type, p.sale_status, p.tax_rate, p.pricing_setup_status, p.pricing_version,
+               p.measurement_type, p.sale_status, p.tax_rate, COALESCE(p.is_tax_inclusive, false) AS is_tax_inclusive,
+               p.pricing_setup_status, p.pricing_version,
                p.image_url, p.barcode_image_url,
                COALESCE(p.billing_frequency, 0) AS billing_frequency,
                COALESCE(ppp.unit_label, 'BOX') AS unit_of_measure,
@@ -196,6 +197,9 @@ export function createProductsRouter(db, authenticate) {
 
     const name = (rawBody.name || rawBody.productName || '').trim();
     const hsnSac = (rawBody.hsnSac || rawBody.hsnCode || rawBody.hsn_sac || '').trim() || null;
+    const isTaxInclusive = Boolean(
+      rawBody.isTaxInclusive ?? rawBody.is_tax_inclusive ?? rawBody.priceInclusive ?? pricingProfile?.isTaxInclusive
+    );
     const unitRaw = String(rawBody.unitOfMeasure || rawBody.unit || '').toUpperCase();
     const measurementType = rawBody.measurementType || (
       ['KG', 'G', 'GRAM', 'KILOGRAM'].includes(unitRaw) ? 'WEIGHT' :
@@ -226,10 +230,10 @@ export function createProductsRouter(db, authenticate) {
       const prodResult = await db.query(
         `INSERT INTO products (
           company_id, category_id, name, description, sku, hsn_sac,
-          measurement_type, sale_status, tax_rate, pricing_setup_status, pricing_version,
+          measurement_type, sale_status, tax_rate, is_tax_inclusive, pricing_setup_status, pricing_version,
           image_url, barcode_image_url, updated_at,
           public_id, org_record_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'CONFIGURED', 1, $10, $11, now(), $12, $13)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'CONFIGURED', 1, $11, $12, now(), $13, $14)
         RETURNING *;`,
         [
           companyId,
@@ -241,6 +245,7 @@ export function createProductsRouter(db, authenticate) {
           measurementType,
           saleStatus,
           taxRate,
+          isTaxInclusive,
           targetImageUrl,
           targetBarcodeImageUrl,
           publicId,
@@ -381,6 +386,9 @@ export function createProductsRouter(db, authenticate) {
       unitPrice,
       taxRate,
       taxPercent,
+      isTaxInclusive,
+      is_tax_inclusive,
+      priceInclusive,
       unitOfMeasure,
       unit,
       category,
@@ -399,6 +407,8 @@ export function createProductsRouter(db, authenticate) {
     const targetStatus = saleStatus || sale_status || status;
     const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url !== undefined ? image_url : undefined;
     const targetBarcodeImageUrl = barcodeImageUrl !== undefined ? barcodeImageUrl : barcode_image_url !== undefined ? barcode_image_url : undefined;
+    const rawInclusive = isTaxInclusive !== undefined ? isTaxInclusive : is_tax_inclusive !== undefined ? is_tax_inclusive : priceInclusive;
+    const targetIsTaxInclusive = rawInclusive !== undefined ? Boolean(rawInclusive) : null;
 
     try {
       await db.exec('BEGIN;');
@@ -433,8 +443,9 @@ export function createProductsRouter(db, authenticate) {
              sale_status = COALESCE($7, sale_status),
              image_url = CASE WHEN $8::boolean THEN $9 ELSE image_url END,
              barcode_image_url = CASE WHEN $10::boolean THEN $11 ELSE barcode_image_url END,
+             is_tax_inclusive = COALESCE($12, is_tax_inclusive),
              updated_at = now()
-         WHERE id = $12 AND company_id = $13
+         WHERE id = $13 AND company_id = $14
          RETURNING *;`,
         [
           targetName,
@@ -448,6 +459,7 @@ export function createProductsRouter(db, authenticate) {
           targetImageUrl || null,
           targetBarcodeImageUrl !== undefined,
           targetBarcodeImageUrl || null,
+          targetIsTaxInclusive,
           currentProd.id,
           companyId,
         ]
@@ -520,7 +532,7 @@ export function createProductsRouter(db, authenticate) {
     try {
       // 1. Fetch product & pricing profile
       const prodRes = await db.query(
-        `SELECT p.id, p.name, p.sale_status, p.measurement_type, p.tax_rate, p.pricing_version,
+        `SELECT p.id, p.name, p.sale_status, p.measurement_type, p.tax_rate, COALESCE(p.is_tax_inclusive, false) AS is_tax_inclusive, p.pricing_version,
                 ppp.selling_mode, ppp.per_kg_rate, ppp.unit_rate, ppp.unit_label
          FROM products p
          JOIN product_pricing_profiles ppp ON p.id = ppp.product_id
@@ -628,6 +640,7 @@ export function createProductsRouter(db, authenticate) {
           count: itemCount,
           unitPrice,
           taxRate: parseFloat(product.tax_rate),
+          isTaxInclusive: Boolean(product.is_tax_inclusive),
           totalAmount: finalAmount,
           lineDescription,
           optionSnapshot,

@@ -1666,7 +1666,7 @@ export default function App() {
     }
   };
 
-  const loadSequences = async (authToken = token) => {
+  const loadSequences = async (authToken = token, preferredType?: string) => {
     if (!authToken || !activeCompany) return;
     try {
       const res = await fetch(`/api/v1/companies/${activeCompany.id}/sequences`, {
@@ -1674,17 +1674,31 @@ export default function App() {
       });
       if (res.ok) {
         const json = await res.json();
-        setSequences(json.data || []);
-        if (json.data && json.data.length > 0) {
-          const invSeq = json.data.find((s: any) => s.document_type === 'INVOICE') || json.data[0];
-          const form = {
-            documentType: invSeq.document_type,
-            prefix: invSeq.prefix,
-            paddingWidth: invSeq.padding_width,
-            nextNumber: invSeq.next_number,
-          };
-          setSeqForm(form);
-          setInitialSeqSnapshot(JSON.stringify(form));
+        const rows = json.data || [];
+        setSequences(rows);
+        if (rows.length > 0) {
+          const targetType = preferredType || seqForm?.documentType || 'INVOICE';
+          const matchedSeq = rows.find((s: any) => s.document_type === targetType);
+          if (matchedSeq) {
+            const form = {
+              documentType: matchedSeq.document_type,
+              prefix: matchedSeq.prefix,
+              paddingWidth: matchedSeq.padding_width,
+              nextNumber: matchedSeq.next_number,
+            };
+            setSeqForm(form);
+            setInitialSeqSnapshot(JSON.stringify(form));
+          } else if (!preferredType) {
+            const invSeq = rows.find((s: any) => s.document_type === 'INVOICE') || rows[0];
+            const form = {
+              documentType: invSeq.document_type,
+              prefix: invSeq.prefix,
+              paddingWidth: invSeq.padding_width,
+              nextNumber: invSeq.next_number,
+            };
+            setSeqForm(form);
+            setInitialSeqSnapshot(JSON.stringify(form));
+          }
         }
       }
     } catch (e) {
@@ -1856,7 +1870,7 @@ export default function App() {
 
       setInitialSeqSnapshot(JSON.stringify(seqForm));
       showToast(`Document numbering format saved: ${seqForm.prefix}${'0'.repeat(Math.max(0, seqForm.paddingWidth - String(seqForm.nextNumber).length))}${seqForm.nextNumber}`);
-      loadSequences(token);
+      loadSequences(token, seqForm.documentType);
       loadSetupStatus(token);
     } catch (err: any) {
       showToast(err.message, true);
@@ -2893,6 +2907,8 @@ export default function App() {
                 setGstForm={setGstForm}
                 seqForm={seqForm}
                 setSeqForm={setSeqForm}
+                sequences={sequences}
+                setInitialSeqSnapshot={setInitialSeqSnapshot}
                 handleSaveProfile={handleSaveProfile}
                 handleSaveGst={handleSaveGst}
                 handleSaveSequence={handleSaveSequence}
@@ -3396,6 +3412,7 @@ export default function App() {
                 initialCreate={initialCreateTab === 'quotations' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'quotations')}
                 createTrigger={createActionTrigger}
                 initialQuotationId={parseRouteFromLocation().tab === 'quotations' ? parseRouteFromLocation().detailId : undefined}
+                isGstRegistered={gstProfile?.registration_type !== 'UNREGISTERED'}
                 onNavigateToInvoice={() => navigateToTab('invoices')}
               />
             )}

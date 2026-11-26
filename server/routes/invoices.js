@@ -1,8 +1,9 @@
 import express from 'express';
 import QRCode from 'qrcode';
 import { buildUpiUri } from '../lib/upiHelper.js';
-import { calculateInvoiceTaxes, extractStateCode } from '../services/taxEngine.js';
+import { calculateInvoiceTaxes, extractStateCode, resolveItemsTaxInclusivity } from '../services/taxEngine.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord, resolveCustomerId } from '../services/idAllocator.js';
+import { allocateDocumentNumber } from '../services/documentSequence.js';
 
 export function createInvoicesRouter(db, authenticate) {
   const router = express.Router();
@@ -21,8 +22,9 @@ export function createInvoicesRouter(db, authenticate) {
 
       // Fetch company GST info for supplier state
       let supplierState = '33-Tamil Nadu';
+      let gstEnabled = true;
       const companyRes = await db.query(
-        `SELECT c.country_code, g.gstin, g.state_code, g.state_name
+        `SELECT c.country_code, g.gstin, g.state_code, g.state_name, g.registration_type
          FROM companies c
          LEFT JOIN company_gst_profiles g ON c.id = g.company_id
          WHERE c.id = $1;`,
@@ -30,6 +32,7 @@ export function createInvoicesRouter(db, authenticate) {
       );
       if (companyRes.rows.length > 0) {
         const c = companyRes.rows[0];
+        gstEnabled = c.registration_type !== 'UNREGISTERED';
         if (c.gstin) {
           supplierState = c.gstin;
         } else if (c.state_code) {
@@ -37,12 +40,14 @@ export function createInvoicesRouter(db, authenticate) {
         }
       }
 
+      const resolvedItems = await resolveItemsTaxInclusivity(db, companyId, items);
       const calculated = calculateInvoiceTaxes({
-        items,
+        items: resolvedItems,
         placeOfSupply,
         supplierState,
         extraDiscount,
         roundOff,
+        gstEnabled,
       });
 
       return res.status(200).json({ data: calculated });
@@ -195,22 +200,25 @@ export function createInvoicesRouter(db, authenticate) {
       // 1. Fetch Company profile & GST state
       const compRes = await db.query(
         `SELECT c.id, c.display_name as name, c.legal_name, c.country_code, c.base_currency,
-                g.gstin, g.state_code, g.state_name
+                g.gstin, g.state_code, g.state_name, g.registration_type
          FROM companies c
          LEFT JOIN company_gst_profiles g ON c.id = g.company_id
          WHERE c.id = $1;`,
         [companyId]
       );
       const company = compRes.rows[0] || {};
+      const gstEnabled = company.registration_type !== 'UNREGISTERED';
       const supplierState = company.gstin || (company.state_code ? `${company.state_code}-${company.state_name || 'State'}` : null) || '33-Tamil Nadu';
 
       // 2. Authoritative Server-side Tax & Financial Calculations
+      const resolvedItems = await resolveItemsTaxInclusivity(db, companyId, items);
       const calcResult = calculateInvoiceTaxes({
-        items,
+        items: resolvedItems,
         placeOfSupply,
         supplierState,
         extraDiscount,
         roundOff,
+        gstEnabled,
       });
 
       // Verification: Client cannot artificially lower grand total
@@ -229,13 +237,15 @@ export function createInvoicesRouter(db, authenticate) {
         });
       }
 
-      // Concurrency-safe invoice sequence generation
-      const countRes = await db.query(
-        `SELECT COUNT(*) FROM invoices WHERE company_id = $1;`,
-        [companyId]
-      );
-      const nextNum = parseInt(countRes.rows[0].count) + 1;
-      const invoiceNumber = `INV-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+      // Concurrency-safe invoice sequence generation (uses Settings -> Document Sequences when configured)
+      const invSeqAlloc = await allocateDocumentNumber(db, companyId, 'INVOICE', {
+        tableName: 'invoices',
+        numberColumn: 'invoice_number',
+        fallbackPrefix: `INV-${new Date().getFullYear()}-`,
+        fallbackPaddingWidth: 4,
+        manualNumber: req.body.invoiceNumber || null,
+      });
+      const invoiceNumber = invSeqAlloc.number;
 
       const total = calcResult.grandTotal;
       const paid = parseFloat(amountPaid) || 0;
@@ -391,12 +401,14 @@ export function createInvoicesRouter(db, authenticate) {
       // Auto-record payment if amount was collected upfront
       if (paid > 0) {
         try {
-          const payCountRes = await db.query(
-            `SELECT COUNT(*) FROM payments WHERE company_id = $1;`,
-            [companyId]
-          );
-          const payNum = parseInt(payCountRes.rows[0].count) + 1;
-          const paymentNumber = `PAY-${new Date().getFullYear()}-${String(payNum).padStart(4, '0')}`;
+          const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+          const paySeqAlloc = await allocateDocumentNumber(db, companyId, 'RECEIPT', {
+            tableName: 'payments',
+            numberColumn: 'payment_number',
+            fallbackPrefix: `PAY-${todayStr}-`,
+            fallbackPaddingWidth: 4,
+          });
+          const paymentNumber = paySeqAlloc.number;
 
           let normalizedPaymentMethod = 'UPI';
           const modeUpper = String(paymentMode || '').toUpperCase().trim();
@@ -467,6 +479,9 @@ export function createInvoicesRouter(db, authenticate) {
 
       return res.status(201).json({ data: serializeRecord(createdInvoice) });
     } catch (err) {
+      if (err?.status === 409) {
+        return res.status(409).json({ error: { code: err.code || 'DUPLICATE_INVOICE_NUMBER', message: err.message } });
+      }
       console.error('[InvoicesRoute] Error creating invoice:', err);
       return res.status(500).json({ error: { code: 'INVOICE_CREATE_ERROR', message: 'Failed to create invoice.' } });
     }
@@ -673,22 +688,25 @@ export function createInvoicesRouter(db, authenticate) {
         // Fetch Company profile & GST state
         const compRes = await db.query(
           `SELECT c.id, c.display_name as name, c.legal_name, c.country_code, c.base_currency,
-                  g.gstin, g.state_code, g.state_name
+                  g.gstin, g.state_code, g.state_name, g.registration_type
            FROM companies c
            LEFT JOIN company_gst_profiles g ON c.id = g.company_id
            WHERE c.id = $1;`,
           [companyId]
         );
         const company = compRes.rows[0] || {};
+        const gstEnabled = company.registration_type !== 'UNREGISTERED';
         const supplierState = company.gstin || (company.state_code ? `${company.state_code}-${company.state_name || 'State'}` : null) || '33-Tamil Nadu';
 
         // Authoritative Server-side Tax & Financial Calculations
+        const resolvedItems = await resolveItemsTaxInclusivity(db, companyId, items);
         const calcResult = calculateInvoiceTaxes({
-          items,
+          items: resolvedItems,
           placeOfSupply,
           supplierState,
           extraDiscount,
           roundOff,
+          gstEnabled,
         });
 
         const total = calcResult.grandTotal;

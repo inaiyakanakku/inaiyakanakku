@@ -119,6 +119,14 @@ export function createCustomRecordsRouter(db, authenticate) {
     for (const field of fields) {
       const val = extractValue(field);
 
+      // AUTO_NUMBER fields are populated automatically on creation when omitted
+      if (field.field_type === 'AUTO_NUMBER') {
+        if (val !== undefined && val !== null && val !== '') {
+          sanitizedData[field.api_name] = String(val).trim();
+        }
+        continue;
+      }
+
       // 1. Required Check
       if (field.is_required && (val === undefined || val === null || val === '')) {
         errors.push({ field: field.api_name, message: `Field '${field.label}' is required.` });
@@ -360,9 +368,10 @@ export function createCustomRecordsRouter(db, authenticate) {
       const orgRecordId = await allocateOrgRecordId(companyId, module.api_name, db);
       const publicId = generatePublicId();
 
-      // Generate sequential auto_number if enabled, else default to orgRecordId
+      // Generate sequential auto_number if enabled (or module has AUTO_NUMBER fields), else default to orgRecordId
+      const autoNumberFields = fields.filter((f) => f.field_type === 'AUTO_NUMBER');
       let recordNumber = null;
-      if (module.has_auto_number) {
+      if (module.has_auto_number || autoNumberFields.length > 0) {
         const seqRes = await db.query(
           `UPDATE custom_modules
            SET auto_number_next = auto_number_next + 1
@@ -373,7 +382,14 @@ export function createCustomRecordsRouter(db, authenticate) {
         const { auto_number_prefix, auto_number_width, assigned_num } = seqRes.rows[0];
         const prefix = auto_number_prefix || 'REC-';
         const width = auto_number_width || 4;
-        recordNumber = `${prefix}${String(assigned_num).padStart(width, '0')}`;
+        const generatedSeq = `${prefix}${String(assigned_num).padStart(width, '0')}`;
+        recordNumber = module.has_auto_number ? generatedSeq : orgRecordId;
+
+        for (const af of autoNumberFields) {
+          if (validation.sanitizedData[af.api_name] === undefined || validation.sanitizedData[af.api_name] === '') {
+            validation.sanitizedData[af.api_name] = generatedSeq;
+          }
+        }
       } else {
         recordNumber = orgRecordId;
       }

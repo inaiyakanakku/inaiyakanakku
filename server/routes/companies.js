@@ -411,11 +411,22 @@ export function createCompaniesRouter(db, authenticate) {
   router.put('/:companyId/sequences', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
     const { documentType, prefix, paddingWidth = 4, nextNumber = 1 } = req.body || {};
 
-    if (!documentType || !prefix) {
+    if (!documentType || !prefix || !String(prefix).trim()) {
       return res.status(400).json({
         error: { code: 'VALIDATION_ERROR', message: 'documentType and prefix are required.' }
       });
     }
+
+    const normalizedType = String(documentType).trim().toUpperCase();
+    const allowedTypes = new Set(['INVOICE', 'QUOTATION', 'ORDER', 'RECEIPT', 'CREDIT_NOTE']);
+    if (!allowedTypes.has(normalizedType)) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: `Unsupported documentType "${documentType}". Expected one of: INVOICE, QUOTATION, ORDER, RECEIPT, CREDIT_NOTE.` }
+      });
+    }
+
+    const safePaddingWidth = Math.max(1, Math.min(18, parseInt(paddingWidth, 10) || 4));
+    const safeNextNumber = Math.max(1, parseInt(nextNumber, 10) || 1);
 
     try {
       const result = await db.query(
@@ -426,9 +437,10 @@ export function createCompaniesRouter(db, authenticate) {
           prefix = EXCLUDED.prefix,
           padding_width = EXCLUDED.padding_width,
           next_number = EXCLUDED.next_number,
+          active = true,
           updated_at = now()
         RETURNING *;`,
-        [req.params.companyId, documentType.toUpperCase(), prefix.trim(), paddingWidth, nextNumber]
+        [req.params.companyId, normalizedType, String(prefix).trim(), safePaddingWidth, safeNextNumber]
       );
 
       await recordAudit(db, {
@@ -437,7 +449,7 @@ export function createCompaniesRouter(db, authenticate) {
         action: 'DOCUMENT_SEQUENCE_UPDATE',
         targetType: 'document_sequence',
         targetId: result.rows[0].id,
-        details: { documentType, prefix, paddingWidth, nextNumber },
+        details: { documentType: normalizedType, prefix: String(prefix).trim(), paddingWidth: safePaddingWidth, nextNumber: safeNextNumber },
         ipAddress: req.ip
       });
 

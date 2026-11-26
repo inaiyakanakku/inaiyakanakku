@@ -705,6 +705,7 @@ export function createTemplatesRouter(db, authenticate) {
           quantity: 2,
           uom: 'PKT',
           unit_price: '80.00',
+          selling_price: '80.00',
           tax_rate: '5',
           discount: '',
           tax_amount: '8.00',
@@ -718,6 +719,7 @@ export function createTemplatesRouter(db, authenticate) {
           quantity: 4,
           uom: 'PKT',
           unit_price: '50.00',
+          selling_price: '50.00',
           tax_rate: '5',
           discount: '5%',
           tax_amount: '9.50',
@@ -731,6 +733,7 @@ export function createTemplatesRouter(db, authenticate) {
           quantity: 1,
           uom: 'KG',
           unit_price: '172.50',
+          selling_price: '172.50',
           tax_rate: '0',
           discount: '',
           tax_amount: '0.00',
@@ -803,8 +806,10 @@ export function createTemplatesRouter(db, authenticate) {
               const hsn = it.hsn_code || it.hsnSac || it.hsn || it.hsn_sac || '-';
               const qty = it.quantity !== undefined ? it.quantity : (it.qty !== undefined ? it.qty : 1);
               const uom = it.uom || it.unit || 'PCS';
-              const price = it.unit_price !== undefined ? it.unit_price : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : 0)));
+              const price = it.unit_price !== undefined ? it.unit_price : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : (it.selling_price ?? it.sellingPrice ?? 0))));
               const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
+              const rawSellingPrice = it.selling_price !== undefined ? it.selling_price : (it.sellingPrice !== undefined ? it.sellingPrice : price);
+              const sellingPriceStr = isNaN(Number(rawSellingPrice)) ? String(rawSellingPrice) : Number(rawSellingPrice).toFixed(2);
               const taxRate = it.tax_rate !== undefined ? it.tax_rate : (it.taxRate !== undefined ? it.taxRate : (it.gst_rate !== undefined ? it.gst_rate : (it.taxPercent || 0)));
               const discStr = formatLineDiscount(it.discount, it.discountPercent ?? it.discount_percent, it.discountAmount ?? it.discount_amount);
               const taxAmt = it.tax_amount !== undefined
@@ -823,6 +828,7 @@ export function createTemplatesRouter(db, authenticate) {
                 quantity: qty,
                 uom,
                 unit_price: rateStr,
+                selling_price: sellingPriceStr,
                 tax_rate: String(taxRate),
                 discount: discStr,
                 tax_amount: taxAmt,
@@ -976,7 +982,7 @@ export function createTemplatesRouter(db, authenticate) {
         `SELECT c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency,
                 cp.address_line1, cp.address_line2, cp.city, cp.state_region as state_name,
                 cp.postal_code, cp.contact_phone, cp.contact_email, cp.website, cp.logo_file_id,
-                gp.gstin
+                gp.gstin, gp.registration_type
          FROM companies c
          LEFT JOIN company_profiles cp ON cp.company_id = c.id
          LEFT JOIN company_gst_profiles gp ON gp.company_id = c.id
@@ -984,6 +990,7 @@ export function createTemplatesRouter(db, authenticate) {
         [companyId]
       );
       const companyProfile = compRes.rows[0] || {};
+      const orgGstEnabled = companyProfile.registration_type !== 'UNREGISTERED';
 
       // Load company signature asset if configured
       let defaultSig = null;
@@ -1012,17 +1019,17 @@ export function createTemplatesRouter(db, authenticate) {
           due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           place_of_supply: '33 - Tamil Nadu',
           subtotal: '530.00',
-          tax_total: '10.00',
-          cgst_total: '5.00',
-          sgst_total: '5.00',
+          tax_total: orgGstEnabled ? '10.00' : '0.00',
+          cgst_total: orgGstEnabled ? '5.00' : '0.00',
+          sgst_total: orgGstEnabled ? '5.00' : '0.00',
           igst_total: '0.00',
           round_off: '0.00',
           total_discount: '0.00',
           discount_total: '0.00',
-          grand_total: '540.00',
-          amount_payable: '540.00',
-          total: '540.00',
-          amount_in_words: 'Five Hundred And Forty Rupees Only',
+          grand_total: orgGstEnabled ? '540.00' : '530.00',
+          amount_payable: orgGstEnabled ? '540.00' : '530.00',
+          total: orgGstEnabled ? '540.00' : '530.00',
+          amount_in_words: orgGstEnabled ? 'Five Hundred And Forty Rupees Only' : 'Five Hundred And Thirty Rupees Only',
           total_items: '3',
           total_qty: '7',
           copy_title: 'ORIGINAL FOR RECIPIENT',
@@ -1038,15 +1045,15 @@ export function createTemplatesRouter(db, authenticate) {
           payment_due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           place_of_supply: '33 - Tamil Nadu',
           subtotal: '530.00',
-          tax_total: '10.00',
-          cgst_total: '5.00',
-          sgst_total: '5.00',
+          tax_total: orgGstEnabled ? '10.00' : '0.00',
+          cgst_total: orgGstEnabled ? '5.00' : '0.00',
+          sgst_total: orgGstEnabled ? '5.00' : '0.00',
           igst_total: '0.00',
           round_off: '0.00',
           discount_total: '0.00',
-          grand_total: '540.00',
-          total: '540.00',
-          amount_in_words: 'Five Hundred And Forty Rupees Only',
+          grand_total: orgGstEnabled ? '540.00' : '530.00',
+          total: orgGstEnabled ? '540.00' : '530.00',
+          amount_in_words: orgGstEnabled ? 'Five Hundred And Forty Rupees Only' : 'Five Hundred And Thirty Rupees Only',
           notes: 'Thank you for your business! Goods once sold will not be taken back.',
           customer_notes: 'Please ensure fragile packaging for cookies.',
           terms_conditions: 'Payment due within 15 days of invoice date.',
@@ -1182,7 +1189,9 @@ export function createTemplatesRouter(db, authenticate) {
         legal_name: companyProfile.legal_name || 'AK MILLET SNACKS',
         display_name: companyProfile.display_name || 'AK MILLET SNACKS',
         logo_url: companyProfile.logo_file_id || '',
-        gstin: (companyProfile.gstin || '').trim(),
+        gstin: orgGstEnabled ? (companyProfile.gstin || '').trim() : '',
+        registration_type: companyProfile.registration_type || 'REGULAR',
+        gst_enabled: orgGstEnabled,
         address_line1: companyProfile.address_line1 || 'No:2, Mailai Ramamurthy Street , Vembuli Nagar,- Sembakkam, Chengalpattu',
         city: companyProfile.city || 'Chengalpattu',
         state_name: companyProfile.state_name || 'TAMIL NADU',

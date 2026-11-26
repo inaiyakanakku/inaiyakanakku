@@ -256,7 +256,7 @@ describe('Phase 7 — Sales, Invoices, GST Engine, Quotations & Credit Notes', (
       expect(res.status).toBe(201);
       const inv = res.body.data;
       createdInvoiceId = inv.id;
-      expect(inv.invoice_number).toMatch(/^INV-2026-\d{4}$/);
+      expect(inv.invoice_number).toMatch(/^AKM-\d{4}$/);
       expect(Number(inv.subtotal)).toBe(380.0); // 4 * 95
       expect(Number(inv.tax_total)).toBe(19.0); // 5% of 380
       expect(Number(inv.grand_total)).toBe(399.0);
@@ -369,7 +369,7 @@ describe('Phase 7 — Sales, Invoices, GST Engine, Quotations & Credit Notes', (
       expect(res.status).toBe(201);
       const quo = res.body.data;
       quotationId = quo.id;
-      expect(quo.quotation_number).toMatch(/^QUO-2026-\d{4}$/);
+      expect(quo.quotation_number).toMatch(/^AKQ-\d{4}$/);
       expect(quo.status).toBe('DRAFT');
       expect(Number(quo.subtotal)).toBe(4000.0);
       expect(Number(quo.tax_total)).toBe(200.0);
@@ -406,7 +406,7 @@ describe('Phase 7 — Sales, Invoices, GST Engine, Quotations & Credit Notes', (
 
       // Check generated Invoice
       expect(invoice.id).toBeDefined();
-      expect(invoice.invoice_number).toMatch(/^INV-2026-\d{4}$/);
+      expect(invoice.invoice_number).toMatch(/^AKM-\d{4}$/);
       expect(invoice.customer_name).toBe('Saravana Bhavan Caterers');
       expect(Number(invoice.grand_total)).toBe(4200.0);
       expect(invoice.status).toBe('ISSUED');

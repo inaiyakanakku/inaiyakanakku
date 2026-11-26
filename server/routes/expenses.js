@@ -5,6 +5,7 @@ import {
   buildRecordLookup,
   serializeRecord,
 } from '../services/idAllocator.js';
+import { allocateDocumentNumber } from '../services/documentSequence.js';
 
 export function createExpensesRouter(db, authenticate) {
   const router = express.Router();
@@ -161,11 +162,15 @@ export function createExpensesRouter(db, authenticate) {
         }
       }
 
-      // Generate sequence number
-      const countRes = await db.query(`SELECT COUNT(*) FROM expenses WHERE company_id = $1;`, [companyId]);
-      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      // Generate sequence number (collision-safe)
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const expenseNumber = `EXP-${todayStr}-${String(nextNum).padStart(4, '0')}`;
+      const expSeqAlloc = await allocateDocumentNumber(db, companyId, null, {
+        tableName: 'expenses',
+        numberColumn: 'expense_number',
+        fallbackPrefix: `EXP-${todayStr}-`,
+        fallbackPaddingWidth: 4,
+      });
+      const expenseNumber = expSeqAlloc.number;
 
       const publicId = generatePublicId();
       const orgRecordId = await allocateOrgRecordId(companyId, 'expenses', db);

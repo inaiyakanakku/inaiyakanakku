@@ -88,6 +88,7 @@ interface InvoiceDetailViewProps {
   companyId: string;
   invoice: InvoiceDetail;
   activeCompany?: any;
+  isGstRegistered?: boolean;
   onBack: () => void;
   onRefreshInvoice?: () => void;
   onEdit?: (invoice: InvoiceDetail) => void;
@@ -101,6 +102,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   companyId,
   invoice: initialInvoice,
   activeCompany,
+  isGstRegistered = true,
   onBack,
   onRefreshInvoice,
   onEdit,
@@ -607,13 +609,13 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                       </tr>
                     `).join('')}
                     <tr class="total-row">
-                      <td colspan="5" style="text-align:right;">Taxable Value:</td>
+                      <td colspan="5" style="text-align:right;">${isGstRegistered ? 'Taxable Value:' : 'Subtotal:'}</td>
                       <td>₹${Number(invoice.subtotal).toFixed(2)}</td>
                     </tr>
-                    <tr class="total-row">
+                    ${isGstRegistered ? `<tr class="total-row">
                       <td colspan="5" style="text-align:right;">Total Output GST:</td>
                       <td>₹${Number(invoice.tax_total).toFixed(2)}</td>
-                    </tr>
+                    </tr>` : ''}
                     <tr class="total-row" style="color:#2563eb;font-size:16px;">
                       <td colspan="5" style="text-align:right;">Grand Total:</td>
                       <td>₹${Number(invoice.grand_total).toFixed(2)}</td>
@@ -896,22 +898,24 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         {/* ==================================================== */}
         <TabsContent value="details" className="space-y-6 pt-4">
           {/* Financial Metrics Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+          <div className={`grid grid-cols-2 ${isGstRegistered ? 'md:grid-cols-5' : 'md:grid-cols-4'} gap-3.5`}>
             <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
-              <span className="text-[11px] font-medium text-muted-foreground">Taxable Value</span>
+              <span className="text-[11px] font-medium text-muted-foreground">{isGstRegistered ? 'Taxable Value' : 'Subtotal'}</span>
               <div className="text-xl font-bold font-mono text-foreground mt-1">
                 ₹{Number(invoice.subtotal).toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground">Pre-tax base value</span>
+              <span className="text-[10px] text-muted-foreground">{isGstRegistered ? 'Pre-tax base value' : 'Items subtotal'}</span>
             </div>
 
-            <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
-              <span className="text-[11px] font-medium text-muted-foreground">Total Output GST</span>
-              <div className="text-xl font-bold font-mono text-foreground mt-1">
-                ₹{Number(invoice.tax_total).toFixed(2)}
+            {isGstRegistered && (
+              <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
+                <span className="text-[11px] font-medium text-muted-foreground">Total Output GST</span>
+                <div className="text-xl font-bold font-mono text-foreground mt-1">
+                  ₹{Number(invoice.tax_total).toFixed(2)}
+                </div>
+                <span className="text-[10px] text-muted-foreground">CGST + SGST / IGST</span>
               </div>
-              <span className="text-[10px] text-muted-foreground">CGST + SGST / IGST</span>
-            </div>
+            )}
 
             <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
               <span className="text-[11px] font-medium text-muted-foreground">Grand Total</span>
@@ -1094,14 +1098,14 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 <tfoot className="bg-muted/30 border-t border-border font-semibold">
                   <tr>
                     <td colSpan={6} className="py-3 px-3 text-right text-muted-foreground">
-                      Subtotal (Taxable):
+                      {isGstRegistered ? 'Subtotal (Taxable):' : 'Subtotal:'}
                     </td>
                     <td className="py-3 px-3 text-right font-mono text-foreground">
                       ₹{Number(invoice.subtotal).toFixed(2)}
                     </td>
-                    <td className="py-3 px-3 text-right text-muted-foreground">Output GST:</td>
+                    <td className="py-3 px-3 text-right text-muted-foreground">{isGstRegistered ? 'Output GST:' : ''}</td>
                     <td className="py-3 px-3 text-right font-mono text-foreground">
-                      ₹{Number(invoice.tax_total).toFixed(2)}
+                      {isGstRegistered ? `₹${Number(invoice.tax_total).toFixed(2)}` : ''}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-bold text-base text-primary">
                       ₹{Number(invoice.grand_total).toFixed(2)}
@@ -1306,13 +1310,15 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   </tbody>
                   <tfoot className="bg-slate-50 font-semibold border-t border-slate-200">
                     <tr>
-                      <td colSpan={6} className="p-2 text-right text-slate-600">Taxable Value:</td>
+                      <td colSpan={6} className="p-2 text-right text-slate-600">{isGstRegistered ? 'Taxable Value:' : 'Subtotal:'}</td>
                       <td className="p-2 text-right font-mono">₹{Number(invoice.subtotal).toFixed(2)}</td>
                     </tr>
-                    <tr>
-                      <td colSpan={6} className="p-2 text-right text-slate-600">Total Output Tax:</td>
-                      <td className="p-2 text-right font-mono">₹{Number(invoice.tax_total).toFixed(2)}</td>
-                    </tr>
+                    {isGstRegistered && (
+                      <tr>
+                        <td colSpan={6} className="p-2 text-right text-slate-600">Total Output Tax:</td>
+                        <td className="p-2 text-right font-mono">₹{Number(invoice.tax_total).toFixed(2)}</td>
+                      </tr>
+                    )}
                     <tr className="text-sm font-bold text-slate-900 border-t-2 border-slate-300">
                       <td colSpan={6} className="p-2.5 text-right">Invoice Total:</td>
                       <td className="p-2.5 text-right font-mono text-blue-600">₹{Number(invoice.grand_total).toFixed(2)}</td>
@@ -1604,6 +1610,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           companyName={activeCompany?.displayName || 'AK ENTERPRISES'}
           companyId={companyId}
           token={token}
+          isGstRegistered={isGstRegistered}
           moduleKey="INVOICES"
         />
       )}

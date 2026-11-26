@@ -1,0 +1,354 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { runMigrations } from '../server/db/migrate.js';
+import { createApp } from '../server/app.js';
+import { calculateInvoiceTaxes } from '../server/services/taxEngine.js';
+import { compileTemplateHtml } from '../server/services/documentEngine.js';
+
+let db;
+let app;
+let ownerToken;
+const companyId = '11111111-1111-1111-1111-111111111111';
+const tmplId = 'eeeeeeee-1111-1111-1111-111111111111';
+
+async function request(appInstance, method, url, { body, headers = {} } = {}) {
+  const normalizedHeaders = { 'content-type': 'application/json' };
+  for (const [k, v] of Object.entries(headers)) {
+    normalizedHeaders[k.toLowerCase()] = v;
+  }
+
+  const req = {
+    method,
+    url,
+    originalUrl: url,
+    path: url.split('?')[0],
+    headers: normalizedHeaders,
+    body: body || {},
+    query: Object.fromEntries(new URLSearchParams(url.includes('?') ? url.split('?')[1] : '')),
+    ip: '127.0.0.1',
+  };
+
+  let statusCode = 200;
+  const responseHeaders = {};
+
+  return new Promise((resolve, reject) => {
+    const res = {
+      setHeader(k, v) { responseHeaders[k.toLowerCase()] = v; },
+      status(code) { statusCode = code; return this; },
+      json(data) { resolve({ status: statusCode, headers: responseHeaders, body: data }); },
+      send(data) { resolve({ status: statusCode, headers: responseHeaders, body: data }); },
+      end(data) { resolve({ status: statusCode, headers: responseHeaders, body: data }); },
+    };
+
+    try {
+      appInstance.handle(req, res, (err) => {
+        if (err) reject(err);
+        else resolve({ status: 404, headers: responseHeaders, body: null });
+      });
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+
+describe('Organization GST Status — Totals Calculation & Total Section Rendering', () => {
+  beforeAll(async () => {
+    db = new PGlite();
+    await db.waitReady;
+    await runMigrations(db);
+    app = createApp(db);
+
+    const login = await request(app, 'POST', '/api/v1/auth/login', {
+      body: { email: 'admin@akmillets.com', password: 'Password123!' },
+    });
+    ownerToken = login.body.data.token;
+
+    const templateWithGstRows = `
+      <div class="right-pane">
+        <div class="calc-row"><span>Subtotal (Taxable)</span><span>₹\${document.subtotal}</span></div>
+        <div class="calc-row"><span>CGST</span><span>₹\${document.cgst_total}</span></div>
+        <div class="calc-row"><span>SGST</span><span>₹\${document.sgst_total}</span></div>
+        <div class="calc-row grand-total-row"><span>Grand Total</span><span>₹\${document.grand_total}</span></div>
+      </div>
+    `;
+
+    await db.query(
+      `INSERT INTO document_templates (id, company_id, name, module_api_name, content_html, is_default, is_active) VALUES
+       ($1, $2, 'GST Totals Test Template', 'invoices', $3, false, true)`,
+      [tmplId, companyId, templateWithGstRows]
+    );
+  });
+
+  afterAll(async () => {
+    if (db) await db.close();
+  });
+
+  it('taxEngine calculates GST when gstEnabled is true and zeroes GST when gstEnabled is false', () => {
+    const items = [{ productName: 'Millet Pack', quantity: 2, unitPrice: 100, taxPercent: 18 }];
+
+    const intra = calculateInvoiceTaxes({
+      items,
+      placeOfSupply: '33-Tamil Nadu',
+      supplierState: '33-Tamil Nadu',
+      roundOff: false,
+      gstEnabled: true,
+    });
+    expect(intra.subtotal).toBe(200);
+    expect(intra.cgstTotal).toBe(18);
+    expect(intra.sgstTotal).toBe(18);
+    expect(intra.igstTotal).toBe(0);
+    expect(intra.taxTotal).toBe(36);
+    expect(intra.grandTotal).toBe(236);
+
+    const inter = calculateInvoiceTaxes({
+      items,
+      placeOfSupply: '29-Karnataka',
+      supplierState: '33-Tamil Nadu',
+      roundOff: false,
+      gstEnabled: true,
+    });
+    expect(inter.igstTotal).toBe(36);
+    expect(inter.cgstTotal).toBe(0);
+    expect(inter.grandTotal).toBe(236);
+
+    const disabled = calculateInvoiceTaxes({
+      items,
+      placeOfSupply: '33-Tamil Nadu',
+      supplierState: '33-Tamil Nadu',
+      roundOff: false,
+      gstEnabled: false,
+    });
+    expect(disabled.subtotal).toBe(200);
+    expect(disabled.taxTotal).toBe(0);
+    expect(disabled.cgstTotal).toBe(0);
+    expect(disabled.sgstTotal).toBe(0);
+    expect(disabled.igstTotal).toBe(0);
+    expect(disabled.grandTotal).toBe(200);
+    expect(disabled.items[0].taxRate).toBe(0);
+  });
+
+  it('compileTemplateHtml derives and injects GST into Total section when org has GST enabled', () => {
+    const minimalTotalHtml = `
+      <div class="right-pane">
+        <div class="calc-row"><span>Subtotal</span><span>₹\${document.subtotal}</span></div>
+        <div class="calc-row grand-total-row"><span>Amount Payable</span><span>₹\${document.grand_total}</span></div>
+      </div>
+    `;
+    const compiled = compileTemplateHtml(minimalTotalHtml, {
+      company: { legal_name: 'GST Org', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: { subtotal: '200.00', grand_total: '200.00', place_of_supply: '33-Tamil Nadu' },
+      lines: [{ item_number: 1, product_name: 'Flour', quantity: 2, unit_price: '100.00', tax_rate: '18', line_total: '200.00' }],
+    });
+
+    expect(compiled).toContain('CGST');
+    expect(compiled).toContain('SGST');
+    expect(compiled).toContain('₹18.00');
+    expect(compiled).toContain('₹236.00');
+  });
+
+  it('compileTemplateHtml removes GST breakdown rows & excludes GST from totals when org has no GST enabled', () => {
+    const templateHtml = `
+      <div class="right-pane">
+        <div class="calc-row"><span>Subtotal (Taxable)</span><span>₹\${document.subtotal}</span></div>
+        <div class="calc-row"><span>CGST</span><span>₹\${document.cgst_total}</span></div>
+        <div class="calc-row"><span>SGST</span><span>₹\${document.sgst_total}</span></div>
+        <div class="calc-row grand-total-row"><span>Grand Total</span><span>₹\${document.grand_total}</span></div>
+      </div>
+    `;
+    const compiled = compileTemplateHtml(templateHtml, {
+      company: { legal_name: 'Non-GST Org', gst_enabled: false, registration_type: 'UNREGISTERED' },
+      document: { subtotal: '200.00', tax_total: '36.00', cgst_total: '18.00', sgst_total: '18.00', grand_total: '236.00' },
+    });
+
+    expect(compiled).not.toContain('CGST');
+    expect(compiled).not.toContain('SGST');
+    expect(compiled).not.toContain('(Taxable)');
+    expect(compiled).toContain('Subtotal');
+    expect(compiled).toContain('₹200.00');
+    expect(compiled).not.toContain('₹236.00');
+  });
+
+  it('API routes calculate & render GST when REGULAR and omit GST completely when switched to UNREGISTERED', async () => {
+    const items = [{ productName: 'Millet Cookie', quantity: 2, unitPrice: 100, taxPercent: 18 }];
+    const authHeaders = { Authorization: `Bearer ${ownerToken}` };
+
+    // 1. REGULAR org (seeded default)
+    const gstCalc = await request(app, 'POST', '/api/v1/invoices/calculate-tax', {
+      headers: authHeaders,
+      body: { items, placeOfSupply: '33-Tamil Nadu', roundOff: false },
+    });
+    expect(gstCalc.status).toBe(200);
+    expect(gstCalc.body.data.taxTotal).toBe(36);
+    expect(gstCalc.body.data.grandTotal).toBe(236);
+
+    const gstInv = await request(app, 'POST', '/api/v1/invoices', {
+      headers: authHeaders,
+      body: { customerName: 'Retail Hub', items, placeOfSupply: '33-Tamil Nadu', roundOff: false },
+    });
+    expect(gstInv.status).toBe(201);
+    expect(Number(gstInv.body.data.tax_total)).toBe(36);
+    expect(Number(gstInv.body.data.grand_total)).toBe(236);
+
+    const gstQuo = await request(app, 'POST', '/api/v1/quotations', {
+      headers: authHeaders,
+      body: { customerName: 'Retail Hub', items, placeOfSupply: '33-Tamil Nadu', roundOff: false },
+    });
+    expect(gstQuo.status).toBe(201);
+    expect(Number(gstQuo.body.data.tax_total)).toBe(36);
+    expect(Number(gstQuo.body.data.grand_total)).toBe(236);
+
+    const gstPreview = await request(app, 'POST', `/api/v1/templates/${tmplId}/preview`, {
+      headers: authHeaders,
+      body: {},
+    });
+    expect(gstPreview.status).toBe(200);
+    expect(gstPreview.body.data.html).toContain('CGST');
+    expect(gstPreview.body.data.html).toContain('₹540.00');
+
+    // 2. Switch org to UNREGISTERED (no GST)
+    const switchOff = await request(app, 'PUT', `/api/v1/companies/${companyId}/gst-profile`, {
+      headers: authHeaders,
+      body: {
+        legalName: 'AK Millet Snacks Private Limited',
+        tradeName: 'AK Millet Snacks',
+        registrationType: 'UNREGISTERED',
+        isComposition: false,
+      },
+    });
+    expect(switchOff.status).toBe(200);
+
+    const noGstCalc = await request(app, 'POST', '/api/v1/invoices/calculate-tax', {
+      headers: authHeaders,
+      body: { items, placeOfSupply: '33-Tamil Nadu', roundOff: false },
+    });
+    expect(noGstCalc.status).toBe(200);
+    expect(noGstCalc.body.data.taxTotal).toBe(0);
+    expect(noGstCalc.body.data.grandTotal).toBe(200);
+
+    const noGstInv = await request(app, 'POST', '/api/v1/invoices', {
+      headers: authHeaders,
+      body: { customerName: 'Retail Hub', items, placeOfSupply: '33-Tamil Nadu', roundOff: false },
+    });
+    expect(noGstInv.status).toBe(201);
+    expect(Number(noGstInv.body.data.tax_total)).toBe(0);
+    expect(Number(noGstInv.body.data.grand_total)).toBe(200);
+
+    const noGstQuo = await request(app, 'POST', '/api/v1/quotations', {
+      headers: authHeaders,
+      body: { customerName: 'Retail Hub', items, placeOfSupply: '33-Tamil Nadu', roundOff: false },
+    });
+    expect(noGstQuo.status).toBe(201);
+    expect(Number(noGstQuo.body.data.tax_total)).toBe(0);
+    expect(Number(noGstQuo.body.data.grand_total)).toBe(200);
+
+    const noGstPreview = await request(app, 'POST', `/api/v1/templates/${tmplId}/preview`, {
+      headers: authHeaders,
+      body: {},
+    });
+    expect(noGstPreview.status).toBe(200);
+    expect(noGstPreview.body.data.html).not.toContain('CGST');
+    expect(noGstPreview.body.data.html).toContain('₹530.00');
+  });
+
+  it('persists is_tax_inclusive ("with Tax") on products and keeps selling price as final total without adding extra GST', async () => {
+    const authHeaders = { Authorization: `Bearer ${ownerToken}` };
+
+    // Ensure GST profile is back to REGULAR
+    const switchOn = await request(app, 'PUT', `/api/v1/companies/${companyId}/gst-profile`, {
+      headers: authHeaders,
+      body: {
+        legalName: 'AK Millet Snacks Private Limited',
+        tradeName: 'AK Millet Snacks',
+        gstin: '33AAACA1234A1Z5',
+        registrationType: 'REGULAR',
+        isComposition: false,
+      },
+    });
+    expect(switchOn.status).toBe(200);
+
+    // 1. Create product with price inclusive of GST ("with Tax")
+    const createProd = await request(app, 'POST', '/api/v1/products', {
+      headers: authHeaders,
+      body: {
+        name: 'Millet Gold Pack Inclusive',
+        taxRate: 5,
+        isTaxInclusive: true,
+        unitOfMeasure: 'BOX',
+        pricingProfile: { sellingMode: 'UNIT_RATE', unitRate: 105, unitLabel: 'BOX' },
+      },
+    });
+    expect(createProd.status).toBe(201);
+    const createdProdId = createProd.body.data.id;
+
+    const listProds = await request(app, 'GET', '/api/v1/products', { headers: authHeaders });
+    expect(listProds.status).toBe(200);
+    const savedProd = listProds.body.data.find((p) => p.name === 'Millet Gold Pack Inclusive');
+    expect(savedProd).toBeTruthy();
+    expect(savedProd.is_tax_inclusive).toBe(true);
+
+    // 2. Invoice using that productId WITHOUT passing isTaxInclusive explicitly -> server resolves product inclusivity & does NOT add GST on top
+    const invRes = await request(app, 'POST', '/api/v1/invoices', {
+      headers: authHeaders,
+      body: {
+        customerName: 'Retail Hub',
+        placeOfSupply: '33-Tamil Nadu',
+        roundOff: false,
+        items: [{ productId: createdProdId, productName: 'Millet Gold Pack Inclusive', quantity: 1, unitPrice: 105, taxPercent: 5 }],
+      },
+    });
+    expect(invRes.status).toBe(201);
+    expect(Number(invRes.body.data.subtotal)).toBe(100);
+    expect(Number(invRes.body.data.tax_total)).toBe(5);
+    expect(Number(invRes.body.data.cgst_total)).toBe(2.5);
+    expect(Number(invRes.body.data.sgst_total)).toBe(2.5);
+    expect(Number(invRes.body.data.grand_total)).toBe(105);
+
+    // 3. Quotation with the same product -> stays ₹105.00 without adding extra GST
+    const quoRes = await request(app, 'POST', '/api/v1/quotations', {
+      headers: authHeaders,
+      body: {
+        customerName: 'Retail Hub',
+        placeOfSupply: '33-Tamil Nadu',
+        roundOff: false,
+        items: [{ productId: createdProdId, productName: 'Millet Gold Pack Inclusive', quantity: 1, unitPrice: 105, taxPercent: 5 }],
+      },
+    });
+    expect(quoRes.status).toBe(201);
+    expect(Number(quoRes.body.data.subtotal)).toBe(100);
+    expect(Number(quoRes.body.data.tax_total)).toBe(5);
+    expect(Number(quoRes.body.data.grand_total)).toBe(105);
+
+    // 4. Template compilation with inclusive line item preserves ₹105.00 total and extracts CGST/SGST
+    const minimalTotalHtml = `
+      <div class="right-pane">
+        <div class="calc-row"><span>Subtotal (Taxable)</span><span>₹\${document.subtotal}</span></div>
+        <div class="calc-row grand-total-row"><span>Amount Payable</span><span>₹\${document.grand_total}</span></div>
+      </div>
+    `;
+    const compiled = compileTemplateHtml(minimalTotalHtml, {
+      company: { legal_name: 'GST Org', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: { subtotal: '105.00', grand_total: '105.00', place_of_supply: '33-Tamil Nadu' },
+      lines: [{ item_number: 1, product_name: 'Millet Gold Pack Inclusive', quantity: 1, unit_price: '105.00', tax_rate: '5', is_tax_inclusive: true, line_total: '105.00' }],
+    });
+    expect(compiled).toContain('CGST');
+    expect(compiled).toContain('SGST');
+    expect(compiled).toContain('₹2.50');
+    expect(compiled).toContain('₹100.00');
+    expect(compiled).toContain('₹105.00');
+
+    // 5. ₹15.00 inclusive of 5% GST -> Taxable ₹14.29 + CGST ₹0.36 + SGST ₹0.35 = Total ₹15.00
+    const fifteenCalc = calculateInvoiceTaxes({
+      items: [{ productName: 'Millet Butter Cookies', quantity: 1, unitPrice: 15, taxPercent: 5, isTaxInclusive: true }],
+      placeOfSupply: '33-Tamil Nadu',
+      supplierState: '33-Tamil Nadu',
+      roundOff: true,
+      gstEnabled: true,
+    });
+    expect(fifteenCalc.subtotal).toBe(14.29);
+    expect(fifteenCalc.cgstTotal).toBe(0.36);
+    expect(fifteenCalc.sgstTotal).toBe(0.35);
+    expect(fifteenCalc.taxTotal).toBe(0.71);
+    expect(fifteenCalc.roundOff).toBe(0);
+    expect(fifteenCalc.grandTotal).toBe(15);
+  });
+});

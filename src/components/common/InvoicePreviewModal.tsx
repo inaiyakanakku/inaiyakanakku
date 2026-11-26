@@ -66,6 +66,7 @@ export interface InvoicePreviewModalProps {
   onEdit?: (invoice: any) => void;
   onOpenSettings?: () => void;
   moduleKey?: string;
+  isGstRegistered?: boolean;
 }
 
 export function InvoicePreviewModal({
@@ -79,6 +80,7 @@ export function InvoicePreviewModal({
   onEdit,
   onOpenSettings,
   moduleKey = 'INVOICES',
+  isGstRegistered = true,
 }: InvoicePreviewModalProps) {
   const [invoice, setInvoice] = useState(initialInvoice);
   const [loadingDetails, setLoadingDetails] = useState(false);
@@ -375,7 +377,8 @@ export function InvoicePreviewModal({
   const normalizedItems = itemsList.map((it: any, idx: number) => {
     const name = it.productName || it.product_name || it.item_name || it.description || `Item #${idx + 1}`;
     const hsn = it.hsnSac || it.hsn_sac || it.hsn || '';
-    const rate = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? 0);
+    const rate = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? it.sellingPrice ?? it.selling_price ?? 0);
+    const sellingPrice = Number(it.sellingPrice ?? it.selling_price ?? it.unitPrice ?? it.unit_price ?? it.rate ?? rate);
     const qty = Number(it.quantity ?? it.qty ?? 1);
     const unit = it.unit || 'PCS';
     let discountStr = '';
@@ -397,15 +400,33 @@ export function InvoicePreviewModal({
       (it.discountPercent ? (rate * qty * it.discountPercent) / 100 : 0)
     );
     const lineTotal = Number(it.lineTotal ?? it.amount ?? it.total ?? (rate * qty - lineDiscountAmount));
+    const itemIsTaxInclusive = Boolean(it.isTaxInclusive ?? it.is_tax_inclusive ?? false);
+    const itemTaxRate = isGstRegistered ? Number(it.taxRate ?? it.tax_rate ?? it.taxPercent ?? 0) : 0;
+    const explicitTaxAmount = it.taxAmount ?? it.tax_amount ?? it.totalTax ?? it.total_tax;
+    const itemTaxAmount = isGstRegistered
+      ? Number(
+          explicitTaxAmount !== undefined && explicitTaxAmount !== null
+            ? explicitTaxAmount
+            : itemTaxRate > 0
+              ? itemIsTaxInclusive
+                ? Math.round((lineTotal - (lineTotal / (1 + itemTaxRate / 100))) * 100) / 100
+                : Math.round(((lineTotal * itemTaxRate) / 100) * 100) / 100
+              : 0
+        )
+      : 0;
     return {
       name,
       hsn,
       rate,
+      sellingPrice,
       qty,
       unit,
       discountStr,
       lineDiscountAmount,
       lineTotal,
+      taxRate: itemTaxRate,
+      taxAmount: itemTaxAmount,
+      isTaxInclusive: itemIsTaxInclusive,
     };
   });
 
@@ -413,8 +434,37 @@ export function InvoicePreviewModal({
   const itemsDiscountSum = normalizedItems.reduce((sum, it) => sum + Number(it.lineDiscountAmount || 0), 0);
   const totalDiscount = Number(invoice.discount_total || invoice.extra_discount || itemsDiscountSum || 0);
   const calculatedGross = normalizedItems.reduce((sum, it) => sum + (it.rate * it.qty), 0);
-  const grandTotal = Number(invoice.grand_total || (calculatedGross - totalDiscount) || 744.0);
-  const subtotalAmount = Number(invoice.subtotal || (totalDiscount > 0 ? (grandTotal + totalDiscount) : grandTotal) || grandTotal);
+  const itemsTaxSum = normalizedItems.reduce((sum, it) => sum + Number(it.taxAmount || 0), 0);
+  const itemsExclusiveTaxSum = normalizedItems.reduce(
+    (sum, it) => sum + (it.isTaxInclusive ? 0 : Number(it.taxAmount || 0)),
+    0
+  );
+  const rawInvTax = Number(invoice.tax_total ?? itemsTaxSum ?? 0);
+  const effectiveTaxTotal = isGstRegistered ? rawInvTax : 0;
+  const supplierStatePrefix = String(invoice.supplier_state || invoice.company_gstin || '33').trim().slice(0, 2);
+  const posPrefix = String(invoice.place_of_supply || '33').trim().slice(0, 2);
+  const isInterStatePreview = Boolean(supplierStatePrefix && posPrefix && supplierStatePrefix !== posPrefix);
+  const effectiveIgstTotal = isGstRegistered
+    ? (Number(invoice.igst_total || 0) > 0 ? Number(invoice.igst_total) : (isInterStatePreview ? effectiveTaxTotal : 0))
+    : 0;
+  const effectiveCgstTotal = isGstRegistered && !effectiveIgstTotal
+    ? (Number(invoice.cgst_total || 0) > 0 ? Number(invoice.cgst_total) : Number((effectiveTaxTotal / 2).toFixed(2)))
+    : 0;
+  const effectiveSgstTotal = isGstRegistered && !effectiveIgstTotal
+    ? (Number(invoice.sgst_total || 0) > 0 ? Number(invoice.sgst_total) : Number((effectiveTaxTotal - effectiveCgstTotal).toFixed(2)))
+    : 0;
+  const rawGrandWithPossibleTax = Number(invoice.grand_total || 0);
+  const rawSubtotalVal = Number(invoice.subtotal || 0);
+  const grandTotal = Number(
+    !isGstRegistered && rawSubtotalVal > 0 && rawInvTax > 0 && Math.abs((rawSubtotalVal + rawInvTax - totalDiscount) - rawGrandWithPossibleTax) < 1
+      ? Math.max(0, rawSubtotalVal - totalDiscount)
+      : (rawGrandWithPossibleTax || Math.max(0, (calculatedGross - totalDiscount + (isGstRegistered ? itemsExclusiveTaxSum : 0))) || 744.0)
+  );
+  const subtotalAmount = Number(
+    rawSubtotalVal ||
+    Math.max(0, grandTotal - effectiveTaxTotal + totalDiscount) ||
+    grandTotal
+  );
   const wordsAmount = numberToWords(grandTotal).replace(/^(₹|INR\s*)/, '');
 
   // Generate dynamic QR code if raw QR URL is not pre-populated in invoice snapshot
@@ -460,10 +510,21 @@ export function InvoicePreviewModal({
             entityId: invoice.id || undefined,
             moduleApiName: mod,
             data: {
+              company: {
+                gst_enabled: isGstRegistered,
+                ...(isGstRegistered ? {} : { gstin: '' }),
+              },
               document: {
                 copy_title: copyTitle,
                 document_number: invoice.invoice_number,
+                place_of_supply: invoice.place_of_supply || '33 - Tamil Nadu',
                 subtotal: subtotalAmount.toFixed(2),
+                tax_total: effectiveTaxTotal.toFixed(2),
+                cgst_total: effectiveCgstTotal.toFixed(2),
+                sgst_total: effectiveSgstTotal.toFixed(2),
+                igst_total: effectiveIgstTotal.toFixed(2),
+                discount_total: totalDiscount.toFixed(2),
+                total_discount: totalDiscount.toFixed(2),
                 grand_total: grandTotal.toFixed(2),
                 amount_payable: grandTotal.toFixed(2),
                 amount_in_words: wordsAmount,
@@ -471,6 +532,12 @@ export function InvoicePreviewModal({
               invoices: {
                 invoice_number: invoice.invoice_number,
                 customer_name: customerName,
+                subtotal: subtotalAmount.toFixed(2),
+                tax_total: effectiveTaxTotal.toFixed(2),
+                cgst_total: effectiveCgstTotal.toFixed(2),
+                sgst_total: effectiveSgstTotal.toFixed(2),
+                igst_total: effectiveIgstTotal.toFixed(2),
+                discount_total: totalDiscount.toFixed(2),
                 grand_total: grandTotal.toFixed(2),
               },
               customers: {
@@ -487,9 +554,11 @@ export function InvoicePreviewModal({
                 quantity: it.qty,
                 uom: it.unit,
                 unit_price: it.rate.toFixed(2),
+                selling_price: Number(it.sellingPrice ?? it.rate).toFixed(2),
                 discount: it.discountStr,
-                tax_rate: '0',
-                tax_amount: '0.00',
+                tax_rate: String(it.taxRate || 0),
+                tax_amount: Number(it.taxAmount || 0).toFixed(2),
+                is_tax_inclusive: Boolean(it.isTaxInclusive),
                 line_total: it.lineTotal.toFixed(2),
               })),
             },
@@ -1339,11 +1408,22 @@ export function InvoicePreviewModal({
           documentNumber: invoice.invoice_number,
           templateId: selectedTemplateId && selectedTemplateId !== 'default' ? selectedTemplateId : undefined,
           data: {
+            company: {
+              gst_enabled: isGstRegistered,
+              ...(isGstRegistered ? {} : { gstin: '' }),
+            },
             document: {
               copy_title: targetSubtitle,
               document_number: invoice.invoice_number,
               invoice_number: invoice.invoice_number,
+              place_of_supply: invoice.place_of_supply || '33 - Tamil Nadu',
               subtotal: subtotalAmount.toFixed(2),
+              tax_total: effectiveTaxTotal.toFixed(2),
+              cgst_total: effectiveCgstTotal.toFixed(2),
+              sgst_total: effectiveSgstTotal.toFixed(2),
+              igst_total: effectiveIgstTotal.toFixed(2),
+              discount_total: totalDiscount.toFixed(2),
+              total_discount: totalDiscount.toFixed(2),
               grand_total: grandTotal.toFixed(2),
               amount_payable: grandTotal.toFixed(2),
               amount_in_words: wordsAmount,
@@ -1353,6 +1433,11 @@ export function InvoicePreviewModal({
             invoices: {
               invoice_number: invoice.invoice_number,
               customer_name: customerName,
+              tax_total: effectiveTaxTotal.toFixed(2),
+              cgst_total: effectiveCgstTotal.toFixed(2),
+              sgst_total: effectiveSgstTotal.toFixed(2),
+              igst_total: effectiveIgstTotal.toFixed(2),
+              discount_total: totalDiscount.toFixed(2),
               grand_total: grandTotal.toFixed(2),
               subtotal: subtotalAmount.toFixed(2),
               total: grandTotal.toFixed(2),
@@ -1385,9 +1470,11 @@ export function InvoicePreviewModal({
               quantity: it.qty,
               uom: it.unit,
               unit_price: it.rate.toFixed(2),
+              selling_price: Number(it.sellingPrice ?? it.rate).toFixed(2),
               discount: it.discountStr,
-              tax_rate: '0',
-              tax_amount: '0.00',
+              tax_rate: String(it.taxRate || 0),
+              tax_amount: Number(it.taxAmount || 0).toFixed(2),
+              is_tax_inclusive: Boolean(it.isTaxInclusive),
               line_total: it.lineTotal.toFixed(2),
             })),
           },
@@ -2134,7 +2221,7 @@ export function InvoicePreviewModal({
                             <div className="p-3 flex flex-col justify-between text-[11px]">
                               <div className="space-y-1.5">
                                 <div className="flex justify-between items-center py-1">
-                                  <span className="font-bold text-slate-700">Total</span>
+                                  <span className="font-bold text-slate-700">{isGstRegistered ? 'Subtotal' : 'Total'}</span>
                                   <span className="font-mono font-bold text-slate-900">
                                     ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                   </span>
@@ -2147,6 +2234,32 @@ export function InvoicePreviewModal({
                                       ₹{totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </span>
                                   </div>
+                                )}
+
+                                {isGstRegistered && effectiveTaxTotal > 0 && (
+                                  effectiveIgstTotal > 0 ? (
+                                    <div className="flex justify-between items-center py-1 border-t border-slate-200">
+                                      <span className="text-slate-600">IGST</span>
+                                      <span className="font-mono text-slate-800">
+                                        ₹{effectiveIgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <div className="flex justify-between items-center py-1 border-t border-slate-200">
+                                        <span className="text-slate-600">CGST</span>
+                                        <span className="font-mono text-slate-800">
+                                          ₹{effectiveCgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                      </div>
+                                      <div className="flex justify-between items-center py-1 border-t border-slate-200">
+                                        <span className="text-slate-600">SGST</span>
+                                        <span className="font-mono text-slate-800">
+                                          ₹{effectiveSgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </span>
+                                      </div>
+                                    </>
+                                  )
                                 )}
 
                                 <div className="flex justify-between items-center py-1.5 border-t border-slate-300 font-bold">

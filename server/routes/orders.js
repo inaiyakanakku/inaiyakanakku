@@ -6,6 +6,7 @@ import {
   serializeRecord,
   resolveCustomerId,
 } from '../services/idAllocator.js';
+import { allocateDocumentNumber } from '../services/documentSequence.js';
 
 export function createOrdersRouter(db, authenticate) {
   const router = express.Router();
@@ -119,13 +120,15 @@ export function createOrdersRouter(db, authenticate) {
       // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
       const resolvedCustomerId = await resolveCustomerId(companyId, customerId, customerName, db);
 
-      // Generate sequence order number
-      const countRes = await db.query(
-        `SELECT COUNT(*) FROM orders WHERE company_id = $1;`,
-        [companyId]
-      );
-      const nextNum = parseInt(countRes.rows[0].count) + 1;
-      const orderNumber = `ORD-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+      // Generate sequence order number (uses Settings -> Document Sequences when configured)
+      const ordSeqAlloc = await allocateDocumentNumber(db, companyId, 'ORDER', {
+        tableName: 'orders',
+        numberColumn: 'order_number',
+        fallbackPrefix: `ORD-${new Date().getFullYear()}-`,
+        fallbackPaddingWidth: 4,
+        manualNumber: req.body.orderNumber || null,
+      });
+      const orderNumber = ordSeqAlloc.number;
 
       const publicId = generatePublicId();
       const orgRecordId = await allocateOrgRecordId(companyId, 'orders', db);
@@ -178,6 +181,9 @@ export function createOrdersRouter(db, authenticate) {
 
       return res.status(201).json({ data: serializeRecord(createdOrder) });
     } catch (err) {
+      if (err?.status === 409) {
+        return res.status(409).json({ error: { code: err.code || 'DUPLICATE_ORDER_NUMBER', message: err.message } });
+      }
       console.error('[OrdersRoute] Error creating order:', err);
       return res.status(500).json({ error: { code: 'ORDER_CREATE_ERROR', message: 'Failed to create order.' } });
     }

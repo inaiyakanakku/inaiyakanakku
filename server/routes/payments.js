@@ -7,6 +7,7 @@ import {
   serializeRecord,
   resolveCustomerId,
 } from '../services/idAllocator.js';
+import { allocateDocumentNumber } from '../services/documentSequence.js';
 
 export function createPaymentsRouter(db, authenticate) {
   const router = express.Router();
@@ -55,13 +56,15 @@ export function createPaymentsRouter(db, authenticate) {
         });
       }
 
-      // 2. Generate Payment Number
-      const countRes = await db.query(
-        `SELECT COUNT(*) FROM payments WHERE company_id = $1;`,
-        [companyId]
-      );
-      const nextNum = parseInt(countRes.rows[0].count) + 1;
-      const paymentNumber = `PAY-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(nextNum).padStart(4, '0')}`;
+      // 2. Generate Payment Number (uses Settings -> Document Sequences RECEIPT when configured)
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const paySeqAlloc = await allocateDocumentNumber(db, companyId, 'RECEIPT', {
+        tableName: 'payments',
+        numberColumn: 'payment_number',
+        fallbackPrefix: `PAY-${todayStr}-`,
+        fallbackPaddingWidth: 4,
+      });
+      const paymentNumber = paySeqAlloc.number;
 
       const paymentAmt = parseFloat(amount);
       const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
@@ -404,11 +407,16 @@ export function createPaymentsRouter(db, authenticate) {
 
       const unallocatedAmount = Math.max(0, totalPaymentAmount - totalAllocated);
 
-      // Generate sequence payment number
-      const countRes = await db.query(`SELECT COUNT(*) FROM payments WHERE company_id = $1;`, [companyId]);
-      const nextNum = parseInt(countRes.rows[0].count) + 1;
+      // Generate sequence payment number (uses Settings -> Document Sequences RECEIPT when configured)
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const paymentNumber = `PAY-${todayStr}-${String(nextNum).padStart(4, '0')}`;
+      const paySeqAlloc = await allocateDocumentNumber(db, companyId, 'RECEIPT', {
+        tableName: 'payments',
+        numberColumn: 'payment_number',
+        fallbackPrefix: `PAY-${todayStr}-`,
+        fallbackPaddingWidth: 4,
+        manualNumber: req.body.paymentNumber || null,
+      });
+      const paymentNumber = paySeqAlloc.number;
 
       const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
       const publicId = generatePublicId();

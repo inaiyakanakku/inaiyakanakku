@@ -5,6 +5,7 @@ import {
   buildRecordLookup,
   serializeRecord,
 } from '../services/idAllocator.js';
+import { allocateDocumentNumber } from '../services/documentSequence.js';
 
 export function createCreditNotesRouter(db, authenticate) {
   const router = express.Router();
@@ -107,10 +108,14 @@ export function createCreditNotesRouter(db, authenticate) {
         });
       }
 
-      // Check invoice
+      // Check invoice (supports internal UUID, public_id UUIDv7, or 12-30 digit org_record_id)
+      const invLookup = buildRecordLookup(String(invoiceId), '', 2);
+      if (!invLookup.isValid) {
+        return res.status(invLookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: invLookup.error } });
+      }
       const invRes = await db.query(
-        `SELECT * FROM invoices WHERE company_id = $1 AND id = $2;`,
-        [companyId, invoiceId]
+        `SELECT * FROM invoices WHERE company_id = $1 AND ${invLookup.clause};`,
+        [companyId, invLookup.param]
       );
 
       if (invRes.rows.length === 0) {
@@ -119,13 +124,23 @@ export function createCreditNotesRouter(db, authenticate) {
 
       const invoice = invRes.rows[0];
 
-      const prefix = noteType.toUpperCase() === 'DEBIT' ? 'DN' : 'CN';
-      const countRes = await db.query(
-        `SELECT COUNT(*) FROM credit_notes WHERE company_id = $1 AND note_type = $2;`,
-        [companyId, noteType.toUpperCase()]
+      const normalizedNoteType = noteType.toUpperCase();
+      const prefix = normalizedNoteType === 'DEBIT' ? 'DN' : 'CN';
+      const noteSeqAlloc = await allocateDocumentNumber(
+        db,
+        companyId,
+        normalizedNoteType === 'CREDIT' ? 'CREDIT_NOTE' : null,
+        {
+          tableName: 'credit_notes',
+          numberColumn: 'note_number',
+          fallbackFilterColumn: 'note_type',
+          fallbackFilterValue: normalizedNoteType,
+          fallbackPrefix: `${prefix}-${new Date().getFullYear()}-`,
+          fallbackPaddingWidth: 4,
+          manualNumber: req.body.noteNumber || null,
+        }
       );
-      const nextNum = parseInt(countRes.rows[0].count) + 1;
-      const noteNumber = `${prefix}-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+      const noteNumber = noteSeqAlloc.number;
 
       const finalGrandTotal = grandTotal !== undefined ? parseFloat(grandTotal) : (parseFloat(subtotal) || 0) + (parseFloat(taxTotal) || 0);
 

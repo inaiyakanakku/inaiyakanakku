@@ -154,6 +154,69 @@ export interface LineItemColumnConfig {
   sampleValue: string;
 }
 
+export interface LineItemFieldOption {
+  token: string;
+  field: string;
+  label: string;
+}
+
+export const LINE_ITEM_FIELD_OPTIONS: LineItemFieldOption[] = [
+  { token: '${lines.item_number}', field: 'item_number', label: 'Row # (${lines.item_number})' },
+  { token: '${lines.product_name}', field: 'product_name', label: 'Product Name (${lines.product_name})' },
+  { token: '${lines.description}', field: 'description', label: 'Description (${lines.description})' },
+  { token: '${lines.hsn_code}', field: 'hsn_code', label: 'HSN / SAC (${lines.hsn_code})' },
+  { token: '${lines.quantity}', field: 'quantity', label: 'Quantity (${lines.quantity})' },
+  { token: '${lines.uom}', field: 'uom', label: 'Unit / UOM (${lines.uom})' },
+  { token: '${lines.unit_price}', field: 'unit_price', label: 'Unit Price (${lines.unit_price})' },
+  { token: '${lines.selling_price}', field: 'selling_price', label: 'Selling Price (${lines.selling_price})' },
+  { token: '${lines.discount}', field: 'discount', label: 'Discount (${lines.discount})' },
+  { token: '${lines.tax_rate}', field: 'tax_rate', label: 'GST / Tax % (${lines.tax_rate})' },
+  { token: '${lines.tax_amount}', field: 'tax_amount', label: 'Tax Amt (${lines.tax_amount})' },
+  { token: '${lines.line_total}', field: 'line_total', label: 'Total (${lines.line_total})' },
+];
+
+export function resolveLineItemTokenKey(token?: string | null, fallbackId?: string): string {
+  const match = String(token || '').match(/\$\{(?:lines|items)\.([a-zA-Z0-9_]+)\}/);
+  if (match && match[1]) return match[1];
+  return fallbackId || 'unit_price';
+}
+
+function extractLineTokenFromHtml(cellHtml: string, fallbackToken: string): string {
+  const match = String(cellHtml || '').match(/\$\{(?:lines|items)\.[a-zA-Z0-9_]+\}/);
+  return match ? match[0] : fallbackToken;
+}
+
+export function formatLineItemColumnCellHtml(
+  col: LineItemColumnConfig,
+  includeUom: boolean,
+  showDesc: boolean,
+  isCardMode: boolean
+): string {
+  const token = col.token || `\${lines.${col.id}}`;
+  const tokenKey = resolveLineItemTokenKey(token, col.id);
+
+  if (tokenKey === 'product_name') {
+    return showDesc
+      ? `${token}<br/><small style="color: #64748b;">\${lines.description}</small>`
+      : token;
+  }
+  if (tokenKey === 'quantity') {
+    return includeUom ? `${token} \${lines.uom}` : token;
+  }
+  if (tokenKey === 'unit_price' || tokenKey === 'selling_price' || tokenKey === 'tax_amount') {
+    return `₹${token}`;
+  }
+  if (tokenKey === 'tax_rate') {
+    return `${token}%`;
+  }
+  if (tokenKey === 'line_total') {
+    return isCardMode
+      ? `<span style="font-weight: 700; color: #0f172a;">₹${token}</span>`
+      : `<span style="font-weight: 600;">₹${token}</span>`;
+  }
+  return token;
+}
+
 export const DEFAULT_LINE_ITEM_COLUMNS: LineItemColumnConfig[] = [
   { id: 'item_number', label: '#', token: '${lines.item_number}', enabled: true, align: 'center', width: '6%', sampleValue: '1' },
   { id: 'product_name', label: 'Item Description', token: '${lines.product_name}', enabled: true, align: 'left', width: '34%', sampleValue: 'Organic Barnyard Millet Flakes 500g' },
@@ -224,7 +287,7 @@ const LINE_ITEM_TOKEN_KEYS: Record<string, string[]> = {
   product_name: ['product_name', 'item_name', 'description'],
   hsn_code: ['hsn_code', 'hsn', 'sac'],
   quantity: ['quantity', 'qty'],
-  unit_price: ['unit_price', 'rate', 'price'],
+  unit_price: ['unit_price', 'selling_price', 'rate', 'price'],
   discount: ['discount'],
   tax_rate: ['tax_rate', 'gst_rate', 'gst'],
   tax_amount: ['tax_amount', 'gst_amount'],
@@ -236,7 +299,7 @@ const LINE_ITEM_LABEL_ALIASES: Record<string, string[]> = {
   product_name: ['itemdescription', 'item&description', 'description', 'item', 'product', 'particulars', 'service'],
   hsn_code: ['hsnsac', 'hsn/sac', 'hsn', 'sac'],
   quantity: ['qty', 'quantity'],
-  unit_price: ['rate', 'rate(₹)', 'unitprice', 'price'],
+  unit_price: ['rate', 'rate(₹)', 'unitprice', 'sellingprice', 'sellingprice(₹)', 'price'],
   discount: ['discount', 'disc'],
   tax_rate: ['gst(%)', 'gst%', 'gst', 'tax%', 'taxrate'],
   tax_amount: ['taxamt(₹)', 'taxamt', 'taxamount', 'gstamount', 'gstamt'],
@@ -330,8 +393,11 @@ export function extractLineItemColumnsFromElement(
       const cellAlign = resolvedTdAlign || resolvedThAlign || prevCol?.cellAlign || prevCol?.align || baseCol.align;
       const align = resolvedTdAlign || resolvedThAlign || prevCol?.align || baseCol.align;
 
+      const extractedToken = extractLineTokenFromHtml(tdHtml, prevCol?.token || baseCol.token);
+
       parsedCols.push({
         ...baseCol,
+        token: extractedToken,
         enabled: true,
         label: thText || prevCol?.label || baseCol.label,
         align,
@@ -365,6 +431,7 @@ export function extractLineItemColumnsFromElement(
       const resolved = resolveElementTextAlign(itemEl) || prevCol?.align || itemNumCol.align;
       parsedCols.push({
         ...itemNumCol,
+        token: extractLineTokenFromHtml(itemEl?.innerHTML || '', prevCol?.token || itemNumCol.token),
         enabled: true,
         label: prevCol?.label || itemNumCol.label,
         align: resolved,
@@ -380,6 +447,7 @@ export function extractLineItemColumnsFromElement(
       const resolved = resolveElementTextAlign(prodEl) || prevCol?.align || prodCol.align;
       parsedCols.push({
         ...prodCol,
+        token: extractLineTokenFromHtml(prodEl?.innerHTML || '', prevCol?.token || prodCol.token),
         enabled: true,
         label: prevCol?.label || prodCol.label,
         align: resolved,
@@ -413,8 +481,11 @@ export function extractLineItemColumnsFromElement(
       const cellAlign = rAlign || hAlign || prevCol?.cellAlign || prevCol?.align || baseCol.align;
       const align = rAlign || hAlign || prevCol?.align || baseCol.align;
 
+      const extractedCardToken = extractLineTokenFromHtml(rSpan?.innerHTML || '', prevCol?.token || baseCol.token);
+
       parsedCols.push({
         ...baseCol,
+        token: extractedCardToken,
         enabled: true,
         label: (hSpan?.textContent || '').trim() || prevCol?.label || baseCol.label,
         align,
@@ -698,6 +769,7 @@ export const TOKEN_MODULES_BASE: TokenModuleGroup[] = [
       { token: '${lines.quantity}', field: 'quantity', label: 'Quantity', example: '10' },
       { token: '${lines.uom}', field: 'uom', label: 'Unit of Measure', example: 'PKT' },
       { token: '${lines.unit_price}', field: 'unit_price', label: 'Unit Rate (₹)', example: '80.00' },
+      { token: '${lines.selling_price}', field: 'selling_price', label: 'Selling Price (₹)', example: '80.00' },
       { token: '${lines.tax_rate}', field: 'tax_rate', label: 'GST Rate (%)', example: '5' },
       { token: '${lines.discount}', field: 'discount', label: 'Line Discount', example: '5%' },
       { token: '${lines.tax_amount}', field: 'tax_amount', label: 'Line Tax Amount', example: '40.00' },
@@ -8071,21 +8143,14 @@ export function RichDocumentEditor({
     <div style="display: flex; justify-content: space-between; align-items: center; padding: ${padding}; border-bottom: ${cardRowDivider}; background-color: ${rowBgColor};">
       <div style="flex: 1; min-width: 0; padding-right: 16px;">
         <div style="display: flex; align-items: baseline; gap: 8px;">
-          ${activeCols.some((c) => c.id === 'item_number') ? `<span data-col-id="item_number" style="display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: ${activeCols.find((c) => c.id === 'item_number')?.cellAlign || activeCols.find((c) => c.id === 'item_number')?.align || 'center'}; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700;">\${lines.item_number}</span>` : ''}
-          <span data-col-id="product_name" style="color: #0f172a; font-size: ${fontSize}; font-weight: inherit; text-align: ${activeCols.find((c) => c.id === 'product_name')?.cellAlign || activeCols.find((c) => c.id === 'product_name')?.align || 'left'};">\${lines.product_name}</span>
+          ${activeCols.some((c) => c.id === 'item_number') ? `<span data-col-id="item_number" style="display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: ${activeCols.find((c) => c.id === 'item_number')?.cellAlign || activeCols.find((c) => c.id === 'item_number')?.align || 'center'}; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700;">${activeCols.find((c) => c.id === 'item_number')?.token || '${lines.item_number}'}</span>` : ''}
+          <span data-col-id="product_name" style="color: #0f172a; font-size: ${fontSize}; font-weight: inherit; text-align: ${activeCols.find((c) => c.id === 'product_name')?.cellAlign || activeCols.find((c) => c.id === 'product_name')?.align || 'left'};">${activeCols.find((c) => c.id === 'product_name')?.token || '${lines.product_name}'}</span>
         </div>
         ${showDesc ? `<div style="font-size: 11px; color: #64748b; margin-top: 3px; padding-left: ${activeCols.some((c) => c.id === 'item_number') ? '30px' : '0'};">\${lines.description}</div>` : ''}
       </div>
       <div style="display: flex; gap: 20px; align-items: center; shrink-0;">
         ${nonTitleCols.map((c) => {
-          let val = c.token;
-          if (c.id === 'quantity') val = includeUom ? `\${lines.quantity} \${lines.uom}` : `\${lines.quantity}`;
-          else if (c.id === 'unit_price') val = `₹\${lines.unit_price}`;
-          else if (c.id === 'tax_rate') val = `\${lines.tax_rate}%`;
-          else if (c.id === 'discount') val = `\${lines.discount}`;
-          else if (c.id === 'tax_amount') val = `₹\${lines.tax_amount}`;
-          else if (c.id === 'hsn_code') val = `\${lines.hsn_code}`;
-          else if (c.id === 'line_total') val = `<span style="font-weight: 700; color: #0f172a;">₹\${lines.line_total}</span>`;
+          const val = formatLineItemColumnCellHtml(c, includeUom, showDesc, true);
           return `<span data-col-id="${c.id}" style="min-width: 60px; text-align: ${c.cellAlign || c.align}; font-size: ${fontSize}; color: #334155;">${val}</span>`;
         }).join('')}
       </div>
@@ -8104,24 +8169,7 @@ export function RichDocumentEditor({
 
       const tdCells = activeCols
         .map((c, idx) => {
-          let content = c.token;
-          if (c.id === 'product_name') {
-            content = showDesc
-              ? `\${lines.product_name}<br/><small style="color: #64748b;">\${lines.description}</small>`
-              : `\${lines.product_name}`;
-          } else if (c.id === 'quantity') {
-            content = includeUom ? `\${lines.quantity} \${lines.uom}` : `\${lines.quantity}`;
-          } else if (c.id === 'unit_price') {
-            content = `₹\${lines.unit_price}`;
-          } else if (c.id === 'tax_rate') {
-            content = `\${lines.tax_rate}%`;
-          } else if (c.id === 'line_total') {
-            content = `<span style="font-weight: 600;">₹\${lines.line_total}</span>`;
-          } else if (c.id === 'discount') {
-            content = `\${lines.discount}`;
-          } else if (c.id === 'tax_amount') {
-            content = `₹\${lines.tax_amount}`;
-          }
+          const content = formatLineItemColumnCellHtml(c, includeUom, showDesc, false);
           return `<td data-col-id="${c.id}" style="padding: ${padding}; ${toCssStr(getTdBorder(idx, totalCols, false))} text-align: ${c.cellAlign || c.align}; box-sizing: border-box; overflow: hidden; word-break: break-word;">${content}</td>`;
         })
         .join('');
@@ -23381,10 +23429,30 @@ export function RichDocumentEditor({
                           ))}
                         </div>
 
-                        {/* Token tag */}
-                        <span className="text-[10px] font-mono text-muted-foreground/80 bg-muted px-1.5 py-0.5 rounded shrink-0">
-                          {col.token}
-                        </span>
+                        {/* Mapped Line Field Selector */}
+                        <select
+                          aria-label={`Map line field for ${col.label || col.id}`}
+                          disabled={!col.enabled}
+                          value={col.token}
+                          onChange={(e) => {
+                            const nextToken = e.target.value;
+                            setLineItemsColumns((prev) =>
+                              prev.map((c, i) => (i === idx ? { ...c, token: nextToken } : c))
+                            );
+                            setLineItemsActivePreset('custom');
+                          }}
+                          title="Choose which line-item field is mapped to this column"
+                          className="h-7 max-w-[185px] px-2 text-[11px] font-mono rounded-md border border-border bg-muted/60 text-foreground focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          {LINE_ITEM_FIELD_OPTIONS.map((opt) => (
+                            <option key={opt.token} value={opt.token}>
+                              {opt.label}
+                            </option>
+                          ))}
+                          {!LINE_ITEM_FIELD_OPTIONS.some((opt) => opt.token === col.token) && (
+                            <option value={col.token}>{col.token}</option>
+                          )}
+                        </select>
                       </div>
                     ))}
                   </div>
@@ -24391,39 +24459,42 @@ export function RichDocumentEditor({
                                 const suppressBottomEdge = isLastVisualRow && hasAnyOuter && !outerBottom;
                                 return (
                                   <tr key={row.num} style={{ backgroundColor: rowBg, color: '#1e293b' }}>
-                                    {activeCols.map((c, idx) => {
-                                      const b = getTdBorder(idx, activeCols.length, false);
-                                      return (
-                                        <td
-                                          key={c.id}
-                                          style={{
-                                            padding,
-                                            borderTop: b.borderTop,
-                                            borderBottom: suppressBottomEdge ? 'none' : b.borderBottom,
-                                            borderLeft: b.borderLeft,
-                                            borderRight: b.borderRight,
-                                            textAlign: c.cellAlign || c.align,
-                                          }}
-                                        >
-                                          {c.id === 'item_number' && row.num}
-                                          {c.id === 'product_name' && (
-                                            <div>
-                                              <span className="font-semibold">{row.name}</span>
-                                              {lineItemsShowDescription && (
-                                                <div className="text-[10px] text-slate-500">{row.desc}</div>
-                                              )}
-                                            </div>
-                                          )}
-                                          {c.id === 'hsn_code' && row.hsn}
-                                          {c.id === 'quantity' && (lineItemsIncludeUom ? `${row.qty} ${row.uom}` : row.qty)}
-                                          {c.id === 'unit_price' && row.price}
-                                          {c.id === 'discount' && row.disc}
-                                          {c.id === 'tax_rate' && row.taxRate}
-                                          {c.id === 'tax_amount' && row.taxAmt}
-                                          {c.id === 'line_total' && <span className="font-semibold">{row.total}</span>}
-                                        </td>
-                                      );
-                                    })}
+                                      {activeCols.map((c, idx) => {
+                                        const b = getTdBorder(idx, activeCols.length, false);
+                                        const tokenKey = resolveLineItemTokenKey(c.token, c.id);
+                                        return (
+                                          <td
+                                            key={c.id}
+                                            style={{
+                                              padding,
+                                              borderTop: b.borderTop,
+                                              borderBottom: suppressBottomEdge ? 'none' : b.borderBottom,
+                                              borderLeft: b.borderLeft,
+                                              borderRight: b.borderRight,
+                                              textAlign: c.cellAlign || c.align,
+                                            }}
+                                          >
+                                            {tokenKey === 'item_number' && row.num}
+                                            {tokenKey === 'product_name' && (
+                                              <div>
+                                                <span className="font-semibold">{row.name}</span>
+                                                {lineItemsShowDescription && (
+                                                  <div className="text-[10px] text-slate-500">{row.desc}</div>
+                                                )}
+                                              </div>
+                                            )}
+                                            {tokenKey === 'description' && row.desc}
+                                            {tokenKey === 'hsn_code' && row.hsn}
+                                            {tokenKey === 'quantity' && (lineItemsIncludeUom ? `${row.qty} ${row.uom}` : row.qty)}
+                                            {tokenKey === 'uom' && row.uom}
+                                            {(tokenKey === 'unit_price' || tokenKey === 'selling_price') && row.price}
+                                            {tokenKey === 'discount' && row.disc}
+                                            {tokenKey === 'tax_rate' && row.taxRate}
+                                            {tokenKey === 'tax_amount' && row.taxAmt}
+                                            {tokenKey === 'line_total' && <span className="font-semibold">{row.total}</span>}
+                                          </td>
+                                        );
+                                      })}
                                   </tr>
                                 );
                               })}

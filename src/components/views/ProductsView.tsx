@@ -77,6 +77,7 @@ export interface Product {
   measurement_type: 'WEIGHT' | 'VOLUME' | 'QUANTITY';
   sale_status: 'AVAILABLE' | 'UNAVAILABLE' | 'ARCHIVED';
   tax_rate: string | number;
+  is_tax_inclusive?: boolean;
   selling_mode?: string;
   per_kg_rate?: string | number;
   unit_rate?: string | number;
@@ -207,6 +208,7 @@ export function ProductsView({
       }
     } else {
       setEditingProductId(null);
+      setPriceInclusive(false);
       if (typeof window !== 'undefined' && !window.location.hash.includes('/products/create') && !window.location.hash.includes('/products/new')) {
         window.history.pushState({ tab: 'products', isCreate: true }, '', '#/products/create');
       }
@@ -529,12 +531,14 @@ export function ProductsView({
         measurementType: unitType,
         saleStatus: 'AVAILABLE',
         taxRate: isRegisteredGst ? (parseFloat(itemTaxRate) || 0) : 0,
+        isTaxInclusive: isRegisteredGst ? priceInclusive : false,
         imageUrl: itemImageUrl || null,
         barcodeImageUrl: itemBarcodeImageUrl || null,
         pricingProfile: {
           sellingMode: 'UNIT_RATE',
           unitRate: sellingPriceNum,
           unitLabel: itemUnit,
+          isTaxInclusive: isRegisteredGst ? priceInclusive : false,
         },
         salesOptions: [],
       };
@@ -547,6 +551,7 @@ export function ProductsView({
           sku: itemBarcode.trim() || undefined,
           hsnSac: isRegisteredGst ? (itemHsn.trim() || null) : null,
           taxRate: isRegisteredGst ? (parseFloat(itemTaxRate) || 0) : 0,
+          isTaxInclusive: isRegisteredGst ? priceInclusive : false,
           sellingPrice: sellingPriceNum,
           unitOfMeasure: itemUnit,
           imageUrl: itemImageUrl || null,
@@ -589,6 +594,7 @@ export function ProductsView({
       closeCreateProduct();
       setItemName('');
       setItemSellingPrice('');
+      setPriceInclusive(false);
       setItemBarcode('');
       setItemImageUrl('');
       setItemBarcodeImageUrl('');
@@ -608,6 +614,7 @@ export function ProductsView({
   const handleEditProduct = (p: Product) => {
     setItemName(p.name);
     setItemSellingPrice(String(p.unit_rate || p.per_kg_rate || ''));
+    setPriceInclusive(Boolean(p.is_tax_inclusive));
     setItemTaxRate(String(p.tax_rate || '5'));
     setItemUnit(
       p.unit_label ||
@@ -1073,6 +1080,9 @@ export function ProductsView({
                     <span className="text-muted-foreground font-medium">Base Rate</span>
                     <span className="font-mono font-bold text-foreground">
                       ₹{Number(drawerProduct.unit_rate || drawerProduct.per_kg_rate || 0).toFixed(2)}
+                      {isRegisteredGst && drawerProduct.is_tax_inclusive && (
+                        <span className="ml-1.5 text-[10px] font-sans font-semibold text-blue-600">with Tax</span>
+                      )}
                     </span>
                   </div>
                   <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
@@ -1783,6 +1793,9 @@ export function ProductsView({
                             return (
                               <td key={colKey} className="py-3 px-4 text-right font-mono font-bold text-foreground">
                                 {displayPrice}
+                                {isRegisteredGst && p.is_tax_inclusive && Number(p.tax_rate) > 0 && (
+                                  <span className="ml-1 text-[10px] font-sans font-medium text-blue-600">(with Tax)</span>
+                                )}
                               </td>
                             );
                           case 'tax_rate':

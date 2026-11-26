@@ -899,6 +899,19 @@ export function CustomRecordsView({
                       </select>
                     )}
 
+                    {field.field_type === 'AUTO_NUMBER' && (
+                      <Input
+                        readOnly
+                        value={
+                          formData[field.api_name] ||
+                          (editingRecordId
+                            ? records.find((r) => r.id === editingRecordId)?.record_number || 'Auto-generated'
+                            : `Auto-generated (${activeModule?.auto_number_prefix || 'REC-'}...)`)
+                        }
+                        className="text-xs h-9 font-mono bg-muted/50 text-muted-foreground cursor-not-allowed"
+                      />
+                    )}
+
                     {field.help_text && field.field_type !== 'BOOLEAN' && (
                       <p className="text-[10px] text-muted-foreground">{field.help_text}</p>
                     )}

@@ -54,7 +54,9 @@ export interface InvoiceItem {
   quantity: number | '';
   unit: string;
   unitPrice: number | '';
+  sellingPrice?: number;
   taxPercent: number;
+  isTaxInclusive?: boolean;
   discountPercent: number | '';
   stock?: number;
   total: number;
@@ -124,6 +126,10 @@ function parseInvoiceItems(raw: any): InvoiceItem[] {
       unit: it.unit || it.unit_of_measure || it.unit_label || 'NOS',
       unitPrice: isNaN(p) ? 0 : p,
       taxPercent: Number(it.taxPercent ?? it.tax_percent ?? it.tax_rate ?? it.gst_rate ?? 0),
+      // 3. Parse item-level tax inclusivity (preserve explicit flag if stored on invoice)
+      isTaxInclusive: it.isTaxInclusive !== undefined
+        ? Boolean(it.isTaxInclusive)
+        : (it.is_tax_inclusive !== undefined ? Boolean(it.is_tax_inclusive) : undefined),
       discountPercent: isNaN(d) ? 0 : d,
       stock: it.stock,
       total: isNaN(tot) ? 0 : tot,
@@ -188,13 +194,18 @@ export function CreateInvoiceView({
 
   // Invoice header states
   const [invoiceType, setInvoiceType] = useState<'Regular' | 'Bill of Supply' | 'Export'>('Regular');
+  const [invoiceSequencePrefix, setInvoiceSequencePrefix] = useState<string>(() => {
+    if (initialInvoice?.invoice_number) return '';
+    return `INV-${new Date().getFullYear()}-`;
+  });
   const [invoiceNumberSequence, setInvoiceNumberSequence] = useState(() => {
     if (initialInvoice?.invoice_number) {
       const match = String(initialInvoice.invoice_number).match(/(\d+)$/);
       return match ? match[1] : '1';
     }
-    return '1';
+    return '0001';
   });
+  const [invoiceNumberEdited, setInvoiceNumberEdited] = useState(false);
   const [invoiceDate, setInvoiceDate] = useState(() => {
     if (initialInvoice?.issue_date) return String(initialInvoice.issue_date).split('T')[0];
     if (initialInvoice?.invoice_date) return String(initialInvoice.invoice_date).split('T')[0];
@@ -335,6 +346,7 @@ export function CreateInvoiceView({
     itemType: 'Product',
     name: '',
     sellingPrice: '',
+    isTaxInclusive: false,
     taxPercent: '0',
     unit: 'BOX',
     hsnSac: '1904',
@@ -414,6 +426,7 @@ export function CreateInvoiceView({
     id: '',
     name: '',
     sellingPrice: '',
+    isTaxInclusive: false,
     taxPercent: '5',
     unit: 'BOX',
     hsnSac: '1904',
@@ -429,6 +442,7 @@ export function CreateInvoiceView({
   const isProductEditDirty = initialProductForm && (
     editProductForm.name !== initialProductForm.name ||
     editProductForm.sellingPrice !== initialProductForm.sellingPrice ||
+    editProductForm.isTaxInclusive !== initialProductForm.isTaxInclusive ||
     editProductForm.taxPercent !== initialProductForm.taxPercent ||
     editProductForm.unit !== initialProductForm.unit ||
     editProductForm.hsnSac !== initialProductForm.hsnSac ||
@@ -541,12 +555,27 @@ export function CreateInvoiceView({
                 quantity: 2,
                 unit: first.unit_of_measure,
                 unitPrice: first.selling_price,
-                taxPercent: Number(first.tax_rate || 0),
+                sellingPrice: first.selling_price,
+                taxPercent: isRegisteredGst ? Number(first.tax_rate || 0) : 0,
+                isTaxInclusive: isRegisteredGst ? Boolean(first.is_tax_inclusive) : false,
                 discountPercent: 0,
                 stock: 82,
                 total: 2 * first.selling_price,
               },
             ]);
+          } else if (initialInvoice && normalized.length > 0) {
+            setItems((prev) =>
+              prev.map((it) => {
+                if (it.isTaxInclusive !== undefined) return it;
+                const matched = normalized.find(
+                  (p: any) => p.id === it.productId || (p.product_name || p.name) === it.productName
+                );
+                return {
+                  ...it,
+                  isTaxInclusive: isRegisteredGst ? Boolean(matched?.is_tax_inclusive) : false,
+                };
+              })
+            );
           }
         }
 
@@ -627,6 +656,26 @@ export function CreateInvoiceView({
           }
         } catch (sErr) {
           console.warn('Failed to load company payment methods in CreateInvoiceView:', sErr);
+        }
+
+        // Fetch active INVOICE document sequence so the create header previews the real prefix & next number
+        if (!initialInvoice && companyId) {
+          try {
+            const seqRes = await fetch(`/api/v1/companies/${companyId}/sequences`, { headers });
+            if (seqRes.ok) {
+              const seqJson = await seqRes.json();
+              const invSeq = (seqJson.data || []).find((s: any) => s.document_type === 'INVOICE' && s.active !== false);
+              if (invSeq) {
+                const width = Math.max(1, Number(invSeq.padding_width) || 4);
+                const nextStr = String(invSeq.next_number ?? 1).padStart(width, '0');
+                setInvoiceSequencePrefix(invSeq.prefix ?? 'INV-');
+                setInvoiceNumberSequence(nextStr);
+                setInvoiceNumberEdited(false);
+              }
+            }
+          } catch (seqErr) {
+            console.warn('Failed to load invoice sequence preview:', seqErr);
+          }
         }
       } catch (err) {
         console.error('Error fetching invoice master data:', err);
@@ -712,7 +761,9 @@ export function CreateInvoiceView({
       quantity: qty,
       unit: prod.unit_of_measure || prod.unit_label || 'BOX',
       unitPrice,
-      taxPercent: Number(prod.tax_rate || 0),
+      sellingPrice: Number(prod.selling_price ?? prod.unit_rate ?? prod.per_kg_rate ?? unitPrice),
+      taxPercent: isRegisteredGst ? Number(prod.tax_rate || 0) : 0,
+      isTaxInclusive: isRegisteredGst ? Boolean(prod.is_tax_inclusive) : false,
       discountPercent: initialDiscount,
       stock: prod.stock || 82,
       total: Math.max(0, sub - discount),
@@ -723,10 +774,28 @@ export function CreateInvoiceView({
     setProductDropdownOpen(false);
   };
 
-  // Calculations
+  // Calculations (respecting inclusive "with Tax" prices without adding extra GST on top)
   const isInterState = !placeOfSupply.startsWith('33');
-  const taxableAmount = items.reduce((sum, item) => sum + item.total, 0);
-  const taxTotal = items.reduce((sum, item) => sum + (item.total * (item.taxPercent / 100)), 0);
+  const itemTaxBreakdowns = items.map((item) => {
+    const lineNet = Number(item.total || 0);
+    const rate = isRegisteredGst ? Math.max(0, Number(item.taxPercent || 0)) : 0;
+    if (rate <= 0) {
+      return { taxableValue: lineNet, taxAmount: 0 };
+    }
+    if (item.isTaxInclusive) {
+      const taxableValue = Math.round((lineNet / (1 + rate / 100)) * 100) / 100;
+      const taxAmount = Math.round((lineNet - taxableValue) * 100) / 100;
+      return { taxableValue, taxAmount };
+    }
+    const taxAmount = Math.round((lineNet * (rate / 100)) * 100) / 100;
+    return { taxableValue: lineNet, taxAmount };
+  });
+  const taxableAmount = Math.round(itemTaxBreakdowns.reduce((sum, b) => sum + b.taxableValue, 0) * 100) / 100;
+  const taxTotal = isRegisteredGst
+    ? Math.round(itemTaxBreakdowns.reduce((sum, b) => sum + b.taxAmount, 0) * 100) / 100
+    : 0;
+  const cgstDisplay = !isInterState && isRegisteredGst ? Math.round((taxTotal / 2) * 100) / 100 : 0;
+  const sgstDisplay = !isInterState && isRegisteredGst ? Math.round((taxTotal - cgstDisplay) * 100) / 100 : 0;
   const rawTotal = Math.max(0, taxableAmount + taxTotal - Number(extraDiscount || 0));
   const roundedTotal = roundOff ? Math.round(rawTotal) : rawTotal;
   const roundOffAmount = roundOff ? Number((roundedTotal - rawTotal).toFixed(2)) : 0;
@@ -873,7 +942,8 @@ export function CreateInvoiceView({
           name: newItemForm.name.trim(),
           productName: newItemForm.name.trim(),
           sellingPrice: priceNum,
-          taxRate: taxNum,
+          taxRate: isRegisteredGst ? taxNum : 0,
+          isTaxInclusive: isRegisteredGst ? Boolean(newItemForm.isTaxInclusive) : false,
           unitOfMeasure: unitVal,
           hsnSac: newItemForm.hsnSac.trim() || '1904',
           hsnCode: newItemForm.hsnSac.trim() || '1904',
@@ -884,6 +954,7 @@ export function CreateInvoiceView({
             sellingMode: 'UNIT_RATE',
             unitRate: priceNum,
             unitLabel: unitVal,
+            isTaxInclusive: isRegisteredGst ? Boolean(newItemForm.isTaxInclusive) : false,
           },
         }),
       });
@@ -896,6 +967,7 @@ export function CreateInvoiceView({
           itemType: 'Product',
           name: '',
           sellingPrice: '',
+          isTaxInclusive: false,
           taxPercent: '0',
           unit: 'BOX',
           hsnSac: '1904',
@@ -1052,6 +1124,7 @@ export function CreateInvoiceView({
       id: matchedProd?.id || item.productId || '',
       name: item.productName || matchedProd?.product_name || matchedProd?.name || '',
       sellingPrice: String(matchedProd?.selling_price ?? matchedProd?.unit_rate ?? item.unitPrice ?? 0),
+      isTaxInclusive: Boolean(matchedProd?.is_tax_inclusive ?? item.isTaxInclusive ?? false),
       taxPercent: String(matchedProd?.tax_rate ?? item.taxPercent ?? 0),
       unit: item.unit || matchedProd?.unit_of_measure || matchedProd?.unit_label || 'BOX',
       hsnSac: item.hsnSac || matchedProd?.hsn_sac || matchedProd?.hsn_code || '1904',
@@ -1112,8 +1185,9 @@ export function CreateInvoiceView({
             productName: newName,
             sellingPrice: newPrice,
             unitPrice: newPrice,
-            taxRate: newTax,
-            taxPercent: newTax,
+            taxRate: isRegisteredGst ? newTax : 0,
+            taxPercent: isRegisteredGst ? newTax : 0,
+            isTaxInclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
             unitOfMeasure: newUnit,
             unit: newUnit,
             hsnSac: newHsn,
@@ -1138,7 +1212,8 @@ export function CreateInvoiceView({
             name: newName,
             productName: newName,
             sellingPrice: newPrice,
-            taxRate: newTax,
+            taxRate: isRegisteredGst ? newTax : 0,
+            isTaxInclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
             unitOfMeasure: newUnit,
             hsnSac: newHsn,
             sku: newSku || undefined,
@@ -1164,7 +1239,8 @@ export function CreateInvoiceView({
             selling_price: newPrice,
             unit_rate: newPrice,
             per_kg_rate: newPrice,
-            tax_rate: newTax,
+            tax_rate: isRegisteredGst ? newTax : 0,
+            is_tax_inclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
             unit_of_measure: newUnit,
             unit_label: newUnit,
             hsn_sac: newHsn,
@@ -1181,7 +1257,8 @@ export function CreateInvoiceView({
           product_name: newName,
           selling_price: newPrice,
           unit_rate: newPrice,
-          tax_rate: newTax,
+          tax_rate: isRegisteredGst ? newTax : 0,
+          is_tax_inclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
           unit_of_measure: newUnit,
           unit_label: newUnit,
           hsn_sac: newHsn,
@@ -1206,7 +1283,8 @@ export function CreateInvoiceView({
               productId: prodId || item.productId,
               productName: newName,
               unitPrice: newPrice,
-              taxPercent: newTax,
+              taxPercent: isRegisteredGst ? newTax : 0,
+              isTaxInclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
               unit: newUnit,
               hsnSac: newHsn,
               description: newDesc,
@@ -1303,12 +1381,15 @@ export function CreateInvoiceView({
     const activeBank = accounts.find((a) => a.id === selectedBankId);
     const activeSig = signatures.find((s) => s.id === selectedSignatureId);
 
-    const payload = {
+    const payload: Record<string, any> = {
       customerName: selectedCustomer?.display_name || '',
       customerId: selectedCustomer?.id === 'SHOP_SALES' ? null : (selectedCustomer?.id || null),
       placeOfSupply,
       dueDate,
       salesPerson,
+      ...(!isEditMode && invoiceNumberEdited && invoiceNumberSequence.trim()
+        ? { invoiceNumber: `${invoiceSequencePrefix}${invoiceNumberSequence.trim()}` }
+        : {}),
       subtotal: taxableAmount,
       taxTotal,
       grandTotal: roundedTotal,
@@ -1319,6 +1400,7 @@ export function CreateInvoiceView({
         quantity: Math.max(1, Number(it.quantity) || 1),
         unitPrice: Math.max(0, Number(it.unitPrice) || 0),
         discountPercent: Math.min(100, Math.max(0, Number(it.discountPercent) || 0)),
+        isTaxInclusive: Boolean(it.isTaxInclusive),
       })),
       customHeaders: { ...customHeaders, ...(salesPerson ? { 'Sales Person': salesPerson } : {}) },
       bankAccountId: activePaymentMethod?.type === 'BANK' ? (selectedBankId || null) : null,
@@ -1425,12 +1507,17 @@ export function CreateInvoiceView({
                 </span>
               ) : (
                 <div className="hidden sm:flex items-center bg-muted/80 border border-border/60 px-2 py-0.5 rounded-md text-xs font-mono font-semibold text-foreground">
-                  <span>Invoice-</span>
+                  <span>{invoiceSequencePrefix}</span>
                   <input
                     type="text"
                     value={invoiceNumberSequence}
-                    onChange={(e) => setInvoiceNumberSequence(e.target.value)}
-                    className="w-10 bg-transparent text-left focus:outline-none focus:ring-1 focus:ring-primary rounded px-0.5"
+                    onChange={(e) => {
+                      setInvoiceNumberSequence(e.target.value);
+                      setInvoiceNumberEdited(true);
+                    }}
+                    title="Auto-allocated from Document Sequences on save (edit only to override manually)"
+                    className="min-w-[3rem] bg-transparent text-left focus:outline-none focus:ring-1 focus:ring-primary rounded px-0.5"
+                    style={{ width: `${Math.max(4, String(invoiceNumberSequence || '').length + 1)}ch` }}
                   />
                 </div>
               )}
@@ -1994,6 +2081,20 @@ export function CreateInvoiceView({
                           Stock: {item.stock || 82} {item.unit || 'BOX'}
                         </span>
                         {isRegisteredGst && item.hsnSac && <span>HSN: {item.hsnSac}</span>}
+                        {isRegisteredGst && Number(item.taxPercent) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => updateItem(idx, { isTaxInclusive: !item.isTaxInclusive })}
+                            className={`px-1.5 py-0.2 rounded font-medium cursor-pointer transition-colors ${
+                              item.isTaxInclusive
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800'
+                                : 'bg-muted text-muted-foreground hover:text-foreground'
+                            }`}
+                            title="Click to toggle whether unit price already includes GST"
+                          >
+                            {item.isTaxInclusive ? `Incl. ${item.taxPercent}% GST` : `+${item.taxPercent}% GST`}
+                          </button>
+                        )}
                       </div>
                     </td>
                     <td className="py-2 px-2.5">
@@ -2201,7 +2302,7 @@ export function CreateInvoiceView({
             {/* Totals Summary Card */}
             <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2 text-xs">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span>Taxable Amount</span>
+                <span>{isRegisteredGst ? 'Taxable Amount' : 'Subtotal'}</span>
                 <span className="font-mono font-semibold text-foreground">
                   {currencySymbol}
                   {taxableAmount.toFixed(2)}
@@ -2239,13 +2340,13 @@ export function CreateInvoiceView({
                     <div className="flex items-center justify-between text-muted-foreground">
                       <span>Central GST (CGST)</span>
                       <span className="font-mono font-semibold text-foreground">
-                        {currencySymbol}{(taxTotal / 2).toFixed(2)}
+                        {currencySymbol}{cgstDisplay.toFixed(2)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-muted-foreground">
                       <span>State GST (SGST)</span>
                       <span className="font-mono font-semibold text-foreground">
-                        {currencySymbol}{(taxTotal / 2).toFixed(2)}
+                        {currencySymbol}{sgstDisplay.toFixed(2)}
                       </span>
                     </div>
                   </>
@@ -2860,7 +2961,18 @@ export function CreateInvoiceView({
 
               <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
                 <div>
-                  <label className="font-semibold text-foreground block mb-1">Selling Price</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-foreground">Selling Price</label>
+                    {isRegisteredGst && (
+                      <button
+                        type="button"
+                        onClick={() => setNewItemForm({ ...newItemForm, isTaxInclusive: !newItemForm.isTaxInclusive })}
+                        className="text-[10px] text-blue-600 hover:underline cursor-pointer"
+                      >
+                        {newItemForm.isTaxInclusive ? 'with Tax' : 'without Tax'}
+                      </button>
+                    )}
+                  </div>
                   <Input
                     ref={newItemPriceInputRef}
                     type="number"
@@ -3020,9 +3132,18 @@ export function CreateInvoiceView({
 
               <div className={`grid ${isRegisteredGst ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
                 <div>
-                  <label className="font-semibold text-foreground block mb-1">
-                    Selling Price ({currencySymbol}) *
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-foreground">Selling Price ({currencySymbol}) *</label>
+                    {isRegisteredGst && (
+                      <button
+                        type="button"
+                        onClick={() => setEditProductForm({ ...editProductForm, isTaxInclusive: !editProductForm.isTaxInclusive })}
+                        className="text-[10px] text-blue-600 hover:underline cursor-pointer"
+                      >
+                        {editProductForm.isTaxInclusive ? 'with Tax' : 'without Tax'}
+                      </button>
+                    )}
+                  </div>
                   <Input
                     ref={editProductPriceInputRef}
                     type="number"

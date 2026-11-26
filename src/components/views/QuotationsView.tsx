@@ -55,6 +55,7 @@ export interface QuotationItem {
   unit: string;
   unitPrice: number | '';
   taxPercent: number;
+  isTaxInclusive?: boolean;
   discountPercent: number | '';
   total: number;
 }
@@ -91,6 +92,7 @@ interface QuotationsViewProps {
   initialCreate?: boolean;
   createTrigger?: number;
   initialQuotationId?: string;
+  isGstRegistered?: boolean;
   onNavigateToInvoice?: (invoiceId?: string) => void;
 }
 
@@ -131,6 +133,7 @@ export function QuotationsView({
   initialCreate = false,
   createTrigger,
   initialQuotationId,
+  isGstRegistered = true,
   onNavigateToInvoice,
 }: QuotationsViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
@@ -531,7 +534,8 @@ export function QuotationsView({
                 quantity: 10,
                 unit: first.unit_of_measure || 'BOX',
                 unitPrice: Number(first.selling_price || 95),
-                taxPercent: Number(first.tax_rate || 5),
+                taxPercent: isGstRegistered ? Number(first.tax_rate || 5) : 0,
+                isTaxInclusive: isGstRegistered ? Boolean(first.is_tax_inclusive) : false,
                 discountPercent: 0,
                 total: 10 * Number(first.selling_price || 95),
               },
@@ -630,7 +634,8 @@ export function QuotationsView({
       quantity: 5,
       unit: prod.unit_of_measure || 'BOX',
       unitPrice,
-      taxPercent: Number(prod.tax_rate || 5),
+      taxPercent: isGstRegistered ? Number(prod.tax_rate || 5) : 0,
+      isTaxInclusive: isGstRegistered ? Boolean(prod.is_tax_inclusive) : false,
       discountPercent: initialDiscount,
       total: Math.max(0, sub - disc),
     };
@@ -642,10 +647,28 @@ export function QuotationsView({
     setItems((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  // Live tax totals
+  // Live tax totals (inclusive "with Tax" prices extract included GST without adding extra GST on top)
   const isInterState = !placeOfSupply.startsWith('33');
-  const taxableAmount = items.reduce((sum, it) => sum + it.total, 0);
-  const taxTotal = items.reduce((sum, it) => sum + (it.total * (it.taxPercent / 100)), 0);
+  const quotationTaxBreakdowns = items.map((it) => {
+    const lineNet = Number(it.total || 0);
+    const rate = isGstRegistered ? Math.max(0, Number(it.taxPercent || 0)) : 0;
+    if (rate <= 0) {
+      return { taxableValue: lineNet, taxAmount: 0 };
+    }
+    if (it.isTaxInclusive) {
+      const taxableValue = Math.round((lineNet / (1 + rate / 100)) * 100) / 100;
+      const taxAmount = Math.round((lineNet - taxableValue) * 100) / 100;
+      return { taxableValue, taxAmount };
+    }
+    const taxAmount = Math.round((lineNet * (rate / 100)) * 100) / 100;
+    return { taxableValue: lineNet, taxAmount };
+  });
+  const taxableAmount = Math.round(quotationTaxBreakdowns.reduce((sum, b) => sum + b.taxableValue, 0) * 100) / 100;
+  const taxTotal = isGstRegistered
+    ? Math.round(quotationTaxBreakdowns.reduce((sum, b) => sum + b.taxAmount, 0) * 100) / 100
+    : 0;
+  const cgstDisplay = !isInterState && isGstRegistered ? Math.round((taxTotal / 2) * 100) / 100 : 0;
+  const sgstDisplay = !isInterState && isGstRegistered ? Math.round((taxTotal - cgstDisplay) * 100) / 100 : 0;
   const rawTotal = Math.max(0, taxableAmount + taxTotal - Number(extraDiscount || 0));
   const roundedGrandTotal = Math.round(rawTotal);
   const roundOffAmount = Number((roundedGrandTotal - rawTotal).toFixed(2));
@@ -687,6 +710,7 @@ export function QuotationsView({
         quantity: Math.max(1, Number(it.quantity) || 1),
         unitPrice: Math.max(0, Number(it.unitPrice) || 0),
         discountPercent: Math.min(100, Math.max(0, Number(it.discountPercent) || 0)),
+        isTaxInclusive: Boolean(it.isTaxInclusive),
       })),
       notes,
       termsConditions: terms,
@@ -959,9 +983,11 @@ export function QuotationsView({
               <div className="font-mono text-2xl font-bold text-indigo-600 mt-0.5">
                 ₹{Number(selectedQuotation.grand_total).toFixed(2)}
               </div>
-              <div className="text-[11px] text-muted-foreground mt-0.5">
-                Tax: ₹{Number(selectedQuotation.tax_total).toFixed(2)}
-              </div>
+              {isGstRegistered && (
+                <div className="text-[11px] text-muted-foreground mt-0.5">
+                  Tax: ₹{Number(selectedQuotation.tax_total).toFixed(2)}
+                </div>
+              )}
             </div>
           </div>
 
@@ -972,13 +998,15 @@ export function QuotationsView({
               </h3>
               <div className="space-y-2.5 text-xs">
                 <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Taxable Value</span>
+                  <span className="text-muted-foreground font-medium">{isGstRegistered ? 'Taxable Value' : 'Subtotal'}</span>
                   <span className="font-mono font-bold text-foreground">₹{Number(selectedQuotation.subtotal).toFixed(2)}</span>
                 </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">GST Output Tax</span>
-                  <span className="font-mono font-semibold text-foreground">₹{Number(selectedQuotation.tax_total).toFixed(2)}</span>
-                </div>
+                {isGstRegistered && (
+                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium">GST Output Tax</span>
+                    <span className="font-mono font-semibold text-foreground">₹{Number(selectedQuotation.tax_total).toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground font-medium">Grand Total</span>
                   <span className="font-mono font-bold text-indigo-600 text-sm">₹{Number(selectedQuotation.grand_total).toFixed(2)}</span>
@@ -1212,7 +1240,7 @@ export function QuotationsView({
                   <th className="py-2.5 px-3 text-right w-20">Qty</th>
                   <th className="py-2.5 px-3 text-right w-24">Unit Rate (₹)</th>
                   <th className="py-2.5 px-3 text-right w-20">Disc %</th>
-                  <th className="py-2.5 px-3 text-right w-20">GST %</th>
+                  {isGstRegistered && <th className="py-2.5 px-3 text-right w-20">GST %</th>}
                   <th className="py-2.5 px-3 text-right w-28">Line Total (₹)</th>
                   <th className="py-2.5 px-2 text-center w-10"></th>
                 </tr>
@@ -1294,19 +1322,32 @@ export function QuotationsView({
                         className="h-7 text-xs text-right font-mono"
                       />
                     </td>
-                    <td className="py-2 px-3">
-                      <select
-                        value={item.taxPercent}
-                        onChange={(e) => updateItem(idx, { taxPercent: parseFloat(e.target.value) || 0 })}
-                        className="h-7 text-xs text-right rounded border border-input bg-background px-1 font-mono"
-                      >
-                        <option value={0}>0%</option>
-                        <option value={5}>5%</option>
-                        <option value={12}>12%</option>
-                        <option value={18}>18%</option>
-                        <option value={28}>28%</option>
-                      </select>
-                    </td>
+                    {isGstRegistered && (
+                      <td className="py-2 px-3">
+                        <div className="flex flex-col items-end gap-0.5">
+                          <select
+                            value={item.taxPercent}
+                            onChange={(e) => updateItem(idx, { taxPercent: parseFloat(e.target.value) || 0 })}
+                            className="h-7 text-xs text-right rounded border border-input bg-background px-1 font-mono"
+                          >
+                            <option value={0}>0%</option>
+                            <option value={5}>5%</option>
+                            <option value={12}>12%</option>
+                            <option value={18}>18%</option>
+                            <option value={28}>28%</option>
+                          </select>
+                          {Number(item.taxPercent) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => updateItem(idx, { isTaxInclusive: !item.isTaxInclusive })}
+                              className="text-[10px] text-blue-600 hover:underline cursor-pointer"
+                            >
+                              {item.isTaxInclusive ? 'with Tax' : 'excl. Tax'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                     <td className="py-2 px-3 text-right font-mono font-bold text-foreground">
                       ₹{item.total.toFixed(2)}
                     </td>
@@ -1401,12 +1442,12 @@ export function QuotationsView({
 
             <div className="space-y-2 text-xs">
               <div className="flex justify-between text-muted-foreground">
-                <span>Taxable Subtotal:</span>
+                <span>{isGstRegistered ? 'Taxable Subtotal:' : 'Subtotal:'}</span>
                 <span className="font-mono text-foreground">₹{taxableAmount.toFixed(2)}</span>
               </div>
 
               <div className="flex justify-between items-center text-muted-foreground">
-                <span>Extra Pre-Tax Discount:</span>
+                <span>{isGstRegistered ? 'Extra Pre-Tax Discount:' : 'Extra Discount:'}</span>
                 <div className="flex items-center gap-1">
                   <span>-₹</span>
                   <Input
@@ -1420,15 +1461,15 @@ export function QuotationsView({
               </div>
 
               {/* Tax components */}
-              {!isInterState ? (
+              {isGstRegistered && (!isInterState ? (
                 <>
                   <div className="flex justify-between text-muted-foreground">
                     <span>Central GST (CGST):</span>
-                    <span className="font-mono text-foreground">₹{(taxTotal / 2).toFixed(2)}</span>
+                    <span className="font-mono text-foreground">₹{cgstDisplay.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
                     <span>State GST (SGST):</span>
-                    <span className="font-mono text-foreground">₹{(taxTotal / 2).toFixed(2)}</span>
+                    <span className="font-mono text-foreground">₹{sgstDisplay.toFixed(2)}</span>
                   </div>
                 </>
               ) : (
@@ -1436,7 +1477,7 @@ export function QuotationsView({
                   <span>Integrated GST (IGST 100%):</span>
                   <span className="font-mono text-foreground">₹{taxTotal.toFixed(2)}</span>
                 </div>
-              )}
+              ))}
 
               <div className="flex justify-between text-muted-foreground">
                 <span>Round Off:</span>
@@ -1640,8 +1681,8 @@ export function QuotationsView({
                   {visibleColumns.includes('place_of_supply') && <th className="py-3 px-4 text-left">Place of Supply</th>}
                   {visibleColumns.includes('issue_date') && <th className="py-3 px-4 text-left">Issue Date</th>}
                   {visibleColumns.includes('expiry_date') && <th className="py-3 px-4 text-left">Valid Until</th>}
-                  {visibleColumns.includes('subtotal') && <th className="py-3 px-4 text-right">Taxable</th>}
-                  {visibleColumns.includes('tax_total') && <th className="py-3 px-4 text-right">GST</th>}
+                  {visibleColumns.includes('subtotal') && <th className="py-3 px-4 text-right">{isGstRegistered ? 'Taxable' : 'Subtotal'}</th>}
+                  {isGstRegistered && visibleColumns.includes('tax_total') && <th className="py-3 px-4 text-right">GST</th>}
                   {visibleColumns.includes('grand_total') && <th className="py-3 px-4 text-right">Total (₹)</th>}
                   {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
                   {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
@@ -1696,7 +1737,7 @@ export function QuotationsView({
                         ₹{Number(quo.subtotal).toFixed(2)}
                       </td>
                     )}
-                    {visibleColumns.includes('tax_total') && (
+                    {isGstRegistered && visibleColumns.includes('tax_total') && (
                       <td className="py-3 px-4 text-right font-mono text-muted-foreground">
                         ₹{Number(quo.tax_total).toFixed(2)}
                       </td>

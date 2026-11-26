@@ -39,12 +39,72 @@ export function extractStateCode(stateOrGstin) {
   return '33'; // Default to Tamil Nadu
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function resolveItemsTaxInclusivity(db, companyId, items = []) {
+  if (!db || !companyId || !Array.isArray(items) || items.length === 0) {
+    return items;
+  }
+
+  const productIds = Array.from(
+    new Set(
+      items
+        .filter(
+          (it) =>
+            it &&
+            it.isTaxInclusive === undefined &&
+            it.is_tax_inclusive === undefined &&
+            it.priceInclusive === undefined &&
+            typeof (it.productId || it.product_id) === 'string' &&
+            UUID_REGEX.test(String(it.productId || it.product_id).trim())
+        )
+        .map((it) => String(it.productId || it.product_id).trim())
+    )
+  );
+
+  if (productIds.length === 0) return items;
+
+  try {
+    const res = await db.query(
+      `SELECT id, public_id, COALESCE(is_tax_inclusive, false) AS is_tax_inclusive
+       FROM products
+       WHERE company_id = $1 AND (id = ANY($2::uuid[]) OR public_id = ANY($2::uuid[]));`,
+      [companyId, productIds]
+    );
+    const map = new Map();
+    for (const r of res.rows) {
+      const inclusive = Boolean(r.is_tax_inclusive);
+      if (r.id) map.set(String(r.id), inclusive);
+      if (r.public_id) map.set(String(r.public_id), inclusive);
+    }
+    if (map.size === 0) return items;
+    return items.map((it) => {
+      if (
+        !it ||
+        it.isTaxInclusive !== undefined ||
+        it.is_tax_inclusive !== undefined ||
+        it.priceInclusive !== undefined
+      ) {
+        return it;
+      }
+      const pid = String(it.productId || it.product_id || '').trim();
+      if (map.has(pid)) {
+        return { ...it, isTaxInclusive: map.get(pid) };
+      }
+      return it;
+    });
+  } catch {
+    return items;
+  }
+}
+
 export function calculateInvoiceTaxes({
   items = [],
   placeOfSupply = '33-Tamil Nadu',
   supplierState = '33-Tamil Nadu',
   extraDiscount = 0,
   roundOff = true,
+  gstEnabled = true,
 }) {
   const supplierCode = extractStateCode(supplierState);
   const customerCode = extractStateCode(placeOfSupply);
@@ -65,8 +125,10 @@ export function calculateInvoiceTaxes({
     }
 
     const netAmount = Math.max(0, grossAmount - discountAmount);
-    const taxRate = Math.max(0, parseFloat(item.taxPercent ?? item.taxRate ?? 0));
-    const isTaxInclusive = Boolean(item.isTaxInclusive);
+    const taxRate = gstEnabled ? Math.max(0, parseFloat(item.taxPercent ?? item.taxRate ?? 0)) : 0;
+    const isTaxInclusive = gstEnabled
+      ? Boolean(item.isTaxInclusive ?? item.is_tax_inclusive ?? item.priceInclusive)
+      : false;
 
     let taxableValue = 0;
     let taxAmount = 0;
@@ -113,6 +175,9 @@ export function calculateInvoiceTaxes({
       quantity: qty,
       unit: item.unit || 'BOX',
       unitPrice,
+      sellingPrice: item.sellingPrice !== undefined && !isNaN(parseFloat(item.sellingPrice))
+        ? Math.max(0, parseFloat(item.sellingPrice))
+        : (item.selling_price !== undefined && !isNaN(parseFloat(item.selling_price)) ? Math.max(0, parseFloat(item.selling_price)) : unitPrice),
       grossAmount,
       discountPercent: parseFloat(item.discountPercent) || 0,
       discountAmount,
@@ -153,6 +218,7 @@ export function calculateInvoiceTaxes({
 
   return {
     items: calculatedItems,
+    gstEnabled: Boolean(gstEnabled),
     placeOfSupply,
     supplierState,
     supplierCode,

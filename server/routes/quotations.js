@@ -1,5 +1,5 @@
 import express from 'express';
-import { calculateInvoiceTaxes } from '../services/taxEngine.js';
+import { calculateInvoiceTaxes, resolveItemsTaxInclusivity } from '../services/taxEngine.js';
 import {
   allocateOrgRecordId,
   generatePublicId,
@@ -7,6 +7,7 @@ import {
   serializeRecord,
   resolveCustomerId,
 } from '../services/idAllocator.js';
+import { allocateDocumentNumber } from '../services/documentSequence.js';
 
 export function createQuotationsRouter(db, authenticate) {
   const router = express.Router();
@@ -105,30 +106,35 @@ export function createQuotationsRouter(db, authenticate) {
 
       // Fetch company state
       const compRes = await db.query(
-        `SELECT c.country_code, g.gstin, g.state_code, g.state_name
+        `SELECT c.country_code, g.gstin, g.state_code, g.state_name, g.registration_type
          FROM companies c
          LEFT JOIN company_gst_profiles g ON c.id = g.company_id
          WHERE c.id = $1;`,
         [companyId]
       );
       const company = compRes.rows[0] || {};
+      const gstEnabled = company.registration_type !== 'UNREGISTERED';
       const supplierState = company.gstin || (company.state_code ? `${company.state_code}-${company.state_name || 'State'}` : null) || '33-Tamil Nadu';
 
+      const resolvedItems = await resolveItemsTaxInclusivity(db, companyId, items);
       const calcResult = calculateInvoiceTaxes({
-        items,
+        items: resolvedItems,
         placeOfSupply,
         supplierState,
         extraDiscount,
         roundOff,
+        gstEnabled,
       });
 
-      // Sequence numbering
-      const countRes = await db.query(
-        `SELECT COUNT(*) FROM quotations WHERE company_id = $1;`,
-        [companyId]
-      );
-      const nextNum = parseInt(countRes.rows[0].count) + 1;
-      const quotationNumber = `QUO-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+      // Sequence numbering (uses Settings -> Document Sequences when configured)
+      const quoSeqAlloc = await allocateDocumentNumber(db, companyId, 'QUOTATION', {
+        tableName: 'quotations',
+        numberColumn: 'quotation_number',
+        fallbackPrefix: `QUO-${new Date().getFullYear()}-`,
+        fallbackPaddingWidth: 4,
+        manualNumber: req.body.quotationNumber || null,
+      });
+      const quotationNumber = quoSeqAlloc.number;
 
       // Calculate expiry date if not provided
       let finalExpiry = expiryDate;
@@ -200,7 +206,7 @@ export function createQuotationsRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid quotation status.' } });
       }
 
-      const lookup = buildRecordLookup(id, 'quotations');
+      const lookup = buildRecordLookup(id, '', 3);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
@@ -237,7 +243,7 @@ export function createQuotationsRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const lookup = buildRecordLookup(id, 'quotations');
+      const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
@@ -262,13 +268,14 @@ export function createQuotationsRouter(db, authenticate) {
         });
       }
 
-      // Generate invoice sequence number
-      const countRes = await db.query(
-        `SELECT COUNT(*) FROM invoices WHERE company_id = $1;`,
-        [companyId]
-      );
-      const nextNum = parseInt(countRes.rows[0].count) + 1;
-      const invoiceNumber = `INV-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+      // Generate invoice sequence number (uses Settings -> Document Sequences when configured)
+      const invSeqAlloc = await allocateDocumentNumber(db, companyId, 'INVOICE', {
+        tableName: 'invoices',
+        numberColumn: 'invoice_number',
+        fallbackPrefix: `INV-${new Date().getFullYear()}-`,
+        fallbackPaddingWidth: 4,
+      });
+      const invoiceNumber = invSeqAlloc.number;
 
       const items = Array.isArray(quotation.items) ? quotation.items : JSON.parse(quotation.items || '[]');
 
@@ -388,7 +395,7 @@ export function createQuotationsRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const lookup = buildRecordLookup(id, 'quotations');
+      const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }

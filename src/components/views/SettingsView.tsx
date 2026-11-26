@@ -203,6 +203,8 @@ export interface SettingsViewProps {
   setGstForm: React.Dispatch<React.SetStateAction<any>>;
   seqForm: any;
   setSeqForm: React.Dispatch<React.SetStateAction<any>>;
+  sequences?: any[];
+  setInitialSeqSnapshot?: React.Dispatch<React.SetStateAction<string>>;
   handleSaveProfile: (e: React.FormEvent) => Promise<void> | void;
   handleSaveGst: (e: React.FormEvent) => Promise<void> | void;
   handleSaveSequence: (e: React.FormEvent) => Promise<void> | void;
@@ -299,6 +301,8 @@ export function SettingsView({
   setGstForm,
   seqForm,
   setSeqForm,
+  sequences = [],
+  setInitialSeqSnapshot,
   handleSaveProfile,
   handleSaveGst,
   handleSaveSequence,
@@ -3875,18 +3879,47 @@ export function SettingsView({
 
                 <div className="p-5 sm:p-6 space-y-5">
                   <form onSubmit={handleSaveSequence} className="space-y-4">
-                    <div className="grid sm:grid-cols-3 gap-4">
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
                       <div>
                         <label className="text-xs font-medium text-foreground block mb-1">Document Type</label>
                         <select
                           value={seqForm.documentType}
-                          onChange={(e) => setSeqForm({ ...seqForm, documentType: e.target.value })}
+                          onChange={(e) => {
+                            const nextType = e.target.value;
+                            const existing = (sequences || []).find((s: any) => s.document_type === nextType);
+                            const defaultPrefixes: Record<string, string> = {
+                              INVOICE: 'INV-',
+                              QUOTATION: 'QUO-',
+                              ORDER: 'ORD-',
+                              RECEIPT: 'PAY-',
+                              CREDIT_NOTE: 'CN-',
+                            };
+                            if (existing) {
+                              const nextForm = {
+                                documentType: existing.document_type,
+                                prefix: existing.prefix,
+                                paddingWidth: existing.padding_width,
+                                nextNumber: existing.next_number,
+                              };
+                              setSeqForm(nextForm);
+                              setInitialSeqSnapshot?.(JSON.stringify(nextForm));
+                            } else {
+                              setSeqForm({
+                                documentType: nextType,
+                                prefix: defaultPrefixes[nextType] || 'DOC-',
+                                paddingWidth: 4,
+                                nextNumber: 1,
+                              });
+                              setInitialSeqSnapshot?.('');
+                            }
+                          }}
                           className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
                         >
                           <option value="INVOICE">Sales Invoice</option>
                           <option value="QUOTATION">Quotation / Estimate</option>
                           <option value="ORDER">Sales Order</option>
                           <option value="RECEIPT">Payment Receipt</option>
+                          <option value="CREDIT_NOTE">Credit Note</option>
                         </select>
                       </div>
 
@@ -3901,11 +3934,22 @@ export function SettingsView({
                       </div>
 
                       <div>
+                        <label className="text-xs font-medium text-foreground block mb-1">Next Sequence #</label>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={seqForm.nextNumber ?? ''}
+                          onChange={(e) => setSeqForm({ ...seqForm, nextNumber: e.target.value === '' ? ('' as any) : Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                          className="h-9 text-xs font-mono rounded-lg"
+                        />
+                      </div>
+
+                      <div>
                         <label className="text-xs font-medium text-foreground block mb-1">Padding Width (Digits)</label>
                         <Input
                           type="number"
                           min={1}
-                          max={10}
+                          max={18}
                           value={seqForm.paddingWidth ?? ''}
                           onChange={(e) => setSeqForm({ ...seqForm, paddingWidth: e.target.value === '' ? ('' as any) : parseInt(e.target.value, 10) })}
                           className="h-9 text-xs font-mono rounded-lg"
@@ -3913,14 +3957,47 @@ export function SettingsView({
                       </div>
                     </div>
 
+                    {Array.isArray(sequences) && sequences.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-medium text-muted-foreground">Configured rules:</span>
+                        {sequences.map((seq: any) => {
+                          const preview = `${seq.prefix || ''}${String(seq.next_number ?? 1).padStart(Number(seq.padding_width) || 4, '0')}`;
+                          const isSelected = seqForm.documentType === seq.document_type;
+                          return (
+                            <button
+                              key={seq.document_type}
+                              type="button"
+                              onClick={() => {
+                                const nextForm = {
+                                  documentType: seq.document_type,
+                                  prefix: seq.prefix,
+                                  paddingWidth: seq.padding_width,
+                                  nextNumber: seq.next_number,
+                                };
+                                setSeqForm(nextForm);
+                                setInitialSeqSnapshot?.(JSON.stringify(nextForm));
+                              }}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-mono border transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-primary/10 border-primary/40 text-primary font-semibold'
+                                  : 'bg-muted/40 border-border text-muted-foreground hover:text-foreground'
+                              }`}
+                            >
+                              {seq.document_type}: {preview}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     <div className="rounded-xl bg-muted/40 p-4 border border-border/60 flex items-center justify-between">
                       <div>
                         <span className="text-xs text-muted-foreground block">Live Document Number Preview:</span>
                         <span className="text-lg font-mono font-bold text-primary">
-                          {seqForm.prefix}{'0'.repeat(Math.max(0, (Number(seqForm.paddingWidth) || 0) - String(seqForm.nextNumber).length))}{seqForm.nextNumber}
+                          {seqForm.prefix}{String(seqForm.nextNumber || 1).padStart(Math.max(1, Number(seqForm.paddingWidth) || 4), '0')}
                         </span>
                       </div>
-                      <span className="text-xs text-muted-foreground">Reference format for counter bills</span>
+                      <span className="text-xs text-muted-foreground">Applied automatically during record creation</span>
                     </div>
 
                     <div className="pt-2 flex justify-end gap-2">

@@ -1345,6 +1345,7 @@ export function InvoicesView({
         companyId={companyId}
         invoice={selectedInvoice as any}
         activeCompany={{ displayName: companyName, baseCurrency }}
+        isGstRegistered={isGstRegistered}
         onBack={closeInvoiceDetail}
         onRefreshInvoice={loadInvoices}
         onEdit={(inv) => openInvoiceEdit(inv as any)}
@@ -2802,6 +2803,7 @@ export function InvoicesView({
           companyName={companyName}
           token={token}
           companyId={companyId}
+          isGstRegistered={isGstRegistered}
           onEdit={(inv) => {
             closePreviewModal();
             openInvoiceDetail(inv);

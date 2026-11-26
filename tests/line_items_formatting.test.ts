@@ -8,10 +8,14 @@ import {
   resolveCssFontFamily,
   scopeCssToCanvas,
   DEFAULT_LINE_ITEM_COLUMNS,
+  LINE_ITEM_FIELD_OPTIONS,
   extractLineItemColumnsFromElement,
+  formatLineItemColumnCellHtml,
+  resolveLineItemTokenKey,
   resolveElementTextAlign,
 } from '../src/components/views/RichDocumentEditor';
 import { compileTemplateHtml, prepareHtmlForPdf, sanitizeDocumentHtml } from '../server/services/documentEngine.js';
+import { calculateInvoiceTaxes } from '../server/services/taxEngine.js';
 
 describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
   it('Vertical Only mode hides horizontal row lines in between while keeping outer frame & column dividers', () => {
@@ -766,5 +770,47 @@ describe('Line Item Alignment Preservation Across Modal Re-Opens & Edits', () =>
     expect(extracted.find((c) => c.id === 'quantity')?.align).toBe('center');
     expect(extracted.find((c) => c.id === 'line_total')?.align).toBe('left');
     expect(resolveElementTextAlign(makeMockEl('td', { attrs: { align: 'right' } }))).toBe('right');
+  });
+
+  it('Allows mapping Rate column to ${lines.selling_price}, emits/extracts mapped tokens, and resolves in template & tax engine', () => {
+    const sellingOpt = LINE_ITEM_FIELD_OPTIONS.find((o) => o.token === '${lines.selling_price}');
+    expect(sellingOpt).toBeDefined();
+    expect(resolveLineItemTokenKey('${lines.selling_price}', 'unit_price')).toBe('selling_price');
+
+    const rateCol = {
+      ...DEFAULT_LINE_ITEM_COLUMNS.find((c) => c.id === 'unit_price')!,
+      token: '${lines.selling_price}',
+    };
+    const cellHtml = formatLineItemColumnCellHtml(rateCol, false, false, false);
+    expect(cellHtml).toBe('₹${lines.selling_price}');
+
+    // Round-trip extraction preserves mapped ${lines.selling_price} token instead of resetting to ${lines.unit_price}
+    const thRate = makeMockEl('th', { attrs: { 'data-col-id': 'unit_price' }, textContent: 'Rate (₹)' });
+    const tdRate = makeMockEl('td', { attrs: { 'data-col-id': 'unit_price' }, innerHTML: cellHtml });
+    const thead = makeMockEl('thead', {}, [makeMockEl('tr', {}, [thRate])]);
+    const tbody = makeMockEl('tbody', {}, [makeMockEl('tr', { attrs: { 'data-line-row': 'true' } }, [tdRate])]);
+    const tableEl = makeMockEl('table', { attrs: { 'data-line-items': 'true' } }, [thead, tbody]);
+    const extracted = extractLineItemColumnsFromElement(tableEl, DEFAULT_LINE_ITEM_COLUMNS, DEFAULT_LINE_ITEM_COLUMNS);
+    expect(extracted.find((c) => c.id === 'unit_price')?.token).toBe('${lines.selling_price}');
+
+    // Document engine resolves both explicit selling_price and unit_price fallback
+    const compiled = compileTemplateHtml(
+      '<table><tbody><tr data-line-row="true"><td>${lines.product_name}</td><td>₹${lines.selling_price}</td></tr></tbody></table>',
+      {
+        lines: [
+          { product_name: 'Millet Laddu', unit_price: 90, selling_price: 110, quantity: 2, line_total: 180 },
+          { product_name: 'Legacy Item', unit_price: 75, quantity: 1, line_total: 75 },
+        ],
+      }
+    );
+    expect(compiled).toContain('₹110.00');
+    expect(compiled).toContain('₹75.00');
+
+    // Tax engine preserves catalog sellingPrice separately from overridden unitPrice
+    const calc = calculateInvoiceTaxes({
+      items: [{ productName: 'Millet Laddu', quantity: 2, unitPrice: 90, sellingPrice: 110, taxPercent: 5 }],
+    });
+    expect(calc.items[0].unitPrice).toBe(90);
+    expect(calc.items[0].sellingPrice).toBe(110);
   });
 });
