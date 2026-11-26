@@ -125,7 +125,7 @@ function parseInvoiceItems(raw: any): InvoiceItem[] {
       quantity: isNaN(q) ? 1 : q,
       unit: it.unit || it.unit_of_measure || it.unit_label || 'NOS',
       unitPrice: isNaN(p) ? 0 : p,
-      taxPercent: Number(it.taxPercent ?? it.tax_percent ?? it.tax_rate ?? it.gst_rate ?? 0),
+      taxPercent: Number(it.taxPercent ?? it.tax_percent ?? it.taxRate ?? it.tax_rate ?? it.gst_rate ?? 0),
       // 3. Parse item-level tax inclusivity (preserve explicit flag if stored on invoice)
       isTaxInclusive: it.isTaxInclusive !== undefined
         ? Boolean(it.isTaxInclusive)

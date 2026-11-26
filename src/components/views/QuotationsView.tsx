@@ -846,17 +846,27 @@ export function QuotationsView({
         } as any);
       }
       if (Array.isArray(fullQuo.items) && fullQuo.items.length > 0) {
-        setItems(fullQuo.items.map((it: any) => ({
-          productId: it.product_id,
-          productName: it.product_name || it.item_name,
-          quantity: Number(it.quantity) || 1,
-          unitPrice: Number(it.unit_price) || 0,
-          discountPercent: Number(it.discount_percent) || 0,
-          taxRate: Number(it.tax_rate) || 0,
-          total: Number(it.total) || 0,
-          hsnSac: it.hsn_sac || '',
-          unitLabel: it.unit_label || 'PCS',
-        })));
+        setItems(fullQuo.items.map((it: any, idx: number) => {
+          const q = Number(it.quantity ?? it.qty ?? 1) || 1;
+          const p = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? 0) || 0;
+          const d = Number(it.discountPercent ?? it.discount_percent ?? 0) || 0;
+          const sub = q * p;
+          const disc = sub * (d / 100);
+          return {
+            id: it.id || `q-item-${Date.now()}-${idx}`,
+            productId: it.productId || it.product_id,
+            productName: it.productName || it.product_name || it.item_name || it.name || '',
+            description: it.description || '',
+            hsnSac: it.hsnSac || it.hsn_sac || it.hsn_code || '',
+            quantity: q,
+            unit: it.unit || it.unit_label || it.uom || 'PCS',
+            unitPrice: p,
+            discountPercent: d,
+            taxPercent: isGstRegistered ? Number(it.taxPercent ?? it.tax_percent ?? it.taxRate ?? it.tax_rate ?? 0) : 0,
+            isTaxInclusive: isGstRegistered ? Boolean(it.isTaxInclusive ?? it.is_tax_inclusive ?? false) : false,
+            total: Math.max(0, sub - disc),
+          };
+        }));
       }
       if (fullQuo.expiry_days) setExpiryDays(Number(fullQuo.expiry_days) || 15);
       if (fullQuo.place_of_supply) setPlaceOfSupply(fullQuo.place_of_supply);
